@@ -1,0 +1,122 @@
+'use strict';
+// Production GUI action guards and existing swap/refresh code; not a CK3 renderer.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
+const defs=f=>byName(parse(read(f)));
+const effects=defs('common/scripted_effects/WJ_mufu_effects.txt'),triggers=defs('common/scripted_triggers/WJ_mufu_triggers.txt');
+const values=defs('common/script_values/WJ_mufu_values.txt'),guis=defs('common/scripted_guis/WJ_mufu_scripted_guis.txt');
+let r;
+const flag=(key)=>(c,s,n)=>!!c[key]===(n.value==='yes');
+r=runner({effects,triggers,values,primitives:{
+ WJ_has_kaifu_privilege_trigger:flag('kaifu'),tgp_is_any_minister:flag('minister'),WJ_contract_local_official_trigger:flag('localOfficial'),
+ vassal_contract_has_flag:(c,s,n)=>(c.contracts||[]).includes(n.value),
+ custom_description:(c,s,n,p)=>r.check(n.children.filter(x=>x.key!=='text'),c,s,p),
+},onEffect(n,c,s){
+ if(n.key==='WJ_mufu_refresh_up'){r.run('WJ_mufu_refresh_one',c,s);return true;}
+ if(n.key==='add_character_modifier'){c.modifiers.add(one(n,'modifier').value);return true;}
+ if(n.key==='remove_character_modifier'){c.modifiers.delete(n.value);return true;}
+ return false;
+}});
+function fixture(){
+ const realm={},owner={vars:{},modifiers:new Set(),is_alive:true,is_pool_guest:false,highest_held_title_tier:4,top_liege:realm,kaifu:true,minister:true,contracts:['celestial_minister_obligation']};
+ owner.vars.wj_mufu_view=owner;
+ const people=Array.from({length:5},(_,i)=>{
+  const member={vars:{wj_mufu_owner:owner,wj_mufu_slot:i+1,wj_mufu_join_date:365,wj_mufu_join_lock:1},is_alive:true,is_pool_guest:false,highest_held_title_tier:2,top_liege:realm,
+   stewardship:5+i,diplomacy:10+i,intrigue:15+i,martial:20+i,learning:25+i};
+  for(let j=1;j<=5;j++)Object.defineProperty(member,'WJ_mufu_contribution_'+j,{get:()=>r.number(values['WJ_mufu_contribution_'+j],member)});
+  owner.vars['wj_mufu_slot_'+(i+1)]=member;return member;
+ });
+ r.run('WJ_mufu_refresh_one',owner,{root:owner});return {owner,people};
+}
+function can(id,owner,target){return r.check(one(guis[id],'is_valid').children,owner,{root:owner,target});}
+function invoke(id,owner,target){r.execute(one(guis[id],'effect').children,owner,{root:owner,target});}
+const near=(a,b)=>assert(Math.abs(a-b)<1e-9,`${a} != ${b}`);
+// Test every source/destination, occupied swaps and empty transfers, without any picker variable.
+for(let from=1;from<=5;from++)for(let dest=1;dest<=5;dest++)for(const vacant of [false,true]){
+ const {owner,people}=fixture(),target=people[from-1],other=people[dest-1];
+ if(vacant&&dest!==from){delete owner.vars['wj_mufu_slot_'+dest];delete other.vars.wj_mufu_owner;delete other.vars.wj_mufu_slot;}
+ invoke('WJ_mufu_menu_open',owner,target);
+ assert.equal(owner.vars.wj_mufu_menu_target,target);assert.equal(owner.vars.wj_mufu_menu_slot,from);
+ assert(r.check(one(guis.WJ_mufu_menu_visible,'is_shown').children,owner,{root:owner}));
+ for(let j=1;j<=5;j++)assert(r.check(one(guis['WJ_mufu_assign_'+j],'is_shown').children,owner,{root:owner,target}),'all five rows remain shown');
+ const id='WJ_mufu_assign_'+dest;
+ assert.equal(can(id,owner,target),from!==dest,'current role remains grey');
+ invoke(id,owner,target);
+ if(from===dest){assert.equal(owner.vars['wj_mufu_slot_'+from],target);continue;}
+ assert.equal(owner.vars['wj_mufu_slot_'+dest],target);assert.equal(target.vars.wj_mufu_slot,dest);
+ if(vacant)assert(!owner.vars['wj_mufu_slot_'+from]);
+ else {assert.equal(owner.vars['wj_mufu_slot_'+from],other);assert.equal(other.vars.wj_mufu_slot,from);}
+ assert.equal(target.vars.wj_mufu_join_date,365);assert.equal(target.vars.wj_mufu_join_lock,1);
+ assert(!owner.vars.wj_mufu_menu_target);assert(!owner.vars.wj_mufu_menu_slot);
+ assert.equal(r.number(values.WJ_mufu_staff_count,owner,{root:owner}),vacant?4:5);
+ const expected=[.3,.9,.5,.7,.4].reduce((sum,pay,i)=>sum+(owner.vars['wj_mufu_slot_'+(i+1)]?pay:0),0);
+ near(r.number(values.WJ_mufu_salary_total,owner,{root:owner}),expected);
+ assert.equal(owner.vars['wj_mufu_bonus_'+dest],r.number(values['WJ_mufu_contribution_'+dest],target));
+ assert.equal(r.number(values.WJ_mufu_member_years,target,{current_date:365*4}),3);
+}
+// Reject stale and unauthorized calls again at execution, even after a menu was opened.
+for(const corrupt of [
+ w=>{w.owner.vars.wj_mufu_view={};},w=>{w.owner.kaifu=false;},w=>{w.people[0].is_alive=false;},
+ w=>{w.people[0].vars.wj_mufu_owner={is_alive:false};},w=>{w.people[1].vars.wj_mufu_owner={is_alive:false};},
+]){
+ const w=fixture();invoke('WJ_mufu_menu_open',w.owner,w.people[0]);corrupt(w);
+ assert(!can('WJ_mufu_assign_2',w.owner,w.people[0]));invoke('WJ_mufu_assign_2',w.owner,w.people[0]);
+ assert.equal(w.owner.vars.wj_mufu_slot_1,w.people[0]);assert.equal(w.owner.vars.wj_mufu_slot_2,w.people[1]);
+}
+{
+ const w=fixture(),observer={...w.owner,vars:{wj_mufu_view:w.owner}};
+ assert(!can('WJ_mufu_menu_open',observer,w.people[0]));invoke('WJ_mufu_menu_open',observer,w.people[0]);assert(!observer.vars.wj_mufu_menu_target);
+ invoke('WJ_mufu_menu_open',w.owner,w.people[0]);invoke('WJ_mufu_menu_close',w.owner);assert(!w.owner.vars.wj_mufu_menu_target);
+}
+{
+ const w=fixture();invoke('WJ_mufu_menu_open',w.owner,w.people[0]);invoke('WJ_mufu_dismiss',w.owner,w.people[0]);
+ assert.equal(w.owner.vars.wj_mufu_confirm_target,w.people[0]);assert.equal(w.owner.vars.wj_mufu_confirm_kind,2);
+ assert(!w.owner.vars.wj_mufu_menu_target);assert.equal(w.owner.vars.wj_mufu_slot_1,w.people[0],'dismiss still waits for native confirmation');
+ invoke('WJ_mufu_close',w.owner);for(const k of ['wj_mufu_view','wj_mufu_menu_target','wj_mufu_menu_slot','wj_mufu_confirm_target','wj_mufu_confirm_kind'])assert(!(k in w.owner.vars));
+ assert.equal(w.owner.vars.wj_mufu_slot_1,w.people[0],'closing must never remove membership');
+ const member=w.people[0];member.vars.wj_mufu_view=w.owner;
+ assert(can('WJ_mufu_menu_open',member,member),'locked member can see their own disabled leave action');
+ assert(!can('WJ_mufu_menu_open',member,w.people[1]),'member cannot open another member’s card menu');
+ invoke('WJ_mufu_menu_open',member,member);
+ assert(r.check(one(guis.WJ_mufu_menu_visible,'is_shown').children,member,{root:member}));
+ assert(!can('WJ_mufu_assign_2',member,member),'self menu grants no management authority');
+ assert(!can('WJ_mufu_dismiss',member,w.people[1]));
+ assert(!can('WJ_mufu_resign',member));delete member.vars.wj_mufu_join_lock;assert(can('WJ_mufu_resign',member));
+ invoke('WJ_mufu_resign',member);assert.equal(member.vars.wj_mufu_confirm_target,member);assert.equal(member.vars.wj_mufu_confirm_kind,1);
+ assert(!member.vars.wj_mufu_menu_target,'leave action closes menu and opens original confirmation');
+}
+// Approved geometry, native shared portrait types and the user's two final corrections.
+const raw=read('gui/WJ_mufu_window.gui'),shared=read('gui/WJ_military_people.gui');
+const normalize=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
+const ast=parse(normalize(raw)),walk=n=>[n,...(n.children||[]).flatMap(walk)],nodes=walk(ast);
+const value=(n,key)=>n.children?.find(c=>c.key===key)?.value;
+const named=name=>{const found=nodes.filter(n=>value(n,'name')===`"${name}"`);assert.equal(found.length,1,name);return found[0];};
+const xy=(n,key)=>one(n,key).children.map(c=>+c.key);
+assert.deepEqual(xy(named('hd_mufu_canvas'),'size'),[1440,1025]);
+assert(raw.includes('wj_military_people_frame_v1.png'));assert(!raw.includes('ui4.png'));assert(!nodes.some(n=>n.key==='scrollbox'));
+const positions=[[622,213],[902,213],[482,568],[762,568],[1042,568]];
+for(let i=1;i<=5;i++){
+ const card=named('WJ_mufu_card_'+i);assert.deepEqual(xy(card,'position'),positions[i-1]);assert(value(card,'datacontext').includes('wj_mufu_slot_'+i));
+}
+const owner=named('WJ_mufu_owner'),profile=one(owner,'WJ_mt_profile_card');
+assert.equal(one(profile,'blockoverride_profile_actions_content').children.length,0,'owner has no interaction menu footer');
+assert.equal(one(one(profile,'blockoverride_profile_actions_layout'),'visible').value,'no');
+assert.equal(one(one(profile,'blockoverride_profile_header_text'),'text').value,'WJ_mufu_owner_short_name');
+assert.equal(nodes.filter(n=>n.key==='hd_mufu_move_button'&&value(n,'name')).length,5);
+assert.equal((raw.match(/alpha = "\[Select_float\(GetScriptedGui\('WJ_mufu_assign_/g)||[]).length,5,'every current/invalid action fades its custom labels');
+for(let i=1;i<=5;i++){const b=named('WJ_mufu_move_'+i);assert.deepEqual(xy(b,'position'),[12,48+(i-1)*42]);}
+assert(!/WJ_mufu_picker_|wj_mufu_picker_role|WJ_mufu_assignment_picker|staff_assign|hd_mufu_person_menu/.test(raw+read('common/scripted_guis/WJ_mufu_scripted_guis.txt')));
+assert(raw.includes('WJ_mufu_confirmation')&&raw.includes('WJ_mufu_resign')&&raw.includes('WJ_mufu_dismiss'));
+const menu=named('WJ_mufu_role_menu'),menuNodes=walk(menu);
+for(const id of ['WJ_mufu_menu_dismiss','WJ_mufu_menu_resign'])assert(menuNodes.includes(named(id)),'dismiss/resign exist only inside card popover');
+for(const label of ['WJ_mufu_dismiss_label','WJ_mufu_resign_label'])assert.equal(nodes.filter(n=>value(n,'text')===label).length,1,'no standalone '+label);
+assert(value(one(ast.children.find(n=>n.key==='types'),'hd_mufu_move_button'),'visible').includes('WJ_mufu_manage'));
+assert.equal(value(one(ast.children.find(n=>n.key==='types'),'hd_mufu_staff_person').children.find(n=>n.key==='blockoverride_profile_header_text'),'text'),'WJ_mufu_owner_short_name');
+const blocks=new Set([...shared.matchAll(/\bblock\s+"([^"\r\n]+)"/g),...raw.matchAll(/\bblock\s+"([^"\r\n]+)"/g)].map(m=>m[1]));
+for(const [,block]of raw.matchAll(/\bblockoverride\s+"([^"\r\n]+)"/g))assert(blocks.has(block)||['header_text','button_close'].includes(block),'unknown override '+block);
+const native=process.env.CK3_NATIVE||'E:/SteamLibrary/steamapps/common/Crusader Kings III/game';
+for(const [,asset]of raw.matchAll(/texture\s*=\s*"([^"\r\n]+)"/g))assert(fs.existsSync(path.resolve(__dirname,'..',asset))||fs.existsSync(path.join(native,asset)),'missing asset '+asset);
+const loc=read('localization/simp_chinese/gui/WJ_recruit_support_l_simp_chinese.yml');
+assert(loc.includes("Character.Custom('WJ_NameBasicOffice')] · [Character.GetFirstNameNoTooltip]"),'reuse actual basic-office name, never military rank or full name');
+const registration=read('gui/scripted_widgets/WJ_mufu_widgets.txt');assert.equal(registration.split('= WJ_mufu_window').length-1,1);
+console.log('PASS mufu_window: all 50 direct-move states, invalid/foreign/stale rejection, native slot/bonus/salary/tenure chain, exact 2+3 geometry, five-move menu plus dismiss/resign, owner without menu and actual basic office on every header, real art/assets and no legacy picker. Engine NOT_RUN.');
