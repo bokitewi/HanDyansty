@@ -10,6 +10,7 @@ const flag=(key)=>(c,s,n)=>!!c[key]===(n.value==='yes');
 r=runner({effects,triggers,values,primitives:{
  WJ_has_kaifu_privilege_trigger:flag('kaifu'),tgp_is_any_minister:flag('minister'),WJ_contract_local_official_trigger:flag('localOfficial'),
  vassal_contract_has_flag:(c,s,n)=>(c.contracts||[]).includes(n.value),
+ has_character_modifier:(c,s,n)=>!!c.modifiers?.has(n.value),
  custom_description:(c,s,n,p)=>r.check(n.children.filter(x=>x.key!=='text'),c,s,p),
 },onEffect(n,c,s){
  if(n.key==='WJ_mufu_refresh_up'){r.run('WJ_mufu_refresh_one',c,s);return true;}
@@ -24,6 +25,7 @@ function fixture(){
   const member={vars:{wj_mufu_owner:owner,wj_mufu_slot:i+1,wj_mufu_join_date:365,wj_mufu_join_lock:1},is_alive:true,is_pool_guest:false,highest_held_title_tier:2,top_liege:realm,
    stewardship:5+i,diplomacy:10+i,intrigue:15+i,martial:20+i,learning:25+i};
   for(let j=1;j<=5;j++)Object.defineProperty(member,'WJ_mufu_contribution_'+j,{get:()=>r.number(values['WJ_mufu_contribution_'+j],member)});
+  Object.defineProperty(member,'WJ_mufu_member_salary',{get:()=>r.number(values.WJ_mufu_member_salary,member,{root:member})});
   owner.vars['wj_mufu_slot_'+(i+1)]=member;return member;
  });
  r.run('WJ_mufu_refresh_one',owner,{root:owner});return {owner,people};
@@ -49,7 +51,7 @@ for(let from=1;from<=5;from++)for(let dest=1;dest<=5;dest++)for(const vacant of 
  assert.equal(target.vars.wj_mufu_join_date,365);assert.equal(target.vars.wj_mufu_join_lock,1);
  assert(!owner.vars.wj_mufu_menu_target);assert(!owner.vars.wj_mufu_menu_slot);
  assert.equal(r.number(values.WJ_mufu_staff_count,owner,{root:owner}),vacant?4:5);
- const expected=[.3,.9,.5,.7,.4].reduce((sum,pay,i)=>sum+(owner.vars['wj_mufu_slot_'+(i+1)]?pay:0),0);
+ const expected=Array.from({length:5},(_,i)=>owner.vars['wj_mufu_slot_'+(i+1)]).reduce((sum,p)=>sum+(p?p.WJ_mufu_member_salary:0),0);
  near(r.number(values.WJ_mufu_salary_total,owner,{root:owner}),expected);
  assert.equal(owner.vars['wj_mufu_bonus_'+dest],r.number(values['WJ_mufu_contribution_'+dest],target));
  assert.equal(r.number(values.WJ_mufu_member_years,target,{current_date:365*4}),3);
@@ -112,11 +114,18 @@ for(const id of ['WJ_mufu_menu_dismiss','WJ_mufu_menu_resign'])assert(menuNodes.
 for(const label of ['WJ_mufu_dismiss_label','WJ_mufu_resign_label'])assert.equal(nodes.filter(n=>value(n,'text')===label).length,1,'no standalone '+label);
 assert(value(one(ast.children.find(n=>n.key==='types'),'hd_mufu_move_button'),'visible').includes('WJ_mufu_manage'));
 assert.equal(value(one(ast.children.find(n=>n.key==='types'),'hd_mufu_staff_person').children.find(n=>n.key==='blockoverride_profile_header_text'),'text'),'WJ_mufu_owner_short_name');
+assert(raw.includes('type hd_mufu_role_summary = hbox'));
+assert(raw.includes("GetScriptValueBreakdown('WJ_mufu_member_salary')"));
+assert(!/\[(?:CourtPosition|AppointCourtPositionView|GuiCouncilPosition)\./.test(raw),'no native appointment/council controller');
+assert(!/WJ_mufu_passive_|WJ_mufu_card_bonus_|staff_vacant_salary|staff_vacant_bonus/.test(raw),'no static benefit/pay text in vacant seats');
+const vacancy=named('WJ_mufu_vacant');assert(!walk(vacancy).some(n=>(value(n,'text')||'').includes('salary')));
+for(let i=1;i<=5;i++)assert(!new RegExp("GetScriptedGui\\('WJ_mufu_effects_"+i+"'\\)\\.Execute").test(raw+read('gui/WJ_mufu_recruit_ui.gui')),'effect providers are tooltip-only');
 const blocks=new Set([...shared.matchAll(/\bblock\s+"([^"\r\n]+)"/g),...raw.matchAll(/\bblock\s+"([^"\r\n]+)"/g)].map(m=>m[1]));
 for(const [,block]of raw.matchAll(/\bblockoverride\s+"([^"\r\n]+)"/g))assert(blocks.has(block)||['header_text','button_close'].includes(block),'unknown override '+block);
 const native=process.env.CK3_NATIVE||'E:/SteamLibrary/steamapps/common/Crusader Kings III/game';
 for(const [,asset]of raw.matchAll(/texture\s*=\s*"([^"\r\n]+)"/g))assert(fs.existsSync(path.resolve(__dirname,'..',asset))||fs.existsSync(path.join(native,asset)),'missing asset '+asset);
 const loc=read('localization/simp_chinese/gui/WJ_recruit_support_l_simp_chinese.yml');
 assert(loc.includes("Character.Custom('WJ_NameBasicOffice')] · [Character.GetFirstNameNoTooltip]"),'reuse actual basic-office name, never military rank or full name');
+for(let i=1;i<=5;i++)assert(loc.includes(' WJ_mufu_skill_detail_'+i+':'),'skill tooltip key '+i);
 const registration=read('gui/scripted_widgets/WJ_mufu_widgets.txt');assert.equal(registration.split('= WJ_mufu_window').length-1,1);
-console.log('PASS mufu_window: all 50 direct-move states, invalid/foreign/stale rejection, native slot/bonus/salary/tenure chain, exact 2+3 geometry, five-move menu plus dismiss/resign, owner without menu and actual basic office on every header, real art/assets and no legacy picker. Engine NOT_RUN.');
+console.log('PASS mufu_window: all 50 direct-move states, invalid/foreign/stale rejection, native slot/dynamic salary/tenure chain and independent skill/pay summary, exact 2+3 geometry, five-move menu plus dismiss/resign, owner without menu and actual basic office on every header, real art/assets and no legacy picker. Engine NOT_RUN.');
