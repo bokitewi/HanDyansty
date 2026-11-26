@@ -1,0 +1,846 @@
+﻿# 2026-11-25 大傩 / 傩仪：共用效果。设计依据：桌面「傩戏」策划包 v1.1（副本在 tools/hd_nuo/data）。
+# 接口说明：tools/hd_nuo/API.md。记录：docs/大傩傩仪_20261125/实施记录.md
+# 约定：活动变量都挂在活动上（scope:activity）；事件里先调用 hd_nuo_event_setup_effect。
+
+############################################################
+# 事件公共准备（root = 主办者）
+############################################################
+# $ID$ = 事件编号数字部分，写入「本场已出现」标记
+hd_nuo_event_setup_effect = {
+	involved_activity = { save_scope_as = activity }
+	scope:activity = {
+		activity_host = { save_scope_as = host }
+		set_variable = { name = hd_nuo_fired_$ID$ value = 1 }
+		if = {
+			limit = { exists = var:hd_nuo_fangxiang }
+			var:hd_nuo_fangxiang = { save_scope_as = hd_nuo_fangxiang }
+		}
+		if = {
+			limit = { exists = var:hd_nuo_leader }
+			var:hd_nuo_leader = { save_scope_as = hd_nuo_leader }
+		}
+	}
+}
+
+############################################################
+# 成功度（需要 scope:activity）
+############################################################
+hd_nuo_score_change_effect = {
+	scope:activity = {
+		change_variable = { name = hd_nuo_success add = $VALUE$ }
+		if = {
+			limit = { var:hd_nuo_success < 0 }
+			set_variable = { name = hd_nuo_success value = 0 }
+		}
+		if = {
+			limit = { var:hd_nuo_success > 100 }
+			set_variable = { name = hd_nuo_success value = 100 }
+		}
+		# 同步到原版活动窗口隆重度进度条读取的变量
+		set_variable = { name = activity_special_type_progression value = var:hd_nuo_success }
+	}
+}
+
+# 事件选项用：$VALUE$ 只能是 5 / 10 / 15 / 25
+hd_nuo_score_up_effect = {
+	custom_tooltip = hd_nuo_score_up_$VALUE$_tt
+	hidden_effect = { hd_nuo_score_change_effect = { VALUE = $VALUE$ } }
+}
+
+hd_nuo_score_down_effect = {
+	custom_tooltip = hd_nuo_score_down_$VALUE$_tt
+	hidden_effect = { hd_nuo_score_change_effect = { VALUE = -$VALUE$ } }
+}
+
+############################################################
+# 傩仪民众好感：累计到活动变量，结算时夹到 -10~+10，只给一个一年期县修正
+# $VALUE$ 只能是 5 / 10
+############################################################
+hd_nuo_popular_up_effect = {
+	custom_tooltip = hd_nuo_popular_up_$VALUE$_tt
+	hidden_effect = {
+		scope:activity = { change_variable = { name = hd_nuo_popular add = $VALUE$ } }
+	}
+}
+
+hd_nuo_popular_down_effect = {
+	custom_tooltip = hd_nuo_popular_down_$VALUE$_tt
+	hidden_effect = {
+		scope:activity = { change_variable = { name = hd_nuo_popular add = -$VALUE$ } }
+	}
+}
+
+############################################################
+# 领唱者（root = 活动，scope:activity / scope:host 已存在）
+############################################################
+hd_nuo_select_leader_effect = {
+	if = {
+		limit = { has_activity_type = activity_hd_nuo_imperial }
+		# 1. 在场中常侍
+		scope:host = {
+			random_court_position_holder = {
+				type = chief_eunuch_court_position
+				limit = { hd_nuo_actor_trigger = yes }
+				save_scope_as = hd_nuo_leader_pick
+			}
+		}
+		# 2. 在场学识教育廷臣中学识最高者
+		if = {
+			limit = { NOT = { exists = scope:hd_nuo_leader_pick } }
+			ordered_attending_character = {
+				limit = {
+					hd_nuo_actor_trigger = yes
+					hd_nuo_learning_educated_trigger = yes
+					employer ?= scope:host
+				}
+				order_by = learning
+				save_scope_as = hd_nuo_leader_pick
+			}
+		}
+	}
+	else = {
+		# 1. 在场学识内阁（祭酒）
+		scope:host = {
+			random_councillor = {
+				limit = {
+					has_council_position = councillor_court_chaplain
+					hd_nuo_actor_trigger = yes
+				}
+				save_scope_as = hd_nuo_leader_pick
+			}
+		}
+		# 2. 在场学识教育参与者中学识最高者
+		if = {
+			limit = { NOT = { exists = scope:hd_nuo_leader_pick } }
+			ordered_attending_character = {
+				limit = {
+					hd_nuo_actor_trigger = yes
+					hd_nuo_learning_educated_trigger = yes
+				}
+				order_by = learning
+				save_scope_as = hd_nuo_leader_pick
+			}
+		}
+	}
+	# 3. 主办者临时摄行
+	if = {
+		limit = { NOT = { exists = scope:hd_nuo_leader_pick } }
+		scope:host = { save_scope_as = hd_nuo_leader_pick }
+	}
+	set_variable = { name = hd_nuo_leader value = scope:hd_nuo_leader_pick }
+}
+
+# 诵辞入口：领唱者失效，或准备时只能由主办者摄行（宾客可能后到）时，再选一次（root = 活动）
+hd_nuo_refresh_leader_effect = {
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = var:hd_nuo_leader }
+				var:hd_nuo_leader = scope:host
+				var:hd_nuo_leader = { NOT = { hd_nuo_actor_trigger = yes } }
+			}
+		}
+		hd_nuo_select_leader_effect = yes
+	}
+}
+
+# 领唱者失效（死亡、离场）时重选（root = 活动）
+hd_nuo_ensure_leader_effect = {
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = var:hd_nuo_leader }
+				var:hd_nuo_leader = {
+					NOR = {
+						this = scope:host
+						hd_nuo_actor_trigger = yes
+					}
+				}
+			}
+		}
+		hd_nuo_select_leader_effect = yes
+	}
+}
+
+############################################################
+# 临时方相氏（root = 活动）
+############################################################
+hd_nuo_create_fangxiang_effect = {
+	scope:host = {
+		create_character = {
+			age = { 40 60 }
+			gender_female_chance = 0
+			culture = scope:host.culture
+			faith = scope:host.faith
+			employer = scope:host
+			dynasty = none
+			learning = { 5 10 }
+			save_scope_as = hd_nuo_new_fangxiang
+		}
+	}
+	scope:hd_nuo_new_fangxiang = {
+		random_list = {
+			10 = { add_trait = education_learning_1 }
+			25 = { add_trait = education_learning_2 }
+			35 = { add_trait = education_learning_3 }
+			20 = { add_trait = education_learning_4 }
+			10 = { add_trait = education_learning_5 }
+		}
+		# 最终可见学识夹在 8~15
+		while = {
+			limit = { learning < 8 }
+			add_learning_skill = 1
+		}
+		while = {
+			limit = { learning > 15 }
+			add_learning_skill = -1
+		}
+		add_character_flag = hd_nuo_temporary_fangxiang
+		hd_grant_fangxiangshi_effect = yes
+		set_variable = { name = hd_nuo_host value = scope:host }
+		# 兜底：活动消失（含玩家主动取消）后自行退场
+		trigger_event = { id = hd_nuo.0900 days = 30 }
+	}
+	set_variable = { name = hd_nuo_fangxiang value = scope:hd_nuo_new_fangxiang }
+}
+
+# 方相氏失效时替补（不重发已执行的检定）（root = 活动）
+hd_nuo_ensure_fangxiang_effect = {
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = var:hd_nuo_fangxiang }
+				var:hd_nuo_fangxiang = {
+					OR = {
+						is_alive = no
+						is_imprisoned = yes
+						NOT = { has_character_flag = hd_nuo_temporary_fangxiang }
+					}
+				}
+			}
+		}
+		hd_nuo_release_fangxiang_effect = yes
+		hd_nuo_create_fangxiang_effect = yes
+	}
+}
+
+# 解除方相氏（root = 活动）
+hd_nuo_release_fangxiang_effect = {
+	if = {
+		limit = { exists = var:hd_nuo_fangxiang }
+		var:hd_nuo_fangxiang = {
+			if = {
+				limit = { is_alive = yes }
+				hd_nuo_release_self_effect = yes
+			}
+		}
+		remove_variable = hd_nuo_fangxiang
+	}
+}
+
+# 方相氏本人退场：去旗标、去面具，送入游荡人物池（root = 方相氏）
+hd_nuo_release_self_effect = {
+	remove_character_flag = hd_nuo_temporary_fangxiang
+	hd_remove_fangxiangshi_effect = yes
+	remove_variable = hd_nuo_host
+	if = {
+		limit = {
+			is_ruler = no
+			is_imprisoned = no
+		}
+		select_and_move_to_pool_effect = yes
+	}
+}
+
+############################################################
+# 金币（事件选项用，root = 主办者）
+############################################################
+hd_nuo_pay_gold_effect = {
+	remove_short_term_gold = $AMOUNT$
+}
+
+############################################################
+# 辟邪账本（大傩）
+# 活动变量：hd_nuo_gift_mode = flag:none/peach/reed/both
+#           名单 hd_nuo_gift_peach / hd_nuo_gift_reed（登记待交付）、hd_nuo_gift_remote（远方亲属，免在场检查）
+#           hd_nuo_gift_paid = 已预付且未交付、未退还的金额
+# 角色变量：hd_nuo_gift_bonus = 交付后兑现的额外好感
+############################################################
+
+# 普赐方案入口（root = 主办者，scope:activity）
+hd_nuo_gift_set_mode_effect = {
+	scope:activity = {
+		set_variable = { name = hd_nuo_gift_mode value = flag:$MODE$ }
+		# 不覆盖之前已预付的款项
+		if = {
+			limit = { NOT = { has_variable = hd_nuo_gift_paid } }
+			set_variable = { name = hd_nuo_gift_paid value = 0 }
+		}
+	}
+	hd_nuo_gift_freeze_$MODE$_effect = yes
+}
+
+hd_nuo_gift_freeze_none_effect = {
+}
+
+hd_nuo_gift_freeze_peach_effect = {
+	hd_nuo_gift_freeze_list_effect = { ITEM = peach }
+}
+
+hd_nuo_gift_freeze_reed_effect = {
+	hd_nuo_gift_freeze_list_effect = { ITEM = reed }
+}
+
+hd_nuo_gift_freeze_both_effect = {
+	hd_nuo_gift_freeze_list_effect = { ITEM = peach }
+	hd_nuo_gift_freeze_list_effect = { ITEM = reed }
+}
+
+hd_nuo_gift_freeze_list_effect = {
+	# 逐人扣款不逐条显示，选项 custom_tooltip 已写明总额
+	hidden_effect = {
+	scope:activity = {
+		# 入口只执行一次，名单此时为空，无需去重
+		every_attending_character = {
+			limit = { hd_nuo_gift_base_recipient_trigger = yes }
+			save_temporary_scope_as = hd_nuo_gift_cand
+			scope:activity = { add_to_variable_list = { name = hd_nuo_gift_$ITEM$ target = scope:hd_nuo_gift_cand } }
+			scope:host = { remove_short_term_gold = hd_nuo_gift_price_$ITEM$ }
+			scope:activity = { change_variable = { name = hd_nuo_gift_paid add = hd_nuo_gift_price_$ITEM$ } }
+		}
+	}
+	}
+}
+
+# 随机事件承诺的个别礼物（root = 主办者，scope:activity）
+# $WHO$ = 收受者，$ITEM$ = peach / reed，$BONUS$ = 交付后兑现的额外好感（没有写 0）
+# 调用前选项 trigger 须先查 hd_nuo_can_promise_gift_trigger
+hd_nuo_promise_gift_effect = {
+	custom_tooltip = hd_nuo_promise_$ITEM$_tt
+	remove_short_term_gold = hd_nuo_gift_price_$ITEM$
+	hidden_effect = {
+		scope:activity = {
+			add_to_variable_list = { name = hd_nuo_gift_$ITEM$ target = $WHO$ }
+			change_variable = { name = hd_nuo_gift_paid add = hd_nuo_gift_price_$ITEM$ }
+		}
+		$WHO$ = { change_variable = { name = hd_nuo_gift_bonus add = $BONUS$ } }
+	}
+}
+
+# 代家人领受：收受者不在场（5004 病亲），交付时免在场检查
+hd_nuo_promise_remote_gift_effect = {
+	hd_nuo_promise_gift_effect = { WHO = $WHO$ ITEM = $ITEM$ BONUS = $BONUS$ }
+	hidden_effect = {
+		scope:activity = { add_to_variable_list = { name = hd_nuo_gift_remote target = $WHO$ } }
+	}
+}
+
+# 不涉及宝物的额外承诺（工钱、照护等）：只扣钱，已执行的劳务不退
+hd_nuo_gift_extra_cost_effect = {
+	remove_short_term_gold = $AMOUNT$
+}
+
+# 统一交付（辟邪核心，root = 主办者，scope:activity）
+hd_nuo_gift_deliver_effect = {
+	hd_nuo_gift_deliver_list_effect = { ITEM = peach }
+	hd_nuo_gift_deliver_list_effect = { ITEM = reed }
+	# 交付后兑现的好感
+	scope:activity = {
+		every_in_list = {
+			variable = hd_nuo_gift_got
+			if = {
+				limit = { has_variable = hd_nuo_gift_bonus }
+				if = {
+					limit = { var:hd_nuo_gift_bonus > 0 }
+					add_opinion = {
+						target = scope:host
+						modifier = hd_nuo_gift_opinion
+						opinion = var:hd_nuo_gift_bonus
+					}
+				}
+				remove_variable = hd_nuo_gift_bonus
+			}
+		}
+	}
+	# 一件也没收到的人：撤销待兑现好感
+	scope:activity = {
+		every_in_list = {
+			variable = hd_nuo_gift_failed
+			limit = { has_variable = hd_nuo_gift_bonus }
+			remove_variable = hd_nuo_gift_bonus
+		}
+	}
+	# 普赐威望：普赐方案下确有交付时给一次
+	if = {
+		limit = {
+			scope:activity = {
+				has_variable = hd_nuo_gift_base_delivered
+				var:hd_nuo_gift_mode = flag:both
+			}
+		}
+		add_prestige = 50
+	}
+	else_if = {
+		limit = {
+			scope:activity = {
+				has_variable = hd_nuo_gift_base_delivered
+				OR = {
+					var:hd_nuo_gift_mode = flag:peach
+					var:hd_nuo_gift_mode = flag:reed
+				}
+			}
+		}
+		add_prestige = 25
+	}
+	scope:activity = {
+		set_variable = { name = hd_nuo_gift_paid value = 0 }
+		set_variable = { name = hd_nuo_gift_delivered value = 1 }
+	}
+}
+
+hd_nuo_gift_deliver_list_effect = {
+	scope:activity = {
+		every_in_list = {
+			variable = hd_nuo_gift_$ITEM$
+			save_temporary_scope_as = hd_nuo_gift_target
+			if = {
+				limit = {
+					is_alive = yes
+					OR = {
+						is_participant_in_activity = scope:activity
+						scope:activity = { is_target_in_variable_list = { name = hd_nuo_gift_remote target = scope:hd_nuo_gift_target } }
+					}
+					NOT = { any_character_artifact = { has_variable = hd_nuo_artifact_$ITEM$ } }
+				}
+				hd_nuo_create_gift_$ITEM$_effect = yes
+				add_opinion = {
+					target = scope:host
+					modifier = hd_nuo_gift_opinion
+					opinion = 5
+				}
+				scope:activity = {
+					add_to_variable_list = { name = hd_nuo_gift_got target = scope:hd_nuo_gift_target }
+					set_variable = { name = hd_nuo_gift_base_delivered value = 1 }
+				}
+			}
+			else = {
+				# 失效或已有同款：退还本金，撤销待兑现好感
+				scope:host = { add_gold = hd_nuo_gift_price_$ITEM$ }
+				# 待兑现好感在全部交付后统一处理（另一件可能交付成功）
+				scope:activity = { add_to_variable_list = { name = hd_nuo_gift_failed target = scope:hd_nuo_gift_target } }
+			}
+		}
+		clear_variable_list = hd_nuo_gift_$ITEM$
+	}
+}
+
+hd_nuo_create_gift_peach_effect = {
+	create_artifact = {
+		name = hd_nuo_peach_staff_name
+		description = hd_nuo_peach_staff_desc
+		type = miscellaneous
+		template = hd_nuo_peach_staff_template
+		visuals = ryukyuan_regalia
+		modifier = hd_nuo_peach_staff_modifier
+		creator = scope:host
+		wealth = 10
+		quality = 10
+		save_scope_as = hd_nuo_new_artifact
+	}
+	scope:hd_nuo_new_artifact = {
+		set_variable = { name = hd_nuo_artifact_peach value = 1 }
+	}
+}
+
+hd_nuo_create_gift_reed_effect = {
+	create_artifact = {
+		name = hd_nuo_reed_halberd_name
+		description = hd_nuo_reed_halberd_desc
+		type = miscellaneous
+		template = hd_nuo_reed_halberd_template
+		visuals = spear
+		modifier = hd_nuo_reed_halberd_modifier
+		creator = scope:host
+		wealth = 5
+		quality = 10
+		save_scope_as = hd_nuo_new_artifact
+	}
+	scope:hd_nuo_new_artifact = {
+		set_variable = { name = hd_nuo_artifact_reed value = 1 }
+	}
+}
+
+# 活动中止（取消、失效、主办者死亡）时退还未交付的礼物本金（root = 活动）
+hd_nuo_gift_refund_outstanding_effect = {
+	if = {
+		limit = {
+			has_variable = hd_nuo_gift_paid
+			var:hd_nuo_gift_paid > 0
+			scope:host = { is_alive = yes }
+		}
+		scope:host = { add_gold = scope:activity.var:hd_nuo_gift_paid }
+		set_variable = { name = hd_nuo_gift_paid value = 0 }
+	}
+	every_in_list = {
+		variable = hd_nuo_gift_peach
+		limit = { has_variable = hd_nuo_gift_bonus }
+		remove_variable = hd_nuo_gift_bonus
+	}
+	every_in_list = {
+		variable = hd_nuo_gift_reed
+		limit = { has_variable = hd_nuo_gift_bonus }
+		remove_variable = hd_nuo_gift_bonus
+	}
+}
+
+############################################################
+# 核心检定（root = 主办者，scope:activity / scope:host）
+# 得分写入 scope:hd_nuo_gain 供提示显示
+############################################################
+hd_nuo_core_prepare_effect = {
+	hd_nuo_score_change_effect = { VALUE = 5 }
+	save_scope_value_as = { name = hd_nuo_gain value = 5 }
+	scope:activity = { set_variable = { name = hd_nuo_core_prepare_done value = 1 } }
+}
+
+hd_nuo_core_chant_effect = {
+	scope:activity = {
+		hd_nuo_ensure_leader_effect = yes
+		var:hd_nuo_leader = { save_scope_as = hd_nuo_leader }
+	}
+	scope:hd_nuo_leader = {
+		save_scope_value_as = { name = hd_nuo_skill value = hd_nuo_chant_skill_value }
+	}
+	if = {
+		limit = { scope:hd_nuo_skill > 20 }
+		save_scope_value_as = { name = hd_nuo_gain value = 10 }
+	}
+	else_if = {
+		limit = { scope:hd_nuo_skill >= 14 }
+		random_list = {
+			10 = { save_scope_value_as = { name = hd_nuo_gain value = 0 } }
+			40 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+			50 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+		}
+	}
+	else_if = {
+		limit = { scope:hd_nuo_skill >= 8 }
+		random_list = {
+			25 = { save_scope_value_as = { name = hd_nuo_gain value = 0 } }
+			55 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+			20 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+		}
+	}
+	else = {
+		random_list = {
+			50 = { save_scope_value_as = { name = hd_nuo_gain value = 0 } }
+			40 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+			10 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+		}
+	}
+	hd_nuo_score_change_effect = { VALUE = scope:hd_nuo_gain }
+	# 诗人：在场主办者或参与者，全场至多一次
+	if = {
+		limit = {
+			scope:activity = {
+				NOT = { has_variable = hd_nuo_poet_bonus }
+				any_attending_character = {
+					hd_nuo_is_present_trigger = yes
+					has_trait = lifestyle_poet
+				}
+			}
+		}
+		scope:activity = {
+			set_variable = { name = hd_nuo_poet_bonus value = 1 }
+			random_attending_character = {
+				limit = {
+					hd_nuo_is_present_trigger = yes
+					has_trait = lifestyle_poet
+				}
+				save_scope_as = hd_nuo_poet
+			}
+		}
+		hd_nuo_score_change_effect = { VALUE = 5 }
+	}
+	scope:activity = { set_variable = { name = hd_nuo_core_chant_done value = 1 } }
+}
+
+hd_nuo_core_dance_effect = {
+	scope:activity = {
+		hd_nuo_ensure_fangxiang_effect = yes
+		var:hd_nuo_fangxiang = { save_scope_as = hd_nuo_fangxiang }
+	}
+	if = {
+		limit = { scope:hd_nuo_fangxiang = { learning >= 14 } }
+		random_list = {
+			15 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+			45 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+			40 = { save_scope_value_as = { name = hd_nuo_gain value = 15 } }
+		}
+	}
+	else_if = {
+		limit = { scope:hd_nuo_fangxiang = { learning >= 11 } }
+		random_list = {
+			30 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+			50 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+			20 = { save_scope_value_as = { name = hd_nuo_gain value = 15 } }
+		}
+	}
+	else = {
+		random_list = {
+			60 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+			30 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+			10 = { save_scope_value_as = { name = hd_nuo_gain value = 15 } }
+		}
+	}
+	hd_nuo_score_change_effect = { VALUE = scope:hd_nuo_gain }
+	scope:activity = { set_variable = { name = hd_nuo_core_dance_done value = 1 } }
+}
+
+hd_nuo_core_expel_effect = {
+	random_list = {
+		30 = { save_scope_value_as = { name = hd_nuo_gain value = 5 } }
+		50 = { save_scope_value_as = { name = hd_nuo_gain value = 10 } }
+		20 = { save_scope_value_as = { name = hd_nuo_gain value = 15 } }
+	}
+	hd_nuo_score_change_effect = { VALUE = scope:hd_nuo_gain }
+	scope:activity = { set_variable = { name = hd_nuo_core_expel_done value = 1 } }
+}
+
+hd_nuo_core_gifts_effect = {
+	hd_nuo_gift_deliver_effect = yes
+	save_scope_value_as = { name = hd_nuo_gain value = 0 }
+	scope:activity = { set_variable = { name = hd_nuo_core_gifts_done value = 1 } }
+}
+
+############################################################
+# 结算（root = 主办者，scope:activity / scope:host）；只执行一次
+############################################################
+hd_nuo_settle_effect = {
+	scope:activity = { set_variable = { name = hd_nuo_settled value = 1 } }
+	save_scope_value_as = { name = hd_nuo_final value = scope:activity.var:hd_nuo_success }
+	if = {
+		limit = { scope:hd_nuo_final >= 75 }
+		save_scope_value_as = { name = hd_nuo_tier value = 3 }
+	}
+	else_if = {
+		limit = { scope:hd_nuo_final >= 50 }
+		save_scope_value_as = { name = hd_nuo_tier value = 2 }
+	}
+	else = {
+		save_scope_value_as = { name = hd_nuo_tier value = 1 }
+	}
+
+	if = {
+		limit = { scope:activity = { has_activity_type = activity_hd_nuo_imperial } }
+		hd_nuo_settle_imperial_effect = yes
+	}
+	else = {
+		hd_nuo_settle_local_effect = yes
+	}
+
+	# 到场者：健康 1 年、疾病健康惩罚抵抗 3 年（普通档不给）；宾客对主办者好感
+	scope:activity = {
+		every_attending_character = {
+			limit = {
+				hd_nuo_is_present_trigger = yes
+				NOT = { has_character_flag = hd_nuo_temporary_fangxiang }
+			}
+			if = {
+				limit = { scope:hd_nuo_tier = 3 }
+				add_character_modifier = { modifier = hd_nuo_health_great years = 1 }
+				add_character_modifier = { modifier = hd_nuo_resist_great years = 3 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_tier = 2 }
+				add_character_modifier = { modifier = hd_nuo_health_success years = 1 }
+				add_character_modifier = { modifier = hd_nuo_resist_success years = 3 }
+			}
+			if = {
+				limit = { NOT = { this = scope:host } }
+				if = {
+					limit = { scope:hd_nuo_tier = 3 }
+					add_opinion = { target = scope:host modifier = hd_nuo_ceremony_opinion opinion = 15 }
+				}
+				else_if = {
+					limit = { scope:hd_nuo_tier = 2 }
+					add_opinion = { target = scope:host modifier = hd_nuo_ceremony_opinion opinion = 10 }
+				}
+				else = {
+					add_opinion = { target = scope:host modifier = hd_nuo_ceremony_opinion opinion = 5 }
+				}
+			}
+		}
+	}
+}
+
+hd_nuo_settle_imperial_effect = {
+	if = {
+		limit = { scope:hd_nuo_tier = 3 }
+		add_prestige = 500
+		add_legitimacy = 75
+		if = {
+			limit = { government_has_flag = government_has_influence }
+			change_influence = 150
+		}
+		add_character_modifier = { modifier = hd_nuo_imperial_court_3 years = 3 }
+	}
+	else_if = {
+		limit = { scope:hd_nuo_tier = 2 }
+		add_prestige = 300
+		add_legitimacy = 50
+		if = {
+			limit = { government_has_flag = government_has_influence }
+			change_influence = 100
+		}
+		add_character_modifier = { modifier = hd_nuo_imperial_court_2 years = 3 }
+	}
+	else = {
+		add_prestige = 150
+		add_legitimacy = 25
+		if = {
+			limit = { government_has_flag = government_has_influence }
+			change_influence = 50
+		}
+		add_character_modifier = { modifier = hd_nuo_imperial_court_1 years = 3 }
+	}
+}
+
+hd_nuo_settle_local_effect = {
+	if = {
+		limit = { scope:hd_nuo_tier = 3 }
+		add_prestige = 250
+		if = {
+			limit = { government_has_flag = government_has_influence }
+			change_influence = 75
+		}
+	}
+	else_if = {
+		limit = { scope:hd_nuo_tier = 2 }
+		add_prestige = 150
+		if = {
+			limit = { government_has_flag = government_has_influence }
+			change_influence = 50
+		}
+	}
+	else = {
+		add_prestige = 75
+		if = {
+			limit = { government_has_flag = government_has_influence }
+			change_influence = 25
+		}
+	}
+	if = {
+		limit = { exists = capital_county }
+		capital_county = {
+			if = {
+				limit = { scope:hd_nuo_tier = 3 }
+				add_county_modifier = { modifier = hd_nuo_local_county_3 years = 3 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_tier = 2 }
+				add_county_modifier = { modifier = hd_nuo_local_county_2 years = 3 }
+			}
+			else = {
+				add_county_modifier = { modifier = hd_nuo_local_county_1 years = 3 }
+			}
+		}
+		hd_nuo_settle_popular_effect = yes
+	}
+}
+
+# 收尾清理（root = 活动，scope:activity / scope:host）
+hd_nuo_cleanup_effect = {
+	hd_nuo_gift_refund_outstanding_effect = yes
+	hd_nuo_release_fangxiang_effect = yes
+}
+
+# 傩仪：本场事件累计的民众好感，夹到 -10~+10 后给一个 1 年县修正（root = 主办者，scope:activity）
+hd_nuo_settle_popular_effect = {
+	if = {
+		limit = { scope:activity = { has_variable = hd_nuo_popular } }
+		save_scope_value_as = { name = hd_nuo_pop value = scope:activity.var:hd_nuo_popular }
+		capital_county = {
+			if = {
+				limit = { scope:hd_nuo_pop >= 10 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p10 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop <= -10 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n10 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 9 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p9 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -9 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n9 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 8 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p8 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -8 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n8 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 7 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p7 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -7 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n7 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 6 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p6 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -6 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n6 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 5 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p5 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -5 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n5 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 4 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p4 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -4 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n4 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 3 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p3 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -3 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n3 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 2 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p2 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -2 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n2 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = 1 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_p1 years = 1 }
+			}
+			else_if = {
+				limit = { scope:hd_nuo_pop = -1 }
+				add_county_modifier = { modifier = hd_nuo_local_popular_n1 years = 1 }
+			}
+		}
+	}
+}

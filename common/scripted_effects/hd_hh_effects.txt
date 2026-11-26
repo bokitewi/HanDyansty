@@ -1,0 +1,808 @@
+﻿# 黄河局势：核心效果（docs/黄河局势_设计.md）
+# 约定：局势作用域内的效果一开头 save_scope_as = hd_hh_sit，之后一律经 scope:hd_hh_sit 取局势，
+#       不用 root（开局时由 on_action 调用，root 不是局势），也不经 situation:hd_huanghe（刚建的局势未必取得到）。
+# 不使用 scope:situation 等名称：原版洪水/饥荒生成效果会覆盖它。
+
+############################################################
+# 催化剂
+############################################################
+
+# 局势作用域内发射
+hd_hh_fire_local_effect = {
+	if = {
+		limit = { situation_top_has_catalyst = $CATALYST$ }
+		trigger_situation_catalyst = $CATALYST$
+	}
+}
+
+# 任意作用域发射
+hd_hh_fire_effect = {
+	situation:hd_huanghe ?= {
+		hd_hh_fire_local_effect = { CATALYST = $CATALYST$ }
+	}
+}
+
+# 年度结算内发射：本次结算期间若已换相，后续催化剂不再计入（局势作用域）
+hd_hh_fire_pulse_effect = {
+	if = {
+		limit = { var:hd_hh_phase_serial = scope:hd_hh_pulse_serial }
+		hd_hh_fire_local_effect = { CATALYST = $CATALYST$ }
+	}
+}
+
+############################################################
+# 开局（on_game_start，root 无）
+############################################################
+hd_hh_game_start_effect = {
+	if = {
+		limit = { NOT = { exists = situation:hd_huanghe } }
+		if = {
+			limit = { current_date < 89.1.1 }	# 22 舂陵起兵：灾难，受灾段固定北段
+			set_global_variable = { name = hd_hh_line_22 value = 1 }
+			set_global_variable = { name = hd_hh_start_22 value = 1 }
+			start_situation = {
+				type = hd_huanghe
+				start_phase = hh_disaster
+				save_scope_as = hd_hh_new_sit
+			}
+			scope:hd_hh_new_sit ?= { hd_hh_phase_start_effect = { PHASE = disaster } }
+		}
+		else_if = {
+			limit = { current_date < 184.1.1 }	# 89 燕然勒石：海晏河清
+			start_situation = {
+				type = hd_huanghe
+				start_phase = hh_clear
+				save_scope_as = hd_hh_new_sit
+			}
+			scope:hd_hh_new_sit ?= { hd_hh_phase_start_effect = { PHASE = clear } }
+		}
+		else = {	# 184 及以后：稳定
+			start_situation = {
+				type = hd_huanghe
+				start_phase = hh_stable
+				save_scope_as = hd_hh_new_sit
+			}
+			scope:hd_hh_new_sit ?= { hd_hh_phase_start_effect = { PHASE = stable } }
+		}
+		scope:hd_hh_new_sit ?= {
+			set_variable = { name = hd_hh_initialized value = 1 }
+		}
+	}
+}
+
+############################################################
+# 阶段更替（局势作用域；阶段 on_start/on_end 与开局共用，按 hd_hh_cur_phase 去重）
+# $PHASE$ = disaster / stable / clear
+############################################################
+hd_hh_phase_start_effect = {
+	save_scope_as = hd_hh_sit
+	if = {
+		limit = {
+			NOT = { var:hd_hh_cur_phase ?= flag:$PHASE$ }
+		}
+		set_variable = { name = hd_hh_cur_phase value = flag:$PHASE$ }
+		if = {
+			limit = { NOT = { has_variable = hd_hh_phase_serial } }
+			set_variable = { name = hd_hh_phase_serial value = 0 }
+		}
+		change_variable = { name = hd_hh_phase_serial add = 1 }
+		hd_hh_enter_$PHASE$_effect = yes
+	}
+}
+
+hd_hh_phase_end_effect = {
+	save_scope_as = hd_hh_sit
+	hd_hh_leave_$PHASE$_effect = yes
+}
+
+# ---------- 灾难 ----------
+hd_hh_enter_disaster_effect = {
+	remove_variable = hd_hh_hit_north
+	remove_variable = hd_hh_hit_mid
+	remove_variable = hd_hh_hit_south
+	set_variable = { name = hd_hh_dis_years value = 0 }
+	if = {
+		limit = { has_global_variable = hd_hh_start_22 }	# 22 开局：王莽河决魏郡已多年，受灾段固定北段、不做一次性扣减，洪水待首次年度结算生成
+		remove_global_variable = hd_hh_start_22
+		set_variable = { name = hd_hh_hit_north value = 1 }
+		hd_hh_apply_disaster_modifiers_effect = { DEDUCT = no }
+		set_variable = { name = hd_hh_pending_floods value = 1 }
+	}
+	else = {
+		hd_hh_draw_segments_effect = yes
+		hd_hh_apply_disaster_modifiers_effect = { DEDUCT = yes }
+		hd_hh_destroy_routes_effect = yes
+		hd_hh_spawn_floods_effect = yes
+		hd_hh_try_famine_effect = { CHANCE = 50 }
+		hd_hh_notify_effect = { EVENT = hd_hh.0001 }
+	}
+}
+
+hd_hh_leave_disaster_effect = {
+	every_county_in_region = {
+		region = hd_hh_area_region
+		limit = { has_county_modifier = hd_hh_disaster_county_modifier }
+		remove_county_modifier = hd_hh_disaster_county_modifier
+	}
+	remove_variable = hd_hh_hit_north
+	remove_variable = hd_hh_hit_mid
+	remove_variable = hd_hh_hit_south
+	remove_variable = hd_hh_dis_years
+	remove_variable = hd_hh_pending_floods
+	hd_hh_notify_effect = { EVENT = hd_hh.0002 }
+}
+
+# ---------- 稳定 ----------
+hd_hh_enter_stable_effect = {
+}
+
+hd_hh_leave_stable_effect = {
+}
+
+# ---------- 海晏河清 ----------
+hd_hh_enter_clear_effect = {
+	every_county_in_region = {
+		region = hd_hh_area_region
+		limit = { NOT = { has_county_modifier = hd_hh_clear_county_modifier } }
+		add_county_modifier = hd_hh_clear_county_modifier
+	}
+	hd_hh_notify_effect = { EVENT = hd_hh.0003 }
+}
+
+hd_hh_leave_clear_effect = {
+	every_county_in_region = {
+		region = hd_hh_area_region
+		limit = { has_county_modifier = hd_hh_clear_county_modifier }
+		remove_county_modifier = hd_hh_clear_county_modifier
+	}
+	hd_hh_notify_effect = { EVENT = hd_hh.0004 }
+}
+
+############################################################
+# 灾难相机制（局势作用域，scope:hd_hh_sit 已设）
+############################################################
+
+# 抽受灾段：先按 北:中:南 = 2:1:1 抽 1 段；30% 再从余下两段按权重抽 1 段；抽中第 2 段后 10% 三段全中
+hd_hh_draw_segments_effect = {
+	random_list = {
+		2 = { set_variable = { name = hd_hh_hit_north value = 1 } }
+		1 = { set_variable = { name = hd_hh_hit_mid value = 1 } }
+		1 = { set_variable = { name = hd_hh_hit_south value = 1 } }
+	}
+	random = {
+		chance = 30
+		random_list = {
+			2 = {
+				trigger = { NOT = { has_variable = hd_hh_hit_north } }
+				set_variable = { name = hd_hh_hit_north value = 1 }
+			}
+			1 = {
+				trigger = { NOT = { has_variable = hd_hh_hit_mid } }
+				set_variable = { name = hd_hh_hit_mid value = 1 }
+			}
+			1 = {
+				trigger = { NOT = { has_variable = hd_hh_hit_south } }
+				set_variable = { name = hd_hh_hit_south value = 1 }
+			}
+		}
+		random = {
+			chance = 10
+			set_variable = { name = hd_hh_hit_north value = 1 }
+			set_variable = { name = hd_hh_hit_mid value = 1 }
+			set_variable = { name = hd_hh_hit_south value = 1 }
+		}
+	}
+}
+
+# 受灾段每县：持续修正；$DEDUCT$ = yes 时另做一次性扣减（繁荣度随机 -0~-5、控制力 -20）
+# 交界县两段都抽中也只处理一次（已有修正即跳过）
+hd_hh_apply_disaster_modifiers_effect = {
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_north } }
+		hd_hh_apply_disaster_segment_effect = { REGION = yellow_influence_north DEDUCT = $DEDUCT$ }
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_mid } }
+		hd_hh_apply_disaster_segment_effect = { REGION = yellow_influence_mid DEDUCT = $DEDUCT$ }
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_south } }
+		hd_hh_apply_disaster_segment_effect = { REGION = yellow_influence_south DEDUCT = $DEDUCT$ }
+	}
+}
+
+hd_hh_apply_disaster_segment_effect = {
+	every_county_in_region = {
+		region = $REGION$
+		limit = { NOT = { has_county_modifier = hd_hh_disaster_county_modifier } }
+		add_county_modifier = hd_hh_disaster_county_modifier
+		if = {
+			limit = { always = $DEDUCT$ }
+			change_county_control = -20
+			random_list = {
+				1 = {}
+				1 = { change_prosperity_level = -1 }
+				1 = { change_prosperity_level = -2 }
+				1 = { change_prosperity_level = -3 }
+				1 = { change_prosperity_level = -4 }
+				1 = { change_prosperity_level = -5 }
+			}
+		}
+	}
+}
+
+# 受灾段各生成 1 场洪水（在该段与沿河县的交集内）
+hd_hh_spawn_floods_effect = {
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_north } }
+		spawn_flood_in_region_effect = { REGION = geographical_region:hd_hh_flood_north }
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_mid } }
+		spawn_flood_in_region_effect = { REGION = geographical_region:hd_hh_flood_mid }
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_south } }
+		spawn_flood_in_region_effect = { REGION = geographical_region:hd_hh_flood_south }
+	}
+}
+
+# 饥荒联动：每个受灾段 $CHANCE$% 在段内一县所属王国引发饥荒（已有饥荒的王国由饥荒效果自行跳过）
+hd_hh_try_famine_effect = {
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_north } }
+		random = {
+			chance = $CHANCE$
+			random_county_in_region = {
+				region = yellow_influence_north
+				limit = { exists = kingdom }
+				save_scope_as = hd_hh_famine_county
+			}
+			scope:hd_hh_famine_county ?= { spawn_famine_in_kingdom_effect = { KINGDOM = scope:hd_hh_famine_county.kingdom } }
+		}
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_mid } }
+		random = {
+			chance = $CHANCE$
+			random_county_in_region = {
+				region = yellow_influence_mid
+				limit = { exists = kingdom }
+				save_scope_as = hd_hh_famine_county_mid
+			}
+			scope:hd_hh_famine_county_mid ?= { spawn_famine_in_kingdom_effect = { KINGDOM = scope:hd_hh_famine_county_mid.kingdom } }
+		}
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_south } }
+		random = {
+			chance = $CHANCE$
+			random_county_in_region = {
+				region = yellow_influence_south
+				limit = { exists = kingdom }
+				save_scope_as = hd_hh_famine_county_south
+			}
+			scope:hd_hh_famine_county_south ?= { spawn_famine_in_kingdom_effect = { KINGDOM = scope:hd_hh_famine_county_south.kingdom } }
+		}
+	}
+}
+
+# 流民联动：每个受灾段 10% 抽一县加流民修正（5 年）
+hd_hh_try_liumin_effect = {
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_north } }
+		random = {
+			chance = 10
+			random_county_in_region = {
+				region = yellow_influence_north
+				limit = { NOT = { has_county_modifier = hd_hh_liumin_county_modifier } }
+				add_county_modifier = { modifier = hd_hh_liumin_county_modifier years = 5 }
+			}
+		}
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_mid } }
+		random = {
+			chance = 10
+			random_county_in_region = {
+				region = yellow_influence_mid
+				limit = { NOT = { has_county_modifier = hd_hh_liumin_county_modifier } }
+				add_county_modifier = { modifier = hd_hh_liumin_county_modifier years = 5 }
+			}
+		}
+	}
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_hit_south } }
+		random = {
+			chance = 10
+			random_county_in_region = {
+				region = yellow_influence_south
+				limit = { NOT = { has_county_modifier = hd_hh_liumin_county_modifier } }
+				add_county_modifier = { modifier = hd_hh_liumin_county_modifier years = 5 }
+			}
+		}
+	}
+}
+
+# 受灾段内各县所属市场
+hd_hh_collect_hit_markets_effect = {
+	every_county_in_region = {
+		region = hd_hh_area_region
+		limit = { has_county_modifier = hd_hh_disaster_county_modifier }
+		title_province.barony ?= {
+			trade_market ?= { add_to_list = hd_hh_markets }
+		}
+	}
+}
+
+# 入灾：摧毁途经受灾段（市场在受灾段内）的商路
+hd_hh_destroy_routes_effect = {
+	hd_hh_collect_hit_markets_effect = yes
+	every_in_list = {
+		list = hd_hh_markets
+		every_trade_route_in_market = { add_to_list = hd_hh_routes }
+	}
+	every_in_list = {
+		list = hd_hh_routes
+		destroy_trade_route = yes
+	}
+}
+
+# 灾难期每年：途经受灾段的商路收益惩罚（1 年，逐年刷新）
+hd_hh_route_penalty_effect = {
+	hd_hh_collect_hit_markets_effect = yes
+	every_in_list = {
+		list = hd_hh_markets
+		every_trade_route_in_market = {
+			limit = { NOT = { has_trade_route_modifier = hd_hh_flooded_route_modifier } }
+			add_trade_route_modifier = {
+				modifier = hd_hh_flooded_route_modifier
+				years = 1
+			}
+		}
+	}
+}
+
+############################################################
+# 年度结算（yearly_global_pulse → hd_hh_yearly_pulse_effect；局势作用域）
+############################################################
+hd_hh_yearly_pulse_effect = {
+	situation:hd_huanghe ?= {
+		save_scope_as = hd_hh_sit
+		hd_hh_yearly_effect = yes
+	}
+}
+
+hd_hh_yearly_effect = {
+	set_variable = { name = hd_hh_bld_count value = 0 }
+	if = {
+		limit = { NOT = { has_variable = hd_hh_phase_serial } }
+		set_variable = { name = hd_hh_phase_serial value = 1 }
+	}
+	save_scope_value_as = { name = hd_hh_pulse_serial value = var:hd_hh_phase_serial }
+
+	# 22 开局延后生成的北段洪水
+	if = {
+		limit = { has_variable = hd_hh_pending_floods }
+		remove_variable = hd_hh_pending_floods
+		hd_hh_spawn_floods_effect = yes
+	}
+
+	hd_hh_yearly_counts_effect = yes
+
+	# ---------- 催化剂 ----------
+	hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_yearly }
+	if = {
+		limit = { var:hd_hh_n_size > 0 }
+		hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_size_yearly }
+	}
+	if = {
+		limit = { var:hd_hh_n_floods > 0 }
+		hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_flood_yearly }
+	}
+	if = {
+		limit = { var:hd_hh_n_indep >= 2 }
+		hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_division_yearly }
+	}
+	if = {
+		limit = { has_variable = hd_hh_unity_ruler }
+		hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_unity_yearly }
+	}
+	if = {
+		limit = { has_variable = hd_hh_loess_pasture }
+		hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_loess_pasture_yearly }
+	}
+	if = {
+		limit = { has_variable = hd_hh_loess_farming }
+		hd_hh_fire_pulse_effect = { CATALYST = catalyst_hd_hh_loess_farming_yearly }
+	}
+
+	# ---------- 各阶段年度事务（以结算后的当前阶段为准） ----------
+	if = {
+		limit = { situation_current_phase = hh_disaster }
+		change_variable = { name = hd_hh_dis_years add = 1 }
+		if = {
+			limit = { var:hd_hh_dis_years >= 3 }
+			set_variable = { name = hd_hh_dis_years value = 0 }
+			hd_hh_spawn_floods_effect = yes
+		}
+		hd_hh_try_famine_effect = { CHANCE = 10 }
+		hd_hh_try_liumin_effect = yes
+		hd_hh_route_penalty_effect = yes
+		if = {
+			limit = {
+				title:h_china.holder ?= {
+					any_realm_county = { hd_hh_county_hit_trigger = yes }
+				}
+			}
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_hh_disaster_yearly }
+		}
+		hd_hh_try_wangjing_event_effect = yes
+	}
+	else_if = {
+		limit = { situation_current_phase = hh_clear }
+		if = {
+			limit = {
+				title:h_china.holder ?= {
+					any_realm_county = { hd_hh_county_in_area_trigger = yes }
+				}
+			}
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_hh_clear_yearly }
+		}
+		hd_hh_try_heqing_event_effect = yes
+	}
+}
+
+# 统计年度诱因所需的计数，写入局势变量
+hd_hh_yearly_counts_effect = {
+	set_variable = { name = hd_hh_n_size value = 0 }
+	set_variable = { name = hd_hh_n_floods value = 0 }
+	set_variable = { name = hd_hh_n_indep value = 0 }
+	set_variable = { name = hd_hh_n_area value = 0 }
+	set_variable = { name = hd_hh_best_count value = 0 }
+	remove_variable = hd_hh_unity_ruler
+	remove_variable = hd_hh_top_liege
+	remove_variable = hd_hh_loess_pasture
+	remove_variable = hd_hh_loess_farming
+
+	# 规模达标沿河县（上策生效期内两条规模诱因都归零）
+	if = {
+		limit = { NOT = { has_variable = hd_hh_shangce_active } }
+		every_county_in_region = {
+			region = yellow_river_region
+			limit = {
+				title_province = { province_size_level >= hd_hh_size_level_threshold }
+			}
+			scope:hd_hh_sit = { change_variable = { name = hd_hh_n_size add = 1 } }
+		}
+	}
+
+	# 黄泛区内现存洪水（震中县在黄泛区内）
+	every_in_global_list = {
+		variable = ongoing_floods
+		limit = {
+			var:epicenter_county ?= { hd_hh_county_in_area_trigger = yes }
+		}
+		scope:hd_hh_sit = { change_variable = { name = hd_hh_n_floods add = 1 } }
+	}
+
+	# 分裂 / 一统：黄泛区各县的最高宗主
+	every_county_in_region = {
+		region = hd_hh_area_region
+		scope:hd_hh_sit = { change_variable = { name = hd_hh_n_area add = 1 } }
+		holder ?= {
+			top_liege = { add_to_list = hd_hh_lieges }
+		}
+	}
+	every_in_list = {
+		list = hd_hh_lieges
+		save_temporary_scope_as = hd_hh_liege_tmp
+		scope:hd_hh_sit = {
+			change_variable = { name = hd_hh_n_indep add = 1 }
+			set_variable = { name = hd_hh_tmp_count value = 0 }
+		}
+		every_realm_county = {
+			limit = { hd_hh_county_in_area_trigger = yes }
+			scope:hd_hh_sit = { change_variable = { name = hd_hh_tmp_count add = 1 } }
+		}
+		if = {
+			limit = { scope:hd_hh_sit.var:hd_hh_tmp_count > scope:hd_hh_sit.var:hd_hh_best_count }
+			scope:hd_hh_sit = {
+				set_variable = { name = hd_hh_best_count value = var:hd_hh_tmp_count }
+				set_variable = { name = hd_hh_top_liege value = scope:hd_hh_liege_tmp }
+			}
+		}
+	}
+	remove_variable = hd_hh_tmp_count
+	if = {
+		limit = {
+			has_variable = hd_hh_top_liege
+			hd_hh_unity_reached_trigger = yes
+		}
+		set_variable = { name = hd_hh_unity_ruler value = var:hd_hh_top_liege }
+	}
+
+	# 中游黄土高原：按县主政体
+	set_variable = { name = hd_hh_n_mid value = 0 }
+	set_variable = { name = hd_hh_n_past value = 0 }
+	set_variable = { name = hd_hh_n_farm value = 0 }
+	every_county_in_region = {
+		region = yellow_loess_midstream
+		scope:hd_hh_sit = { change_variable = { name = hd_hh_n_mid add = 1 } }
+		if = {
+			limit = {
+				holder ?= {
+					OR = {
+						government_has_flag = government_is_nomadic
+						government_has_flag = government_is_tribal
+						government_has_flag = government_is_herder
+					}
+				}
+			}
+			scope:hd_hh_sit = { change_variable = { name = hd_hh_n_past add = 1 } }
+		}
+		else_if = {
+			limit = {
+				exists = holder
+				prosperity_level >= hd_hh_loess_farming_prosperity
+			}
+			scope:hd_hh_sit = { change_variable = { name = hd_hh_n_farm add = 1 } }
+		}
+	}
+	if = {
+		limit = { hd_hh_loess_pasture_reached_trigger = yes }
+		set_variable = { name = hd_hh_loess_pasture value = 1 }
+	}
+	if = {
+		limit = { hd_hh_loess_farming_reached_trigger = yes }
+		set_variable = { name = hd_hh_loess_farming value = 1 }
+	}
+}
+
+############################################################
+# 月度（局势 on_monthly，局势作用域）：黄泛区内洪水的救灾工程完成
+# 原版救灾工程完成时（natural_disaster.4001 → natural_disaster_remove_realm_effect）给受益县加
+# tgp_natural_disaster_flood_fertility_county_modifier；以"新出现该修正的黄泛区县"判定，每个受益宗主计一次。
+############################################################
+hd_hh_monthly_effect = {
+	save_scope_as = hd_hh_sit
+	every_county_in_region = {
+		region = hd_hh_area_region
+		limit = {
+			has_county_modifier = tgp_natural_disaster_flood_fertility_county_modifier
+			NOT = { has_variable = hd_hh_relief_seen }
+		}
+		set_variable = { name = hd_hh_relief_seen value = 1 years = 11 }
+		holder ?= {
+			top_liege = { add_to_list = hd_hh_resolvers }
+		}
+	}
+	every_in_list = {
+		list = hd_hh_resolvers
+		scope:hd_hh_sit = { hd_hh_fire_local_effect = { CATALYST = catalyst_hd_hh_flood_resolved } }
+	}
+}
+
+############################################################
+# 钩子
+############################################################
+
+# 劫掠完成 / 屠城（县作用域）
+hd_hh_on_plunder_effect = {
+	if = {
+		limit = { hd_hh_county_is_river_trigger = yes }
+		hd_hh_fire_effect = { CATALYST = catalyst_hd_hh_raid }
+	}
+}
+
+# 建筑完成（省份作用域）：沿河县，每年合计最多 4 次
+hd_hh_on_building_effect = {
+	county ?= {
+		if = {
+			limit = {
+				hd_hh_county_is_river_trigger = yes
+				hd_hh_phase_is_trigger = { PHASE = stable }
+			}
+			situation:hd_huanghe ?= {
+				if = {
+					limit = { NOT = { has_variable = hd_hh_bld_count } }
+					set_variable = { name = hd_hh_bld_count value = 0 }
+				}
+				if = {
+					limit = { var:hd_hh_bld_count < hd_hh_building_yearly_cap }
+					change_variable = { name = hd_hh_bld_count add = 1 }
+					hd_hh_fire_local_effect = { CATALYST = catalyst_hd_hh_building }
+				}
+			}
+		}
+	}
+}
+
+# 考课堤役（县作用域）：$OUTCOME$ = repair / neglect
+hd_hh_kaoke_dike_effect = {
+	if = {
+		limit = { hd_hh_county_is_river_trigger = yes }
+		hd_hh_fire_effect = { CATALYST = catalyst_hd_hh_kaoke_$OUTCOME$ }
+	}
+}
+
+############################################################
+# 通告（局势作用域）：黄泛区有领地或为参与者的玩家；开局初始化前不发
+############################################################
+hd_hh_notify_effect = {
+	if = {
+		limit = { scope:hd_hh_sit = { has_variable = hd_hh_initialized } }
+		every_player = {
+			limit = {
+				is_landed = yes
+				OR = {
+					hd_hh_is_participant_trigger = yes
+					any_held_county = { hd_hh_county_in_area_trigger = yes }
+				}
+			}
+			trigger_event = $EVENT$
+		}
+	}
+}
+
+############################################################
+# 历史事件
+############################################################
+
+# 王景治河（22 线，65–75 年，灾难相；局势作用域）
+hd_hh_try_wangjing_event_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_hh_line_22
+			NOT = { has_global_variable = hd_hh_wangjing_done }
+			current_date >= 65.1.1
+			current_date < 76.1.1
+			title:h_china.holder ?= {
+				is_alive = yes
+				hd_hh_great_project_eligible_trigger = yes
+			}
+			NOT = {
+				any_great_project = { great_project_type = hd_hh_wangjing_project }
+			}
+		}
+		set_global_variable = { name = hd_hh_wangjing_done value = 1 }
+		title:h_china.holder = { trigger_event = hd_hh.0100 }
+	}
+}
+
+# 河清祥瑞（海晏河清期每年 2%，全局冷却 30 年；局势作用域）
+hd_hh_try_heqing_event_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_hh_heqing_cooldown } }
+		random = {
+			chance = 2
+			if = {
+				limit = {
+					title:h_china.holder ?= {
+						is_alive = yes
+						any_realm_county = { hd_hh_county_in_area_trigger = yes }
+					}
+				}
+				title:h_china.holder = { save_scope_as = hd_hh_heqing_target }
+			}
+			else_if = {
+				limit = {
+					var:hd_hh_top_liege ?= { is_alive = yes is_landed = yes }
+				}
+				var:hd_hh_top_liege = { save_scope_as = hd_hh_heqing_target }
+			}
+			scope:hd_hh_heqing_target ?= {
+				set_global_variable = { name = hd_hh_heqing_cooldown value = 1 years = 30 }
+				trigger_event = hd_hh.0200
+			}
+		}
+	}
+}
+
+# 王景：生成并发起治水大工程（角色作用域：天子；王景已存为 scope:hd_hh_wangjing）
+hd_hh_wangjing_plan_effect = {
+	save_scope_as = hd_hh_planner
+	add_character_flag = { flag = hd_hh_wangjing_discount years = 10 }
+	if = {
+		limit = {
+			capital_county ?= { hd_hh_county_is_river_trigger = yes }
+		}
+		capital_province = {
+			plan_great_project = {
+				great_project_type = hd_hh_wangjing_project
+				founder = scope:hd_hh_planner
+				save_scope_as = hd_hh_wangjing_gp
+			}
+		}
+	}
+	else = {
+		random_realm_county = {
+			limit = { hd_hh_county_is_river_trigger = yes }
+			title_province = {
+				plan_great_project = {
+					great_project_type = hd_hh_wangjing_project
+					founder = scope:hd_hh_planner
+					save_scope_as = hd_hh_wangjing_gp
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 决议效果（角色作用域）
+############################################################
+
+# 贾让下策·缮完故堤（修缮堤坝）
+hd_hh_dike_effect = {
+	every_held_county = {
+		limit = {
+			hd_hh_county_is_river_trigger = yes
+			NOT = { has_county_modifier = hd_hh_dike_county_modifier }
+		}
+		add_county_modifier = { modifier = hd_hh_dike_county_modifier years = 10 }
+	}
+	hd_hh_fire_effect = { CATALYST = catalyst_hd_hh_dike }
+}
+
+# 贾让中策·开渠分流
+hd_hh_zhongce_effect = {
+	every_held_county = {
+		limit = { hd_hh_county_is_river_trigger = yes }
+		add_county_modifier = { modifier = hd_hh_canal_county_modifier years = 10 }
+	}
+	hd_hh_fire_effect = { CATALYST = catalyst_hd_hh_zhongce }
+}
+
+# 贾让上策·徙民让河
+hd_hh_shangce_effect = {
+	save_scope_as = hd_hh_actor
+	every_realm_county = {
+		limit = { hd_hh_county_is_river_trigger = yes }
+		every_county_province = {
+			limit = { has_holding = yes }
+			change_province_size_progress = -100
+		}
+		change_prosperity_level = -1
+		holder ?= {
+			if = {
+				limit = { NOT = { this = scope:hd_hh_actor } }
+				add_to_list = hd_hh_moved_vassals
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_hh_moved_vassals
+		add_opinion = { target = scope:hd_hh_actor modifier = hd_hh_shangce_opinion }
+	}
+	situation:hd_huanghe ?= {
+		set_variable = { name = hd_hh_shangce_active value = 1 years = 20 }
+	}
+	hd_hh_fire_effect = { CATALYST = catalyst_hd_hh_shangce }
+}
+
+# 以水代兵
+hd_hh_flood_weapon_effect = {
+	save_scope_as = hd_hh_actor
+	every_character_war = {
+		save_temporary_scope_as = hd_hh_war_tmp
+		scope:hd_hh_actor = {
+			add_to_variable_list = { name = hd_hh_flood_wars target = scope:hd_hh_war_tmp }
+		}
+	}
+	every_realm_county = {
+		limit = { hd_hh_county_is_river_trigger = yes }
+		add_county_modifier = { modifier = hd_hh_flood_defense_county_modifier years = 5 }
+		holder ?= {
+			if = {
+				limit = { NOT = { this = scope:hd_hh_actor } }
+				add_to_list = hd_hh_flooded_vassals
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_hh_flooded_vassals
+		add_opinion = { target = scope:hd_hh_actor modifier = hd_hh_flooded_opinion }
+	}
+	hd_hh_fire_effect = { CATALYST = catalyst_hd_hh_flood_weapon }
+}
