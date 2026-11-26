@@ -150,18 +150,14 @@ for(const [key,i]of [['main',1],['east',2],['west',3],['gate',4]]){
 }
 {
  const w=fixture();w.owner.gold=200;
- assert(!can('WJ_mufu_zhuhu_purchase',w.owner),'unset price never becomes a free bonus');
- invoke('WJ_mufu_zhuhu_purchase',w.owner);assert(!w.owner.vars.wj_mufu_zhuhu_owned);assert.equal(w.owner.gold,200);
- assert(!can('WJ_mufu_zhuhu_toggle',w.owner));
- const cost=one(values.WJ_mufu_zhuhu_cost,'value');cost.value='100';
- w.owner.gold=99;assert(!can('WJ_mufu_zhuhu_purchase',w.owner));invoke('WJ_mufu_zhuhu_purchase',w.owner);assert.equal(w.owner.gold,99);assert(!w.owner.vars.wj_mufu_zhuhu_owned);w.owner.gold=200;
- assert(can('WJ_mufu_zhuhu_purchase',w.owner));invoke('WJ_mufu_zhuhu_purchase',w.owner);assert.equal(w.owner.gold,100);assert(w.owner.vars.wj_mufu_zhuhu_owned);assert(!w.owner.vars.wj_mufu_zhuhu_active);
- assert(!can('WJ_mufu_zhuhu_purchase',w.owner),'one purchase only');
- invoke('WJ_mufu_zhuhu_toggle',w.owner);assert(w.owner.vars.wj_mufu_zhuhu_active);assert(w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'));
- const observer={...w.owner,vars:{wj_mufu_view:w.owner}};assert(!can('WJ_mufu_zhuhu_toggle',observer));
- invoke('WJ_mufu_zhuhu_toggle',w.owner);assert(!w.owner.vars.wj_mufu_zhuhu_active);assert(!w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'));assert(w.owner.vars.wj_mufu_zhuhu_owned);
- invoke('WJ_mufu_zhuhu_toggle',w.owner);w.owner.kaifu=false;r.run('WJ_mufu_refresh_zhuhu',w.owner,{root:w.owner});assert(!w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'),'loss of qualification removes effect');
- cost.value='-1';
+ const gate=()=>r.check(one(guis.WJ_mufu_zhuhu_entitled,'is_shown').children,w.owner,{root:w.owner});
+ const refresh=()=>r.run('WJ_mufu_refresh_zhuhu',w.owner,{root:w.owner});
+ assert(!gate());refresh();assert(!w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'));
+ w.owner.flags=['wj_ty_nine_received'];refresh();refresh();
+ assert(gate());assert(w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'));assert.equal(w.owner.gold,200);
+ w.owner.kaifu=false;refresh();assert(w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'),'grant belongs to the recipient');
+ w.owner.flags=[];refresh();assert(!gate());assert(!w.owner.modifiers.has('WJ_mufu_zhuhu_modifier'));
+ assert(!guis.WJ_mufu_zhuhu_purchase&&!guis.WJ_mufu_zhuhu_toggle);
 }
 assert(!raw.includes('name = "WJ_mufu_role_menu"'),'custom popup removed');
 assert(raw.includes("ToggleFilteredCharacterInteractionMenu(Character.Self, 'wj_mufu_management')"));
@@ -180,7 +176,8 @@ for(const [index,[key,valueId]] of coefficients.entries()){
  const applied=one(mods['WJ_mufu_'+(index+1)+'_dynamic'],key).value;
  assert.equal(Number(applied),r.number(values['WJ_mufu_'+valueId+'_per_contribution'],{}),'literal modifier matches displayed coefficient');
 }
-assert.equal(Number(one(mods.WJ_mufu_zhuhu_modifier,'monthly_prestige_gain_mult').value),r.number(values.WJ_mufu_zhuhu_prestige_bonus,{}));
+assert.equal(Number(one(mods.WJ_mufu_zhuhu_modifier,'monthly_prestige').value),0.25);
+assert.equal(Number(one(mods.WJ_mufu_zhuhu_modifier,'monthly_dynasty_prestige').value),0.1);
 
 function nativeValid(id,actor,recipient){return r.check(one(interactions[id],'is_valid_showing_failures_only').children,actor,{actor,recipient});}
 function nativeInvoke(id,actor,recipient){r.execute(one(interactions[id],'on_accept').children,actor,{actor,recipient});}

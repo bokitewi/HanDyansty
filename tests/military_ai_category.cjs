@@ -1,0 +1,41 @@
+'use strict';
+// Verify exact pre-optimization AI source restoration while preserving the military tooltip.
+const assert=require('node:assert/strict'),fs=require('node:fs'),cp=require('node:child_process');
+const {read,parse,byName,one}=require('./helpers/ck3_effect_harness');
+const defs=f=>byName(parse(read(f))),base='814aecee5acc91af666e9029dd9dbe8579d54300';
+const historical=f=>cp.execFileSync('git',['show',base+':'+f],{encoding:'utf8'});
+const shape=n=>({key:n.key,op:n.op,value:n.value,children:n.children?.map(shape)});
+for(const f of ['common/character_interactions/WJ_military_rank_interactions.txt','common/scripted_effects/WJ_sili_effects.txt'])assert.equal(read(f),historical(f),'exact original file: '+f);
+for(const [file,keys] of [
+ ['common/scripted_effects/WJ_military_rank_workflow.txt',['WJ_mr_find_local_reviewer','WJ_mr_begin','WJ_mr_commit','WJ_mr_reconcile']],
+ ['common/scripted_triggers/WJ_military_rank_workflow.txt',['WJ_mr_can_request']]
+]){
+ const current=defs(file),prior=byName(parse(historical(file)));
+ for(const key of keys)assert.deepEqual(shape(current[key]),shape(prior[key]),'original definition: '+key);
+}
+const retired=/WJ_mr_(?:needs_promotion|promotion_available|ai_can_seek_rank|is_promotion_choice|select_promotion|try_ai_promotion|queue_ai_rank_request|promotion_changed|promote_after_change|fast_request_queued)/;
+for(const f of ['common/character_interactions/WJ_military_rank_interactions.txt','common/scripted_effects/WJ_military_rank_workflow.txt','common/scripted_triggers/WJ_military_rank_workflow.txt','common/on_action/WJ_military_rank_on_actions.txt','common/scripted_effects/WJ_sili_effects.txt'])assert(!retired.test(read(f)),'retired AI path remains: '+f);
+assert(defs('common/scripted_triggers/WJ_military_rank_workflow.txt').WJ_mr_starting_eligible,'retain pre-optimization startup qualification');
+const gui=read('gui/shared/00_WJ_military_trait_tooltip.gui');
+const expression="[Select_CString( Trait.HasFlag( 'WJ_mr_rank' ), Localize( 'WJ_mr_trait_category_label' ), Trait.GetTraitCategoryLabel )]";
+assert(gui.includes('template character_trait_tooltip {'));
+assert.equal(gui.split(expression).length-1,1);
+const nativePath='E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gui/shared/cooltip.gui';
+if(fs.existsSync(nativePath)) {
+  const native=read(nativePath), start=native.indexOf('template character_trait_tooltip {');
+  const original=native.slice(start,native.indexOf('\ncontainer = {',start)).trim();
+  assert.equal(gui.slice(gui.indexOf('template character_trait_tooltip {')).trim(),
+    original.replace('[Trait.GetTraitCategoryLabel]',expression).replace('[Trait.GetNameNoTooltipWithDefault( Character.Self )]',"[Select_CString( Trait.HasFlag( 'WJ_peer_memorial_name' ), Trait.GetNameNoTooltip( Character.Self ), Trait.GetNameNoTooltipWithDefault( Character.Self ) )]"),'preserve native tooltip apart from military category and memorial-name-only title');
+}
+const loc=read('localization/simp_chinese/mechanisms/WJ_military_and_districts_l_simp_chinese.yml');
+assert.equal((loc.match(/^ WJ_mr_trait_category_label:/gm)||[]).length,1);
+assert(loc.includes("[Concept('wj_military_rank', '军职特质')|E]"));
+assert(!loc.includes(' WJ_mr_ai_rank_needed_tt:')); 
+const traits=Object.values(defs('common/traits/WJ_military_rank_traits.txt'));
+assert.equal(traits.length,286);
+for(const t of traits) {
+  assert.equal(one(t,'category').value,'fame','military offices must not enter the native commander category');
+  assert(t.children.some(n=>n.key==='flag'&&n.value==='WJ_mr_rank'));
+}
+
+console.log('PASS: original AI interaction/approval/selection/cleanup definitions restored; fast grant/promotion paths removed; military category UI and all 286 underlying traits retained. Native engine NOT_RUN.');

@@ -1,0 +1,247 @@
+'use strict';
+// Run: node tests/tingyi_peerage.cjs
+// Existing seven-seat mechanics are covered by tingyi_basic; this executes the
+// new production boundary, fees, approvals, original爵册 commit/clear and notices.
+// Native event UI, family creation and real title transactions remain engine tests.
+const assert=require('node:assert/strict');
+const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
+const defs=f=>byName(parse(read(f)));
+const effects={...defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt'),...defs('common/scripted_effects/WJ_peerage_effects.txt'),...defs('common/scripted_effects/WJ_real_fief_effects.txt')};
+Object.assign(effects,defs('common/scripted_effects/WJ_tingyi_appointment_effects.txt'),defs('common/scripted_effects/WJ_tingyi_removal_effects.txt'),defs('common/scripted_effects/WJ_tingyi_native_routes.txt'));
+for(const key of ['WJ_ty_invalidate'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
+effects.WJ_ty_clear_reward_hooks=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_clear_reward_hooks;
+effects.WJ_ty_reward_capture_votes=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_reward_capture_votes;
+for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
+const triggers={...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt'),...defs('common/scripted_triggers/WJ_peerage_triggers.txt')};
+const values={...defs('common/script_values/WJ_ty_peerage_values.txt'),WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,
+ WJ_ty_ai_reward_supervision:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_ai_reward_supervision,
+ WJ_ty_total:(c)=>c.score,WJ_ty_max:c=>c.maximum};
+triggers.WJ_edict_operator_for=defs('common/scripted_triggers/WJ_edict_triggers.txt').WJ_edict_operator_for;
+effects.WJ_ab_cleanup=defs('common/scripted_effects/WJ_abdication_effects.txt').WJ_ab_cleanup;
+effects.WJ_ty_succession_clear=defs('common/scripted_effects/WJ_ty_official_matters_effects.txt').WJ_ty_succession_clear;
+let r;
+const primitive={
+ this:(c,s,n,p)=>r.resolve(n.value,c,s,p)===c,
+ 'holder.top_liege':(c,s,n,p)=>c.holder?.top_liege===(r.resolve(n.value,c,s,p)??(n.value==='title:h_china.holder'?s.root['title:h_china'].holder:undefined)),
+ WJ_ty_peer_duchy_valid:()=>true,WJ_ty_peer_duchy_touches:()=>true,
+ WJ_ty_can_open:c=>c.seat===true&&!c.is_ai,
+ is_close_family_of:(c,s,n)=>(c.family||[]).includes(r.resolve(n.value,c,s)),
+ has_relation_friend:(c,s,n)=>{const other=r.resolve(n.value,c,s);return (c.friend||[]).includes(other)||(other?.friend||[]).includes(c)},
+ has_relation_disciple:(c,s,n)=>(c.disciple||[]).includes(r.resolve(n.value,c,s)),
+ has_relation_rival:(c,s,n)=>(c.rival||[]).includes(r.resolve(n.value,c,s)),
+ opinion:(c,s,n,p)=>{const actual=c.opinions?.get(r.resolve(one(n,'target').value,c,s,p))||0,term=one(n,'value'),wanted=r.number(term,c,s,p);return term.op==='<='?actual<=wanted:actual>=wanted},
+ is_target_in_global_variable_list:(c,s,n,p)=>(s.globalLists?.[one(n,'name').value]||[]).includes(r.resolve(one(n,'target').value,c,s,p)),
+ is_target_in_variable_list:(c,s,n,p)=>(c.lists[one(n,'name').value]||[]).includes(r.resolve(one(n,'target').value,c,s,p)),
+ is_noble_family_title:(c,s,n)=>Boolean(c.is_noble_family_title)===(n.value==='yes'),
+ custom_description:(c,s,n,p)=>r.check(n.children.filter(x=>x.key!=='text'),c,s,p),
+ WJ_ty_session:c=>c.session===true,WJ_ty_roster_current:c=>c.current!==false,
+ WJ_ty_memorial_can_open:c=>c.publicEligible===true,
+ WJ_ty_reward_ai_can_open:c=>c.is_ai&&c.seat===true,
+ WJ_ty_reward_ai_gold_actor:c=>c.is_ai&&c.seat===true,
+ WJ_ty_manager_ready:c=>c.manager===true,
+ WJ_ty_memorial_in_realm:(c,s)=>c.top_liege===s.wj_ty_emperor,
+ WJ_rf_has_fief:c=>(c.titles||[]).some(t=>t.vars?.wj_rf_rank),
+ has_trait:(c,s,n)=>c.traits.includes(n.value),
+ has_trait_xp:(c,s,n)=>c.xp[one(n,'track').value]>=Number(one(n,'value').value),
+ has_game_rule:()=>false,government_allows:(c,s,n)=>c.allowances.includes(n.value),
+ WJ_inner_emperor_trigger:c=>c.emperor===true,
+ any_direct_de_jure_vassal_title:(c,s,n,p)=>(c.children||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
+ any_de_jure_county:(c,s,n,p)=>(c.counties||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
+ always:(c,s,n,p)=>r.resolve(n.value,c,s,p),
+};
+r=runner({effects,triggers,values,primitives:primitive,onEffect(n,c,s,p){
+ if(n.key==='WJ_ty_memorial_open'){c.vars.wj_ty_memorial=1;if(!c.is_ai)c.vars.wj_ty_open=1;return true;}
+ if(n.key==='WJ_ty_refresh_seats')return true;
+ if(n.key==='remove_character_modifier'){c.modifiers=(c.modifiers||[]).filter(x=>x!==n.value);return true;}
+ if(n.key==='random_in_list'){const item=(c.lists[one(n,'variable').value]||[]).find(x=>r.check(one(n,'limit').children,x,{...s,prev:c},p));if(item){const previous=s.prev;s.prev=c;r.execute(n.children.filter(x=>!['limit','variable'].includes(x.key)),item,s,p);s.prev=previous;}return true;}
+ if(n.key==='random_vassal_or_below'){const item=(c.vassals||[]).find(x=>r.check(one(n,'limit').children,x,{...s,prev:c},p));if(item){const previous=s.prev;s.prev=c;r.execute(n.children.filter(x=>x.key!=='limit'),item,s,p);s.prev=previous;}return true;}
+ if(n.key==='WJ_ty_close'||n.key==='WJ_ty_open'){delete c.vars.wj_ty_topic;delete c.vars.wj_ty_peer_ai;if(n.key==='WJ_ty_close'){delete c.vars.wj_ty_memorial;delete c.vars.wj_ty_open;}else c.vars.wj_ty_open=1;return true;}
+ if(n.key==='every_player'){
+  for(const player of s.wj_ty_emperor.players)if(r.check(one(n,'limit').children,player,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),player,{...s,prev:c},p);
+  return true;
+ }
+ if(n.key==='send_interface_message'){(c.messages||=[]).push({result:p.RESULT,action:s.wj_ty_peer_action,form:s.wj_ty_peer_form,author:s.wj_ty_proposer,target:s.wj_ty_target,name:s.wj_ty_peer_name,food:s.wj_ty_peer_food,fief:s.wj_ty_peer_fief});return true;}
+ if(n.key==='WJ_ty_mem_payment_toast'){c.payments=(c.payments||0)+1;return true;}
+ if(['add_prestige','change_influence'].includes(n.key)){c[n.key==='add_prestige'?'prestige':'influence']+=r.number(n,c,s,p);return true;}
+ if(n.key==='trigger_event'){const id=n.children?one(n,'id').value:n.value;(c.events||=[]).push(id);if(id==='WJ_ty_peerage.1'||id==='WJ_ty_peerage.3')r.execute(one(defs('events/WJ_ty_peerage_events.txt')[id],'immediate').children,c,{...s,root:c},p);return true;}
+ if(n.key==='clear_saved_scope'){delete s[n.value];return true;}
+ if(n.key==='clear_variable_list'){delete c.lists[n.value];return true;}
+ if(n.key==='add_to_variable_list'){(c.lists[one(n,'name').value]||=[]).push(r.resolve(one(n,'target').value,c,s,p));return true;}
+ if(['every_held_title','every_sub_realm_county','every_direct_de_jure_vassal_title'].includes(n.key)){
+  const xs=n.key==='every_held_title'?c.titles:n.key==='every_sub_realm_county'?c.counties:c.children;
+  for(const x of xs||[]){const previous=s.prev;s.prev=c;if(r.check(n.children.find(z=>z.key==='limit')?.children||[],x,s,p))r.execute(n.children.filter(z=>z.key!=='limit'),x,s,p);s.prev=previous;}return true;
+ }
+ if(['add_trait','remove_trait'].includes(n.key)){if(n.key==='add_trait'){if(!c.traits.includes(n.value))c.traits.push(n.value)}else c.traits=c.traits.filter(t=>t!==n.value);return true;}
+ if(['add_to_global_variable_list','remove_list_global_variable'].includes(n.key)){const key=one(n,'name').value,item=r.resolve(one(n,'target').value,c,s,p),list=((s.globalLists||={})[key]||=[]);if(n.key==='add_to_global_variable_list'){if(!list.includes(item))list.push(item)}else s.globalLists[key]=list.filter(x=>x!==item);return true;}
+}});
+function fixture({action=1,memorial=false,manager=true,score=2000}={}){
+ const make=name=>({name,house:{},vars:{},lists:{},traits:[],titles:[],xp:{jungong:100,zhengji:100},governmentFlags:['government_is_celestial'],allowances:['noble_families'],is_alive:true,is_adult:true,is_male:true,is_female:false,is_imprisoned:false,is_ai:false,prestige:2000,influence:1000,gold:3000,events:[],messages:[]});
+ const crown=make('天子'),author=make('提议者'),target=make('功臣'),h={holder:crown,vars:{}};
+ crown.top_liege=crown;crown.emperor=true;author.top_liege=target.top_liege=crown;
+ crown.dynasty={};author.dynasty={};target.dynasty={};target.house={house_head:target};target.traits.push('WJ_mingshi_trait');
+ author.titles.push({holder:author,is_noble_family_title:true,vars:{},traits:[],governmentFlags:[]});
+ const family={holder:target,is_noble_family_title:true,vars:{},traits:[],governmentFlags:[]};target.titles.push(family);
+ const kingdom={name:'州',tier:4,vars:{},counties:[]},duchy={name:'郡',tier:3,vars:{},de_jure_liege:kingdom},county={name:'县',tier:2,vars:{},holder:target,kingdom,children:[]},barony={name:'亭',tier:1,vars:{},holder:target,kingdom,county};county.children=[barony];county.de_jure_liege=duchy;barony.de_jure_liege=county;kingdom.kingdom=kingdom;duchy.kingdom=kingdom;kingdom.children=[duchy];duchy.children=[county];kingdom.counties=[county];crown.counties=[county];
+ author.session=true;author.current=true;author.manager=manager;author.score=score;author.maximum=1200;author.publicEligible=memorial;author.seat=!memorial;
+ author.vars={wj_ty_peer_name:action===1?barony:county,wj_ty_peer_food:action===1?barony:county,wj_ty_topic:5,wj_ty_tier:action,wj_ty_proposer:author,wj_ty_emperor:crown,wj_ty_target:target};if(memorial)author.vars.wj_ty_memorial=1;
+ for(const c of [crown,author,target])c['title:h_china']=h;crown.players=[author,crown];
+ if(action===4){
+  // Advanced player proposals are self-only; geography validity is a supplied engine primitive here.
+
+ }
+ const s={root:author,current_date:0};
+ function addPeer(rank=1){
+  Object.assign(family.vars,{wj_peer_rank:rank,wj_peer_name:barony,wj_peer_food:barony,wj_peer_realm:h,wj_peer_bearer:target,wj_peer_last_paid:0});
+  Object.assign(target.vars,{wj_peer_rank:rank,wj_peer_family:family,wj_peer_name:barony,wj_peer_food:barony,wj_peer_realm:h});target.traits.push('WJ_peerage_trait');
+  barony.vars.wj_peer_name_family=barony.vars.wj_peer_food_family=family;
+ }
+ return {crown,author,target,family,kingdom,county,barony,s,addPeer,check:key=>r.check(triggers[key].children,author,s),run:key=>r.run(key,author,s)};
+}
+for(const action of [1,2,3]){
+ const f=fixture({action});if(action>=3)f.addPeer();
+ assert.equal(f.check('WJ_ty_peer_ready'),true,'actual eligibility action '+action);
+ assert.equal(r.number(values.WJ_ty_threshold,f.author,f.s),[400,500,700,1160][action-1]);
+ const amount=r.number(values.WJ_ty_peer_fee_prestige,f.author,f.s);assert.equal(amount,0);f.author.prestige=0;assert(f.check('WJ_ty_peer_ready'),'a fee-free matter still uses the full qualification checks');
+ assert(f.check('WJ_ty_peer_ready'));f.author.current=false;assert(!f.check('WJ_ty_peer_ready'));
+}
+{const f=fixture({action:3,memorial:true});f.addPeer();assert(!f.check('WJ_ty_peer_ready'),'no public confiscation');}
+for(const action of [1,2])for(const reason of ['refused','manager_refused']){
+ const f=fixture({action,memorial:true,score:reason==='refused'?0:2000,manager:reason!=='manager_refused'});
+ f.run('WJ_ty_peer_submit');assert.equal(f.author.prestige,1900);assert.equal(f.author.influence,980);assert.equal(f.author.payments||0,1);
+ assert(f.author.vars.wj_ty_memorial_cooldown);assert.equal(f.author.messages.at(-1).result,reason);assert.equal(f.crown.events.length,0);assert(!f.target.vars.wj_peer_rank);
+ f.run('WJ_ty_peer_submit');assert.equal(f.author.prestige,1900,'closing retains the abolished fee');
+}
+for(const action of [1,2]){
+ const f=fixture({action,memorial:true});const place=action===1?f.barony:f.county;
+ f.run('WJ_ty_peer_submit');
+ assert.equal(f.target.vars.wj_peer_rank,action,'player preselects exact place before approval');
+ assert.equal(f.family.vars.wj_peer_rank,action);assert.equal(f.target.vars.wj_peer_food,place);
+ assert.equal(f.author.messages.at(-1).result,'granted');assert.equal(f.author.messages.at(-1).form,1);
+ assert.equal(f.author.messages.at(-1).name,place);assert(!f.crown.vars.wj_ty_award_author);
+ assert(!f.crown.events.includes('WJ_peer.010'),'no post-vote picker for player case');
+ const paid=f.author.prestige;f.run('WJ_ty_peer_submit');assert.equal(f.author.prestige,paid,'closed case cannot charge twice');
+}
+// Selection writes the draft only; cancelling a fresh picker leaves its last complete choice.
+{
+ const f=fixture(),a=f.author;a.vars.wj_ty_peer_drafting=1;
+ Object.assign(a.vars,{wj_peer_crown:f.crown,wj_peer_target:f.target,wj_peer_pending_rank:1,wj_peer_pending_name:f.barony,wj_peer_pending_food:f.barony,wj_peer_ticket:1,wj_peer_flow_version:2});
+ const cs={...f.s,wj_peer_ticket:1};r.run('WJ_peer_commit',a,cs);
+ assert.equal(a.vars.wj_ty_peer_food,f.barony);assert(!f.target.vars.wj_peer_rank);assert(!a.vars.wj_peer_target);
+ a.vars.wj_ty_peer_drafting=1;r.run('WJ_peer_end_workflow',a,cs);assert.equal(a.vars.wj_ty_peer_food,f.barony);
+ delete a.vars.wj_ty_peer_food;assert(!f.check('WJ_ty_peer_ready'),'missing land blocks player filing');
+}
+
+{
+ const f=fixture({action:3});f.addPeer();const privateGold=f.target.gold;f.run('WJ_ty_peer_submit');assert(!f.target.vars.wj_peer_rank);assert(!f.family.vars.wj_peer_rank);assert(!f.barony.vars.wj_peer_food_family);assert.equal(f.target.gold,privateGold);assert.equal(f.author.messages.at(-1).result,'revoked');
+}
+{
+ const f=fixture({action:4});f.addPeer();assert(!f.check('WJ_ty_peer_ready'),'player cannot nominate another person for self advancement');
+ f.author.maximum=1450;assert.equal(r.number(values.WJ_ty_threshold,f.author,f.s),1410);
+}
+
+for(const action of [1,2]){
+ const f=fixture({action}),c=f.crown;c.vars={wj_peer_crown:c,wj_peer_target:f.target,wj_peer_pending_rank:action,wj_peer_ticket:1,wj_peer_flow_version:2,wj_peer_pending_name:f.barony,wj_peer_pending_food:f.barony};
+ assert(!r.check(triggers.WJ_peer_commit_valid.children,c,{root:c,wj_peer_ticket:1}),'old Han male marquis workflow cannot bypass the vote');
+}
+for(const memorial of [false,true]){
+ const f=fixture({memorial}),a=f.author;a.is_ai=true;a.vars.wj_ty_peer_ai=1;a.vars.wj_ty_seat_5=a;
+ assert.equal(r.number(values.WJ_ty_ai_reward_supervision,a,f.s),memorial?0:150,'AI bonus only actual seated supervisor');
+}
+// Post-approval naming is rooted on Situ, Taichang, then the emperor. Authority and assets stay with the emperor.
+for(const mode of ['situ','taichang','emperor','jailed-situ']){
+ const f=fixture(),situ={...f.crown,name:'司徒',vars:{},lists:{},titles:[],events:[],is_ai:false},rites={...f.crown,name:'太常',vars:{},lists:{},titles:[],events:[],is_ai:false};
+ const st={holder:mode==='situ'||mode==='jailed-situ'?situ:undefined},rt={holder:mode==='emperor'?undefined:rites};
+ if(mode==='jailed-situ')situ.is_imprisoned=true;
+ for(const c of [f.crown,f.author,f.target,situ,rites]){c['title:e_minister_chancellor']=st;c['title:e_minister_of_rites']=rt;c.top_liege=f.crown;}
+ Object.assign(f.crown.vars,{wj_ty_award_author:f.author,wj_ty_award_target:f.target,wj_ty_award_action:1,wj_ty_award_form:1,wj_ty_award_ai:1});
+ r.run('WJ_ty_peer_start_ai_award',f.crown,{root:f.crown});
+ const who=mode==='situ'?situ:mode==='emperor'?f.crown:rites;
+ assert.equal(who.vars.wj_peer_crown,f.crown,'decision maker is not the granting sovereign');
+ assert.equal(who.vars.wj_peer_target,f.target);assert.equal(who.vars.wj_ty_award_author,f.author);
+ assert(who.events.includes('WJ_peer.010'),'the real native picker reaches the intended player');
+ assert(!f.target.vars.wj_peer_rank,'opening a naming prompt must not award early');
+ assert(![situ,rites,f.crown].filter(c=>c!==who).some(c=>c.vars.wj_peer_target),'only one chooser owns the pending case');
+}
+// Execute the actual AI preset, not only an AI flag on a hand-prepared case.
+for(const memorial of [false,true]){
+ const f=fixture({memorial}),a=f.author;f.crown.is_ai=true;a.is_ai=true;a.traits.push('WJ_mingshi_trait');a.house.house_head=a;
+ f.run('WJ_ty_peer_ai_consider');
+ assert.equal(a.vars.wj_peer_rank,2,'AI still seeks and receives its own legitimate marquisate');assert.equal(a.prestige,2000-(memorial?100:0));assert.equal(a.influence,1000-(memorial?20:0));assert(!a.vars.wj_ty_peer_ai);
+ assert.equal(a.messages.at(-1).form,memorial?1:0);assert.equal(a.messages.at(-1).food,f.county,'unchanged AI pipeline still reports actual food and name');
+}
+{
+ const f=fixture(),a=f.crown;a.is_ai=true;a.seat=true;a.session=true;a.manager=true;a.score=2000;a.maximum=1200;a.friend=[f.target];a.vassals=[f.target];
+ a.vars={wj_ty_topic:5,wj_ty_tier:1,wj_ty_proposer:a,wj_ty_emperor:a};
+ r.run('WJ_ty_peer_ai_consider',a,{root:a});assert(f.target.vars.wj_peer_rank===2,'emperor AI may reward a qualified friend, not itself');
+}
+{
+ const f=fixture(),a=f.author;a.is_ai=true;a.vars.wj_ty_open=1;
+ f.run('WJ_ty_peer_ai_consider');assert(!f.crown.vars.wj_ty_award_author,'AI cannot overwrite an existing player draft');assert.equal(a.prestige,2000);
+}
+for(const action of [1,2]){const f=fixture({action,memorial:true});f.crown.is_ai=true;f.run('WJ_ty_peer_submit');assert.equal(f.target.vars.wj_peer_rank,action,'AI crown picks a real available title and settles the original爵册');assert.equal(f.author.messages.at(-1).result,'granted');assert(!f.crown.vars.wj_ty_award_author);}
+{
+ const f=fixture({action:3});f.addPeer();const scopes={root:f.author,actor:f.author,recipient:f.target,secondary_actor:f.crown};
+ const interaction=defs('common/character_interactions/WJ_peerage_interactions.txt').WJ_peer_revoke_interaction;
+ assert(r.check(one(interaction,'is_valid_showing_failures_only').children,f.author,scopes));
+ r.execute(one(interaction,'on_accept').children,f.author,scopes);
+ assert.equal(f.target.vars.wj_peer_rank,1,'old revoke entry only prepares a case');assert.equal(f.author.vars.wj_ty_topic,5);assert.equal(f.author.vars.wj_ty_tier,3);assert.equal(f.author.prestige,2000);
+ f.author.seat=false;assert(!r.check(one(interaction,'is_valid_showing_failures_only').children,f.author,scopes),'public actors have no standalone confiscation authority');
+}
+{
+ const f=fixture({memorial:true}),scopes={root:f.author,actor:f.author,recipient:f.target,secondary_actor:f.crown};
+ const interaction=defs('common/character_interactions/WJ_peerage_interactions.txt').WJ_peer_grant_interaction;
+ r.execute(one(interaction,'on_accept').children,f.author,scopes);assert.equal(f.author.vars.wj_ty_topic,5);assert.equal(f.author.vars.wj_ty_tier,1);assert(f.author.vars.wj_ty_memorial);assert(!f.target.vars.wj_peer_rank);
+}
+for(const rank of [3,4]){
+ const f=fixture();f.target.vars.wj_peer_rank=rank;
+ assert(!r.check(triggers.WJ_ty_managed_marquis.children,f.author,{...f.s,recipient:f.target,wj_edict_emperor:f.crown}),'existing non-marquis ranks stay on their own routes');
+}
+{
+ const f=fixture();f.target.is_male=false;f.target.is_female=true;
+ assert(!r.check(triggers.WJ_ty_managed_marquis.children,f.author,{...f.s,recipient:f.target,wj_edict_emperor:f.crown}),'princess grants stay outside');
+}
+// An unavailable recorded place must block filing, never switch to a random replacement.
+{
+ const f=fixture();f.barony.holder.top_liege={};assert(!f.check('WJ_ty_peer_ready'));
+}
+// The shared old fief entry also covers queued former regent-request replies.
+for(const seated of [true,false]){
+ const f=fixture({action:4});f.addPeer();f.author.seat=seated;delete f.author.vars.wj_ty_topic;
+ r.run('WJ_rf_begin',f.author,{...f.s,wj_rf_recipient:f.target});
+ assert.equal(Boolean(f.author.vars.wj_ty_topic===5),seated);
+ if(seated){assert.equal(f.author.vars.wj_ty_tier,4);assert.equal(f.author.vars.wj_ty_target,f.author);}
+ assert(!f.author.vars.wj_rf_target,'an old request cannot open an unapproved fief picker');assert.equal(f.author.prestige,2000);
+}
+for(const file of ['common/scripted_effects/WJ_ty_peerage_effects.txt','common/on_action/WJ_ty_peerage_ai_on_actions.txt','common/scripted_guis/WJ_ty_peerage_guis.txt']){
+ const walk=n=>{if(n.key==='triggered_desc')assert(n.children.every(c=>['trigger','desc'].includes(c.key)));for(const c of n.children||[])walk(c)};walk(parse(read(file)));
+}
+// Family entry is idle and forgets its old target; the grant child rejects an already titled person.
+{
+ const guis=defs('common/scripted_guis/WJ_ty_peerage_guis.txt'),f=fixture();
+ assert(r.check(one(guis.WJ_ty_gui_peer_family,'is_valid').children,f.author,f.s));
+ r.execute(one(guis.WJ_ty_gui_peer_family,'effect').children,f.author,f.s);
+ assert.equal(f.author.vars.wj_ty_tier,0);assert(!f.author.vars.wj_ty_target);assert(!f.check('WJ_ty_peer_ready'));
+ f.author.vars.wj_ty_target=f.target;f.addPeer();assert(!r.check(one(guis.WJ_ty_gui_peer_tab_0,'is_valid').children,f.author,f.s));
+ const before=f.author.vars.wj_ty_tier;r.execute(one(guis.WJ_ty_gui_peer_tab_0,'effect').children,f.author,f.s);assert.equal(f.author.vars.wj_ty_tier,before);
+}
+{
+ const guis=defs('common/scripted_guis/WJ_ty_peerage_guis.txt'),f=fixture({memorial:true});
+ r.execute(one(guis.WJ_ty_gui_peer_family,'effect').children,f.author,f.s);assert.equal(f.author.vars.wj_ty_tier,0);
+ assert(!r.check(one(guis.WJ_ty_gui_peer_tab_1,'is_valid').children,f.author,f.s),'public petition cannot enter the forbidden revocation child and invalidate its session');
+ r.execute(one(guis.WJ_ty_gui_peer_tab_1,'effect').children,f.author,f.s);assert.equal(f.author.vars.wj_ty_tier,0,'stale callback is equally forbidden');
+ for(const id of ['09','39','40','41','26','27','46','32','08','10','11','42'])assert(!read('gui/WJ_tingyi.gui').includes('text = WJ_ty_catalog_TY'+id),'removed duplicate or out-of-scope catalog entry '+id);
+}
+console.log('PASS: live marquis/public eligibility with public-only base fees, 400/500/700/max-40, declined cases, approved exact-rank original title/food settlement, cancellation and duplicate prevention, actual family revocation, duke entity gates, legacy bypass protection, scoped AI +150, idle family entry and titled-person rejection. Engine rendering/title transactions NOT_RUN.');
+
+{
+ const f=fixture(),c=f.crown;c.is_ai=true;
+ Object.assign(c.vars,{wj_ty_succ_kind:1,wj_ty_succ_crown:c['title:h_china'],wj_ty_succ_emperor:f.target,wj_ty_succ_author:f.author,
+  wj_ab_emperor:f.target,wj_ab_transferred:true,wj_ab_placement:true,
+  wj_peer_target:f.target,wj_peer_crown:c,wj_peer_pending_rank:1,wj_peer_ticket:1,wj_peer_flow_version:2});
+ f.target.vars.wj_ab_successor=c;
+ const s={root:c,wj_peer_ticket:1,current_date:0};
+ r.run('WJ_peer_build_choices',c,s);r.run('WJ_ty_peer_ai_pick_name',c,s);
+ assert.equal(f.target.vars.wj_peer_rank,1,'AI retirement uses the real native territorial selection and award');
+ assert(f.target.vars.wj_peer_retired_emperor);assert(!c.vars.wj_ab_placement);assert(!c.vars.wj_ty_succ_kind);assert(!f.target.vars.wj_ab_successor);
+}
+console.log('PASS authorized AI successor completes the native retired-emperor personal peerage and cleans the original succession workflow.');

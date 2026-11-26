@@ -4,8 +4,8 @@
 const assert = require('node:assert/strict');
 const {read, parse, byName, one, runner} = require('./helpers/ck3_effect_harness');
 const defs = p => byName(parse(read(p)));
-const effects = defs('common/scripted_effects/WJ_real_fief_effects.txt');
-const triggers = defs('common/scripted_triggers/WJ_real_fief_triggers.txt');
+const effects = {...defs('common/scripted_effects/WJ_real_fief_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt')};
+const triggers = {...defs('common/scripted_triggers/WJ_real_fief_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt')};
 const events = defs('events/WJ_real_fief_events.txt');
 const ancestor = (item, target, key) => {
   for (let x = item?.[key]; x; x = x[key]) if (x === target) return true;

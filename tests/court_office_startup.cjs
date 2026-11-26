@@ -309,7 +309,7 @@ delete heldPass.primary_title.vars.hd_warlord;heldPass.vars.WJ_pass_military_ass
 engine.run('WJ_pass_county_reconcile',heldPass);assert.equal(heldPass.contractWrites,undefined,'preserve manual contract');
 heldPass.capital_province.holdingType='city_holding';engine.run('WJ_pass_county_reconcile',heldPass);
 assert.equal(heldPass.vars.WJ_pass_military_assigned,undefined);assert.equal(heldPass.contractWrites,undefined);
-const nativeRank=defs('common/customizable_localization/WJ_native_province_pilot.txt').WJ_NativeCountyRank;
+const nativeRank=defs('common/customizable_localization/WJ_native_names.txt').WJ_NativeCountyRank;
 const liveRankRow=nativeRank.children.find(n=>n.key==='text'&&one(n,'trigger').children.some(t=>t.key==='WJ_name_pass_county_trigger'));
 assert(engine.check(one(liveRankRow,'trigger').children,pass));assert.equal(one(liveRankRow,'localization_key').value,'WJ_name_pass_office');
 const capture=defs('common/scripted_effects/WJ_name_memorial_effects.txt').WJ_name_capture_office;

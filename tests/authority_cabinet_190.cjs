@@ -27,8 +27,13 @@ const nativeRoot=process.env.CK3_GAME_PATH || 'E:/SteamLibrary/steamapps/common/
 const nativeLawPath=path.join(nativeRoot,'common/laws/00_realm_laws.txt');
 if(fs.existsSync(nativeLawPath)) {
  const native=byName(parse(fs.readFileSync(nativeLawPath,'utf8')));
- for(let level=0;level<4;level++) for(const field of ['can_pass','on_pass',...(level?['pass_cost']:[])])
-  assert.deepEqual(clean(one(laws['celestial_bureaucracy_'+level],field)),clean(one(native['celestial_bureaucracy_'+level],field)),'Native authority '+field);
+ for(let level=0;level<4;level++) for(const field of ['can_pass','on_pass',...(level?['pass_cost']:[])]) {
+  const current=one(laws['celestial_bureaucracy_'+level],field);
+  // The approved Tingyi route adds one gate; original costs/cooldowns remain.
+  const filtered=field==='can_pass'?{...current,children:current.children.filter(n=>!(n.key==='custom_tooltip'&&n.children.some(c=>c.key==='text'&&c.value==='WJ_ty_law_route_required')))}:current;
+  assert.deepEqual(clean(filtered),clean(one(native['celestial_bureaucracy_'+level],field)),'Native authority '+field);
+  if(field==='can_pass')assert.equal(current.children.filter(n=>n.key==='custom_tooltip'&&n.children.some(c=>c.key==='text'&&c.value==='WJ_ty_law_route_required')).length,1);
+ }
  const betaTriggers=defs('common/scripted_triggers/00_law_triggers.txt');
  const nativeTriggers=byName(parse(fs.readFileSync(path.join(nativeRoot,'common/scripted_triggers/00_law_triggers.txt'),'utf8')));
  for(const name of ['should_synchronize_liege_law','use_same_authority_with_liege'])
@@ -81,27 +86,41 @@ for(const name of ['liu_xie','dong_zhuo']) {
  assert.equal(one(genes,'gene_shrink_body').children[0].key,'"shrink_all"');
 }
 // Execute the actual new startup scope, through its production once-only date gate.
-const startup=defs('common/on_action/zz_hd_190_startup.txt').hd190_after_lobby;
 const setup=defs('common/scripted_effects/zz_hd_190_startup_effects.txt').hd190_after_lobby_effect;
-const initialLaw=setup.children.find(n=>n.key==='title:h_china.holder');assert(initialLaw);
+assert(!setup.children.some(n=>n.key==='title:h_china.holder'),'190 must not force-set authority after lobby');
 const dateGate=runner({effects:{},triggers:{},values:{},primitives:{
  game_start_date:(c,s,n)=>s.start===n.value,current_date:(c,s,n)=>s.current===n.value,
+ has_title:(c,s,n)=>(n.value==='title:h_china')&&c.emperor,
+ has_government:(c,s,n)=>n.value==='celestial_government'&&c.celestial,
+ realm_law_use_celestial_bureaucracy:c=>c.celestial,
+ should_synchronize_liege_law:()=>false,
 }});
-const lawSetter=runner({effects:{},triggers:{},values:{},onEffect(n,c){
- if(n.key==='add_realm_law_skip_effects'){c.law=n.value;c.writes++;return true;}return false;
-}});
-for(const [start,current,done,celestial,expected] of [
- ['190.1.1','190.1.1',false,true,1],['184.1.1','184.1.1',false,true,0],
- ['190.1.1','190.1.2',false,true,0],['190.1.1','190.1.1',true,true,0],
- ['190.1.1','190.1.1',false,false,0],
+const group=defs('common/law_groups/zz_hd_law_groups.txt').celestial_bureaucracy;
+const fallback=one(group,'default').value;
+assert.equal(fallback,'celestial_bureaucracy_1','Other starts retain their existing default');
+const definitionOrder=Object.values(laws).filter(n=>n.children?.some(c=>c.key==='law_group_type'&&c.value==='celestial_bureaucracy'));
+// Native _laws.info: default first, then definition order; can_keep plus
+// should_start_with only. can_pass/on_pass are deliberately not invoked.
+const initial=(c,s)=>[laws[fallback],...definitionOrder].find(n=>dateGate.check(one(n,'can_keep').children,c,s)&&(!n.children.some(c=>c.key==='should_start_with')||dateGate.check(one(n,'should_start_with').children,c,s)))?.key;
+const randomStartup=defs('common/on_action/zz_hd_celestial_authority_startup.txt').hd_celestial_authority_startup;
+const rulerLoops=one(randomStartup,'effect').children.filter(n=>n.key==='every_ruler');
+assert.deepEqual(one(rulerLoops[0],'random_list').children.map(n=>n.key),['20','50','20','10']);
+assert(rulerLoops[1].children.some(n=>n.key==='hd_province_law_startup_preset_effect'),'Other initial law presets remain');
+for(const [start,current,emperor,celestial,expected,random] of [
+ ['190.1.1','190.1.1',true,true,'celestial_bureaucracy_0',false],
+ ['184.1.1','184.1.1',true,true,'celestial_bureaucracy_1',true],
+ ['190.1.1','190.1.2',true,true,'celestial_bureaucracy_1',true],
+ ['190.1.1','190.1.1',false,true,'celestial_bureaucracy_1',true],
+ ['189.1.1','189.1.1',true,true,'celestial_bureaucracy_1',true],
+ ['190.1.1','190.1.1',true,false,undefined,false],
 ]) {
- const emperor={governmentFlags:celestial?['government_is_celestial']:[],law:'celestial_bureaucracy_0',writes:0};
- const root={'title:h_china':{holder:emperor}},scope={start,current};
- if(done)root['global_var:hd190_after_lobby_done']=true;
- if(dateGate.check(one(startup,'trigger').children,root,scope))lawSetter.execute([initialLaw],root,scope);
- assert.equal(emperor.writes,expected,JSON.stringify([start,current,done,celestial]));
- if(expected)assert.equal(emperor.law,'celestial_bureaucracy_2');
+ const c={emperor,celestial,is_landed:true,'title:h_china':{holder:null}},scope={start,current};
+ assert.equal(initial(c,scope),expected,JSON.stringify([start,current,emperor,celestial]));
+ assert.equal(dateGate.check(one(rulerLoops[0],'limit').children,c,scope),random,'Random startup exclusion is specific');
 }
+console.log('PASS: native default selection gives only the 190 first-day h_china holder authority level 1; other starts/dates/rulers unchanged, random overwrite excluded, old after-lobby setter absent. Native initialization timing: NOT RUN.');
+// Focused current regression; full-suite historical checks remain available.
+if(process.argv.includes('--startup-only'))process.exit(0);
 const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname,'..',p))).digest('hex');
 assert.equal(hash('gfx/interface/bookmarks/bm_hd_190_bm_hd_190_liu_xie.dds'),hash('gfx/interface/bookmarks/bm_hd_190_bm_hd_190_dong_zhuo.dds'),'Same actual court region');
 assert.equal(one(characters.find(c=>one(c,'history_id').value==='dong_zhuo_2'),'title').value,'e_WJ_minister_cheng_xiang');

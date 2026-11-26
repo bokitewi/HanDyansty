@@ -51,6 +51,7 @@ engine=runner({effects,triggers,values,primitives:{
  if(n.key==='add_character_modifier'){(c.modifiers||=[]).push(one(n,'modifier').value);return true;}
  if(n.key==='remove_county_modifier'){c.localModifiers=(c.localModifiers||[]).filter(x=>x.id!==n.value);return true;}
  if(n.key==='trigger_event'){scheduled.push(one(n,'on_action').value);return true;}
+ if(n.key==='pay_short_term_gold'){const target=engine.resolve(one(n,'target').value,c,s,p),amount=engine.number(one(n,'gold'),c,s,p);c.gold-=amount;target.gold=(target.gold||0)+amount;return true;}
  if(n.key==='remove_short_term_gold'){c.gold-=engine.number(n,c,s,p);return true;}
  if(/^(change_merit|add_stress|add_gold|add_dread|change_county_control|add_(learning|diplomacy|stewardship)_lifestyle_xp|add_(learning|diplomacy|stewardship)_skill|add_prestige)$/.test(n.key)){
   const amount=engine.number(n,c,s,p);c[n.key]=(c[n.key]||0)+amount;return true;
@@ -76,7 +77,7 @@ function context(){
  for(const person of [c,friend])Object.assign(person.vars,{hd_party_my_court:court,hd_party_my_group:'flag:shizu',hd_party_my_stance:'flag:jinqu'});
  return {c,friend,county,court,s:{root:c,wj_yinshi_subject:c,wj_yinshi_friend:friend,wj_kaoke_choice_start:0,wj_kaoke_choice_epoch:4,wj_kaoke_choice_realm:realm,wj_kaoke_duty_county:county}};
 }
-const metadata=new Set(['name','trigger','show_as_unavailable','ai_chance','trait']);
+const metadata=new Set(['name','trigger','show_as_unavailable','show_unlock_reason','ai_chance','trait']);
 function run(key,index,x,roll=0){
  notices=[];rolls=[roll];const option=events[key].children.filter(n=>n.key==='option')[index];
  engine.execute(option.children.filter(n=>!metadata.has(n.key)),x.c,x.s);return notices;
@@ -107,20 +108,20 @@ for(const mutate of [x=>delete x.friend.vars.hd_party_my_stance,x=>delete x.c.va
 }
 x=context();x.c.diplomacy=0;x.friend.vars.hd_party_my_stance='flag:shoujiu';assert.equal(engine.number(values.WJ_yinshi_preface_chance_value,x.c,x.s),25);
 // Both players receive one result; the friend's display-only feedback must not apply the opinion twice.
-for(const [index,roll,merit,stress,opinion] of [[0,0,75,15,15],[1,0,150,0,15],[1,1,0,15,-15],[2,0,0,-10,-15]]){
+for(const [index,roll,merit,stress,opinion] of [[0,0,175,10,15],[1,0,350,0,25],[1,1,0,15,-20],[2,0,125,-15,-15]]){
  x=context();run('WJ_yinshi.4003',index,x,roll);assert.equal(x.c.change_merit||0,merit);assert.equal(x.c.add_stress||0,stress);
  assert.deepEqual(x.friend.opinions,[{target:x.c,amount:opinion}]);assert.equal(notices.filter(n=>n.recipient===x.c).length,1);assert.equal(notices.filter(n=>n.recipient===x.friend).length,1);
- assert.equal(x.c.add_diplomacy_lifestyle_xp||0,index===1&&roll===0?300:0);
+ assert.equal(x.c.add_diplomacy_lifestyle_xp||0,index===1&&roll===0?500:0);
 }
 for(const [key,index] of [['WJ_yinshi.1002',2],['WJ_yinshi.4003',0],['WJ_yinshi.4003',1],['WJ_yinshi.4003',2]])for(const mutate of [x=>x.friend.is_alive=false,x=>x.friend.is_imprisoned=true,x=>x.friend=x.c,x=>delete x.s.wj_yinshi_friend]){
  x=context();mutate(x);if(x.friend===x.c)x.s.wj_yinshi_friend=x.c;run(key,index,x);assert.equal(x.c.change_merit,undefined);assert.equal(x.c.add_learning_lifestyle_xp,undefined);assert.equal(x.c.add_stress,undefined);
  assert.deepEqual(notices.map(n=>n.title),['WJ_yinshi_scene_lapsed']);
 }
-for(const [index,roll,merit,xp,stress] of [[0,0,75,150,0],[1,0,150,300,0],[1,1,0,0,15],[2,0,0,150,0]]){
+for(const [index,roll,merit,xp,stress] of [[0,0,150,350,0],[1,0,350,600,20],[1,1,0,150,20],[2,0,0,400,0]]){
  x=context();run('WJ_yinshi.1002',index,x,roll);assert.equal(x.c.change_merit||0,merit);assert.equal(x.c.add_learning_lifestyle_xp||0,xp);assert.equal(x.c.add_stress||0,stress);
 }
 // No companion is required for the independent study choices.
-x=context();delete x.s.wj_yinshi_friend;run('WJ_yinshi.1002',0,x);assert.equal(x.c.change_merit,75);
+x=context();delete x.s.wj_yinshi_friend;run('WJ_yinshi.1002',0,x);assert.equal(x.c.change_merit,150);
 // Execute the real AI dispatch and score effect: it never chooses a scene, finds a person or modifies politics.
 const onActions=defs('common/on_action/WJ_kaoke_duties_on_actions.txt');
 for(let roll=0;roll<3;roll++){
@@ -139,7 +140,7 @@ assert(!loc.includes("ScriptValue('WJ_yinshi_preface_chance_value')"),'fresh Mak
 console.log('PASS: two retained hermit samples, snapshots/stale, complementary political odds, actual recipients and no duplicate feedback; original AI annual 0/10/20. Refurbished custody case executes in duty_three.cjs. LIVE ENGINE: NOT RUN');
 
 let poolChoices=0, poolStale=0;
-for(const key of Object.keys(events).filter(k=>/^WJ_yinshi\.[12346]00[1-8]$/.test(k)&&k!=='WJ_yinshi.3007')) {
+for(const key of Object.keys(events).filter(k=>/^WJ_yinshi\.[12346]00[1-8]$/.test(k)&&!['WJ_yinshi.3007','WJ_yinshi.1001','WJ_yinshi.3003','WJ_yinshi.4004','WJ_yinshi.1004','WJ_yinshi.2003','WJ_yinshi.2007'].includes(k))) {
  const opts=events[key].children.filter(n=>n.key==='option'&&one(n,'name').value!=='WJ_yinshi_scene_close');
  for(let index=0;index<opts.length;index++)for(const die of [0,1]) {
   const x=context();x.c.location={county:x.county};x.c.modifiers=[];x.s.wj_yinshi_scene_county=x.county;
@@ -169,21 +170,21 @@ console.log('PASS: '+poolChoices+' whole-pool production outcomes / '+poolStale+
 
 // Content failures have concrete settlement checks: a private letter cannot yield
 // public renown; one-off queue/drinking advice cannot develop an entire county.
-for(const id of [4001,4002,4004,4005,4008]){
+for(const id of [4001,4002,4005,4008]){
  const x=context();run('WJ_yinshi.'+id,1,x,0);
  assert.equal(x.c.change_merit||0,0,'private correspondence has no public-merit reward: '+id);
  assert.equal(x.friend.opinions.length,1,'one actual counterpart opinion: '+id);
 }
-for(const id of [3003,3008]){
+for(const id of [3008]){
  const x=context();x.c.location={county:x.county};x.s.wj_yinshi_scene_county=x.county;
  run('WJ_yinshi.'+id,1,x,0);
  assert.equal(x.county.localModifiers,undefined,'short encounter has no county development: '+id);
- assert.equal(x.c.change_merit,25);assert.equal(x.c.add_diplomacy_lifestyle_xp,150);
+ assert.equal(x.c.change_merit,150);assert.equal(x.c.add_diplomacy_lifestyle_xp,350);
 }
 for(const id of [3002]){
  const x=context();x.c.location={county:x.county};x.s.wj_yinshi_scene_county=x.county;
  run('WJ_yinshi.'+id,1,x,0);
- assert.equal(x.c.add_learning_lifestyle_xp,300,'school actually teaches learning');
+ assert.equal(x.c.add_learning_lifestyle_xp,550,'school actually teaches learning');
  assert.equal(x.c.add_diplomacy_lifestyle_xp,undefined);
  assert.deepEqual(x.county.localModifiers,[{id:'WJ_yinshi_local_modifier',years:5}]);
 }

@@ -1,0 +1,559 @@
+﻿WJ_ty_official_prepare = {
+ WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes
+ WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
+ remove_variable = wj_ty_catalog remove_variable = wj_ty_official_family
+ set_variable = { name = wj_ty_topic value = 9 }
+ set_variable = { name = wj_ty_tier value = $ACTION$ }
+ set_variable = { name = wj_ty_role value = 2 }
+ WJ_ty_clear_reward_hooks = yes WJ_ty_invalidate = yes
+}
+WJ_ty_official_notice = {
+ every_player = { limit = { WJ_ty_memorial_in_realm = yes }
+  send_interface_message = { type = WJ_ty_memorial_result_message
+   title = {
+    first_valid = { triggered_desc = { trigger = { scope:wj_ty_official_form = 1 } desc = WJ_ty_notice_memorial } desc = WJ_ty_notice_deliberation }
+    desc = WJ_ty_notice_title_separator desc = WJ_ty_official_$RESULT$_title
+   }
+   desc = {
+    first_valid = { triggered_desc = { trigger = { scope:wj_ty_official_action = 1 } desc = WJ_ty_official_restore_request } desc = WJ_ty_official_maocai_request }
+    desc = line_break
+    first_valid = {
+     triggered_desc = { trigger = { scope:wj_ty_official_action = 1 scope:wj_ty_official_success = 1 } desc = WJ_ty_official_restore_done }
+     triggered_desc = { trigger = { scope:wj_ty_official_action = 2 scope:wj_ty_official_success = 1 } desc = WJ_ty_official_maocai_done }
+     desc = WJ_ty_official_$RESULT$_desc
+    }
+   }
+   left_icon = scope:wj_ty_proposer right_icon = scope:wj_ty_target
+  }
+ }
+}
+WJ_ty_official_apply = {
+ # Recheck at the real write. No local recommendation quota, discipleship or old office is restored.
+ if = { limit = { WJ_ty_official_ready = yes }
+  if = { limit = { var:wj_ty_tier = 1 }
+   var:wj_ty_target = {
+    remove_character_modifier = mod_yongbuluyong_1
+    remove_character_modifier = WJ_ty_disbarred_modifier
+    if = { limit = { WJ_has_entry_road_trigger = no } WJ_grant_road_xiaolian_effect = yes }
+    WJ_kaoke_reconcile_effect = yes
+   }
+  }
+  else_if = { limit = { var:wj_ty_tier = 2 }
+   var:wj_ty_target = { WJ_grant_road_maocai_effect = yes }
+   # The real puppet controller keeps the old edict's benefit. Ordinary proposals use the named proposer.
+   var:wj_ty_proposer = { save_scope_as = wj_ty_official_patron }
+   if = { limit = { NOT = { this = var:wj_ty_proposer } var:wj_ty_proposer = title:h_china.holder title:h_china.holder = { exists = puppeteer puppeteer = scope:wj_ty_operator } }
+    save_scope_as = wj_ty_official_patron
+   }
+   if = { limit = { NOT = { scope:wj_ty_official_patron = var:wj_ty_target } }
+    scope:wj_ty_official_patron = { add_hook = { target = scope:wj_ty_target type = perpetual_test_hook } }
+    scope:wj_ty_target = { add_opinion = { target = scope:wj_ty_official_patron modifier = loyalty_opinion opinion = 100 } }
+   }
+  }
+ }
+}
+WJ_ty_official_submit = {
+ if = { limit = { WJ_ty_official_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_proposer = { save_scope_as = wj_ty_proposer }
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
+  save_scope_value_as = { name = wj_ty_official_action value = var:wj_ty_tier }
+  save_scope_value_as = { name = wj_ty_official_form value = 0 }
+  save_scope_value_as = { name = wj_ty_official_success value = 0 }
+  if = { limit = { has_variable = wj_ty_memorial } save_scope_value_as = { name = wj_ty_official_form value = 1 } }
+  WJ_ty_reward_capture_votes = yes
+  # Fees/CD start only on filing; application rechecks occur before those values change.
+  if = { limit = { scope:wj_ty_manager_allowed = 0 } WJ_ty_official_notice = { RESULT = manager_refused } }
+  else_if = { limit = { scope:wj_ty_final_score < scope:wj_ty_final_threshold } WJ_ty_official_notice = { RESULT = refused } }
+  else = {
+   WJ_ty_official_apply = yes
+   if = { limit = { OR = {
+    AND = { var:wj_ty_tier = 1 var:wj_ty_target = { WJ_ty_official_disbarred = no WJ_has_entry_road_trigger = yes } }
+    AND = { var:wj_ty_tier = 2 var:wj_ty_target = { has_character_modifier = WJ_maocai_modifier } }
+   } }
+    save_scope_value_as = { name = wj_ty_official_success value = 1 }
+    if = { limit = { var:wj_ty_tier = 1 } var:wj_ty_target = { set_variable = { name = wj_ty_official_restore_cooldown value = 1 years = 1 } } }
+    else = { var:wj_ty_target = { set_variable = { name = wj_ty_official_maocai_cooldown value = 1 years = 1 } } }
+    WJ_ty_official_notice = { RESULT = granted }
+   }
+   else = { WJ_ty_official_notice = { RESULT = incomplete } }
+  }
+  if = { limit = { has_variable = wj_ty_memorial }
+   # Frozen source is supplied to both the notice and the payment toast.
+   set_variable = { name = wj_ty_memorial_cooldown value = 1 months = 6 }
+   scope:wj_ty_proposer = {
+    add_gold = -10 add_prestige = -20
+    if = { limit = { is_ai = no } WJ_ty_mem_payment_toast = { DESC = WJ_ty_official_filing WHO = scope:wj_ty_target } }
+   }
+  }
+  WJ_ty_finish_case = yes
+ }
+}
+# A bounded preset fits the existing annual opportunity and the same seven-seat lobbying.
+WJ_ty_official_ai_consider = {
+ if = { limit = { is_ai = yes is_alive = yes is_imprisoned = no OR = { NOT = { has_variable = wj_ty_open } has_variable = wj_ty_new_ai }
+  OR = { WJ_ty_memorial_can_open = yes AND = { WJ_ty_actual_seat = yes WJ_ty_new_ai_portfolio = { SEAT = 2 } } }
+ }
+  if = { limit = { NOT = { has_variable = wj_ty_new_ai } }
+   if = { limit = { WJ_ty_memorial_can_open = yes } WJ_ty_memorial_open = yes }
+   else = { WJ_ty_new_ai_open = yes }
+  }
+  random_list = { 1 = { WJ_ty_official_prepare = { ACTION = 1 } } 1 = { WJ_ty_official_prepare = { ACTION = 2 } } }
+  set_variable = { name = wj_ty_new_ai value = 1 }
+  save_scope_as = wj_ty_operator
+  remove_variable = wj_ty_target
+  if = { limit = { WJ_ty_official_candidate = { OPERATOR = scope:wj_ty_operator } } set_variable = { name = wj_ty_target value = this } }
+  else = {
+   random_courtier_or_guest = { limit = { WJ_ty_official_candidate = { OPERATOR = scope:wj_ty_operator } WJ_ty_close_relation = { OTHER = scope:wj_ty_operator } }
+    scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+   }
+   if = { limit = { NOT = { exists = var:wj_ty_target } }
+    random_vassal = { limit = { WJ_ty_official_candidate = { OPERATOR = scope:wj_ty_operator } WJ_ty_close_relation = { OTHER = scope:wj_ty_operator } }
+     scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+    }
+   }
+  }
+  WJ_ty_new_ai_finish = yes
+ }
+}
+
+
+WJ_ty_censure_prepare = {
+ WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes
+ WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
+ remove_variable = wj_ty_catalog
+ set_variable = { name = wj_ty_topic value = 12 }
+ set_variable = { name = wj_ty_tier value = $TIER$ }
+ set_variable = { name = wj_ty_role value = 2 }
+ WJ_ty_clear_reward_hooks = yes WJ_ty_invalidate = yes
+}
+WJ_ty_censure_apply = {
+ if = { limit = { WJ_ty_censure_ready = yes }
+  save_scope_value_as = { name = wj_ty_censure_change value = { value = WJ_ty_merit_amount multiply = -1 } }
+  save_scope_value_as = { name = wj_ty_censure_opinion value = WJ_ty_censure_grievance }
+  var:wj_ty_target = { change_merit = scope:wj_ty_censure_change }
+  if = { limit = { var:wj_ty_target.merit < scope:wj_ty_censure_before }
+   var:wj_ty_target = {
+    add_opinion = { target = scope:wj_ty_emperor modifier = disgusted_opinion opinion = scope:wj_ty_censure_opinion }
+    set_variable = { name = wj_ty_censure_cooldown value = 1 years = 1 }
+   }
+  }
+ }
+}
+WJ_ty_censure_notice = {
+ every_player = { limit = { WJ_ty_memorial_in_realm = yes }
+  send_interface_message = { type = WJ_ty_memorial_result_message
+   title = WJ_ty_censure_$RESULT$_title
+   desc = {
+    desc = WJ_ty_censure_request desc = line_break
+    first_valid = {
+     triggered_desc = { trigger = { scope:wj_ty_censure_tier = 1 } desc = WJ_ty_censure_case_1 }
+     triggered_desc = { trigger = { scope:wj_ty_censure_tier = 2 } desc = WJ_ty_censure_case_2 }
+     desc = WJ_ty_censure_case_3
+    }
+    desc = line_break desc = WJ_ty_censure_$RESULT$_desc
+   }
+   left_icon = scope:wj_ty_proposer right_icon = scope:wj_ty_target
+  }
+ }
+}
+WJ_ty_censure_submit = {
+ if = { limit = { WJ_ty_censure_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_proposer = { save_scope_as = wj_ty_proposer }
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
+  save_scope_value_as = { name = wj_ty_censure_tier value = var:wj_ty_tier }
+  save_scope_value_as = { name = wj_ty_censure_before value = var:wj_ty_target.merit }
+  WJ_ty_reward_capture_votes = yes
+  if = { limit = { scope:wj_ty_manager_allowed = 0 } WJ_ty_censure_notice = { RESULT = manager_refused } }
+  else_if = { limit = { scope:wj_ty_final_score < scope:wj_ty_final_threshold } WJ_ty_censure_notice = { RESULT = refused } }
+  else = {
+   WJ_ty_censure_apply = yes
+   if = { limit = { var:wj_ty_target.merit < scope:wj_ty_censure_before }
+    save_scope_value_as = { name = wj_ty_censure_lost value = { value = scope:wj_ty_censure_before subtract = var:wj_ty_target.merit } }
+    WJ_ty_censure_notice = { RESULT = granted }
+   }
+   else = { WJ_ty_censure_notice = { RESULT = incomplete } }
+  }
+  WJ_ty_finish_case = yes
+ }
+}
+# Existing staggered opportunity, bounded court/vassal candidates, one legitimate penalty preset.
+WJ_ty_censure_ai_consider = {
+ if = { limit = { is_ai = yes is_imprisoned = no WJ_ty_actual_seat = yes has_variable = wj_ty_new_ai
+  NOT = { has_variable = wj_ty_memorial } WJ_ty_new_ai_portfolio = { SEAT = 2 }
+ }
+  WJ_ty_censure_prepare = { TIER = 1 }
+  save_scope_as = wj_ty_operator remove_variable = wj_ty_target
+  title:h_china.holder = {
+   random_vassal_or_below = {
+    limit = { WJ_ty_censure_ai_target = { AUTHOR = scope:wj_ty_operator.var:wj_ty_proposer } }
+    scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+   }
+   if = { limit = { NOT = { scope:wj_ty_operator = { exists = var:wj_ty_target } } }
+    random_courtier = {
+     limit = { WJ_ty_censure_ai_target = { AUTHOR = scope:wj_ty_operator.var:wj_ty_proposer } }
+     scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+    }
+   }
+  }
+  if = { limit = { exists = var:wj_ty_target var:wj_ty_target = {
+   has_relation_rival = scope:wj_ty_operator.var:wj_ty_proposer WJ_ty_censure_recent_failure = yes
+  } }
+   set_variable = { name = wj_ty_tier value = 2 }
+   if = { limit = { has_trait = vengeful } set_variable = { name = wj_ty_tier value = 3 } }
+  }
+  WJ_ty_new_ai_finish = yes
+ }
+}
+WJ_ty_royal_prepare = {
+ save_scope_as = wj_ty_operator
+ WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
+ remove_variable = wj_ty_catalog
+ set_variable = { name = wj_ty_topic value = 13 } set_variable = { name = wj_ty_tier value = $ACTION$ }
+ set_variable = { name = wj_ty_role value = 5 }
+ # A new royal subaction must not retain an incompatible member of another family/office.
+ remove_variable = wj_ty_target
+ if = { limit = { var:wj_ty_tier = 2 } title:h_china.holder = { random_child = { limit = { WJ_royal_crown_prince = yes } scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } } } } }
+ if = { limit = { var:wj_ty_tier = 4 } title:h_china.holder = { random_consort = { limit = { has_trait = SanGong_GongWei_1 } scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } } } } }
+ WJ_ty_clear_reward_hooks = yes WJ_ty_invalidate = yes
+}
+WJ_ty_royal_apply = {
+ if = { limit = { WJ_ty_royal_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  save_scope_value_as = { name = wj_ty_royal_action value = var:wj_ty_tier }
+  title:h_china.holder = {
+   set_variable = { name = wj_ty_royal_authorized_target value = scope:wj_ty_target }
+   set_variable = { name = wj_ty_royal_authorized_action value = scope:wj_ty_royal_action }
+   if = { limit = { scope:wj_ty_royal_action = 1 }
+    scope:wj_ty_target = { save_scope_as = taizi }
+    WJ_royal_install_prince_effect = yes
+    if = { limit = { var:WJ_royal_heir = scope:wj_ty_target } add_legitimacy = 200 }
+   }
+   else_if = { limit = { scope:wj_ty_royal_action = 2 } scope:wj_ty_target = { save_scope_as = taizi } WJ_royal_depose_prince_effect = yes }
+   else_if = { limit = { scope:wj_ty_royal_action = 3 } scope:wj_ty_target = { save_scope_as = huanghou } WJ_harem_crown_effect = yes }
+   else_if = { limit = { scope:wj_ty_royal_action = 4 } scope:wj_ty_target = { save_scope_as = huanghou } WJ_harem_depose_effect = yes }
+   remove_variable = wj_ty_royal_authorized_target remove_variable = wj_ty_royal_authorized_action
+  }
+ }
+}
+WJ_ty_royal_notice = {
+ every_player = { limit = { WJ_ty_memorial_in_realm = yes }
+  send_interface_message = { type = WJ_ty_memorial_result_message title = WJ_ty_royal_$RESULT$_title
+   desc = { first_valid = {
+    triggered_desc = { trigger = { scope:wj_ty_royal_action = 1 } desc = WJ_ty_royal_request_1 }
+    triggered_desc = { trigger = { scope:wj_ty_royal_action = 2 } desc = WJ_ty_royal_request_2 }
+    triggered_desc = { trigger = { scope:wj_ty_royal_action = 3 } desc = WJ_ty_royal_request_3 }
+    desc = WJ_ty_royal_request_4
+   } desc = line_break desc = WJ_ty_royal_$RESULT$_desc }
+   left_icon = scope:wj_ty_proposer right_icon = scope:wj_ty_target
+  }
+ }
+}
+WJ_ty_royal_submit = {
+ if = { limit = { WJ_ty_royal_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_proposer = { save_scope_as = wj_ty_proposer }
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
+  save_scope_value_as = { name = wj_ty_royal_action value = var:wj_ty_tier }
+  WJ_ty_reward_capture_votes = yes
+  if = { limit = { scope:wj_ty_manager_allowed = 0 } WJ_ty_royal_notice = { RESULT = manager_refused } }
+  else_if = { limit = { scope:wj_ty_final_score < scope:wj_ty_final_threshold } WJ_ty_royal_notice = { RESULT = refused } }
+  else = {
+   WJ_ty_royal_apply = yes
+   if = { limit = { OR = {
+    AND = { var:wj_ty_tier = 1 title:h_china.holder = { var:WJ_royal_heir = scope:wj_ty_target } scope:wj_ty_target = { has_trait = SanGong_Taizi } }
+    AND = { var:wj_ty_tier = 2 scope:wj_ty_target = { NOT = { has_trait = SanGong_Taizi } } }
+    AND = { var:wj_ty_tier = 3 scope:wj_ty_target = { has_trait = SanGong_GongWei_1 is_spouse_of = title:h_china.holder } }
+    AND = { var:wj_ty_tier = 4 scope:wj_ty_target = { NOT = { has_trait = SanGong_GongWei_1 } NOT = { is_spouse_of = title:h_china.holder } } }
+   } } WJ_ty_royal_notice = { RESULT = granted } }
+   else = { WJ_ty_royal_notice = { RESULT = incomplete } }
+  }
+  WJ_ty_finish_case = yes
+ }
+}
+WJ_ty_royal_ai_consider = {
+ if = { limit = { is_ai = yes WJ_ty_actual_seat = yes has_variable = wj_ty_new_ai WJ_ty_new_ai_portfolio = { SEAT = 5 } }
+  save_scope_as = wj_ty_operator
+  WJ_ty_royal_prepare = { ACTION = 1 }
+  # Match the old heir preference without enumerating combinations or another annual pulse.
+  title:h_china.holder = { ordered_child = { limit = { WJ_ty_royal_candidate = { OPERATOR = scope:wj_ty_operator } }
+   order_by = { value = age if = { limit = { mother = { has_trait = SanGong_GongWei_1 } } add = 50 }
+    if = { limit = { has_trait = intellect_good_3 } add = 30 } if = { limit = { OR = { bad_ShenTi_trigger = yes bad_ShiShang_trigger = yes bad_WaiMao_trigger = yes } } add = -100 }
+   } max = 1
+   scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+  } }
+  if = { limit = { NOT = { exists = var:wj_ty_target } }
+   WJ_ty_royal_prepare = { ACTION = 3 }
+   title:h_china.holder = { random_consort = { limit = { WJ_ty_royal_candidate = { OPERATOR = scope:wj_ty_operator } } scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } } } }
+  }
+  # Deposition is considered only for a real current office holder with an actual crime.
+  if = { limit = { NOT = { exists = var:wj_ty_target } }
+   WJ_ty_royal_prepare = { ACTION = 2 }
+   if = { limit = { exists = var:wj_ty_target var:wj_ty_target = { WJ_ty_royal_candidate = { OPERATOR = scope:wj_ty_operator } } } }
+   else = { WJ_ty_royal_prepare = { ACTION = 4 } }
+  }
+  WJ_ty_new_ai_finish = yes
+ }
+}
+WJ_ty_succession_prepare = {
+ WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
+ remove_variable = wj_ty_catalog
+ set_variable = { name = wj_ty_topic value = $TOPIC$ } set_variable = { name = wj_ty_tier value = 1 }
+ set_variable = { name = wj_ty_role value = 1 }
+ WJ_ty_clear_reward_hooks = yes WJ_ty_invalidate = yes
+}
+WJ_ty_succession_notice = {
+ every_player = { limit = { WJ_ty_memorial_in_realm = yes }
+  send_interface_message = { type = WJ_ty_memorial_result_message title = WJ_ty_succ_$RESULT$_title
+   desc = {
+    first_valid = { triggered_desc = { trigger = { scope:wj_ty_succ_kind = 1 } desc = WJ_ty_succ_request_depose } desc = WJ_ty_succ_request_abdicate }
+    desc = line_break desc = WJ_ty_succ_$RESULT$_desc
+   }
+   left_icon = scope:wj_ty_proposer right_icon = scope:wj_ty_target
+  }
+ }
+}
+WJ_ty_succession_submit = {
+ if = { limit = { WJ_ty_succession_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_proposer = { save_scope_as = wj_ty_proposer }
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
+  save_scope_value_as = { name = wj_ty_succ_kind value = 1 }
+  if = { limit = { var:wj_ty_topic = 18 } save_scope_value_as = { name = wj_ty_succ_kind value = 2 } }
+  WJ_ty_reward_capture_votes = yes
+  if = { limit = { scope:wj_ty_manager_allowed = 0 } WJ_ty_succession_notice = { RESULT = manager_refused } }
+  else_if = { limit = { scope:wj_ty_final_score < scope:wj_ty_final_threshold } WJ_ty_succession_notice = { RESULT = refused } }
+  else = {
+   # Copy the proposal into the actual successor's existing succession workflow, not the operator's draft.
+   scope:wj_ty_target = {
+    set_variable = { name = wj_ty_succ_author value = scope:wj_ty_proposer }
+    set_variable = { name = wj_ty_succ_emperor value = scope:wj_ty_emperor }
+    set_variable = { name = wj_ty_succ_crown value = title:h_china }
+    set_variable = { name = wj_ty_succ_kind value = scope:wj_ty_succ_kind }
+    trigger_event = WJ_ty_peerage.4
+   }
+  }
+  WJ_ty_finish_case = yes
+ }
+}
+WJ_ty_succession_context = {
+ var:wj_ty_succ_author = { save_scope_as = wj_ty_proposer }
+ save_scope_as = wj_ty_target
+ var:wj_ty_succ_emperor = { save_scope_as = wj_ty_emperor }
+ save_scope_value_as = { name = wj_ty_succ_kind value = var:wj_ty_succ_kind }
+}
+WJ_ty_succession_clear = {
+ remove_variable = wj_ty_succ_author remove_variable = wj_ty_succ_emperor remove_variable = wj_ty_succ_crown remove_variable = wj_ty_succ_kind
+}
+# ROOT is the proposed successor here, even when another minister proposed the case.
+WJ_ty_succession_begin = {
+ if = { limit = { var:wj_ty_succ_crown = title:h_china var:wj_ty_succ_emperor = title:h_china.holder
+  is_alive = yes is_imprisoned = no top_liege = title:h_china.holder
+ }
+  WJ_ty_succession_context = yes
+  if = { limit = { var:wj_ty_succ_kind = 2 }
+   # The political checks are already the seven-seat vote. Keep the full three-offer ritual.
+   WJ_ab_begin = yes
+   if = { limit = { exists = var:wj_ab_emperor } WJ_ty_succession_notice = { RESULT = ritual_started } }
+   else = { WJ_ty_succession_notice = { RESULT = incomplete } WJ_ty_succession_clear = yes }
+  }
+  else_if = { limit = { var:wj_ty_succ_kind = 1 WJ_ty_depose_emperor_valid = yes dynasty = var:wj_ty_succ_emperor.dynasty }
+   WJ_ty_depose_apply = yes
+  }
+  else = { WJ_ty_succession_notice = { RESULT = incomplete } WJ_ty_succession_clear = yes }
+ }
+ else = {
+  if = { limit = { exists = var:wj_ty_succ_author exists = var:wj_ty_succ_emperor }
+   WJ_ty_succession_context = yes WJ_ty_succession_notice = { RESULT = incomplete }
+  }
+  WJ_ty_succession_clear = yes
+ }
+}
+WJ_ty_depose_apply = {
+ if = { limit = { var:wj_ty_succ_kind = 1 var:wj_ty_succ_emperor = title:h_china.holder
+  WJ_ty_depose_emperor_valid = yes is_alive = yes is_imprisoned = no top_liege = title:h_china.holder dynasty = title:h_china.holder.dynasty
+ }
+ # Public vote has passed and the two live participants were rechecked in the successor-rooted entry.
+ save_scope_as = wj_ab_successor
+ var:wj_ty_succ_emperor = { save_scope_as = wj_ab_old_emperor capital_county = { save_scope_as = wj_ab_imperial_capital } }
+ title:h_china = { save_scope_as = wj_ab_throne }
+ set_variable = { name = wj_ab_emperor value = scope:wj_ab_old_emperor }
+ set_variable = { name = wj_ab_throne value = title:h_china }
+ if = { limit = { NOT = { has_variable = wj_ab_ticket } } set_variable = { name = wj_ab_ticket value = 0 } }
+ change_variable = { name = wj_ab_ticket add = 1 }
+ save_scope_value_as = { name = wj_ab_ticket value = var:wj_ab_ticket }
+ scope:wj_ab_old_emperor = {
+  set_variable = { name = wj_ab_successor value = scope:wj_ab_successor }
+  add_character_modifier = { modifier = WJ_ab_protection }
+ }
+ scope:wj_ab_old_emperor = { if = { limit = { has_active_diarchy = yes } end_diarchy = yes } }
+ WJ_ab_transfer_court = yes
+ if = { limit = { title:h_china.holder = this }
+  set_variable = wj_ab_transferred
+  WJ_cx_abolish = yes
+  set_primary_title_to = title:h_china set_realm_capital = scope:wj_ab_imperial_capital
+  if = { limit = { NOT = { has_government = celestial_government } } change_government = celestial_government }
+  # Same dynasty, same imperial name. No abdication ceremony, country rename, fief dismantling or ritual reward.
+  set_variable = wj_cr_empire_settled
+  add_realm_law = crowned_emperor set_variable = crowned_emperor_var remove_variable = crowned_king_var
+  WJ_ab_prepare_placement = yes
+ }
+ else = { WJ_ty_succession_context = yes WJ_ty_succession_notice = { RESULT = incomplete } WJ_ab_cleanup = yes }
+}
+}
+WJ_ty_succession_completed = {
+ if = { limit = { has_variable = wj_ty_succ_kind title:h_china.holder = this has_variable = wj_ab_transferred }
+  WJ_ty_succession_context = yes
+  if = { limit = { var:wj_ty_succ_kind = 1 } WJ_ty_succession_notice = { RESULT = deposed } }
+  else = { WJ_ty_succession_notice = { RESULT = abdicated } }
+ }
+}
+# One bounded preset; the old annual opportunity and the same lobbying perform the vote.
+WJ_ty_succession_ai_consider = {
+ if = { limit = { is_ai = yes is_imprisoned = no WJ_ty_actual_seat = yes has_variable = wj_ty_new_ai WJ_ty_new_ai_portfolio = { SEAT = 1 }
+  exists = var:wj_ty_seat_1 var:wj_ty_seat_1 = { is_imprisoned = no }
+ }
+  save_scope_as = wj_ty_operator
+  WJ_ty_succession_prepare = { TOPIC = 18 } remove_variable = wj_ty_target
+  if = { limit = { WJ_ty_abdicate_candidate = yes OR = { has_trait = ambitious has_trait = arrogant } } set_variable = { name = wj_ty_target value = this } }
+  else_if = { limit = { NOT = { has_title = title:h_china } OR = { has_trait = ambitious has_trait = arrogant } }
+   title:h_china.holder = { random_vassal_or_below = { limit = { WJ_ty_abdicate_candidate = yes WJ_ty_close_relation = { OTHER = scope:wj_ty_operator.var:wj_ty_proposer } }
+    scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+   } }
+  }
+  if = { limit = { exists = var:wj_ty_target } WJ_ty_new_ai_finish = yes }
+  else_if = { limit = { NOT = { has_title = title:h_china } WJ_ty_depose_emperor_valid = yes
+   OR = { has_trait = ambitious has_relation_rival = title:h_china.holder }
+  }
+   WJ_ty_succession_prepare = { TOPIC = 17 }
+   title:h_china.holder = {
+    random_child = { limit = { WJ_ty_succession_candidate = { OPERATOR = scope:wj_ty_operator } }
+     scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+    }
+    if = { limit = { NOT = { scope:wj_ty_operator = { exists = var:wj_ty_target } } }
+     random_vassal_or_below = { limit = { WJ_ty_succession_candidate = { OPERATOR = scope:wj_ty_operator } WJ_ty_close_relation = { OTHER = scope:wj_ty_operator.var:wj_ty_proposer } }
+      scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+     }
+    }
+   }
+   WJ_ty_new_ai_finish = yes
+  }
+ }
+}
+
+WJ_ty_nine_prepare = {
+ WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
+ remove_variable = wj_ty_catalog
+ if = { limit = { exists = var:wj_ty_target NOT = { var:wj_ty_target = { WJ_ty_nine_candidate = yes } } } remove_variable = wj_ty_target }
+ set_variable = { name = wj_ty_topic value = 20 }
+ set_variable = { name = wj_ty_tier value = 1 }
+ set_variable = { name = wj_ty_role value = 5 }
+ WJ_ty_clear_reward_hooks = yes WJ_ty_invalidate = yes
+}
+WJ_ty_nine_message = {
+ every_player = { limit = { WJ_ty_memorial_in_realm = yes }
+  send_interface_message = {
+   type = WJ_ty_memorial_result_message
+   title = WJ_ty_nine_$RESULT$_title desc = WJ_ty_nine_$RESULT$_desc
+   left_icon = scope:wj_ty_nine_crown right_icon = scope:wj_ty_nine_recipient
+  }
+ }
+}
+WJ_ty_nine_submit = {
+ if = { limit = { WJ_ty_nine_ready = yes }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_nine_crown }
+  var:wj_ty_target = { save_scope_as = wj_ty_nine_recipient }
+  WJ_ty_reward_capture_votes = yes
+  if = { limit = { scope:wj_ty_manager_allowed = 1 scope:wj_ty_final_score >= scope:wj_ty_final_threshold }
+   var:wj_ty_target = {
+    set_variable = { name = wj_ty_nine_offer value = scope:wj_ty_nine_crown }
+    trigger_event = WJ_tingyi.2
+   }
+  }
+  else = { WJ_ty_nine_message = { RESULT = refused } }
+  WJ_ty_finish_case = yes
+ }
+}
+WJ_ty_nine_create_gift = {
+ create_artifact = {
+  name = WJ_ty_nine_$GIFT$ description = WJ_ty_nine_$GIFT$_desc
+  rarity = illustrious type = $TYPE$ template = WJ_ty_nine_template
+  visuals = $VISUAL$ quality = 100 wealth = 100
+  modifier = WJ_ty_nine_mod_$GIFT$
+  save_scope_as = wj_ty_nine_gift
+ }
+ scope:wj_ty_nine_gift = {
+  random_list = {
+   1 = { add_artifact_modifier = WJ_ty_nine_$GIFT$_bonus_a }
+   1 = { add_artifact_modifier = WJ_ty_nine_$GIFT$_bonus_b }
+  }
+ }
+}
+WJ_ty_nine_accept = {
+ if = { limit = { WJ_ty_nine_offer_valid = yes var:wj_ty_nine_offer = { WJ_ty_nine_funds = yes } }
+  var:wj_ty_nine_offer = { save_scope_as = wj_ty_nine_crown }
+  remove_variable = wj_ty_nine_offer
+  add_character_flag = wj_ty_nine_received
+  save_scope_as = wj_ty_nine_recipient
+  scope:wj_ty_nine_crown = {
+   save_scope_value_as = { name = wj_ty_nine_treasury value = { value = treasury min = 0 max = 1000 } }
+   if = { limit = { scope:wj_ty_nine_treasury > 0 } remove_treasury = scope:wj_ty_nine_treasury }
+   if = { limit = { scope:wj_ty_nine_treasury < 1000 } add_gold = { value = scope:wj_ty_nine_treasury subtract = 1000 } }
+   send_interface_toast = { type = event_generic_neutral title = WJ_ty_nine_payment_tt
+    desc = WJ_ty_nine_payment_desc right_icon = scope:wj_ty_nine_recipient
+   }
+  }
+  WJ_ty_nine_create_gift = { GIFT = chariots TYPE = miscellaneous VISUAL = WJ_ty_nine_chariot_visual }
+  WJ_ty_nine_create_gift = { GIFT = bows TYPE = miscellaneous VISUAL = composite }
+  WJ_ty_nine_create_gift = { GIFT = axe TYPE = regalia_simple VISUAL = WJ_ty_nine_axe_visual }
+  WJ_ty_nine_create_gift = { GIFT = wine TYPE = miscellaneous VISUAL = WJ_ty_nine_wine_visual }
+  add_character_modifier = { modifier = WJ_ty_nine_music }
+  add_character_modifier = { modifier = WJ_ty_nine_steps }
+  WJ_mufu_refresh_zhuhu = yes
+  create_maa_regiment = { type = WJ_ty_nine_guard check_can_recruit = no size = 1 }
+  WJ_ty_nine_message = { RESULT = accepted }
+ }
+}
+WJ_ty_nine_decline = {
+ if = { limit = { WJ_ty_nine_offer_valid = yes }
+  var:wj_ty_nine_offer = { save_scope_as = wj_ty_nine_crown }
+  remove_variable = wj_ty_nine_offer
+  if = { limit = { NOT = { has_character_flag = wj_ty_nine_declined } }
+   add_character_flag = wj_ty_nine_declined
+   add_prestige = 200 change_influence = 100
+  }
+  save_scope_as = wj_ty_nine_recipient
+  WJ_ty_nine_message = { RESULT = declined }
+ }
+}
+WJ_ty_nine_expire = {
+ if = { limit = { exists = var:wj_ty_nine_offer
+  trigger_if = { limit = { exists = scope:wj_ty_nine_crown } scope:wj_ty_nine_crown = var:wj_ty_nine_offer }
+ }
+  var:wj_ty_nine_offer = { save_scope_as = wj_ty_nine_crown }
+  remove_variable = wj_ty_nine_offer
+  save_scope_as = wj_ty_nine_recipient
+  WJ_ty_nine_message = { RESULT = lapsed }
+ }
+}
+WJ_ty_nine_ai_consider = {
+ WJ_ty_nine_prepare = yes
+ save_scope_as = wj_ty_operator
+ remove_variable = wj_ty_target
+ title:h_china.holder = {
+  random_vassal_or_below = {
+   limit = {
+    WJ_ty_nine_candidate = yes
+    OR = { this = scope:wj_ty_operator has_relation_friend = scope:wj_ty_operator reverse_opinion = { target = scope:wj_ty_operator value >= 60 } }
+   }
+   scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+  }
+ }
+ WJ_ty_new_ai_finish = yes
+}

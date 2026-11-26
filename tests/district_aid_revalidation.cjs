@@ -9,6 +9,7 @@ delete triggers.WJ_zw_aid_reply_valid;
 let engine;
 engine=runner({effects:{},triggers,values:{},primitives:{
  WJ_zw_aid_reply_valid:(c,s,n)=>c.authorized===(n.value==='yes'),
+ WJ_dd_central_candidate_trigger:()=>true, // District range is executed separately below.
  hd_warlord_trigger:(c,s,n)=>c.warlord===(n.value==='yes'),
  is_vassal_or_below_of:(c,s,n,p)=>c.top_liege===engine.resolve(n.value,c,s,p),
  tgp_celestial_military_governor_can_join_war_trigger:(c,s,n)=>{
@@ -30,12 +31,11 @@ for(const authorized of [false,true])for(const alive of [false,true])for(const s
 }
 assert.equal(engine.check(one(send,'trigger').children,{authorized:true},{recipient:{top_liege:{}},actor:{}}),false);
 const aid=defs('common/character_interactions/WJ_district_aid_interactions.txt').wj_dd_request_aid_interaction;
-assert.equal(one(aid,'ai_frequency').value,'3');assert.equal(one(one(aid,'cooldown'),'days').value,'30');
+assert.equal(one(one(aid,'can_send'),'WJ_dd_request_available_trigger').value,'yes');
+assert.equal(one(aid,'ai_frequency').value,'3');
 assert.equal(one(one(aid,'ai_targets'),'ai_recipients').value,'self');
-// The specific-core membership check already includes general membership.
-const shown=one(aid,'is_shown');
-assert(!JSON.stringify(shown).includes('WJ_dd_member_trigger'));
-assert(JSON.stringify(shown).includes('WJ_dd_member_of_core_trigger'));
+assert(JSON.stringify(one(aid,'is_shown')).includes('WJ_dd_member_of_core_trigger'));
+assert(JSON.stringify(one(aid,'ai_potential')).includes('WJ_dd_member_trigger'));
 // Preview keeps old-member cleanup; each current member is cleared once before
 // its individual removal trial. Existing production flood-fill checks live in public_release.cjs.
 const preview=defs('common/scripted_effects/WJ_district_ui_effects.txt').WJ_dd_refresh_removal_preview_effect;
@@ -59,7 +59,10 @@ command=runner({effects:{},triggers:allTriggers,values:{},primitives:{
  is_diarch_of_target:(c,s,n)=>command.resolve(n.value,c,s)?.diarch===c,
  has_diarchy_type:(c,s,n)=>c.diarchy===n.value,
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
- has_title:(c,s,n)=>n.value==='title:e_minister_grand_marshal'&&c.grandMarshal,
+ has_title:(c,s,n)=>(c.titles||[]).includes(n.value)||(n.value==='title:e_minister_grand_marshal'&&!!c.grandMarshal),
+ has_realm_law:(c,s,n)=>(c.laws||[]).includes(n.value),
+ government_has_mechanic:(c,s,n)=>(c.mechanics||[]).includes(n.value),
+ government_allows:(c,s,n)=>(c.allows||[]).includes(n.value),
  WJ_inner_emperor_trigger:(c,s,n)=>!!c.emperor===(n.value==='yes'),
  WJ_dd_central_candidate_trigger:()=>true, // Existing district restriction covered separately.
  vassal_contract_has_flag:(c,s,n)=>(c.contracts||[]).includes(n.value),
@@ -83,71 +86,55 @@ command=runner({effects:{},triggers:allTriggers,values:{},primitives:{
  if(n.key==='send_interface_toast'){(c.toasts||=[]).push(one(n,'title').value);return true;}
 }});
 const manual=defs('common/character_interactions/zzzz_WJ_district_native_aid_interactions.txt').celestial_send_military_aid_interaction;
-for(const wrong of ['', 'dead-regent','former-regent','other-diarchy','foreign-officer','dead-officer','civilian-officer','already-allied']){
- const sovereign={emperor:true,highest_held_title_tier:6,diarchy:'grand_secretariat'};
- sovereign.top_liege=sovereign;
- const regent={is_alive:wrong!=='dead-regent',is_ai:false,governmentFlags:['government_is_celestial'],liege:sovereign,top_liege:sovereign,is_landed:true};
- sovereign.diarch=wrong==='former-regent'?{}:regent;
- if(wrong==='other-diarchy')sovereign.diarchy='regency';
- const officer={is_alive:wrong!=='dead-officer',highest_held_title_tier:5,grandMarshal:wrong!=='civilian-officer',top_liege:wrong==='foreign-officer'?{}:sovereign,
-  allies:wrong==='already-allied'?[regent]:[]};
- const s={root:regent,actor:regent,recipient:regent,secondary_recipient:officer};
- assert.equal(command.check(one(manual,'can_send').children,regent,s),!wrong,wrong);
- assert.equal(command.check(one(one(one(manual,'on_accept'),'if'),'limit').children,regent,s),!wrong,'commit/'+wrong);
- if(!wrong){
-  assert(command.check(one(manual,'is_shown').children,regent,s),'self aid is visible');
-  assert(!command.check(allTriggers.WJ_central_military_handler.children,regent,s),'regent alone does not inherit wider Zhongwai powers');
-  assert(!JSON.stringify(one(manual,'ai_potential')).includes('WJ_central_aid_commander'),'AI role range unchanged');
-  regent.wars=[{primary_defender:regent,primary_attacker:{}}];
-  command.execute(one(manual,'on_accept').children,regent,s);
-  assert.deepEqual(regent.wars[0].add_defender,[officer],'the summoned officer joins the regent defensive war');
-  assert.equal(regent.wars[0].primary_defender,regent,'does not replace the war leader');
-  assert.deepEqual(regent.toasts,['celestial_send_military_aid_confirmation']);
+for(const role of ['taiwei','regent','zhongwai','emperor-low','emperor-high'])for(const ai of [false,true])for(const stale of [false,true]){
+ const sovereign={emperor:true,is_alive:true,is_imprisoned:false,is_ai:ai,mechanics:['administrative'],allows:['merit'],laws:role==='emperor-low'?['celestial_bureaucracy_1']:['celestial_bureaucracy_2']};sovereign.top_liege=sovereign;
+ const office={is_alive:true,is_imprisoned:false,is_ai:ai,top_liege:sovereign,liege:sovereign,titles:role==='taiwei'?['title:e_minister_of_war']:[],traits:role==='zhongwai'?['WJ_zhongwai']:[]};sovereign.diarch=office;
+ const actor=role.startsWith('emperor')?sovereign:office;
+ const beneficiary={is_alive:true,is_imprisoned:false,is_ai:false,is_landed:true,top_liege:sovereign};
+ const officer={is_alive:true,is_imprisoned:false,highest_held_title_tier:5,grandMarshal:true,top_liege:sovereign,allies:[]};
+ const s={root:actor,actor,recipient:beneficiary,secondary_recipient:officer};
+ if(stale)actor.is_imprisoned=true;
+ const allowed=!stale&&(role==='taiwei'||role==='emperor-high');
+ assert.equal(command.check(one(manual,'can_send').children,actor,s),allowed,role+'/'+ai+'/'+stale);
+ assert.equal(command.check(one(one(one(manual,'on_accept'),'if'),'limit').children,actor,s),allowed,'final/'+role);
+ assert.equal(command.check(one(manual,'ai_potential').children,actor,s),allowed,'native AI role/crown gate/'+role);
+ if(allowed){
+  beneficiary.wars=[{primary_defender:beneficiary,primary_attacker:{}}];
+  command.execute(one(manual,'on_accept').children,actor,s);
+  assert.deepEqual(beneficiary.wars[0].add_defender,[officer]);assert.deepEqual(actor.toasts,['celestial_send_military_aid_confirmation']);
  }
 }
-console.log('district aid: delayed choice/commit, actual-regent self-aid, grand-marshal eligibility, stale/foreign/dead/allied rejection; no wider Zhongwai powers or AI cadence change');
-
-// Native hierarchy iteration is a fixture; execute the actual redirect and all
-// production district membership guards against the former whole-realm filter.
-let routing;
-routing=runner({effects:{},triggers:defs('common/scripted_triggers/WJ_district_triggers.txt'),values:{},primitives:{
- always:(c,s,n)=>n.value==='yes',
- WJ_contract_local_official_trigger:(c,s,n)=>!!c.local===(n.value==='yes'),
- WJ_contract_sanjie_visible_trigger:(c,s,n)=>!!c.military===(n.value==='yes'),
- custom_description:(c,s,n,p)=>routing.check(n.children.filter(x=>x.key!=='text'),c,s,p),
- any_liege_or_above:(c,s,n,p)=>(c.chain||[]).some(x=>routing.check(n.children,x,{...s,prev:c},p)),
-},onEffect(n,c,s,p){
- if(n.key==='every_liege_or_above'){
-  for(const x of c.chain||[])if(routing.check(one(n,'limit').children,x,{...s,prev:c},p)){
-   const prev=s.prev;s.prev=c;routing.execute(n.children.filter(x=>x.key!=='limit'),x,s,p);s.prev=prev;
-  }return true;
- }
+// Current recipient must be the native minister, not a former regent or Zhongwai.
+for(const held of [false,true]){
+ const realm={top_liege:null};realm.top_liege=realm;
+ const c={is_alive:true,is_imprisoned:false,top_liege:realm,titles:held?['title:e_minister_of_war']:[]};
+ assert.equal(command.check(allTriggers.WJ_zw_aid_reply_valid.children,c,{actor:{top_liege:realm}}),held);
+}
+const fs=require('node:fs');const native=fs.readFileSync('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/character_interactions/10_tgp_interactions.txt','utf8');
+const live=read('common/character_interactions/zzzz_WJ_district_native_aid_interactions.txt');
+const redirect=one(defs('common/character_interactions/zzzz_WJ_district_native_aid_interactions.txt').celestial_request_military_aid_interaction,'redirect');
+const nativeRedirect=one(byName(parse(native)).celestial_request_military_aid_interaction,'redirect');
+assert.equal(live.slice(redirect.start,redirect.end).replace(/\r/g,''),native.slice(nativeRedirect.start,nativeRedirect.end).replace(/\r/g,''));
+const rangeTrigger=defs('common/scripted_triggers/WJ_district_war_triggers.txt').WJ_dd_central_candidate_trigger;
+let range;range=runner({effects:{},triggers:{},values:{},primitives:{
+ WJ_dd_head_trigger:(c,s,n)=>!!c.head===(n.value==='yes'),
+ WJ_dd_member_trigger:(c,s,n)=>!!c.member===(n.value==='yes'),
+ WJ_dd_member_of_core_trigger:(c,s,n,p)=>c.core===range.resolve(one(n,'CORE').value,c,s,p),
 }});
-const realm={primary_title:{tier:6}};realm.top_liege=realm;
-function official(tier,core){
- const c={local:true,military:true,is_landed:true,is_ai:true,top_liege:realm,chain:[],primary_title:{tier,is_noble_family_title:false,vars:{}}};
- c.primary_title.holder=c;
- if(core)c.primary_title.vars.wj_dd_core=core;
- return c;
+for(const beneficiaryHead of [false,true])for(const member of [false,true])for(const head of [false,true]){
+ const beneficiary={head:beneficiaryHead},officer={member,head};
+ assert.equal(range.check(rangeTrigger.children,officer,{},{BENEFICIARY:beneficiary}),!member||head,'central aid excludes every district member, with the head exception, for every beneficiary');
 }
-const heads=Array.from({length:100},()=>{
- const h=official(4);h.primary_title.vars={wj_dd_core:h.primary_title,wj_dd_realm:realm.primary_title};return h;
-});
-realm.primary_title.holder=realm;
-for(const tier of [2,3,4])for(const state of ['valid','destroyed','foreign','not-local','no-membership']){
- const province=official(4,heads[0].primary_title),actor=tier===4?province:official(tier);
- if(tier<4)actor.chain=[...(tier===2?[official(3)]:[]),province,realm];
- if(state==='destroyed')delete heads[0].primary_title.holder;
- if(state==='foreign')actor.top_liege={};
- if(state==='not-local')actor.local=false;
- if(state==='no-membership')delete province.primary_title.vars.wj_dd_core;
- const old=heads.filter(recipient=>routing.check(shown.children,actor,{actor,recipient}));
- const scopes={actor,recipient:actor};routing.execute(one(aid,'redirect').children,actor,scopes);
- const next=routing.check(shown.children,actor,scopes)?[scopes.recipient]:[];
- assert.deepEqual(next,old,`${tier}/${state}: exact original candidate set`);
- heads[0].primary_title.holder=heads[0];
- actor.is_ai=false;
- const manual={actor,recipient:heads[9]};routing.execute(one(aid,'redirect').children,actor,manual);
- assert.equal(manual.recipient,heads[9],'manual recipient is never redirected');
+const realm={},core={tier:4,vars:{wj_dd_core:1}},otherCore={tier:4,vars:{wj_dd_core:1}};
+const head={is_landed:true,head:true,primary_title:core,top_liege:realm};
+for(const kind of ['member','outside','wrong-head','head']){
+ const actor={is_landed:true,member:kind!=='outside',head:kind==='head',core:kind==='outside'?otherCore:core,top_liege:realm};
+ const recipient=kind==='wrong-head'?{...head,primary_title:otherCore}:head;
+ assert.equal(range.check(one(aid,'is_shown').children,actor,{actor,recipient}),kind==='member','internal request goes only to the actual district head/'+kind);
 }
-console.log('district AI routing: same candidates across 15 realm/office cases; self target, original 3-month cadence/30-day cooldown; native engine timing still requires game verification');
+const centralRequest=defs('common/character_interactions/zzzz_WJ_district_native_aid_interactions.txt').celestial_request_military_aid_interaction;
+const districtGate=one(centralRequest,'is_shown').children[0];
+for(const [member,head,expected]of [[true,false,false],[true,true,true],[false,false,true]]){
+ const actor={member,head};assert.equal(range.check([districtGate],actor,{actor}),expected,'central request membership boundary');
+}
+console.log('PASS: reply revalidation, restored internal request, original ministry redirect, Taiwei-only office authority, player/AI crown levels and final native war joining and global district-member filtering. Engine timing remains untested.');

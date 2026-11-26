@@ -21,7 +21,18 @@ const deathRun=runner({effects:{},triggers:{},values:{},primitives:{
  'dead_var:wj_rf_miaoshi_rank':(c,s,n)=>c.dead_var?.wj_rf_miaoshi_rank===Number(n.value),
  'dead_var:wj_rf_miaoshi_name_code':(c,s,n)=>c.dead_var?.wj_rf_miaoshi_name_code===Number(n.value),
 },onEffect(n,c){if(n.key==='WJ_rf_refresh_holder')return true;if(n.key==='store_localized_text_in_death'){c.storedRealm=true;return true;}}});
-const select=(name,c)=>one(ranks[name].children.find(n=>n.key==='text'&&(!n.children.some(x=>x.key==='trigger')||deathRun.check(one(n,'trigger').children,c))),'localization_key').value;
+function pickRealm(name,c,scopes={}){
+ const native={...c,...Object.fromEntries(Object.entries(c.dead_var||{}).map(([k,v])=>['dead_var:'+k,v]))};
+ for(const n of ranks[name].children.filter(n=>n.key==='text')){
+  const local={...scopes,root:native},setup=n.children.find(x=>x.key==='setup_scope');
+  if(setup)deathRun.execute(setup.children,native,local);
+  if(!n.children.some(x=>x.key==='trigger')||deathRun.check(one(n,'trigger').children,native,{...local})){
+   Object.assign(scopes,local);return one(n,'localization_key').value;
+  }
+ }
+ throw Error('No realm localization matched');
+}
+const select=(name,c)=>pickRealm(name,c);
 for(const [rank,key]of[[1,'WJ_rf_miaoshi_duke'],[2,'WJ_rf_miaoshi_king']]){
  const title={vars:{wj_rf_rank:rank,wj_rf_name_code:13}};
  const c={vars:{wj_rf_owned_title:title}};
@@ -41,6 +52,23 @@ for(const [code,name] of [[1,"WJ_rf_name_sili"],[2,"WJ_rf_name_yuzhou"],[3,"WJ_r
 assert.equal(select('WJ_rf_dead_realm',{dead_var:{wj_rf_miaoshi_stem_capital:{}}}),'WJ_rf_dead_capital_stem');
 assert.equal(select('WJ_rf_dead_realm',{dead_var:{wj_rf_miaoshi_realm_title:{}}}),'WJ_rf_dead_realm_title');
 assert.equal(select('WJ_rf_dead_realm',{dead_var:{}}),'WJ_name_empty');
+// Resolve the final production text, including setup_scope and the title getter.
+const realmTextLoc=Object.fromEntries(['localization/simp_chinese/events/WJ_real_fief_l_simp_chinese.yml','localization/simp_chinese/replace/zz_WJ_real_fief_miaoshi_l_simp_chinese.yml'].flatMap(f=>[...read(f).matchAll(/^\s+(\w+):\d*\s+"(.*)"\s*$/gm)].map(m=>[m[1],m[2]])));
+function renderRealmText(key,c,scopes={}){
+ if(ranks[key])key=pickRealm(key,c,scopes);
+ assert(Object.hasOwn(realmTextLoc,key),'missing realm text '+key);
+ const text=realmTextLoc[key]
+  .replace(/\[ROOT.Char.Custom\('([^']+)'\)\]/g,(_,custom)=>custom==='WJ_LastOffice'?(c.officeText||''):renderRealmText(custom,c,scopes))
+  .replace(/\[SCOPE.sTitle\('([^']+)'\).(GetNameNoTierNoTooltip|GetBaseNameNoTierNoTooltip)\]/g,(_,name)=>{assert(scopes[name]);return scopes[name].name;})
+  .replace('[ROOT.Char.GetNicknameNoTooltip]',c.nicknameText||'')
+  .replace('[ROOT.Char.GetDynasty.GetBaseNameNoTooltip]',c.surname||'')
+  .replace('[ROOT.Char.GetOriginalFirstName]',c.firstName||'');
+ assert(!text.includes('['),'unresolved final realm text '+text);return text;
+}
+assert.equal(renderRealmText('WJ_rf_dead_full_name',{dead_var:{wj_rf_miaoshi_rank:2,wj_rf_miaoshi_realm_title:{name:'徐'}},surname:'陶',firstName:'谦'}),'徐王 陶谦');
+assert.equal(renderRealmText('WJ_rf_dead_full_name',{dead_var:{wj_rf_miaoshi_rank:1,wj_rf_miaoshi_stem_capital:{name:'东莱'}},surname:'王',firstName:'甲'}),'东莱公 王甲');
+assert.equal(renderRealmText('WJ_rf_dead_full_name',{dead_var:{wj_rf_miaoshi_rank:2,wj_rf_miaoshi_name_code:13},surname:'司马',firstName:'乙'}),'晋王 司马乙');
+assert.equal(renderRealmText('WJ_rf_dead_full_name',{dead_var:{wj_rf_miaoshi_rank:2},nickname:true,nicknameText:'徐明王',surname:'陶',firstName:'谦'}),'徐明王 陶谦');
 const fiefOffice=memorial.WJ_name_capture_office.children.find(n=>n.key==='if');
 const fiefIdentity=one(one(fiefOffice,'limit'),'OR');
 assert.equal(one(fiefIdentity,'WJ_rf_has_fief').value,'yes');
@@ -112,7 +140,10 @@ for (const [key, gateName] of [['WJ_rf_request_decision','WJ_rf_duke_qualificati
  for (const row of rows) assert(loc[one(row,'text').value],'missing condition text');
 }
 const sovereign={is_alive:true,governmentFlags:['government_is_celestial'],highest_held_title_tier:6,dynasty:{}};sovereign.top_liege=sovereign;
+// Preserve the original independent-court decision branch, outside managed Han.
+sovereign['title:h_china']={holder:{}};
 const applicant={is_ai:false,is_alive:true,is_adult:false,is_male:false,governmentFlags:['government_is_celestial'],top_liege:sovereign,dynasty:sovereign.dynasty,titles:[],vars:{}};
+applicant['title:h_china']=sovereign['title:h_china'];
 const check=(name,character)=>gate.check([{key:name,value:'yes'}],character,{root:character});
 const decision=(name,field,character)=>gate.check(one(decisions[name],field).children,character,{root:character});
 sovereign.puppeteer=applicant;
@@ -230,7 +261,7 @@ const coronationTriggers=defs('common/scripted_triggers/zz_WJ_chinese_coronation
 const funeralAction=defs('common/on_action/WJ_tianjia_miaoshi_on_actions.txt').WJ_miaoshi_death;
 let life;
 life=runner({effects:{...fx,...memorial,...storage,...defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt')},
- triggers:{...nameTriggers,...gates,...coronationTriggers,WJ_inner_emperor_trigger:defs('common/scripted_triggers/WJ_inner_court_triggers.txt').WJ_inner_emperor_trigger},values:defs('common/script_values/WJ_tianjia_miaoshi_values.txt'),primitives:{
+ triggers:{...nameTriggers,...gates,...coronationTriggers,WJ_peer_death_identity:defs('common/scripted_triggers/WJ_peerage_triggers.txt').WJ_peer_death_identity,WJ_inner_emperor_trigger:defs('common/scripted_triggers/WJ_inner_court_triggers.txt').WJ_inner_emperor_trigger},values:defs('common/script_values/WJ_tianjia_miaoshi_values.txt'),primitives:{
  has_realm_law:(c,s,n)=>c.laws.includes(n.value),
  has_game_rule:(c,s,n)=>c.miaoRule&&n.value==='MiaoShi_on',
  has_trait:(c,s,n)=>c.traits.includes(n.value),
@@ -267,7 +298,7 @@ life=runner({effects:{...fx,...memorial,...storage,...defs('common/scripted_effe
  return false;
 }});
 const uiNames=defs('common/customizable_localization/WJ_name_offices.txt');
-const nativeNames=defs('common/customizable_localization/WJ_native_province_pilot.txt');
+const nativeNames=defs('common/customizable_localization/WJ_native_names.txt');
 const nativeStem=nativeNames.WJ_NativeFiefStem;
 const choose=(node,c)=>one(node.children.find(n=>n.key==='text'&&(!n.children.some(x=>x.key==='trigger')||life.check(one(n,'trigger').children,c,{root:c}))),'localization_key').value;
 for(const miaoFirst of [false,true])for(const [kind,office,independent,rule,sameFamily]of [

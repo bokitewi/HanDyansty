@@ -2,9 +2,10 @@
 WJ_mt_exchange_chance_tooltip = {
 
   custom_tooltip = WJ_mt_v6_agreement_$SIDE$
-  if = { limit = { var:wj_mt_count_$SIDE$ = 0 } custom_tooltip = WJ_mt_exchange_no_outgoing }
-  else_if = { limit = { exists = var:wj_mt_$SIDE$ var:wj_mt_$SIDE$ = this } custom_tooltip = WJ_mt_chance_self }
+  if = { limit = { exists = var:wj_mt_$SIDE$ var:wj_mt_$SIDE$ = this } custom_tooltip = WJ_mt_v6_self_rule }
+  else_if = { limit = { var:wj_mt_count_$SIDE$ = 0 } custom_tooltip = WJ_mt_exchange_no_outgoing }
   else_if = { limit = { exists = var:wj_mt_$SIDE$ }
+   custom_tooltip = WJ_mt_v6_threshold
    custom_tooltip = WJ_mt_chance_base
    if = { limit = { var:wj_mt_$SIDE$ = { has_trait = loyal } } custom_tooltip = WJ_mt_trait_loyal_$SIDE$ }
    if = { limit = { var:wj_mt_$SIDE$ = { has_trait = disloyal } } custom_tooltip = WJ_mt_trait_disloyal_$SIDE$ }
@@ -169,7 +170,7 @@ WJ_mt_finish = {
 WJ_mt_collect_unit = {
 
  scope:wj_mt_operator = { add_to_variable_list = { name = wj_mt_pool_$SIDE$ target = prev } }
- if = { limit = { WJ_mt_owned_regiment = { OP = scope:wj_mt_operator OWNER = scope:wj_mt_operator.var:wj_mt_$SIDE$ } }
+ if = { limit = { WJ_mt_owned_regiment = { OWNER = scope:wj_mt_operator.var:wj_mt_$SIDE$ } }
   scope:wj_mt_operator = {
    if = { limit = { prev = { is_title_maa_regiment = yes } } change_variable = { name = wj_mt_source_1_$SIDE$ add = prev.maa_current_troops_count } }
    else = { change_variable = { name = wj_mt_source_2_$SIDE$ add = prev.maa_current_troops_count } }
@@ -358,31 +359,13 @@ WJ_mt_open = {
   WJ_mt_prepare_window = yes
 
 }
-WJ_mt_open_locked = {
-
- WJ_mt_clear_draft = yes remove_variable = wj_mt_mode
- if = { limit = { WJ_zw_valid = yes is_ai = no top_liege = scope:wj_mt_emperor }
-  set_variable = wj_mt_zw_order
-  set_variable = { name = wj_mt_mode value = $MODE$ }
-  if = { limit = { scope:wj_mt_give = yes }
-   set_variable = { name = wj_mt_a value = this } set_variable = { name = wj_mt_b value = top_liege }
-  }
-  else = { set_variable = { name = wj_mt_a value = top_liege } set_variable = { name = wj_mt_b value = this } }
-  set_variable = { name = wj_mt_bank_a value = $MODE$ } set_variable = { name = wj_mt_bank_b value = $MODE$ }
-  if = { limit = { var:wj_mt_a = { WJ_mt_receives_title = no } } set_variable = { name = wj_mt_bank_a value = 2 } }
-  if = { limit = { var:wj_mt_b = { WJ_mt_receives_title = no } } set_variable = { name = wj_mt_bank_b value = 2 } }
-  set_variable = { name = wj_mt_support_side value = 2 }
-  WJ_mt_prepare_window = yes
- }
-
-}
 WJ_mt_default_title = {
  var:wj_mt_$SIDE$ = {
   if = { limit = { WJ_mt_receives_title = yes }
-   if = { limit = { primary_title = { WJ_mt_title_legal = yes tier >= holder.min_title_maa_tier } }
+   if = { limit = { primary_title = { WJ_mt_title_receivable = yes } }
     scope:wj_mt_operator = { set_variable = { name = wj_mt_title_$SIDE$ value = prev.primary_title } }
    }
-   else = { random_held_title = { limit = { WJ_mt_title_legal = yes tier >= holder.min_title_maa_tier }
+   else = { random_held_title = { limit = { WJ_mt_title_receivable = yes }
     scope:wj_mt_operator = { set_variable = { name = wj_mt_title_$SIDE$ value = prev } }
    } }
   }
@@ -525,35 +508,142 @@ WJ_mt_set_pair_person = {
   set_variable = { name = wj_mt_private_$SIDE$ value = $PERSON$ }
  }
 }
+WJ_mt_clear_pair_person = {
+ if = { limit = { OR = { exists = var:wj_mt_title_$SIDE$ exists = var:wj_mt_private_$SIDE$ } }
+  if = { limit = { has_variable = wj_mt_open } WJ_mt_clear_draft = yes }
+  remove_variable = wj_mt_title_$SIDE$ remove_variable = wj_mt_private_$SIDE$
+  WJ_mt_close_picker = yes
+ }
+}
+# One card-menu action: cancel this person, otherwise fill A then B (replace B when full).
+WJ_mt_toggle_pair_person = {
+ if = { limit = { exists = var:wj_mt_title_source var:wj_mt_title_source = $PERSON$ }
+  WJ_mt_clear_pair_person = { SIDE = source }
+ }
+ else_if = { limit = { exists = var:wj_mt_title_receiver var:wj_mt_title_receiver = $PERSON$ }
+  WJ_mt_clear_pair_person = { SIDE = receiver }
+ }
+ else_if = { limit = { NOT = { exists = var:wj_mt_title_source } }
+  WJ_mt_set_pair_person = { PERSON = $PERSON$ SIDE = source OTHER = receiver }
+ }
+ else = { WJ_mt_set_pair_person = { PERSON = $PERSON$ SIDE = receiver OTHER = source } }
+}
 WJ_mt_set_entry_context = {
  set_variable = { name = wj_mt_entry_context value = $CONTEXT$ }
  if = { limit = { WJ_mt_entry_context_valid = no } remove_variable = wj_mt_entry_context }
 }
+# Keep page setup and opening in one game command; GUI Execute calls are separate commands.
+WJ_mt_open_picker_on_page = {
+ WJ_mt_set_entry_context = { CONTEXT = $CONTEXT$ }
+ if = { limit = { WJ_mt_entry_context_valid = yes }
+  set_variable = { name = wj_mt_picker_side value = $SIDE$ }
+  WJ_mt_build_picker = yes
+  set_variable = wj_mt_picker_open
+ }
+}
+WJ_mt_open_pair_on_page = {
+ WJ_mt_set_entry_context = { CONTEXT = $CONTEXT$ }
+ if = { limit = { WJ_mt_entry_context_valid = yes WJ_mt_entry_pair_valid = yes }
+  WJ_mt_close_picker = yes
+  WJ_mt_open = { MODE = 1 }
+ }
+}
 WJ_mt_build_picker = {
- clear_variable_list = wj_mt_picker_candidates
+ WJ_mt_picker_clear = yes
  if = { limit = { WJ_mt_entry_context_valid = yes }
   save_temporary_scope_as = wj_mt_picker_actor
   top_liege = {
    if = { limit = { WJ_mt_person_allowed = { OP = scope:wj_mt_picker_actor } }
-    scope:wj_mt_picker_actor = { add_to_variable_list = { name = wj_mt_picker_candidates target = prev } }
+    WJ_mt_prepare_unit_tooltip = yes
+    scope:wj_mt_picker_actor = { add_to_variable_list = { name = wj_mt_picker_pool target = prev } }
    }
    every_vassal_or_below = {
     limit = { WJ_mt_person_allowed = { OP = scope:wj_mt_picker_actor } }
-    scope:wj_mt_picker_actor = { add_to_variable_list = { name = wj_mt_picker_candidates target = prev } }
+    WJ_mt_prepare_unit_tooltip = yes
+    scope:wj_mt_picker_actor = { add_to_variable_list = { name = wj_mt_picker_pool target = prev } }
    }
   }
+  WJ_mt_picker_init = yes
  }
 }
 WJ_mt_close_picker = {
  remove_variable = wj_mt_picker_open remove_variable = wj_mt_picker_side remove_variable = wj_mt_entry_context
- clear_variable_list = wj_mt_picker_candidates
+ WJ_mt_picker_clear = yes
 }
+# Same native display projection as Tingyi, isolated from its draft and selection variables.
+WJ_mt_picker_clear = {
+ clear_variable_list = wj_mt_picker_pool
+ clear_variable_list = wj_mt_picker_candidates
+ clear_variable_list = wj_mt_picker_filter_options
+ remove_variable = wj_mt_picker_sort remove_variable = wj_mt_picker_sort_ascending
+ remove_variable = wj_mt_picker_filter_faith remove_variable = wj_mt_picker_filter_culture remove_variable = wj_mt_picker_filters_open
+}
+WJ_mt_picker_init = {
+ set_variable = { name = wj_mt_picker_sort value = 7 }
+ set_variable = { name = wj_mt_picker_filter_faith value = 0 }
+ set_variable = { name = wj_mt_picker_filter_culture value = 0 }
+ add_to_variable_list = { name = wj_mt_picker_filter_options target = 0 }
+ add_to_variable_list = { name = wj_mt_picker_filter_options target = 1 }
+ add_to_variable_list = { name = wj_mt_picker_filter_options target = 2 }
+ WJ_mt_picker_sort_candidates_effect = yes
+}
+WJ_mt_picker_sort_candidates_effect = {
+ clear_variable_list = wj_mt_picker_candidates
+ save_scope_as = wj_mt_picker_operator
+ if = {
+  limit = { WJ_mt_entry_context_valid = yes has_variable = wj_mt_picker_sort }
+  ordered_in_list = {
+   variable = wj_mt_picker_pool
+   # Native ordered iterators default to one result. Count the whole source list.
+   max = { value = 0 every_in_list = { variable = wj_mt_picker_pool add = 1 } }
+   check_range_bounds = no
+   limit = {
+ trigger_if = {
+  limit = { scope:wj_mt_picker_operator = { has_variable = wj_mt_picker_filter_faith var:wj_mt_picker_filter_faith = 1 } }
+  faith = scope:wj_mt_picker_operator.faith
+ }
+ trigger_if = {
+  limit = { scope:wj_mt_picker_operator = { has_variable = wj_mt_picker_filter_faith var:wj_mt_picker_filter_faith = 2 } }
+  NOT = { faith = scope:wj_mt_picker_operator.faith }
+ }
+ trigger_if = {
+  limit = { scope:wj_mt_picker_operator = { has_variable = wj_mt_picker_filter_culture var:wj_mt_picker_filter_culture = 1 } }
+  culture = scope:wj_mt_picker_operator.culture
+ }
+ trigger_if = {
+  limit = { scope:wj_mt_picker_operator = { has_variable = wj_mt_picker_filter_culture var:wj_mt_picker_filter_culture = 2 } }
+  NOT = { culture = scope:wj_mt_picker_operator.culture }
+ }
+}
+   order_by = {
+ value = diplomacy
+ add = martial
+ add = stewardship
+ add = intrigue
+ add = learning
+ if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 0 } value = age }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 1 } value = diplomacy }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 2 } value = martial }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 3 } value = stewardship }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 4 } value = intrigue }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 5 } value = learning }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 6 } value = highest_held_title_tier }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 7 } value = current_military_strength }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 8 } value = "opinion(scope:wj_mt_picker_operator)" }
+ else_if = { limit = { scope:wj_mt_picker_operator.var:wj_mt_picker_sort = 9 } value = prowess }
+ if = { limit = { scope:wj_mt_picker_operator = { has_variable = wj_mt_picker_sort_ascending } } multiply = -1 }
+}
+   scope:wj_mt_picker_operator = { add_to_variable_list = { name = wj_mt_picker_candidates target = prev } }
+  }
+ }
+}
+
 
 
 WJ_mt_stage_unit = {
  save_temporary_scope_as = wj_mt_operator
  if = { limit = { WJ_mt_pair_valid = yes WJ_mt_destination_valid = { SIDE = $OTHER$ }
-  scope:regiment = { WJ_mt_owned_regiment = { OP = root OWNER = root.var:wj_mt_$SIDE$ }
+  scope:regiment = { WJ_mt_owned_regiment = { OWNER = root.var:wj_mt_$SIDE$ }
    OR = { AND = { root = { var:wj_mt_bank_$SIDE$ = 1 } is_title_maa_regiment = yes }
           AND = { root = { var:wj_mt_bank_$SIDE$ = 2 } is_title_maa_regiment = no } }
   }
@@ -608,9 +698,10 @@ WJ_mt_refresh_rows = {
     scope:wj_mt_row = { change_variable = { name = wj_mt_in add = 1 } }
    }
   } }
-  if = { limit = { OR = { var:wj_mt_owned > 0 var:wj_mt_out > 0 var:wj_mt_in > 0 var:wj_mt_title = scope:wj_mt_operator.var:wj_mt_title_$SIDE$ } }
+  # All supported titles are visible, including legal empty receivers; no folded empty section.
+  if = { limit = { scope:wj_mt_operator = { is_target_in_variable_list = { name = wj_mt_titles_$SIDE$ target = scope:wj_mt_row.var:wj_mt_title } } }
    scope:wj_mt_operator = { add_to_variable_list = { name = wj_mt_rows_$SIDE$_active target = scope:wj_mt_row } }
-  } else = { scope:wj_mt_operator = { add_to_variable_list = { name = wj_mt_rows_$SIDE$_empty target = scope:wj_mt_row } } }
+  }
  }
 }
 

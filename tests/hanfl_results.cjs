@@ -69,7 +69,7 @@ for(const file of ['events/zz_hd_hanfl_kaoke_events.txt','events/WJ_kaoke_duties
   for(const event of events) {
     // This case now has a real NPC and five substantive choices; the lifecycle,
     // payer, death/release, recruitment and repeat/stale paths run below in its focused check.
-    if(['hd_hanfl.1001','hd_hanfl.1002','hd_hanfl.1003','hd_hanfl.1004','hd_hanfl.1005','hd_hanfl.1006','hd_hanfl.1007','hd_hanfl.1008','hd_hanfl.1009','hd_hanfl.1010','hd_hanfl.1011'].includes(event.key)||event.key.startsWith('wj_kaoke_duties.'))continue;
+    if(['hd_hanfl.1001','hd_hanfl.1002','hd_hanfl.1003','hd_hanfl.1004','hd_hanfl.1005','hd_hanfl.1006','hd_hanfl.1007','hd_hanfl.1008','hd_hanfl.1009','hd_hanfl.1010','hd_hanfl.1011','hd_hanfl.1021','hd_hanfl.1022','hd_hanfl.1023','hd_hanfl.1024'].includes(event.key)||event.key.startsWith('wj_kaoke_duties.'))continue;
     const options=event.children.filter(n=>n.key==='option'); assert.equal(options.length,5);
     for(let i=0;i<4;i++) for(const roll of (i===3?[0,1]:[0])) for(const ai of [false,true]) {
       const ctx=context(ai); execute(options[i],ctx,roll);

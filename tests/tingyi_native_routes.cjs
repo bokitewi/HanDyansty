@@ -8,7 +8,7 @@ const fs=require('node:fs'),path=require('node:path');
 const vm=require('node:vm');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
-const effects=Object.assign({},...['WJ_tingyi_effects','WJ_tingyi_picker_effects','WJ_tingyi_appointment_effects','WJ_tingyi_removal_effects','WJ_tingyi_native_routes'].map(n=>defs('common/scripted_effects/'+n+'.txt')));
+const effects=Object.assign({},...['WJ_tingyi_effects','WJ_tingyi_picker_effects','WJ_tingyi_appointment_effects','WJ_tingyi_removal_effects','WJ_tingyi_native_routes','WJ_ty_military_matters_effects','WJ_ty_law_matters_effects','WJ_ty_peerage_land_effects'].map(n=>defs('common/scripted_effects/'+n+'.txt')));
 const triggers=Object.assign({},...['WJ_tingyi_court_position_triggers','WJ_tingyi_triggers','WJ_tingyi_appointment_triggers','WJ_tingyi_removal_triggers','WJ_tingyi_native_routes'].map(n=>defs('common/scripted_triggers/'+n+'.txt')));
 delete triggers.WJ_ty_appointment_candidate; // This suite never simulates an appointment.
 const routeSg=defs('common/scripted_guis/WJ_tingyi_native_routes.txt');
@@ -454,6 +454,23 @@ test('remaining court result comparisons terminate Promote with a real Function'
  assert(!main.includes('ObjectsEqual(CourtPosition.GetPositionType,'));
  assert(!main.includes('ObjectsEqual(CourtPosition.GetEmployee,'));
 });
+test('all ten managed council positions disable native auto-fill; managed governments disable native AI reassignment',()=>{
+ const info=read(native+'common/council_positions/_council_positions.info');
+ assert(info.includes("An empty trigger is treated as 'no'"),'native auto_fill empty block differs from a general empty trigger');
+ const all=Object.assign({},...['00_council_positions','01_ministry_positions','WJ_ministry_positions'].map(file=>defs('common/council_positions/'+file+'.txt')));
+ const w=world(2,true);
+ for(const name of Object.values(offices)){
+  const field=one(all[name],'auto_fill');
+  const enabled=field.children?field.children.length>0&&r.check(field.children,w.emp,w.s):field.value==='yes';
+  assert.equal(enabled,false,name+' may not silently auto-fill in the managed court');
+ }
+ for(const file of ['common/governments/00_government_types.txt','common/governments/zz_WJ_celestial_government.txt']){
+  const government=Object.values(defs(file)).find(def=>def.children?.some(n=>n.key==='ai_can_reassign_council_positions'));
+  assert(government,file);const gate=one(government,'ai_can_reassign_council_positions').children.find(n=>n.key==='WJ_ty_managed_appointment_employer');
+  assert(gate);assert.equal(gate.value,'no');assert(!r.check([gate],w.emp,w.s));assert(r.check([gate],w.foreign,w.s));
+ }
+});
+
 test('army and inner-office cards pass the displayed court and slot into the same draft',()=>{
  const shared=guiTree(read('gui/hd_baiguan_window.gui'));
  const buttons=walk(shared).find(({n})=>n.key==='WJ_ty_council_change_entry').n.children.filter(n=>n.key==='button_round');
@@ -464,12 +481,16 @@ test('army and inner-office cards pass the displayed court and slot into the sam
  assert(one(routed,'visible').value.includes(".IsShown"));
  assert(one(routed,'enabled').value.includes(".IsValid"));
  assert(routed.children.find(n=>n.key==='onclick').value.includes("Execute(GuiScope.SetRoot(GetPlayer.MakeScope).AddScope('wj_ty_native_owner', CouncilWindow.GetCharacter.MakeScope).AddScope('wj_ty_native_task', GuiCouncilPosition.GetActiveCouncilTask.MakeScope).End)"));
- for(const file of ['hd_central_army_secondary.gui','WJ_central_army.gui','hd_baiguan_window.gui']){
+ for(const file of ['WJ_central_army.gui','hd_baiguan_window.gui']){
   assert(read('gui/'+file).includes('WJ_ty_council_change_entry = {'));
   const armyGui=read('gui/'+file);
   assert(!armyGui.includes("'wj_ty_native_owner', GetPlayer.MakeScope"));
   if(file!=='hd_baiguan_window.gui')assert(!armyGui.includes('GuiCouncilPosition.SelectCouncillor'));
  }
+ // The rewritten unit page has a dedicated empty-Dasima shortcut, not an ordinary council card.
+ const currentArmy=read('gui/hd_central_army_secondary.gui');
+ for(const callback of ['WJ_ty_gui_open_empty','WJ_ty_gui_role_3','WJ_ty_gui_office_7'])assert(currentArmy.includes("GetScriptedGui('"+callback+"').Execute"));
+ assert(!currentArmy.includes('GuiCouncilPosition.SelectCouncillor'));
 });
 test('pending native invites and requests can only prepare eligible player drafts',()=>{
  const vassals=defs('common/character_interactions/00_vassal_interactions.txt');
@@ -540,6 +561,23 @@ test('nine minister title holders and the designated hereditary chancellor retai
  assert(walk(special).some(({n})=>n.key==='scope:title.var:wj_cx_successor'&&n.value==='root'));
  assert(walk(special).some(({n})=>n.key==='got_minister_position_effect'&&one(n,'MINISTER_POSITION').value===offices[1]));
  for(const hook of [normal,special])assert(!walk(hook).some(({n})=>n.key.startsWith('WJ_ty_native_')||n.key==='WJ_ty_managed_appointment_employer'));
+});
+// These facts model the native firing rule, not an automatic AI scheduler.
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_personnel_ai_triggers.txt'));
+primitive.is_blocked_from_being_fired_from_council_trigger=c=>!!c.blocked;
+const nativeFiring=defs('common/scripted_rules/00_rules.txt').can_fire_councillor;
+test('managed native AI cannot directly fill, replace or dismiss; one approved synchronous personnel operation is allowed',()=>{
+ for(const occupied of [false,true]){
+  const w=world(2,occupied);w.emp.is_ai=true;w.op.is_ai=true;w.s.root=w.emp;
+  if(occupied)w.s.councillor=w.holder;
+  assert(!r.check(nativeFiring.children,w.emp,w.s));
+  w.s.wj_ty_operator=w.op;w.op.vars={wj_ty_emperor:w.emp,wj_ty_personnel_ai:1,wj_ty_personnel_ai_executing:1,wj_ty_target:w.candidate,wj_ty_incumbent:w.holder};
+  assert(r.check(nativeFiring.children,w.emp,w.s));
+  if(occupied){w.s.councillor=w.candidate;assert(r.check(nativeFiring.children,w.emp,w.s));w.s.councillor=w.foreign;assert(!r.check(nativeFiring.children,w.emp,w.s));}
+  delete w.op.vars.wj_ty_personnel_ai_executing;delete w.s.councillor;
+  assert(!r.check(nativeFiring.children,w.emp,w.s));
+  w.s.root=w.foreign;w.foreign.is_ai=true;assert(r.check(nativeFiring.children,w.foreign,w.s),'independent courts retain native rules');
+ }
 });
 console.log('PASS: '+cases+' native-route AST/GUI groups; independent candidate window and restored native pages, protected entry pairs, 3 right-click interactions, player automation and real removal snapshots.');
 console.log('LIVE ENGINE/GUI: NOT RUN. Candidate job qualification and real appointment chain remain covered separately by tingyi_appointments.cjs.');

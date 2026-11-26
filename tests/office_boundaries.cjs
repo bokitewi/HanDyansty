@@ -89,18 +89,10 @@ for (const contract of Object.values(contracts)) for (const level of one(contrac
 }
 assert.deepEqual(enabled.sort(), ['WJ_chijie', 'WJ_huangyue_grant', 'WJ_shichijie']);
 for (const name of enabled) assert(read('localization/simp_chinese/mechanisms/WJ_laws_and_contracts_l_simp_chinese.yml').split('\n').some(line => line.includes(name + '_desc:') && line.includes('原生契约宣战权')));
-// An eligible self-nomination starts TY38. Existing TY38 appointment tests
-// exercise the office requirements and actual grant through the ordinary decree.
-const decision = defs('common/decisions/WJ_chengxiang_decision.txt').wj_create_cheng_xiang_decision;
-const checkOnClick = one(one(decision,'effect'),'if');
-assert.equal(one(one(decision,'is_valid'),'WJ_ty_self_chancellor_proposal').value,'yes');
-assert.equal(one(one(checkOnClick,'limit'),'WJ_ty_self_chancellor_proposal').value,'yes');
-assert.equal(one(one(checkOnClick,'WJ_ty_prepare_legacy_nomination'),'OFFICE').value,'1');
-assert.equal(one(one(checkOnClick,'WJ_ty_prepare_legacy_nomination'),'NOMINEE').value,'this');
-assert.equal(one(decision,'ai_check_interval').value,'0');
-const qualifications=defs('common/scripted_triggers/WJ_appointment_recommendation_triggers.txt').WJ_ty_self_chancellor_proposal;
-assert.equal(one(qualifications,'WJ_ty_inner').value,'yes');
-assert.equal(one(qualifications,'WJ_ty_can_open').value,'yes');
-assert.equal(one(one(qualifications,'WJ_ty_appointment_chancellor'),'EXECUTE').value,'no');
-assert(!JSON.stringify(decision).includes('got_minister_position_effect'));
-console.log('PASS: fief-to-cabinet, chancellor vassal/seat protections, capital retry, native war rights and TY38 decision route. Engine callbacks require in-game QA.');
+// The old custom decision/interaction are retired, not a second appointment route.
+assert(!defs('common/decisions/WJ_chengxiang_decision.txt').wj_create_cheng_xiang_decision);
+assert(!defs('common/character_interactions/WJ_appointment_recommendations.txt').WJ_tuiyi_gongqing_interaction);
+assert(defs('common/decisions/WJ_chengxiang_decision.txt').WJ_cx_hereditary_decision,'existing hereditary law is not retired with the old appointment entry');
+const gui=defs('common/scripted_guis/WJ_tingyi_guis.txt').WJ_ty_gui_office_1;
+assert(JSON.stringify(one(gui,'effect')).includes('wj_ty_appointment_ty38'),'TY38 remains in the deliberation entrance');
+console.log('PASS: fief-to-cabinet, chancellor protections, native war rights, retired legacy entries and retained TY38 GUI. Engine callbacks require in-game QA.');

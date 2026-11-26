@@ -18,14 +18,17 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
   triggers ||= byName(parse(read('common/scripted_triggers/WJ_kaoke_triggers.txt')));
   values ||= byName(parse(read('common/script_values/WJ_kaoke_values.txt')));
   const expand = (token, params) => typeof token === 'string'
-    ? token.replace(/\$([A-Z_]+)\$/g, (whole, key) => ['string','number'].includes(typeof params[key]) ? String(params[key]) : whole) : token;
+    ? token.replace(/\$([A-Za-z_][A-Za-z_0-9]*)\$/g, (whole, key) => ['string','number'].includes(typeof params[key]) ? String(params[key]) : whole) : token;
+  // CK3 substitutes macro arguments in primitive child fields too, before execution.
+  const expandNode = (n, params) => ({ ...n, key: expand(n.key, params), value: expand(n.value, params),
+    ...(n.children ? { children: n.children.map(c => expandNode(c, params)) } : {}) });
   function resolve(token, ctx, scopes = {}, params = {}) {
     if (token === undefined) return undefined;
     const opinion = /^"opinion\(scope:([^)]*)\)"$/.exec(token);
     if (opinion && !Object.hasOwn(values, token)) return ctx.opinions?.get(scopes[opinion[1]]) ?? 0;
-    if (/^\$[A-Z_]+\$$/.test(token)) return params[token.slice(1, -1)];
+    if (/^\$[A-Za-z_][A-Za-z_0-9]*\$$/.test(token)) return params[token.slice(1, -1)];
     // Scope-valued macro arguments retain their object when followed by a path.
-    const macroPath = /^\$([A-Z_]+)\$\.(.+)$/.exec(token);
+    const macroPath = /^\$([A-Za-z_][A-Za-z_0-9]*)\$\.(.+)$/.exec(token);
     if (macroPath && typeof params[macroPath[1]] === 'object')
       return resolve(macroPath[2], params[macroPath[1]], scopes, params);
     token = expand(token, params);
@@ -120,7 +123,7 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
   function check(nodes, ctx, scopes = {}, params = {}) {
     let triggerBranchTaken = false;
     return nodes.every(e => {
-      e = { ...e, key: expand(e.key, params), value: expand(e.value, params) };
+      e = expandNode(e, params);
       const k = e.key;
       if (['trigger_if', 'trigger_else_if', 'trigger_else'].includes(k)) {
         if (k === 'trigger_if') triggerBranchTaken = false;
@@ -148,6 +151,10 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
       if (k === 'any_held_title') return ctx.titles.some(t => check(e.children, t, {...scopes,prev:ctx}, params));
       if (k === 'any_sub_realm_county') return ctx.counties.some(t => check(e.children, t, scopes, params));
       if (k === 'any_county_province') return ctx.provinces.some(t => check(e.children, t, scopes, params));
+      if (e.children && ['>','>=','<','<='].includes(e.op) && typeof resolve(k, ctx, scopes, params) === 'number') {
+        const a=resolve(k, ctx, scopes, params), b=number(e, ctx, scopes, params);
+        return {'>':a>b,'>=':a>=b,'<':a<b,'<=':a<=b}[e.op];
+      }
       if (e.children) {
         const target = resolve(k, ctx, scopes, params);
         if (target == null && e.op === '?=') return true;
@@ -170,7 +177,7 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
   function execute(nodes, ctx, scopes = {}, params = {}) {
     let taken = false;
     for (let e of nodes) {
-      e = { ...e, key: expand(e.key, params), value: expand(e.value, params) };
+      e = expandNode(e, params);
       const k = e.key;
       if (['if', 'else_if', 'else'].includes(k)) {
         if (k === 'if') taken = false;
@@ -182,6 +189,27 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
       } else if (k === 'hidden_effect') execute(e.children, ctx, scopes, params);
       else if (k === 'show_as_tooltip') continue; // Native description-only; never mutate the execution fixture.
       else if (k === 'save_scope_as') scopes[e.value] = ctx;
+      // Native event-chain lists survive draft variable cleanup. Model the primitive
+      // once; production still owns which exact offices/titles enter each list.
+      else if (k === 'clear_saved_scope') delete scopes[e.value];
+      else if (k === 'add_to_list') {
+        const name=e.children?one(e,'name').value:e.value;
+        const item=e.children?number(one(e,'value'),ctx,scopes,params):ctx;
+        const list=((scopes.lists ||= {})[name] ||= []);
+        if(!list.includes(item))list.push(item);
+      }
+      else if (k === 'remove_from_list') {
+        const list=scopes.lists?.[e.value];if(list)scopes.lists[e.value]=list.filter(x=>x!==ctx);
+      }
+      else if (k === 'every_in_list' && e.children.some(n=>n.key==='list')) {
+        const list=scopes.lists?.[one(e,'list').value]||[];
+        for(const item of [...list]) {
+          const previous=scopes.prev;scopes.prev=ctx;
+          try {if(check(e.children.find(n=>n.key==='limit')?.children||[],item,scopes,params))
+            execute(e.children.filter(n=>!['list','limit'].includes(n.key)),item,scopes,params);
+          } finally {scopes.prev=previous;}
+        }
+      }
       else if (k === 'save_scope_value_as') scopes[expand(one(e, 'name').value, params)] = number(one(e, 'value'), ctx, scopes, params);
       else if (k === 'set_variable') {
         if (!e.children) { ctx.vars[e.value] = true; continue; }
@@ -195,11 +223,13 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
       else if (k === 'remove_character_flag') {
         assert.ok(ctx.is_alive, 'Dead character flag operation');
         ctx.flags = (ctx.flags || []).filter(f => f !== e.value);
-      } else if (k === 'custom_tooltip') (scopes.tooltips ||= []).push(e.value);
+      } else if (k === 'custom_tooltip') {
+        if (!onEffect || onEffect(e, ctx, scopes, params) !== true) (scopes.tooltips ||= []).push(e.value);
+      }
       else if (k === 'set_landless_title') ctx.is_landless_type_title = e.value === 'yes';
       else if (onEffect && onEffect(e, ctx, scopes, params) === true) {}
       else if (effects[k]) {
-        const args = e.children ? Object.fromEntries(e.children.map(n => [n.key, number(n, ctx, scopes, params) ?? expand(n.value, params)])) : params;
+        const args = e.children ? Object.fromEntries(e.children.map(n => [n.key, ['TERM','RESULT','DESC'].includes(n.key) ? expand(n.value, params) : number(n, ctx, scopes, params) ?? expand(n.value, params)])) : params;
         execute(effects[k].children, ctx, scopes, args);
       } else if (e.children) {
         const target = resolve(k, ctx, scopes, params);

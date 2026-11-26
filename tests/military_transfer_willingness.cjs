@@ -11,15 +11,19 @@ const bool=(n,v)=>!!v===(n.value==='yes');
 let engine;
 engine=runner({values,triggers,effects:{},primitives:{
  has_trait:(c,s,n)=>c.traits.includes(n.value),has_realm_law:(c,s,n)=>c.laws.includes(n.value),
+ // Native court-position queries are fixtures; the production trigger still checks the employer.
+ has_court_position:(c,s,n)=>!!c.dasimaValid&&n.value==='WJ_dasima_court_position',
+ is_court_position_employer:(c,s,n,p)=>!!c.dasimaValid&&engine.resolve(one(n,'who').value,c,s,p)===c.top_liege,
  WJ_zw_valid:(c,s,n)=>bool(n,c.zhongwai),WJ_dasima_retention_trigger:(c,s,n)=>bool(n,c.dasimaValid),
  WJ_zw_huangyue_valid:(c,s,n)=>bool(n,c.huangyue),WJ_inner_emperor_trigger:(c,s,n)=>bool(n,c.emperor),
  WJ_mufu_member_valid:(c,s,n)=>bool(n,c.mufuValid),vassal_contract_has_flag:(c,s,n)=>c.contracts.includes(n.value),
  ...Object.fromEntries(['best_friend','friend','disciple','rival','nemesis'].map(k=>['has_relation_'+k,(c,s,n,p)=>(c.relations[k]||[]).includes(engine.resolve(n.value,c,s,p))])),
 },onEffect(n,c,s){if(n.key==='save_temporary_scope_as'){s[n.value]=c;return true;}return false;}});
 function fixture(){
- const make=()=>({vars:{},lists:{wj_mt_pending:[]},traits:[],laws:[],contracts:[],relations:{},opinions:new Map(),is_at_war:false,martial:0});
+ const make=()=>({is_alive:true,governmentFlags:['government_is_celestial'],vars:{},lists:{wj_mt_pending:[]},traits:[],laws:[],contracts:[],relations:{},opinions:new Map(),is_at_war:false,martial:0});
  const emperor=make(),op=make(),source=make(),receiver=make();emperor.top_liege=emperor;
  for(const c of [op,source,receiver])c.top_liege=emperor;
+ emperor.primary_title={holder:emperor};for(const c of [op,source,receiver,emperor])c['title:h_china']=emperor.primary_title;
  op.vars.wj_mt_a=source;op.vars.wj_mt_b=receiver;op.vars.wj_mt_source_troops=100;op.vars.wj_mt_pending_troops=0;
  return{emperor,op,source,receiver,s:{root:op}};
 }
