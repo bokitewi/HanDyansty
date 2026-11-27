@@ -176,19 +176,22 @@ for (const [x, y] of [[0, 0], [360, 10], [1150, 15], [1300, 50]]) {
 }
 console.log('PASS: seven live seats and tooltip bindings, expanded result viewports, original Beta lobbying metrics, modal shield, close control and six native DDS assets. CK3 rendering remains pending.');
 
-// A seat click may change the lobbying target in this skin, while the only petition stays selected.
+// Both skins use the accepted common portfolio navigation and target card.
 const memorialMode = "GetPlayer.MakeScope.Var('wj_ty_memorial').IsSet";
-for (const id of ['WJ_mem_palace', 'WJ_mem_topics', 'WJ_mem_draft', 'WJ_mem_submission']) {
+for (const id of ['WJ_mem_palace', 'WJ_mem_draft', 'WJ_mem_submission']) {
   const widget = named(id);
   const visibility = id === 'WJ_mem_draft'
-    ? "And(" + memorialMode + ", EqualTo_CFixedPoint(GetPlayer.MakeScope.Var('wj_ty_topic').GetValue, '(CFixedPoint)2'))"
+    ? "And(" + memorialMode + ", Or(EqualTo_CFixedPoint(GetPlayer.MakeScope.Var('wj_ty_topic').GetValue, '(CFixedPoint)1'), EqualTo_CFixedPoint(GetPlayer.MakeScope.Var('wj_ty_topic').GetValue, '(CFixedPoint)2')))"
     : memorialMode;
   assert.equal(one(widget, 'visible').value, '"[' + visibility + ']"');
   fits(widget, root);
 }
 const catalogues = main.children.filter(node => member(node,'visible')?.value.includes("Var('wj_ty_role').GetValue") && member(node,'scrollbox'));
 assert.equal(catalogues.length, 7);
-for (const node of [...catalogues, catalogEntry]) assert(one(node, 'visible').value.includes('Not(' + memorialMode + ')'));
+for (const node of catalogues) assert(!one(node, 'visible').value.includes(memorialMode),'both skins share the same seven portfolio views');
+assert(!member(catalogEntry,'visible'),'the common overview is reachable in both skins');
+assert(!walk(tree).some(n=>member(n,'name')?.value==='"WJ_mem_topics"'),'no duplicate public-only matter column');
+fits(named('WJ_ty_official_pane'),root);
 assert.equal(one(named('WJ_mem_submit'), 'text').value, 'WJ_mem_submit');
 assert(one(named('WJ_mem_submit'),'onclick').value.includes("GetScriptedGui('WJ_ty_gui_memorial_submit').Execute"));
 const labels = read('localization/simp_chinese/WJ_ty_memorial_ui_l_simp_chinese.yml');
@@ -201,4 +204,4 @@ for (const [asset,w,h] of [
   const texture = fs.readFileSync('gfx/interface/'+asset+'.png');
   assert.equal(texture.toString('ascii',1,4),'PNG'); assert.equal(texture.readUInt32BE(16),w); assert.equal(texture.readUInt32BE(20),h);
 }
-console.log('PASS: public petition shell, seven member catalogues excluded, one formal submit, official signature and dedicated normal/hover textures.');
+console.log('PASS: public petition shell, seven shared portfolio views, official pane, one formal submit, official signature and dedicated normal/hover textures.');

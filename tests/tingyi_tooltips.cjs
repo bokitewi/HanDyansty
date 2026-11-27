@@ -167,7 +167,8 @@ assert.equal(one(normalBody,'layoutpolicy_horizontal').value,'expanding');
 const forcedLabel=flat(uiTree).find(n=>n.children?.some(c=>c.key==='text'&&c.value==='WJ_ty_row_forced'));assert.equal(one(forcedLabel,'align').value,'left|nobaseline');
 assert(!display.includes('WJ_ty_attitude_total')&&!display.includes('WJ_ty_bd_total'),'No duplicate total beneath the single summary');
 for(let seat=0;seat<7;seat++){
- assert.equal(gui.split("AddScope('wj_ty_observer', GetPlayer.MakeScope.Var('wj_ty_seat_"+seat+"').Char.MakeScope)").length-1,2);
+ assert.equal(gui.split("AddScope('wj_ty_observer', GetPlayer.MakeScope.Var('wj_ty_seat_"+seat+"').Char.MakeScope)").length-1,1);
+ assert(gui.includes("datacontext = \"[GetPlayer.MakeScope.Var('wj_ty_seat_"+seat+"').Char]\""),'The tooltip instance must bind the actual seat Character');
  assert(gui.includes('blockoverride "header_text" { text = WJ_ty_agreement_tt_'+seat+' }'));
  assert(loc['WJ_ty_agreement_tt_'+seat].startsWith('@opinion_icon! '));
  const heading=render('WJ_ty_agreement_tt_'+seat);assert(heading.includes('对此事的态度')&&!/\$WJ_ty|ERROR/.test(heading));
@@ -385,7 +386,7 @@ assert(!removalGui.includes('WJ_ty_gui_removal_peerage'),'Peerage revocation has
 assert(!loc.WJ_ty_target_name.includes('NoTooltip'),'Selected character name must remain a real character link');
 for(const suffix of ['full','targeted','peerage','ordinary']){
  const prose=loc['WJ_ty_result_removal_'+suffix];
- assert(prose.includes('[scope:wj_ty_target.GetShortUIName]'));
+ assert(prose.includes("[SCOPE.sC('wj_ty_target').GetShortUIName]"));
  assert(!/感谢|称谢|承恩|知遇|受益者/.test(prose),'Punishment is issued by the emperor, not a beneficiary thanking the proposer');
 }
 // Hovered tier must describe itself even while another tier remains selected.
@@ -428,7 +429,7 @@ assert.equal(number('WJ_ty_agreement_2'),51.8);
 // Preview vs actual settlement branch. Eligibility/GUI/events are outside this
 // fixture; run the existing reward branch itself, with native effect primitives.
 const runtimeEffects=defs('common/scripted_effects/WJ_tingyi_effects.txt');
-const commit=one(runtimeEffects.WJ_ty_commit,'if');
+const commit=one(one(runtimeEffects.WJ_ty_commit,'else'),'if');
 const rewardBranch=topic=>commit.children.find(n=>['if','else_if'].includes(n.key)&&one(n,'limit').children.length===1&&one(n,'limit').children.some(x=>x.key==='var:wj_ty_topic'&&x.value===String(topic)));
 const topicGuis=defs('common/scripted_guis/WJ_tingyi_guis.txt');
 for(const [id,label,wrong,effect]of [[1,'拔擢','赏赐','change_merit'],[2,'赏赐','拔擢','add_gold']]){
@@ -436,16 +437,16 @@ for(const [id,label,wrong,effect]of [[1,'拔擢','赏赐','change_merit'],[2,'�
  const actual=flat(effectNode).find(n=>n.key==='set_variable'&&one(n,'name').value==='wj_ty_topic');assert(actual);
  const topic=Number(one(actual,'value').value);player.vars.wj_ty_topic=topic;player.vars.wj_ty_tier=3;
  const actualBranch=rewardBranch(topic);
- if(topic===2)assert(flat(actualBranch).some(n=>n.key==='WJ_ty_reward_gold_deliver'));
- assert(flat(topic===2?runtimeEffects.WJ_ty_reward_gold_deliver:actualBranch).some(n=>n.key===effect),'Label must agree with the actual reward settlement');
+ assert(flat(actualBranch).some(n=>n.key===(topic===2?'WJ_ty_reward_gold_deliver':'WJ_ty_merit_deliver')));
+ assert(flat(topic===2?runtimeEffects.WJ_ty_reward_gold_deliver:runtimeEffects.WJ_ty_merit_deliver).some(n=>n.key===effect),'Label must agree with the actual reward settlement');
  for(const key of ['WJ_ty_row_reward_scale','WJ_ty_row_reward_excess']){const shown=render(key);assert(shown.includes(label)&&!shown.includes(wrong),'Actual topic/settlement/attitude label mismatch: '+shown);cases++;}
 }
-const rewardRelations=commit.children.find(n=>n.key==='if'&&n.children.some(x=>x.key==='WJ_ty_reward_favor'));
+const rewardRelations=runtimeEffects.WJ_ty_merit_deliver.children.find(n=>n.key==='WJ_ty_reward_favor');
 assert(rewardRelations,'Shared reward relationship settlement must be exercised');
 const rewardModifiers=defs('common/modifiers/WJ_tingyi_modifiers.txt');
 const opinionModifiers=defs('common/opinion_modifiers/WJ_tingyi_opinions.txt');
 const cap=c=>c.modifiers.reduce((sum,key)=>sum+Number(one(rewardModifiers[key],'character_max_merit_level_add').value),0);
-const settle=runner({effects:runtimeEffects,values,triggers,primitives,onEffect:(n,c,s)=>{
+const settle=runner({effects:runtimeEffects,values,triggers,primitives:{...primitives,is_military_candidate_trigger:()=>false},onEffect:(n,c,s)=>{
  if(n.key==='add_character_modifier'){const key=one(n,'modifier').value;if(!c.modifiers.includes(key))c.modifiers.push(key);return true;}
  if(n.key==='remove_character_modifier'){c.modifiers=c.modifiers.filter(key=>key!==n.value);return true;}
  if(['change_merit','add_gold','remove_short_term_gold','remove_treasury'].includes(n.key)){
@@ -459,7 +460,7 @@ const settle=runner({effects:runtimeEffects,values,triggers,primitives,onEffect:
 function settleReward(topic){
  // Both routes have already passed the funding check. Exercise the actual economy
  // and favor code without dispatching a second session or opening result UI.
- const effects=topic===2?runtimeEffects.WJ_ty_reward_gold_deliver.children:[...rewardBranch(topic).children.filter(n=>n.key!=='limit'),rewardRelations];
+ const effects=topic===2?runtimeEffects.WJ_ty_reward_gold_deliver.children:rewardBranch(topic).children.filter(n=>n.key!=='limit');
  settle.execute(effects,player,{root:player,current_date:0,wj_ty_target:player.vars.wj_ty_target,wj_ty_proposer:player.vars.wj_ty_proposer,wj_ty_emperor:player.vars.wj_ty_emperor});
 }
 function checkRewardRelations(shown,target,proposer,tier){
@@ -550,3 +551,10 @@ for(const definition of parse(conceptText).children){
 }
 assert.equal(text.charCodeAt(0),0xFEFF,'Chinese localization keeps its UTF-8 BOM');
 console.log('PASS: '+cases+' tooltip scenarios; explicit typed source bindings, dynamic labels and zero gates checked; production weight, contribution, reward settlement and actual result objects retained. Attitude execution is covered separately; CK3 rendering remains unverified.');
+
+// Regression: a type cannot obtain its Character from a TopScope supplied by its own instance.
+const tooltipType=flat(uiTree).find(n=>n.key==='WJ_ty_attitude_breakdown_tooltip');
+assert(!tooltipType.children.some(n=>n.key==='datacontext'),'tooltip root takes Character from the seat instance');
+const tooltipBody=tooltipType.children.find(n=>n.key==='vbox');
+assert.equal(JSON.parse(one(tooltipBody,'datacontext').value),"[GuiScope.SetRoot(GetPlayer.MakeScope).AddScope('wj_ty_observer', Character.MakeScope)]");
+console.log('PASS: seven explicit seat Character contexts; proposal TopScope is built in a separate child, not rebound on the same widget. Native rendering still requires game verification.');

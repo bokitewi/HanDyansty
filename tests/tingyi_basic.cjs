@@ -7,18 +7,119 @@ const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>{const text=read(p);assert(text,'Missing production definitions: '+p);return byName(parse(text));};
 const merge=(...files)=>Object.assign({},...files.map(defs));
 const effects=merge('common/scripted_effects/WJ_ty_reward_ai_effects.txt','common/scripted_effects/WJ_tingyi_memorial_effects.txt','common/scripted_effects/WJ_inner_court_effects.txt','common/scripted_effects/WJ_tingyi_effects.txt','common/scripted_effects/WJ_tingyi_appointment_effects.txt','common/scripted_effects/WJ_tingyi_picker_effects.txt','common/scripted_effects/WJ_tingyi_local_picker_effects.txt','common/scripted_effects/WJ_tingyi_removal_effects.txt');
+Object.assign(effects,merge('common/scripted_effects/WJ_ty_peerage_land_effects.txt','common/scripted_effects/WJ_ty_military_matters_effects.txt','common/scripted_effects/WJ_ty_law_matters_effects.txt'));
+effects.WJ_ty_personnel_broadcast_success=defs('common/scripted_effects/WJ_ty_personnel_ai_effects.txt').WJ_ty_personnel_broadcast_success;
 const triggers=merge('common/scripted_triggers/WJ_ty_reward_ai_triggers.txt','common/scripted_triggers/WJ_tingyi_memorial_triggers.txt','common/scripted_triggers/WJ_tingyi_triggers.txt','common/scripted_triggers/WJ_kaoke_triggers.txt','common/scripted_triggers/WJ_real_fief_triggers.txt','common/scripted_triggers/WJ_tingyi_appointment_triggers.txt','common/scripted_triggers/WJ_tingyi_removal_triggers.txt','common/scripted_triggers/WJ_tingyi_court_position_triggers.txt',
  'common/scripted_triggers/WJ_inner_court_triggers.txt','common/scripted_triggers/WJ_court_context_triggers.txt',
- 'common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt','common/scripted_triggers/10_tgp_triggers.txt','common/scripted_triggers/WJ_mufu_triggers.txt','common/scripted_triggers/WJ_district_military_triggers.txt');
+ 'common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt','common/scripted_triggers/10_tgp_triggers.txt','common/scripted_triggers/WJ_mufu_triggers.txt','common/scripted_triggers/WJ_district_military_triggers.txt','common/scripted_triggers/WJ_han_jin_office_triggers.txt');
+Object.assign(triggers,merge('common/scripted_triggers/WJ_ty_military_matters_triggers.txt','common/scripted_triggers/WJ_ty_law_matters_triggers.txt'));
 const values=merge('common/script_values/WJ_tingyi_values.txt','common/script_values/WJ_tingyi_attitude_social_values.txt','common/script_values/WJ_tingyi_attitude_values.txt');
 const sg=merge('common/scripted_guis/WJ_tingyi_guis.txt','common/scripted_guis/WJ_ty_memorial_guis.txt','common/scripted_guis/WJ_tingyi_picker_guis.txt','common/scripted_guis/WJ_tingyi_local_picker_guis.txt','common/scripted_guis/WJ_tingyi_removal_guis.txt','common/scripted_guis/WJ_tingyi_native_picker_guis.txt','common/scripted_guis/WJ_tingyi_native_routes.txt','common/scripted_guis/WJ_relation_display.txt'),opinions=defs('common/opinion_modifiers/WJ_tingyi_opinions.txt');
+Object.assign(sg,merge('common/scripted_guis/WJ_ty_peerage_guis.txt','common/scripted_guis/WJ_ty_military_matters_guis.txt','common/scripted_guis/WJ_ty_law_matters_guis.txt'));
 const entry=defs('common/character_interactions/WJ_tingyi_interactions.txt').WJ_tingyi_interaction;
+Object.assign(sg,defs('common/scripted_guis/WJ_ty_peerage_guis.txt'));
+Object.assign(sg,defs('common/scripted_guis/WJ_ty_official_matters_guis.txt'));
+Object.assign(sg,defs('common/scripted_guis/WJ_ty_justice_guis.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_justice_triggers.txt'));
+Object.assign(effects,defs('common/scripted_effects/WJ_ty_peerage_effects.txt'));
+Object.assign(effects,defs('common/scripted_effects/WJ_ty_official_matters_effects.txt'));
+Object.assign(effects,defs('common/scripted_effects/WJ_ty_justice_effects.txt'));
+Object.assign(values,defs('common/script_values/WJ_ty_peerage_values.txt'));
+Object.assign(values,defs('common/script_values/WJ_ty_law_matters_values.txt'));
+Object.assign(values,defs('common/script_values/WJ_ty_new_matters_values.txt'));
+// Validate named people at the actual notification dispatch, not only its title key.
+const notificationLoc=Object.fromEntries([...['WJ_tingyi_memorial_l_simp_chinese.yml','WJ_tingyi_l_simp_chinese.yml','WJ_ty_peerage_l_simp_chinese.yml'].flatMap(file=>[...read('localization/simp_chinese/'+file).matchAll(/^\s*(WJ_\w+):\d*\s+("(?:\\.|[^"\\])*")/gm)].map(m=>[m[1],JSON.parse(m[2])]))]);
+// Test only the native localization functions used by these notices. This renders
+// the real localized branches from saved data; it does not simulate CK3 font/layout
+// or prove that the engine serializes a named list into its message data context.
+const vm=require('node:vm');
+const ministerNameRoute=defs('common/scripted_guis/WJ_merit_road_scripted_guis.txt').WJ_native_minister_name_only;
+sg.WJ_native_minister_name_only=ministerNameRoute;
+const ministerNameRunner=runner({effects:{},triggers:{},values:{},primitives:{
+ has_government:(c,s,n)=>c.government===n.value,tgp_is_minister_title:c=>c.isMinister===true
+}});
+function notificationText(key,scopes,item=null,depth=0,scoped=true){
+ if(!key)return '';
+ assert(depth<50,'cyclic notification localization '+key);
+ assert(Object.hasOwn(notificationLoc,key),'missing notification localization '+key);
+ const wrap=raw=>({
+  get GetShortUIName(){assert(raw,'missing saved character in '+key);return raw.uiName||raw.name;},
+  get GetFullName(){assert(raw,'missing saved character in '+key);return raw.fullName||raw.name;},
+  get GetTitledFirstName(){assert(raw,'missing saved character in '+key);return raw.titledFirstName||raw.name;},
+  get MakeScope(){assert(raw,'missing saved character in '+key);return raw;},
+  get GetPositionName(){assert(raw,'missing saved council task in '+key);return raw.label||raw.position;},
+  get GetName(){assert(raw,'missing title in '+key);return raw.name||raw.id;},
+  get GetHolder(){assert(raw?.holder,'missing actual successor in '+key);return wrap(raw.holder);},
+  CalcTriggeredNameNoTooltip:()=>{assert(raw,'missing court-position type in '+key);return raw.label||raw.name;},
+ });
+ const env={
+   GuiScope:{SetRoot:root=>({End:root})},
+   GetScriptedGui:id=>{assert.equal(id,'WJ_native_minister_name_only');return {IsShown:root=>ministerNameRunner.check(one(ministerNameRoute,'is_shown').children,root)};},
+   Select_CString:(condition,yes,no)=>condition?yes:no,
+  TopScope:{GetValue:name=>{assert(Object.hasOwn(scopes,name),key+': missing '+name);return scopes[name];}},
+  SCOPE:{GetFlagName:name=>scoped?(scopes[name]||'').slice(5):'',sC:name=>scoped?wrap(scopes[name]):{GetShortUIName:''}},
+  Localize:ref=>notificationText(ref,scopes,item,depth+1,false),
+  SelectLocalization:(condition,yes,no)=>notificationText(condition?yes:no,scopes,item,depth+1,false),
+  EqualTo_CFixedPoint:(a,b)=>a===Number(String(b).replace('(CFixedPoint)','')),
+  Not:a=>!a,
+  DataModelHasItems:list=>list.length>0,
+  DataModelJoinList:(list,text,separator)=>list.map(x=>notificationText(text,scopes,x,depth+1)).join(notificationText(separator,scopes,item,depth+1)),
+  THIS:{Title:wrap(item),CourtPositionType:wrap(item)},
+ };
+ // Native effect desc registers event aliases; global localized strings do not.
+ if(scoped)for(const [name,value]of Object.entries(scopes))if(name.startsWith('wj_ty_'))env[name]=wrap(value);
+ return notificationLoc[key].replace(/\$([A-Za-z0-9_]+)\$/g,(_,ref)=>notificationText(ref,scopes,item,depth+1,scoped))
+  .replace(/\[([^\[\]]+)\]/g,(_,raw)=>{
+   const [expr]=raw.split('|');
+   if(/^[a-z_]+$/.test(expr))return '<'+expr+'>'; // Native concept links, not case data.
+   try{return String(vm.runInNewContext(expr,env,{timeout:1000}));}
+   catch(error){throw new Error(key+': '+expr+': '+error.message);}
+  });
+}
+
+function nativeNoticeDescription(node,c,s,p={}){
+ const keys=[];
+ const visit=nodes=>{for(const n of nodes){
+  if(n.key==='first_valid'){
+   for(const child of n.children){
+    if(child.key==='triggered_desc'&&!r.check(one(child,'trigger').children,c,s,p))continue;
+    visit(child.key==='desc'?[child]:child.children.filter(x=>x.key!=='trigger'));break;
+   }
+  }else if(n.key==='triggered_desc'){
+   if(r.check(one(n,'trigger').children,c,s,p))visit(n.children.filter(x=>x.key!=='trigger'));
+  }else if(n.key==='desc'){
+   if(n.children)visit(n.children);else keys.push(n.value.replace(/\$([A-Z_]+)\$/g,(_,key)=>p[key]));
+  }}
+ };
+ if(node.children)visit(node.children);else keys.push(node.value.replace(/\$([A-Z_]+)\$/g,(_,key)=>p[key]));
+ return keys;
+}
+// Read the actual native key; a test-only alias hid the missing runtime key.
+notificationLoc.line_break=JSON.parse(read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/localization/simp_chinese/general_tooltips_l_simp_chinese.yml').match(/^\s*line_break:\d*\s+(".*")/m)[1]);
+assert.equal(notificationLoc.line_break,'\n');
+const noticeBody=(message,scopes)=>message.descriptionKeys.map(key=>notificationText(key,scopes)).join('')+(message.details?'\n'+message.details:'');
+
+// CK3's description parser is stricter than balanced braces or the offline
+// rendering fixture: triggered_desc accepts only trigger and desc directly.
+function assertNativeDescriptionGrammar(node,file){
+ if(node.key==='triggered_desc')for(const child of node.children||[])
+  assert(['trigger','desc'].includes(child.key),file+': triggered_desc cannot directly contain '+child.key);
+ for(const child of node.children||[])assertNativeDescriptionGrammar(child,file);
+}
+for(const file of ['common/scripted_effects/WJ_tingyi_memorial_effects.txt','events/WJ_tingyi_events.txt'])assertNativeDescriptionGrammar(parse(read(file)),file);
+assert.throws(()=>assertNativeDescriptionGrammar(parse('triggered_desc = { trigger = { always = yes } first_valid = { desc = bad } }'),'invalid first_valid'),/cannot directly contain first_valid/);
+assert.throws(()=>assertNativeDescriptionGrammar(parse('triggered_desc = { trigger = { always = yes } triggered_desc = { trigger = { always = yes } desc = bad } }'),'invalid nested condition'),/cannot directly contain triggered_desc/);
+
 // Native type constants exist for the whole dispatch even when nobody holds them.
 // Supply the same effective type set as the route/removal suites, not four samples.
 const courtTypeIds=[...new Set([...read('common/scripted_triggers/WJ_tingyi_court_position_triggers.txt').matchAll(/court_position = ([A-Za-z0-9_]+)/g)].map(m=>m[1]))];
 let r;
 const member=(n,k)=>n.children?.find(x=>x.key===k);
 const primitive={
+ vassal_contract_has_flag:(c,s,n)=>(c.contractFlags||[]).includes(n.value),
+ is_military_candidate_trigger:(c,s,n)=>Boolean(c.militaryCandidate)===(n.value==='yes'),
  is_courtier_of:(c,s,n,p)=>(r.resolve(n.value,c,s,p)?.every_courtier||[]).includes(c),
  hd_is_any_ministry_title_trigger:(c,s,n)=>Boolean(c.ministerTitle)===(n.value==='yes'),
  is_vassal_or_below_of:(c,s,n,p)=>(r.resolve(n.value,c,s,p)?.every_vassal_or_below||[]).includes(c),
@@ -38,7 +139,7 @@ const primitive={
  has_court_position:(c,s,n,p)=>{const type=r.resolve(n.value,c,s,p)??n.value;return c['title:h_china'].holder.positions[type.name||type]===c;},
  is_court_position_employer:(c,s,n,p)=>{const type=r.resolve(one(n,'court_position').value,c,s,p)??one(n,'court_position').value,role=type.name||type;assert(c['title:h_china'].holder.positions[role]===c,'CK3 cannot query employer of a position this person does not hold');return r.resolve(one(n,'who').value,c,s,p)?.positions[role]===c;},
  has_trait_flag:(c,s,n)=>(c.flags||[]).includes(n.value),
- any_in_list:(c,s,n,p)=>(c.lists[one(n,'variable').value]||[]).some(x=>r.check(n.children.filter(e=>e.key!=='variable'),x,{...s,prev:c},p)),
+ any_in_list:(c,s,n,p)=>{const selector=n.children.find(x=>['list','variable'].includes(x.key));const items=selector.key==='list'?s.lists?.[selector.value]:c.lists[selector.value];return (items||[]).some(x=>r.check(n.children.filter(e=>!['variable','list'].includes(e.key)),x,{...s,prev:c},p));},
  any_character_trait:(c,s,n,p)=>c.traits.some(t=>r.check(n.children,c['trait:'+t]||{name:t,flags:[]},{...s,prev:c},p)),
  any_courtier_or_guest:(c,s,n,p)=>(c.every_courtier_or_guest||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
  any_vassal_or_below:(c,s,n,p)=>(c.every_vassal_or_below||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
@@ -57,7 +158,7 @@ const primitive={
   return c.is_adult&&!c.is_imprisoned&&employer.council.includes(c);
  },
  is_close_family_of:(c,s,n)=>c.family.includes(r.resolve(n.value,c,s)),
- has_trait_with_flag:c=>c.strongHookEligible,
+ has_trait_with_flag:(c,s,n)=>n.value==='military_province'?Boolean(c.militaryCandidate):c.strongHookEligible,
  has_hook:(c,s,n)=>c.hooks.includes(r.resolve(n.value,c,s)),
  has_usable_hook:(c,s,n)=>c.hooks.includes(r.resolve(n.value,c,s)),
  has_opinion_modifier:(c,s,n)=>c.marks.some(m=>m.key===one(n,'modifier').value&&m.target===r.resolve(one(n,'target').value,c,s)),
@@ -74,9 +175,25 @@ r=runner({effects,triggers,values,primitives:primitive,onEffect(n,c,s,p){
   }
   return true;
  }
+ if(k==='custom_tooltip'&&s.collectNoticeDetails){
+  const key=n.children?one(n,'text').value:n.value;
+  s.collectNoticeDetails.push(notificationText(key,s,c));return true;
+ }
  if(['send_interface_message','send_interface_toast','send_interface_popup'].includes(k)){
   const field={send_interface_message:'messages',send_interface_toast:'toasts',send_interface_popup:'popups'}[k];
-  (c[field]||=[]).push({title:one(n,'title').value.replace(/\$RESULT\$/g,p.RESULT),target:s.wj_ty_target,payer:s.wj_ty_payer,score:s.wj_ty_final_score});return true;
+  const descriptionKeys=nativeNoticeDescription(one(n,'desc'),c,s,p);
+  const titleKeys=nativeNoticeDescription(one(n,'title'),c,s,p);
+  const heading=titleKeys.map(key=>notificationText(key,s)).join('');
+  const isResult=k==='send_interface_message'&&one(n,'type').value==='WJ_ty_memorial_result_message';
+  const description=isResult?'WJ_ty_mem_'+p.RESULT+'_desc':descriptionKeys.at(-1);
+  const title=isResult?'WJ_ty_mem_'+p.RESULT+'_title':titleKeys.at(-1);
+  const details=[];
+  if(isResult){
+   assert(heading.startsWith(s.wj_ty_notice_form==='flag:WJ_ty_notice_memorial'?'表奏':'廷议'));
+   s.collectNoticeDetails=details;r.execute(n.children.filter(x=>x.key==='WJ_ty_notice_native_details'),c,s,p);delete s.collectNoticeDetails;
+  }
+  const message={title,heading,description,descriptionKeys,titleKeys,details:details.join('\n'),target:s.wj_ty_target,payer:s.wj_ty_payer,score:s.wj_ty_final_score,form:s.wj_ty_notice_form,office:s.wj_ty_notice_office,context:{...s,lists:Object.fromEntries(Object.entries(s.lists||{}).map(([key,items])=>[key,[...items]]))}};
+  message.body=noticeBody(message,s);(c[field]||=[]).push(message);return true;
  }
  if(k==='clear_saved_scope'){delete s[n.value];return true;}
  if(k==='consume_revoke_title_reason'){const target=r.resolve(n.value,c,s,p);assert((c.reasons||[]).includes(target));c.reasons=c.reasons.filter(x=>x!==target);return true;}
@@ -101,7 +218,7 @@ r=runner({effects,triggers,values,primitives:primitive,onEffect(n,c,s,p){
  if(k==='add_character_modifier'){const id=one(n,'modifier').value;if(!c.modifiers.includes(id))c.modifiers.push(id);return true;}
  if(k==='remove_character_modifier'){c.modifiers=c.modifiers.filter(x=>x!==n.value);return true;}
  if(k==='add_opinion'){const key=one(n,'modifier').value;assert(Number(one(opinions[key],'opinion').value)!==0,'CK3 rejects zero-valued opinion markers');c.marks.push({key,target:r.resolve(one(n,'target').value,c,s),years:member(n,'years')?.value});return true;}
- if(k==='add_hook'){c.hooks.push(r.resolve(one(n,'target').value,c,s));return true;}
+ if(k==='add_hook'){const target=r.resolve(one(n,'target').value,c,s);c.hooks.push(target);(c.hookDetails||=[]).push({type:one(n,'type').value,target});return true;}
  if(k==='use_hook'){c.hooks=c.hooks.filter(x=>x!==r.resolve(n.value,c,s));return true;}
  if(k==='clear_variable_list'){c.lists[n.value]=[];return true;}
  if(k==='remove_list_variable'){const key=one(n,'name').value,target=r.resolve(one(n,'target').value,c,s,p);c.lists[key]=(c.lists[key]||[]).filter(x=>x!==target);return true;}
@@ -186,8 +303,8 @@ for(const [raw,coefficient]of[[-75,-1],[-25,-.5],[-24,0],[0,0],[24,0],[25,.5],[7
  w.shizhong.disciple=[];w.shizhong.opinions.set(w.regent,opinion);assert.equal(value('WJ_ty_attitude_5',w),coefficient);
 }
 w.regent.vars.wj_ty_target=previousTarget;w.regent.diplomacy=previousDiplomacy;w.regent.prestige_level=previousPrestige;
-w.shizhong.opinions.set(w.regent,-1000);assert(value('WJ_ty_total',w)>=400);assert(!check('WJ_ty_draft_valid',w),'score cannot bypass opposing manager');
-w=world();delete w.emperor.positions.favored_minister_court_position;assert(!check('WJ_ty_roster_current',w));r.run('WJ_ty_refresh_seats',w.regent,w.scopes);assert.equal(value('WJ_ty_attitude_5',w),1);assert(!check('WJ_ty_draft_valid',w),'empty manager contributes but cannot unlock topic');
+w.regent.vars.wj_ty_seat_2.opinions.set(w.regent,-1000);assert(value('WJ_ty_total',w)>=400);assert(!check('WJ_ty_draft_valid',w),'score cannot bypass opposing manager');
+w=world();w.regent.vars.wj_ty_topic=2;delete w.emperor.positions.favored_minister_court_position;assert(!check('WJ_ty_roster_current',w));r.run('WJ_ty_refresh_seats',w.regent,w.scopes);assert.equal(value('WJ_ty_attitude_5',w),1);assert(!check('WJ_ty_draft_valid',w),'empty manager contributes but cannot unlock topic');
 // The emperor participates in deliberation, but is not a reward/personnel target.
 for(const topic of [1,2,3,4]){
  const z=world();z.regent.vars.wj_ty_topic=topic;if(topic===3)z.regent.vars.wj_ty_office=8;if(topic===4)z.regent.vars.wj_ty_dismiss_kind=1;
@@ -206,8 +323,8 @@ delete w.regent.vars.wj_ty_cooldown;r.execute(one(entry,'on_accept').children,w.
 action('WJ_ty_gui_tier_3',w);action('WJ_ty_gui_confirm',w);action('WJ_ty_gui_execute',w);assert.deepEqual(w.target.modifiers,['WJ_ty_merit_3']);
 delete w.regent.vars.wj_ty_cooldown;delete w.target.vars.wj_ty_merit_cooldown;r.execute(one(entry,'on_accept').children,w.regent,w.scopes);action('WJ_ty_gui_topic_1',w);action('WJ_ty_gui_confirm',w);action('WJ_ty_gui_execute',w);assert.deepEqual(w.target.modifiers,['WJ_ty_merit_3'],'lower reward cannot downgrade or stack cap');
 // Treasury then imperial private funds; proxy benefit belongs to the proposer, no double cost.
-w=world();w.emperor.treasury=350;w.emperor.gold=150;const before=w.target.gold;action('WJ_ty_gui_topic_2',w);assert(check('WJ_ty_draft_valid',w));action('WJ_ty_gui_confirm',w);action('WJ_ty_gui_execute',w);assert.equal(w.emperor.treasury,0);assert.equal(w.emperor.gold,0);assert.equal(w.target.gold,before+500);assert(!w.regent.hooks.includes(w.target));assert(!w.emperor.hooks.includes(w.target));assert(w.target.marks.some(m=>m.target===w.regent&&m.key==='WJ_ty_reward_small_favor'));
-w=world();w.emperor.treasury=300;w.emperor.gold=199;action('WJ_ty_gui_topic_2',w);assert(!check('WJ_ty_draft_valid',w));r.run('WJ_ty_commit',w.regent,w.scopes);assert.equal(w.emperor.treasury,300);
+w=world();w.emperor.treasury=350;w.emperor.gold=150;const before=w.target.gold;action('WJ_ty_gui_topic_2',w);assert.equal(w.regent.vars.wj_ty_tier,0);action('WJ_ty_gui_tier_1',w);assert(check('WJ_ty_draft_valid',w));action('WJ_ty_gui_confirm',w);action('WJ_ty_gui_execute',w);assert.equal(w.emperor.treasury,0);assert.equal(w.emperor.gold,0);assert.equal(w.target.gold,before+500);assert(!w.regent.hooks.includes(w.target));assert(!w.emperor.hooks.includes(w.target));assert(w.target.marks.some(m=>m.target===w.regent&&m.key==='WJ_ty_reward_small_favor'));
+w=world();w.emperor.treasury=300;w.emperor.gold=199;action('WJ_ty_gui_topic_2',w);assert.equal(w.regent.vars.wj_ty_tier,0);action('WJ_ty_gui_tier_1',w);assert(!check('WJ_ty_draft_valid',w));r.run('WJ_ty_commit',w.regent,w.scopes);assert.equal(w.emperor.treasury,300);
 // A seat card selects its role and the same person for lobbying in one callback.
 w=world();
 for(let seat=0;seat<7;seat++){
@@ -216,7 +333,7 @@ for(let seat=0;seat<7;seat++){
 }
 w.emperor.positions.favored_minister_court_position=w.shangshu;r.run('WJ_ty_refresh_seats',w.regent,w.scopes);
 assert(action('WJ_ty_gui_role_2',w));assert(action('WJ_ty_gui_choice_gold',w));
-for(const seat of [2,5]){assert(action('WJ_ty_gui_role_'+seat,w));assert.equal(w.regent.vars.wj_ty_lobby,w.shangshu);assert(w.regent.vars.wj_ty_choice_gold,'same person across seats keeps pending choices');}
+for(const seat of [2,5]){assert(action('WJ_ty_gui_lobby_'+seat,w));assert.equal(w.regent.vars.wj_ty_lobby,w.shangshu);assert(w.regent.vars.wj_ty_choice_gold,'support selection preserves the same person across seats without navigating portfolios');}
 assert(action('WJ_ty_gui_role_4',w));assert.equal(w.regent.vars.wj_ty_lobby,w.marshal);assert(!w.regent.vars.wj_ty_choice_gold);
 assert(action('WJ_ty_gui_choice_gold',w));delete w.regent.vars.wj_ty_seat_4;
 assert(action('WJ_ty_gui_role_4',w));assert.equal(w.regent.vars.wj_ty_role,4);assert(!w.regent.vars.wj_ty_lobby);assert(!w.regent.vars.wj_ty_choice_gold);
@@ -295,17 +412,17 @@ for(const occupied of [false,true]){
  assert.deepEqual(resources(w),before);assert(check('WJ_ty_execute_valid',w));
  assert(action('WJ_ty_gui_execute',w));assert.equal(w.emperor.positions.favored_minister_court_position,w.shangshu);
  assert.deepEqual(resources(w),before,'appointment does not fall through to merit/gold rewards');
- assert(w.shangshu.vars.wj_ty_appoint_cooldown);assert(!w.regent.vars.wj_ty_cooldown);assert.equal(w.regent.events.length,1);assert(w.regent.vars.wj_ty_open);assert.equal(w.regent.vars.wj_ty_topic,0);assert.equal(w.regent.vars.wj_ty_target,w.shangshu);
+ assert(w.shangshu.vars.wj_ty_appoint_cooldown);assert(!w.regent.vars.wj_ty_cooldown);assert.equal(w.regent.events.length,1);assert(w.regent.vars.wj_ty_open);assert.equal(w.regent.vars.wj_ty_topic,0);assert.equal(w.regent.vars.wj_ty_target,undefined,'a completed case leaves no selected person');
  assert(!w.regent.vars.wj_ty_appointment_snapshot);assert(!action('WJ_ty_gui_execute',w));
 }
-// Browsing is free; formally filing the five-hundred-gold request costs the proposer once.
+// Browsing, reviewing and filing have no task fee; actual rewards and lobbying remain separate.
 for(const topic of [1,2,3]){
  w=world();const before=resources(w),incumbent=w.emperor.positions.favored_minister_court_position;
  if(topic===3)selectCourtNominee(w);else assert(action('WJ_ty_gui_topic_'+topic,w));
+ if(topic===2)assert(action('WJ_ty_gui_tier_1',w));
  const target=w.regent.vars.wj_ty_target;
  assert(action('WJ_ty_gui_choice_gold',w));assert.deepEqual(resources(w),before);
  assert(action('WJ_ty_gui_confirm',w));
- if(topic===2){const payer=before.find(row=>row[0]===w.regent.name);payer[1]-=10;payer[3]-=20;}
  assert.deepEqual(resources(w),before);assert(action('WJ_ty_gui_confirm',w));assert.deepEqual(resources(w),before);
  assert(!action('WJ_ty_gui_picker',w),'locked target must be explicitly removed first');
  // Projection/cancel helpers remain read-only even if called with a reviewed target.
@@ -346,7 +463,7 @@ assert.equal(w.shangshu.council_task,sourceChangedTo,'court co-office preserves 
 assert.equal(w.regent.events.length,1);assert(w.shangshu.vars.wj_ty_appoint_cooldown);assert(!w.regent.vars.wj_ty_cooldown);
 
 // GUI callbacks and localizations must exist across parent and picker definitions.
-const gui=read('gui/WJ_tingyi.gui'),loc=read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_tingyi_picker_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_ty_memorial_ui_l_simp_chinese.yml');
+const gui=read('gui/WJ_tingyi.gui'),loc=read('localization/simp_chinese/WJ_ty_justice_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_ty_new_matters_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_ty_peerage_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_tingyi_picker_l_simp_chinese.yml')+'\n'+read('localization/simp_chinese/WJ_ty_memorial_ui_l_simp_chinese.yml');
 // A standalone GUI is never instantiated without scripted_widgets registration.
 const windows=['WJ_tingyi_window','WJ_tingyi_candidate_window','WJ_tingyi_catalog_window'];
 const registrations=fs.readdirSync('gui/scripted_widgets').filter(f=>f.endsWith('.txt'))
@@ -369,7 +486,7 @@ w=world();const beforeNavigation=w.target.merit;assert(action('WJ_ty_gui_remove_
 assert(action('WJ_ty_gui_topic_2',w));assert.equal(w.regent.vars.wj_ty_topic,2);
 assert(action('WJ_ty_gui_catalog',w));assert(w.regent.vars.wj_ty_catalog);
 assert(action('WJ_ty_gui_catalog',w));assert(!w.regent.vars.wj_ty_catalog);
-assert(action('WJ_ty_gui_picker',w));assert(w.regent.vars.wj_ty_picker);
+assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_tier_1',w));assert(action('WJ_ty_gui_picker',w));assert(w.regent.vars.wj_ty_picker);
 assert(action('WJ_ty_gui_cancel_picker',w));assert(!w.regent.vars.wj_ty_picker);
 for(const office of [7,8,9,10]){
  assert(action('WJ_ty_gui_office_'+office,w));assert.equal(w.regent.vars.wj_ty_office,office);
@@ -405,9 +522,8 @@ assert(gui.includes("FloatToCVector2f(FixedPointToFloat(GetPlayer.MakeScope.Scri
 for(const key of ['vote_status','manager_status','confirmation_status'])assert(gui.includes('text = WJ_ty_'+key));
 assert(gui.includes("'WJ_ty_cost_native', 'WJ_ty_cost_status'"));
 w=world();
-assert(Math.abs(value('WJ_ty_threshold_x',w)-1152*value('WJ_ty_threshold',w)/value('WJ_ty_max',w))<0.001);
 assert(r.check(one(sg.WJ_ty_gui_manager_status,'is_valid').children,w.regent,w.scopes));
-w.shizhong.opinions.set(w.regent,-1000);
+w.regent.vars.wj_ty_seat_2.opinions.set(w.regent,-1000);
 assert(!r.check(one(sg.WJ_ty_gui_manager_status,'is_valid').children,w.regent,w.scopes));
 
 // Reuse the balanced source parser after normalizing GUI-only declarations. This
@@ -458,6 +574,8 @@ for(const [i,button] of officeButtons.entries()){
 }
 
 const root=guiTree.children.find(n=>member(n,'name')?.value==='"WJ_tingyi_window"'),main=named(root,'WJ_ty_main_page'),shield=named(root,'WJ_ty_child_input_shield'),footer=named(main,'WJ_ty_vote_footer');
+const meter=named(footer,'WJ_ty_meter'),meterWidth=dimensions(meter)[0];
+assert(Math.abs(value('WJ_ty_threshold_x',w)-meterWidth*value('WJ_ty_threshold',w)/value('WJ_ty_max',w))<0.001,'threshold marker and actual progress bar share the same width');
 assert.deepEqual(dimensions(root),[1310,1020]);assert.deepEqual(dimensions(main),[1310,1020]);
 // Native council main is windows_layer, its chooser is middle. Reversing these
 // layers put the Tingyi main in front of its still-clickable child window.
@@ -494,7 +612,7 @@ const groups=walk(catalog).filter(n=>member(n,'name')?.value?.startsWith('"WJ_ty
 assert.equal(groups.length,7);
 for(const [i,g]of groups.entries()){
  assert.deepEqual(one(g,'position').children.map(n=>Number(n.key)),[0,groups.slice(0,i).reduce((sum,n)=>sum+dimensions(n)[1]+16,0)]);
- const portfolio=named(g,'WJ_ty_portfolio_'+i), rows=portfolio.children.filter(n=>n.key==='button');
+ const portfolio=named(g,'WJ_ty_portfolio_'+i), rows=portfolio.children.filter(n=>['button','WJ_ty_button'].includes(n.key));
  assert.equal(dimensions(portfolio)[1],rows.length*44);
  assert.equal(dimensions(g)[1],58+rows.length*44);
  for(const [j,row]of rows.entries()){
@@ -510,9 +628,11 @@ function guiValue(node,key,w){
  const text=JSON.parse(one(node,key).value);
  if(!text.startsWith('['))return text;
  return require('node:vm').runInNewContext(text.slice(1,-1),{
-   IsGameViewOpen:key=>tingyiGameViews.has(key),Select_CString:(condition,yes,no)=>condition?yes:no,Or:(a,b)=>a||b,And:(a,b)=>a&&b,Not:a=>!a,
+   IsGameViewOpen:key=>tingyiGameViews.has(key),Select_CString:(condition,yes,no)=>condition?yes:no,SelectLocalization:(condition,yes,no)=>condition?yes:no,Or:(a,b)=>a||b,And:(a,b)=>a&&b,Not:a=>!a,
    EqualTo_CFixedPoint:(a,b)=>a===Number(b.replace('(CFixedPoint)','')),
    GetPlayer:{MakeScope:{Var:key=>({IsSet:Object.hasOwn(w.regent.vars,key),GetValue:w.regent.vars[key]})}},
+   GuiScope:{SetRoot:()=>({End:{}})},
+   GetScriptedGui:id=>{assert(sg[id],id);return {IsValid:()=>!member(sg[id],'is_valid')||r.check(one(sg[id],'is_valid').children,w.regent,w.scopes),Execute:()=>action(id,w)};},
   GetVariableSystem:{Exists:key=>uiVars.has(key),HasValue:(key,value)=>['yes','true'].includes(value)&&uiVars.has(key),Clear:key=>uiVars.delete(key)},
  });
 }
@@ -601,10 +721,10 @@ for(let seat=0;seat<7;seat++){
   assert(x>=0&&y>=0&&width>0&&height>0&&x+width<=cardWidth&&y+height<=cardHeight,'click region fits its card');
   if(label==='attitude'){
    const widget=one(row,'tooltipwidget');assert(widget,'shared typed attitude tooltip');
-   assert(JSON.stringify(widget).includes(`AddScope('wj_ty_observer', GetPlayer.MakeScope.Var('wj_ty_seat_${seat}').Char.MakeScope)`));
+   assert.equal(JSON.parse(one(one(widget,'WJ_ty_attitude_breakdown_tooltip'),'datacontext').value),`[GetPlayer.MakeScope.Var('wj_ty_seat_${seat}').Char]`);
   }else assert.equal(one(row,'tooltip').value,`WJ_ty_${tooltip}_tt_${seat}`);
-  assert.equal(one(row,'onclick').value,one(select,'onclick').value,'row and whole card use the same role action');
-  assert(clickScripted(row,w));assert.equal(w.regent.vars.wj_ty_role,seat);assert.equal(w.regent.vars.wj_ty_lobby,w.regent.vars['wj_ty_seat_'+seat]);
+  assert.equal(one(row,'onclick').value,one(select,'onclick').value,'row and whole card use the same support action');
+  const priorCase={topic:w.regent.vars.wj_ty_topic,target:w.regent.vars.wj_ty_target,confirmed:w.regent.vars.wj_ty_confirmed};assert(clickScripted(row,w));assert.equal(w.regent.vars.wj_ty_role,seat,'seat selection also navigates to its portfolio');assert.equal(w.regent.vars.wj_ty_lobby,w.regent.vars['wj_ty_seat_'+seat]);assert.deepEqual({topic:w.regent.vars.wj_ty_topic,target:w.regent.vars.wj_ty_target,confirmed:w.regent.vars.wj_ty_confirmed},priorCase,'merged navigation keeps the case and review');
  }
 }
 assert.deepEqual(resources(w),beforeCards);
@@ -685,7 +805,12 @@ assert(!gui.includes('Background_Area_Characterlist'),'picker/catalog use the ap
 
 for(const topic of [1,2,3]){
  w=world();w.regent.vars.wj_ty_topic=topic;
- for(const control of walk(footer).filter(n=>member(n,'visible')))assert(guiValue(control,'visible',w),'footer score/progress stays visible on reward and appointment topics: '+topic);
+ assert(guiValue(footer,'visible',w),'footer stays visible on reward and appointment topics: '+topic);
+ assert(!member(meter,'visible')&&!member(named(footer,'WJ_ty_footer_score'),'visible'),'score and meter are common to both identities');
+ assert(guiValue(named(footer,'WJ_ty_footer_status'),'visible',w));
+ assert(!guiValue(named(footer,'WJ_mem_footer_status'),'visible',w));
+ assert(guiValue(named(footer,'WJ_ty_execute'),'visible',w));
+ assert(!guiValue(named(footer,'WJ_mem_submit'),'visible',w));
 }
 for(const key of ['score','vote_status','manager_status','confirmation_status'])assert(walk(footer).some(n=>n.key==='text'&&n.value==='WJ_ty_'+key));
 assert(walk(footer).some(n=>n.key==='text'&&n.value.includes("'WJ_ty_cost_native', 'WJ_ty_cost_status'")));
@@ -727,6 +852,11 @@ for(const fail of [false,true]){
  assert.equal(w.emperor.positions.favored_minister_court_position,fail?w.shizhong:undefined);
  assert.equal(w.emperor.positions.court_physician_court_position,fail?w.shizhong:undefined);assert(w.emperor.council.includes(w.shizhong),'inner dismissal retains the ordinary council job');
  assert.equal(w.emperor.positions.chief_eunuch_court_position,w.eunuch);assert.equal(w.emperor.positions.WJ_dasima_court_position,w.dasima);
+ const notice=w.regent.messages.at(-1);
+ assert.equal(notice.description,fail?'WJ_ty_mem_personnel_incomplete_desc':'WJ_ty_mem_personnel_dismissed_desc');
+ assert(notice.body.includes('favored_minister_court_position')&&notice.body.includes('court_physician_court_position'));
+ assert(notice.body.includes(fail?'尚未免除':'已免宫廷职务'));
+ assert.equal(w.regent.messages.filter(m=>m.description===notice.description).length,1,'one result per actual attempt');
  assert(!action('WJ_ty_gui_execute',w),'completed or refused edict requires a fresh draft');
 }
 for(const role of ['dasima','eunuch']){
@@ -752,7 +882,7 @@ assert(action('WJ_ty_gui_open_empty',w));
 assert.equal(w.regent.vars.wj_ty_topic,0);assert.equal(w.regent.vars.wj_ty_role,0);
 assert(!w.regent.vars.wj_ty_target,'Baiguan ignores a stale recipient scope');
 assert(!action('WJ_ty_gui_picker',w),'select a matter before opening its roster');
-assert(action('WJ_ty_gui_topic_2',w));assert(action('WJ_ty_gui_picker',w));
+assert(action('WJ_ty_gui_topic_2',w));assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_tier_1',w));assert(action('WJ_ty_gui_picker',w));
 assert(!w.regent.vars.wj_ty_confirmed);
 
 w=world();w.regent.vars.wj_ty_office=8;w.regent.vars.wj_ty_tier=3;
@@ -766,7 +896,7 @@ for(const [key,v] of Object.entries({wj_ty_topic:1,wj_ty_office:8,wj_ty_tier:3,w
 for(const key of ['wj_ty_target','wj_ty_confirmed','wj_ty_appointment_target','wj_ty_rm_target'])assert(!w.regent.vars[key],key+' must not survive removal');
 assert.equal(w.regent.vars.wj_ty_lobby,keptLobby);assert.deepEqual(w.shizhong.lists.WJ_ty_lobby_gold,[w.regent]);assert.deepEqual(resources(w),beforeRemove);
 assert(!action('WJ_ty_gui_confirm',w));assert(!action('WJ_ty_gui_execute',w));
-assert(action('WJ_ty_gui_topic_2',w));assert.equal(w.regent.vars.wj_ty_tier,3);
+assert(action('WJ_ty_gui_topic_2',w));assert.equal(w.regent.vars.wj_ty_tier,0);
 
 w=world();const locked={...w.regent.vars},lockedResources=resources(w);
 for(const id of ['WJ_ty_gui_dismiss_preview_1','WJ_ty_gui_dismiss_preview_2']){
@@ -844,27 +974,30 @@ for(const id of ['WJ_ty_pinned_office_allowed','WJ_ty_pinned_reward_allowed','WJ
 for(const choose of ['WJ_ty_gui_appointment','WJ_ty_gui_topic_1','WJ_ty_gui_topic_2','WJ_ty_gui_dismiss_preview_1','WJ_ty_gui_dismiss_preview_2']){
  w=world(true);assert(action('WJ_ty_gui_open_empty',w));assert.equal(w.regent.vars.wj_ty_target,undefined);
  assert(action(choose,w),'no person must not block choosing '+choose);
- assert(w.regent.vars.wj_ty_topic>0);assert(action('WJ_ty_gui_picker',w),'choosing the matter unlocks its roster');
+ assert(w.regent.vars.wj_ty_topic>0);
+ if(choose==='WJ_ty_gui_appointment'){assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_office_8',w));}
+ if(choose==='WJ_ty_gui_topic_2'){assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_tier_1',w));}
+ assert(action('WJ_ty_gui_picker',w),'the selected action unlocks its roster');
  assert(!action('WJ_ty_gui_confirm',w),'empty subject still cannot confirm');
 }
-w=world(true);assert(action('WJ_ty_gui_open_empty',w));assert(action('WJ_ty_gui_topic_2',w));
+w=world(true);assert(action('WJ_ty_gui_open_empty',w));assert(action('WJ_ty_gui_topic_2',w));assert(action('WJ_ty_gui_tier_1',w));
 w.emperor.every_vassal_or_below=[w.target];assert(action('WJ_ty_gui_picker',w));
 w.scopes.candidate=w.target;assert(action('WJ_ty_gui_target',w));assert.equal(w.regent.vars.wj_ty_target,w.target);
 console.log('PASS: all six eligibility helpers explicitly admit an empty card; fresh Baiguan entry can choose each ordinary matter, then open its roster, then select a person without a circular lock.');
 
-// Successful enactment keeps the same window/person and resets the completed draft.
-w=world();action('WJ_ty_gui_topic_2',w);action('WJ_ty_gui_choice_gold',w);action('WJ_ty_gui_lobby_confirm',w);
+// Successful enactment keeps the window and clears the completed case and person.
+w=world();action('WJ_ty_gui_topic_2',w);assert.equal(w.regent.vars.wj_ty_tier,0);action('WJ_ty_gui_tier_1',w);action('WJ_ty_gui_choice_gold',w);action('WJ_ty_gui_lobby_confirm',w);
 const prepaid=w.regent.gold,paidUntil=w.shizhong.listExpiry.WJ_ty_lobby_gold.get(w.regent);
 assert(!JSON.stringify(effects.WJ_ty_clear_draft).includes('wj_ty_open'),'draft cleanup cannot hide the window');
 assert(!JSON.stringify(effects.WJ_ty_open).includes('WJ_ty_close'),'open/refresh does not pulse the open flag');
 assert(action('WJ_ty_gui_confirm',w));assert(action('WJ_ty_gui_execute',w));
-assert.equal(w.regent.vars.wj_ty_open,1);assert.equal(w.regent.vars.wj_ty_topic,0);assert.equal(w.regent.vars.wj_ty_role,0);assert.equal(w.regent.vars.wj_ty_target,w.target);
-assert(!w.regent.vars.wj_ty_confirmed);assert(!w.regent.vars.wj_ty_picker);assert(!w.regent.vars.wj_ty_catalog);assert.equal(w.regent.gold,prepaid-10);assert.equal(w.shizhong.listExpiry.WJ_ty_lobby_gold.get(w.regent),paidUntil);
+assert.equal(w.regent.vars.wj_ty_open,1);assert.equal(w.regent.vars.wj_ty_topic,0);assert.equal(w.regent.vars.wj_ty_role,0);assert.equal(w.regent.vars.wj_ty_target,undefined,'the next case starts without the old target');
+assert(!w.regent.vars.wj_ty_confirmed);assert(!w.regent.vars.wj_ty_picker);assert(!w.regent.vars.wj_ty_catalog);assert.equal(w.regent.gold,prepaid);assert.equal(w.shizhong.listExpiry.WJ_ty_lobby_gold.get(w.regent),paidUntil);
 const enactedResources=resources(w);assert(!action('WJ_ty_gui_execute',w));assert.deepEqual(resources(w),enactedResources);assert.equal(w.regent.events.length,1);
 assert(action('WJ_ty_gui_topic_2',w));assert(!action('WJ_ty_gui_confirm',w),'existing target cooldown remains');
-assert(action('WJ_ty_gui_topic_1',w));assert(action('WJ_ty_gui_confirm',w));assert(action('WJ_ty_gui_execute',w));assert.equal(w.regent.events.length,2);assert(w.regent.vars.wj_ty_open);assert.equal(w.regent.gold,prepaid-10);
+assert(action('WJ_ty_gui_topic_1',w));assert(action('WJ_ty_gui_tier_1',w));w.scopes.candidate=w.target;assert(action('WJ_ty_gui_target',w));assert(action('WJ_ty_gui_confirm',w));assert(action('WJ_ty_gui_execute',w));assert.equal(w.regent.events.length,2);assert(w.regent.vars.wj_ty_open);assert.equal(w.regent.gold,prepaid);
 const denied=world();denied.target.is_ai=false;const deniedScopes={root:denied.target,actor:denied.target,recipient:denied.emperor};assert(!r.check(one(entry,'is_shown').children,denied.target,deniedScopes));r.execute(one(entry,'on_accept').children,denied.target,deniedScopes);assert(!denied.target.vars.wj_ty_open);
-console.log('PASS: emperor right-click entry, Baiguan mutual-exclusion guards, persistent post-enactment window/person, fresh confirmation and unchanged payment/cooldown protections. Engine stacking/dragging remains pending.');
+console.log('PASS: emperor right-click entry, Baiguan mutual-exclusion guards, persistent post-enactment window with no stale person, fresh confirmation and unchanged payment/cooldown protections. Engine stacking/dragging remains pending.');
 
 // First public memorial. The same AST drives players, landed and landless AI.
 function petitionFixture({support=true, background=false, landless=false}={}){
@@ -912,7 +1045,7 @@ function petitionFixture({support=true, background=false, landless=false}={}){
  assert.equal(p.author.gold,1000);assert(!p.author.vars.wj_ty_memorial_cooldown);p.emperor.gold=150;
  p.shizhong.is_imprisoned=true;assert(!p.valid('WJ_ty_memorial_can_submit'));p.shizhong.is_imprisoned=false;
  p.run('WJ_ty_memorial_submit');p.run('WJ_ty_memorial_submit');
- assert.equal(p.author.gold,1490);assert.equal(p.author.prestige,580);
+ assert.equal(p.author.gold,1490);assert.equal(p.author.prestige,580);assert.equal(p.author.vars.wj_ty_open,1);assert.equal(p.author.vars.wj_ty_topic,0);assert(!p.author.vars.wj_ty_target);
  assert.equal(p.emperor.treasury+p.emperor.gold,0);assert(p.author.vars.wj_ty_gold_cooldown&&p.author.vars.wj_ty_memorial_cooldown);
  for(const player of [p.author,p.local,p.shizhong,p.regent])assert.deepEqual(player.messages.map(m=>m.title),['WJ_ty_mem_granted_title']);
  assert(!p.foreign.messages);assert(!p.local.toasts);assert.equal(p.author.toasts.length,2);
@@ -936,7 +1069,7 @@ function petitionFixture({support=true, background=false, landless=false}={}){
  p.author.top_liege=p.author; // The character belongs to a Han employer.
  p.author.traits=['greedy'];p.author.gold=400;
  assert(p.valid('WJ_ty_memorial_can_open'));p.run('WJ_ty_reward_ai_consider');
- assert.equal(p.author.gold,890);assert.equal(p.author.prestige,580);assert(!p.author.vars.wj_ty_open);
+ assert.equal(p.author.gold,890);assert.equal(p.author.prestige,580);assert(!p.author.vars.wj_ty_open,'background AI never opens a player window');
  assert.equal(p.local.messages[0].title,'WJ_ty_mem_granted_title');assert(p.regent.vars.wj_ty_open);
  p.author.is_independent_ruler=true;assert(!p.valid('WJ_ty_memorial_can_open'));p.author.is_independent_ruler=false;
  p.author.court_owner=p.foreign;assert(!p.valid('WJ_ty_memorial_can_open'));
@@ -946,12 +1079,12 @@ function petitionFixture({support=true, background=false, landless=false}={}){
 {
  const p=petitionFixture();const member=p.regent;
  member.vars.wj_ty_topic=2;member.vars.wj_ty_target=p.author;
- assert(action('WJ_ty_gui_confirm',p));assert.equal(member.gold,2990);
+ assert(action('WJ_ty_gui_confirm',p));assert.equal(member.gold,3000);
  p.emperor.gold=149;assert(action('WJ_ty_gui_execute',p));assert(!action('WJ_ty_gui_execute',p));
  assert.equal(p.local.messages[0].title,'WJ_ty_mem_unfunded_title');assert.equal(p.author.gold,1000);
  assert(!p.author.vars.wj_ty_gold_cooldown);assert.equal(p.emperor.treasury+p.emperor.gold,499);
 }
-console.log('PASS: production memorial dispatch, filed fee, self and proxy, refusal, shortage, actual payment, one notice per local player, landless AI.');
+console.log('PASS: production memorial dispatch, public base filing charge, self and proxy, refusal, shortage, actual payment, one notice per local player, landless AI.');
 
 // The seated steward's AI intent reaches the real approval, treasury and cleanup scripts.
 {
@@ -959,8 +1092,8 @@ console.log('PASS: production memorial dispatch, filed fee, self and proxy, refu
  Object.assign(steward,{is_ai:true,gold:400,prestige:100,traits:['greedy']});
  for(const seat of p.all) seat.opinions.set(steward,1000);
  r.run('WJ_ty_reward_ai_consider',steward,{root:steward,current_date:0});
- assert.equal(steward.gold,890);
- assert.equal(steward.prestige,80);
+ assert.equal(steward.gold,900);
+ assert.equal(steward.prestige,100);
  assert(steward.vars.wj_ty_gold_cooldown);
  assert(!steward.vars.wj_ty_memorial_cooldown);
  assert(!steward.vars.wj_ty_open);
@@ -1013,4 +1146,481 @@ console.log('PASS: production memorial dispatch, filed fee, self and proxy, refu
  assert(!player.popups);
  assert(!p.valid('WJ_ty_lobby_hook_valid'));
 }
-console.log('PASS: seated AI own fee and actual award; case-bound forced support, one popup, changed target, and voluntary gift sparing the hook.');
+console.log('PASS: seated AI no task fee and actual award; case-bound forced support, one popup, changed target, and voluntary gift sparing the hook.');
+
+// Public merit uses the real member award, with native career-score direction and no treasury payout.
+for(const military of [false,true]){
+ const p=petitionFixture(), d={regent:p.author,scopes:p.scopes};
+ p.author.militaryCandidate=military;
+ p.author.vars[military?'merit_military_career_score_bonus':'merit_civilian_career_score_bonus']=17;
+ p.run('WJ_ty_memorial_open');assert(action('WJ_ty_gui_memorial_merit',d));
+ assert.equal(p.author.vars.wj_ty_topic,1);assert(p.valid('WJ_ty_memorial_can_submit'));
+ assert(!action('WJ_ty_gui_tier_2',d));assert(!action('WJ_ty_gui_tier_3',d));
+ assert.equal(p.author.vars.wj_ty_tier,1);assert(!p.valid('WJ_ty_execute_valid'));
+ const funds=p.emperor.gold+p.emperor.treasury;
+ p.run('WJ_ty_memorial_submit');p.run('WJ_ty_memorial_submit');
+ assert.equal(p.author.merit,2000);assert.deepEqual(p.author.modifiers,['WJ_ty_merit_1']);
+ assert.equal(p.author.vars[military?'merit_military_career_score_bonus':'merit_civilian_career_score_bonus'],217);
+ assert(!p.author.vars[military?'merit_civilian_career_score_bonus':'merit_military_career_score_bonus']);
+ assert.equal(p.emperor.gold+p.emperor.treasury,funds);assert.equal(p.author.gold,990);assert.equal(p.author.prestige,580);
+ assert(p.author.vars.wj_ty_merit_cooldown&&p.author.vars.wj_ty_memorial_cooldown);
+ assert(!p.author.marks.some(m=>m.target===p.author));
+ for(const player of [p.author,p.local,p.shizhong,p.regent])assert.equal(player.messages.at(-1).title,'WJ_ty_mem_merit_granted_title');
+ assert.equal(p.author.toasts?.length||0,1);assert(!p.foreign.messages);
+}
+for(const props of [{support:false},{support:false,manager:true}]){
+ const p=petitionFixture(props);
+ p.run('WJ_ty_memorial_open');p.run('WJ_ty_memorial_prepare_merit');
+ if(props.manager)p.author.vars.wj_ty_seat_2.opinions.set(p.author,1000);
+ p.run('WJ_ty_memorial_submit');
+ assert.equal(p.author.merit,0);assert(!p.author.vars.merit_civilian_career_score_bonus);
+ assert.equal(p.author.gold,990);assert(p.author.vars.wj_ty_memorial_cooldown);assert(!p.author.vars.wj_ty_merit_cooldown);
+ assert.equal(p.local.messages[0].title,props.manager?'WJ_ty_mem_merit_votes_refused_title':'WJ_ty_mem_merit_manager_refused_title');
+}
+{
+ const p=petitionFixture(),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');p.run('WJ_ty_memorial_prepare_merit');
+ p.author.vars.wj_ty_merit_cooldown=1;assert(!p.valid('WJ_ty_memorial_can_submit'));delete p.author.vars.wj_ty_merit_cooldown;
+ // Merit has no task fee; original imprisonment, identity and tier requirements remain.
+ p.emperor.gold=0;p.emperor.treasury=0;assert(p.valid('WJ_ty_memorial_can_submit'));
+ p.author.gold=9;assert(!p.valid('WJ_ty_memorial_can_submit'),'public base filing cost is retained');p.author.gold=1000;
+ p.author.vars.wj_ty_seat_2.is_imprisoned=true;assert(!p.valid('WJ_ty_memorial_can_submit'));p.author.vars.wj_ty_seat_2.is_imprisoned=false;
+ const snapshot={gold:p.author.gold,merit:p.author.merit};
+ for(const topic of [3,6,7,8,9]){p.author.vars.wj_ty_topic=topic;assert(!p.valid('WJ_ty_memorial_can_submit'));assert(!p.valid('WJ_ty_execute_valid'));p.run('WJ_ty_memorial_submit');}
+ assert.deepEqual({gold:p.author.gold,merit:p.author.merit},snapshot);assert(!p.author.vars.wj_ty_memorial_cooldown);
+ p.author.vars.wj_ty_topic=1;p.author.vars.wj_ty_tier=2;assert(!p.valid('WJ_ty_memorial_can_submit'));p.author.vars.wj_ty_tier=1;
+ p.author.vars.wj_ty_target=p.emperor;assert(!p.valid('WJ_ty_memorial_can_submit'));p.author.vars.wj_ty_target=p.local;
+ p.local.militaryCandidate=false;assert(p.valid('WJ_ty_memorial_can_submit'));p.run('WJ_ty_memorial_submit');
+ assert.equal(p.local.merit,2000);assert.equal(p.local.vars.merit_civilian_career_score_bonus,200);
+ assert.equal(p.author.merit,0);assert(p.local.marks.some(m=>m.target===p.author));
+}
+for(const level of [2,3,4,5]){
+ const p=petitionFixture();p.author.highest_held_title_tier=level;p.author.titles[0].tier=level;
+ assert.equal(p.valid('WJ_ty_memorial_can_open'),level>=3,'real local office tier '+level);
+ p.author.is_governor=false;assert(!p.valid('WJ_ty_memorial_can_open'),'rank without a real office is insufficient');
+}
+{
+ const p=petitionFixture({background:true});p.author.traits=['ambitious'];
+ p.run('WJ_ty_reward_ai_consider');assert.equal(p.author.merit,2000);assert.equal(p.author.gold,990);
+ assert.equal(p.local.messages[0].title,'WJ_ty_mem_merit_granted_title');assert(p.regent.vars.wj_ty_open);
+}
+console.log('PASS: public merit self/third party, native civilian/military score, fees/refusal, repeat prevention, real offices, forbidden topics/tiers and autonomous AI.');
+
+{
+ const p=petitionFixture(),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');p.author.vars.wj_ty_target=p.local;
+ assert(action('WJ_ty_gui_memorial_merit',d));assert.equal(p.author.vars.wj_ty_target,p.local);
+ assert(action('WJ_ty_gui_memorial_gold',d));assert.equal(p.author.vars.wj_ty_target,p.local);assert.equal(p.author.vars.wj_ty_topic,2);
+ p.run('WJ_ty_memorial_prepare_merit');p.author.is_imprisoned=true;p.run('WJ_ty_memorial_submit');assert.equal(p.author.merit,0);assert(!p.author.vars.wj_ty_memorial_cooldown);
+}
+
+for(const [tier,amount,career]of [[1,2000,200],[2,5000,400],[3,10000,600]]){
+ const p=world();p.regent.vars.wj_ty_tier=tier;
+ assert(action('WJ_ty_gui_confirm',p));assert(action('WJ_ty_gui_execute',p));
+ assert.equal(p.target.merit,amount);assert.equal(p.target.vars.merit_civilian_career_score_bonus,career);
+}
+
+{
+ const w=world();
+ for(const source of ['WJ_ty_bd_opinion','WJ_ty_bd_relation_parent','WJ_ty_bd_diplomacy']){
+  const scope={root:w.regent,wj_ty_row_source:'flag:'+source};
+  assert.equal(r.number(values.WJ_ty_row_value,w.regent,scope),0,'an absent tooltip observer cannot print a false +100 source');
+  assert.equal(r.number(values.WJ_ty_member_agreement,w.regent,scope),100,'vacant-seat voting remains unchanged');
+ }
+ const p=petitionFixture(),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');
+ assert(r.check(one(sg.WJ_ty_gui_memorial_local,'is_shown').children,p.author,p.scopes),'the public local-retirement matter remains visible without a candidate');
+ assert(!action('WJ_ty_gui_memorial_local',d));assert.equal(p.author.vars.wj_ty_topic,2);
+ assert(!JSON.stringify(triggers.WJ_ty_memorial_can_request_local).includes('highest_held_title_tier'),'actual removal rights decide the candidate pool, not an extra author rank');
+}
+
+// Approved common footer: real GUI geometry, same marker axis, and distinct identity actions.
+{
+ const box=n=>{const [x,y]=member(n,'position')?one(n,'position').children.map(n=>+n.key):[0,0];const [width,height]=dimensions(n);return{x,y,width,height};};
+ const separate=(a,b)=>a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y;
+ const [fw,fh]=dimensions(footer),meterBox=box(meter),scoreBox=box(named(footer,'WJ_ty_footer_score'));
+ assert(scoreBox.y+scoreBox.height<meterBox.y);
+ const expense=box(named(footer,'WJ_ty_footer_expense'));assert(separate(expense,meterBox));assert(separate(expense,scoreBox));
+ for(const key of ['WJ_ty_footer_status','WJ_mem_footer_status'])assert(separate(expense,box(named(footer,key))),'cost stays between status and score');
+ assert.equal(one(named(footer,'WJ_ty_footer_expense'),'text').value,'WJ_ty_current_expense');assert(!member(named(footer,'WJ_ty_footer_expense'),'visible'),'same cost slot serves both forms');
+ assert.equal(dimensions(one(meter,'progressbar'))[0],meterWidth);
+ for(const key of ['WJ_ty_footer_manager','WJ_ty_footer_confirmation','WJ_ty_footer_cost','WJ_mem_submission','WJ_ty_execute','WJ_mem_submit']){
+  const b=box(named(footer,key));assert(separate(b,meterBox),key+' must not touch the bar');
+  assert(b.x>=0&&b.y>=0&&b.x+b.width<=fw&&b.y+b.height<=fh,key+' stays inside the inset footer');
+ }
+ assert(separate(box(named(footer,'WJ_ty_footer_cost')),box(named(footer,'WJ_ty_execute'))));
+ assert(separate(box(named(footer,'WJ_mem_submission')),box(named(footer,'WJ_mem_submit'))));
+ const footerBox=box(footer);assert(footerBox.x>=136&&footerBox.y>=900&&footerBox.y+footerBox.height<=1002,'retain court body and clear the dragon border');
+ const p=petitionFixture(),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');
+ assert(guiValue(named(footer,'WJ_mem_footer_status'),'visible',d));assert(!guiValue(named(footer,'WJ_ty_footer_status'),'visible',d));
+ assert(guiValue(named(footer,'WJ_mem_submit'),'visible',d));assert(!guiValue(named(footer,'WJ_ty_execute'),'visible',d));
+ assert(!guiValue(named(footer,'WJ_mem_submit'),'enabled',d),'real submit control requires review');
+ for(let role=0;role<7;role++){
+  p.author.vars.wj_ty_role=role;
+  const panels=main.children.filter(n=>member(n,'position')&&one(n,'position').children.map(n=>n.key).join(' ')==='118 518'&&member(n,'visible'));
+  assert.equal(panels.filter(n=>guiValue(n,'visible',d)).length,1,'one shared portfolio per role');
+ }
+ assert(!member(named(main,'WJ_ty_catalog_entry'),'visible'),'overview entry belongs to both identities');
+ const rows=groups.flatMap(g=>named(g,'WJ_ty_portfolio_'+groups.indexOf(g)).children.filter(n=>n.key==='button'||n.key==='WJ_ty_button'));
+ const getRow=key=>rows.find(n=>walk(n).some(child=>child.key==='text'&&(child.value===key||child.value.includes("'"+key+"'"))));
+ const goldRow=getRow('WJ_ty_catalog_TY02'),meritRow=getRow('WJ_ty_catalog_TY03'),localRow=getRow('WJ_ty_catalog_TY18');
+ assert(guiValue(goldRow,'enabled',d));assert(guiValue(meritRow,'enabled',d));assert(!guiValue(localRow,'enabled',d));
+ for(const key of ['WJ_ty_catalog_TY23','WJ_ty_catalog_TY38','WJ_ty_catalog_TY17','WJ_ty_chancellor_remove','WJ_ty_catalog_TY49'])assert(!guiValue(getRow(key),'enabled',d),key+' must not grant public power');
+ assert(action('WJ_ty_gui_catalog',d));
+ for(const click of meritRow.children.filter(n=>n.key==='onclick'))guiValue({children:[click]},'onclick',d);
+ assert.equal(p.author.vars.wj_ty_topic,1);assert(!p.author.vars.wj_ty_catalog,'selecting a public case closes the overview, never reopens it after prepare resets UI flags');
+ assert(!p.author.vars.wj_ty_confirmed);
+}
+// Public review, unlike filing, neither charges nor starts a cooldown. Native AI stays immediate.
+for(const support of [false,true]){
+ const p=petitionFixture({support}),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');
+ const before={gold:p.author.gold,prestige:p.author.prestige,funds:p.emperor.gold+p.emperor.treasury};
+ assert(!action('WJ_ty_gui_memorial_submit',d));
+ r.execute(one(sg.WJ_ty_gui_memorial_submit,'effect').children,p.author,p.scopes);
+ assert.equal(p.author.gold,before.gold);assert(!p.author.vars.wj_ty_memorial_cooldown);
+ assert(action('WJ_ty_gui_memorial_confirm',d),'forecast opposition cannot block a legal petition');
+ assert(action('WJ_ty_gui_memorial_confirm',d));
+ assert.equal(p.author.gold,before.gold);assert.equal(p.author.prestige,before.prestige);assert.equal(p.emperor.gold+p.emperor.treasury,before.funds);
+ assert(!p.author.vars.wj_ty_memorial_cooldown);assert(!p.author.toasts?.length);
+ assert(action('WJ_ty_gui_lobby_2',d));assert(p.author.vars.wj_ty_confirmed,'support selection does not discard a reviewed case');
+ assert(action('WJ_ty_gui_role_2',d));assert(p.author.vars.wj_ty_confirmed,'portfolio browsing no longer resets a reviewed case');assert.equal(p.author.vars.wj_ty_topic,2);assert.equal(p.author.vars.wj_ty_target,p.author);
+ assert(action('WJ_ty_gui_tier_1',d));assert(!p.author.vars.wj_ty_confirmed);
+ assert(!action('WJ_ty_gui_memorial_submit',d));assert(action('WJ_ty_gui_memorial_confirm',d));
+ assert(action('WJ_ty_gui_memorial_submit',d));
+ assert.equal(p.author.gold,before.gold-10+(support?500:0));assert.equal(p.author.prestige,before.prestige-20);
+ assert(p.author.vars.wj_ty_memorial_cooldown);assert(!action('WJ_ty_gui_memorial_submit',d));
+}
+{
+ const p=petitionFixture(),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');
+ assert(action('WJ_ty_gui_memorial_confirm',d));p.author.gold=1000;p.emperor.gold=0;p.emperor.treasury=0;
+ assert(!action('WJ_ty_gui_memorial_submit',d),'real award funding still matters');assert(!p.author.vars.wj_ty_memorial_cooldown);p.emperor.gold=500;
+ assert(action('WJ_ty_gui_remove_target',d));assert(!p.author.vars.wj_ty_confirmed);
+ assert(!action('WJ_ty_gui_memorial_confirm',d));assert(!action('WJ_ty_gui_memorial_submit',d));
+ for(const id of ['WJ_ty_gui_appointment','WJ_ty_gui_office_1','WJ_ty_gui_office_2','WJ_ty_gui_dismiss_preview_1','WJ_ty_gui_dismiss_preview_2','WJ_ty_gui_dismiss_preview_3','WJ_ty_gui_topic_1','WJ_ty_gui_topic_2']){
+  const before={...p.author.vars};assert(!action(id,d));
+  r.execute(one(sg[id],'effect').children,p.author,p.scopes);
+  assert.deepEqual(p.author.vars,before,id+' stale normal-case callbacks cannot corrupt a public draft');
+ }
+}
+console.log('PASS: shared portfolio/overview for public petitions, actual dispatch and no reopen; two-step free review, opposition filing, changed/stale/poor cases, one public filing charge, forbidden central entries and separate inset footer/meter/actions. Native rendering still pending.');
+
+// Real screenshots exposed font-template/auto-size assumptions not covered by outer boxes.
+for(const pane of [footer,named(main,'WJ_ty_empty_footer')])for(const text of walk(pane).filter(n=>n.key==='text_single')){
+ assert.equal(one(text,'autoresize').value,'no','footer text must respect its explicit width');
+ assert(text.children.findIndex(n=>n.key==='using')<text.children.findIndex(n=>n.key==='size'),'declare explicit bounds after the native font template');
+ assert(one(text,'align').value.includes('nobaseline'),'avoid inherited baseline spilling into ornaments');
+ assert(dimensions(text)[0]>0&&dimensions(text)[1]>=18);
+}
+{
+ const draft=named(main,'WJ_mem_draft');
+ const normal=main.children.find(n=>member(n,'visible')&&walk(n).some(child=>member(child,'name')?.value==='"WJ_ty_reward_effects"'));
+ const paper=named(draft,'WJ_mem_plea_paper'),effects=named(draft,'WJ_mem_reward_effects');
+ for(const tier of [1,2,3]){
+  const b=named(draft,'WJ_mem_tier_'+tier),reference=normal.children.find(n=>n.key==='WJ_ty_button'&&member(n,'text')?.value==='WJ_ty_tier_'+tier);
+  assert.deepEqual(dimensions(b),dimensions(reference),'public two-line tier label uses the same proven button size');
+  const y=+one(b,'position').children[1].key;assert(y+dimensions(b)[1]<+one(paper,'position').children[1].key);
+ }
+ assert(+one(paper,'position').children[1].key+dimensions(paper)[1]<+one(effects,'position').children[1].key);
+ assert(+one(effects,'position').children[1].key+dimensions(effects)[1]<+one(named(draft,'WJ_mem_confirm_reward'),'position').children[1].key);
+ for(const key of ['court_shell_baiguan_clean','memorial_shell_clean']){
+  const png=fs.readFileSync('gfx/interface/illustrations/WJ_tingyi/'+key+'.png');
+  assert.equal(png.toString('ascii',1,4),'PNG');assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1310,1020]);
+  assert(gui.includes('/'+key+'.png'),'the cleaned asset must be referenced by the live GUI');
+ }
+}
+console.log('PASS: bounded footer font fields, matching public/member two-line tier controls, paper/effect/confirm clearance, and two wired 1310x1020 clean art assets; engine typography remains pending.');
+
+// Exercise AI's new terms through the real validity + payment effects. Only the
+// initial political attitude is a fixture; recipient, resources and hooks are real AST.
+{
+ const previous=values.WJ_ty_agreement_5;
+ for(const [term,attitude]of [['influence',10],['weak',10],['strong',-70]]){
+  const x=world();delete x.emperor.puppeteer;x.regent.is_ai=true;
+  Object.assign(x.regent.vars,{wj_ty_reward_ai:1,wj_ty_topic:2,wj_ty_tier:1,wj_ty_proposer:x.regent});
+  delete x.regent.vars.wj_ty_open; // The real AI has no player window.
+  x.regent.gold=10;x.regent.prestige=20;x.regent.influence=term==='influence'?200:199;
+  x.shizhong.is_ai=false;values.WJ_ty_agreement_5=attitude;
+  r.run('WJ_ty_reward_ai_lobby_seat',x.regent,x.scopes,{SEAT:5});
+  assert.equal(x.scopes.wj_ty_ai_paid,x.regent,term);
+  assert.deepEqual(x.shizhong.lists['WJ_ty_lobby_'+term],[x.regent]);
+  assert.equal(x.shizhong.listExpiry['WJ_ty_lobby_'+term].get(x.regent),365);
+  assert.equal(x.regent.gold,10);assert.equal(x.regent.prestige,20);
+  if(term==='influence')assert.equal(x.regent.influence,0);
+  else{
+   assert.deepEqual(x.shizhong.hookDetails,[{type:term==='weak'?'favor_hook':'strong_favor_hook',target:x.regent}]);
+   assert.deepEqual(x.regent.hooks,[],'supporter holds the favor on the payer, never the reverse');
+   assert.equal(x.shizhong.toasts.length,1,'player supporter receives the existing payment notice');
+  }
+  assert.equal(x.shizhong.modifiers.length,0,'AI support stays in directed hidden lists');
+  const before=x.regent.influence;
+  r.run('WJ_ty_pay_'+term,x.regent,x.scopes);
+  assert.equal(x.regent.influence,before);assert.equal(x.shizhong.lists['WJ_ty_lobby_'+term].length,1,'no duplicate settlement');
+  if(term!=='influence')assert.equal(x.shizhong.hooks.length,1);
+ }
+ values.WJ_ty_agreement_5=previous;
+}
+console.log('PASS: AI influence debit, directed one-year favor hooks, player payment notices and repeat guards.');
+
+// Dispatch spies alone cannot prove the engine's message text or destination.
+// Check the actual message definitions + current native filter, not just the API name.
+{
+ const nativeRoot='E:/SteamLibrary/steamapps/common/Crusader Kings III/game/';
+ const messages=defs('common/messages/WJ_tingyi_memorial_messages.txt');
+ const nativeMessages=defs(nativeRoot+'common/messages/00_messages.txt');
+ const nativeFilters=defs(nativeRoot+'common/message_filter_types/00_message_filter_types.txt');
+ assert.equal(one(nativeFilters.event_outcome,'display').value,'toast','the shared event filter overrides a feed request');
+ for(const [key,display]of [['WJ_ty_memorial_result_message','feed'],['WJ_ty_memorial_hook_notice','popup']]){
+  const type=messages[key];
+  assert.equal(one(type,'title').value,'event_message_title',key+' must display the supplied title');
+  assert.equal(one(type,'desc').value,key==='WJ_ty_memorial_result_message'?'WJ_ty_notice_message_text':'event_message_text',key+' must display the supplied description');
+  if(key==='WJ_ty_memorial_result_message')assert.equal(notificationLoc.WJ_ty_notice_message_text,'$DESCRIPTION$\n$EFFECT$','the native effect slot contains only pure metadata, never the original settlement');
+  assert.equal(one(type,'display').value,display);
+  assert(!member(type,'message_filter_type'),key+' must not inherit the mandatory event toast filter');
+ }
+ const payment=one(effects.WJ_ty_mem_payment_toast,'send_interface_toast');
+ const type=nativeMessages[one(payment,'type').value];
+ assert.equal(one(type,'title').value,'event_message_title');
+ assert.equal(one(type,'desc').value,'event_message_text','settled payments carry text, not a second execution/effect block');
+ const filter=member(type,'message_filter_type');
+ assert.equal(filter?one(nativeFilters[filter.value],'display').value:one(type,'display').value,'toast');
+}
+console.log('PASS: message definitions bind dynamic text and preserve feed/toast/popup routing against native filters.');
+
+// The DLC now supplies the small shield's law/nomad decorations in one native type.
+// Check source contracts only: pixel placement and native loc rendering need the game.
+{
+ const guiAst=text=>parse(text.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));
+ const declaredType=(source,name)=>{const start=source.indexOf('type '+name+' =');assert(start>=0,name);const end=source.indexOf('\n\ttype ',start+5);return guiAst(source.slice(start,end<0?source.length:end));};
+ const character=declaredType(read('gui/window_character.gui'),'vbox_titles_claims_box');
+ const row=walk(character).find(n=>n.key==='vbox_titles_claims_box');assert(row);
+ const grid=walk(row).find(n=>member(n,'datamodel')?.value==='"[CharacterWindow.GetTitles]"');
+ const shield=one(one(grid,'item'),'coa_title_tiny_crown_with_status_icons');
+ assert.equal(one(shield,'datacontext').value,'"[TitleItem.GetTitle]"');
+ assert(!walk(shield).some(n=>n.key==='icon_title_has_laws_status'||member(n,'name')?.value==='"is_nomad"'),'do not duplicate the native decorations');
+ const native=declaredType(read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gui/shared/coat_of_arms.gui'),'coa_title_tiny_crown_with_status_icons');
+ const type=walk(native).find(n=>n.key==='coa_title_tiny_crown_with_status_icons');
+ for(const name of ['icon_title_has_laws_status','icon_title_is_nomad']){
+  const icon=one(type,name);assert.equal(one(icon,'parentanchor').value,'bottom|right');
+  assert.deepEqual(one(icon,'position').children.map(n=>+n.key),[5,0]);
+ }
+ const strings=Object.fromEntries([...read('localization/simp_chinese/replace/zz_uuii_oct08_repair_l_simp_chinese.yml').matchAll(/^\s*(\w+):\d*\s+(".*")/gm)].map(m=>[m[1],JSON.parse(m[2])]));
+ const selector=/^\[SelectLocalization\(\s*TITLE\.IsNobleFamilyTitle,\s*'([^']+)',\s*'([^']+)'\s*\)\]$/.exec(strings.TV_PROVINCE_LABEL);assert(selector,'use the native title flag, independent of tier, government and succession law');
+ const families=defs('common/landed_titles/zz_hd_184_special_titles.txt');
+ for(const name of ['c_hd_nf_longxi_dong','c_hd_nf_langya_zhuge']){
+  assert.equal(one(families[name],'noble_family').value,'yes');
+  assert(strings[selector[1]].includes('[noble_family|E]'));assert(!strings[selector[1]].includes('[province|E]'));
+ }
+ assert(strings[selector[2]].includes('[province|E]'),'ordinary jurisdictions retain their original concept');
+ assert(!/GetRankConcept|title_tier/.test(strings[selector[1]]),'family titles deliberately omit the redundant count rank');
+ assert(strings[selector[2]].includes('[TITLE.GetRankConcept|E]'),'ordinary jurisdictions retain the rank text');
+ for(const file of ['WJ_tingyi_memorial_l_simp_chinese.yml','WJ_tingyi_l_simp_chinese.yml'])assert(!read('localization/simp_chinese/'+file).includes('[scope:wj_ty_'));
+}
+console.log('PASS: saved notification people, native title-row law icons, and noble-family versus province labels. Native rendering NOT RUN.');
+
+// New diplomatic atlas cells are 120x60. The two old 120x120 readers tear the image.
+{
+ const source=read('gui/window_character.gui'),icons=[...source.matchAll(/texture = "gfx\/interface\/icons\/diplomatic_icons\.dds"/g)];assert.equal(icons.length,2);
+ for(const hit of icons){
+  const start=source.lastIndexOf('button = {',hit.index),fragment=source.slice(start,source.indexOf('tooltip_visible',hit.index));
+  assert(/framesize = \{ 120 60 \}/.test(fragment));
+  const size=/size = \{ (\d+) (\d+) \}/.exec(fragment);assert.equal(+size[1],+size[2]*2,'match the native 2:1 sprite aspect');
+ }
+ const atlas=fs.readFileSync('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gfx/interface/icons/diplomatic_icons.dds');
+ assert.equal(atlas.readUInt32LE(12),60);assert.equal(atlas.readUInt32LE(16)%120,0);
+ const ast=parse(source.replace(/\btypes\s+(\w+)\s*\{/g,'types_$1 = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\btemplate\s+(\w+)\s*\{/g,'template_$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));
+ const group=ast.children.find(n=>n.key==='types_CharacterWindowCompat');assert(group&&member(group,'hbox_trade_posts'),'native trade type must be declared in a types group');
+ const relation=ast.children.find(n=>n.key==='template_Character_Window_Relation_Icon');assert.equal(relation.children.filter(n=>n.key==='tooltipwidget').length,1);assert(!member(relation,'hbox_trade_posts'));
+}
+// Notification origin comes from this filed case, never from the player's own identity.
+for(const publicCase of [false,true])for(const office of [1,2,3,4,6,7,8,9,10,13,14,15,16]){
+ const x=world();Object.assign(x.regent.vars,{wj_ty_office:office,wj_ty_topic:3});if(publicCase)x.regent.vars.wj_ty_memorial=1;
+ Object.assign(x.scopes,{wj_ty_proposer:x.regent,wj_ty_target:x.target,wj_ty_operator:x.regent});
+ r.run('WJ_ty_reward_notice_context',x.regent,x.scopes);
+ r.run('WJ_ty_reward_broadcast',x.regent,x.scopes,{RESULT:'personnel_appointed'});
+ assert.equal(x.regent.messages.at(-1).form,'flag:WJ_ty_notice_'+(publicCase?'memorial':'deliberation'));
+ assert.equal(x.regent.messages.at(-1).office,'flag:WJ_ty_office_'+office);
+ assert(x.regent.messages.at(-1).body.includes(notificationLoc['WJ_ty_office_'+office]));
+ const captured=x.regent.messages.at(-1);delete x.regent.vars.wj_ty_office;delete x.regent.vars.wj_ty_memorial;
+ assert.equal(captured.office,'flag:WJ_ty_office_'+office,'the message does not read a later/cleared draft');
+}
+assert(notificationLoc.WJ_ty_notice_request_fill.includes("GetFlagName('wj_ty_notice_office')"));
+for(const [key,text]of Object.entries(notificationLoc))if(/WJ_ty_mem_.*refused_(desc|title)$/.test(key))assert(!/final_score|final_threshold|[0-9]分|未达/.test(text),'refusal text must give the outcome without voting arithmetic');
+console.log('PASS: native diplomatic sprite aspect and valid trade-type declaration; frozen origin/office notifications, simplified family label and clean refusal text. Native rendering NOT RUN.');
+
+// Full request and outcome, not just an office label. Render the production
+// source/tier/case selectors before and after real draft cleanup.
+for(const memorial of [false,true])for(let tier=1;tier<=3;tier++)for(const topic of [1,2]){
+ const x=world();Object.assign(x.regent.vars,{wj_ty_topic:topic,wj_ty_tier:tier});
+ if(memorial)x.regent.vars.wj_ty_memorial=1;
+ Object.assign(x.scopes,{wj_ty_operator:x.regent,wj_ty_proposer:x.regent,wj_ty_target:x.target,wj_ty_emperor:x.emperor});
+ r.run('WJ_ty_reward_notice_context',x.regent,x.scopes);
+ if(topic===1)r.run('WJ_ty_merit_deliver',x.regent,x.scopes);else r.run('WJ_ty_reward_gold_deliver',x.regent,x.scopes);
+ r.run('WJ_ty_reward_broadcast',x.regent,x.scopes,{RESULT:topic===1?'merit_granted':'granted'});
+ const message=x.regent.messages.at(-1),amount=topic===1?[2000,5000,10000][tier-1]:[500,1000,2000][tier-1];
+ assert(message.body.includes(String(amount)));assert(message.body.includes(x.regent.name),JSON.stringify({topic,tier,body:message.body,case:message.context.wj_ty_notice_case}));assert(message.body.includes(x.target.name));
+ if(topic===1){assert(message.body.includes(String([200,400,600][tier-1])));assert(message.body.includes('＋'+tier+'级'));}
+ else assert(message.body.includes(String(x.scopes.wj_ty_treasury))&&message.body.includes(String(x.scopes.wj_ty_private)));
+ if(tier===3)assert(message.body.includes('弱<hook>'));else assert(!message.body.includes('弱<hook>'));
+ const body=message.body;r.run('WJ_ty_close',x.regent,x.scopes);
+ assert.equal(noticeBody(message,message.context),body,'cleanup does not change frozen case text');
+ for(const result of topic===1?['merit_manager_refused','merit_votes_refused']:['manager_refused','votes_refused','unfunded']){
+  const text=notificationText(message.descriptionKeys[0],message.context)+notificationText('WJ_ty_mem_'+result+'_desc',message.context);
+  assert(text.includes(String(amount))&&text.includes(x.regent.name)&&text.includes(x.target.name));
+  assert(!text.includes('final_score')&&!text.includes('还差')&&!text.includes('分数'));
+ }
+}
+for(const kind of ['fill','replace','swap','chancellor','outer','inner','local','depose']){
+ const x=world(),s=x.scopes,old=x.char('原任者'),successor=x.char('接任者');
+ const source={position:'councillor_chancellor',label:'司徒'},removed={position:'minister_personnel',label:'尚书令'};
+ const owned={id:'d_linhua',name:'临淮',holder:x.target};
+ Object.assign(s,{wj_ty_operator:x.regent,wj_ty_proposer:x.regent,wj_ty_target:x.target,wj_ty_emperor:x.emperor});
+ Object.assign(x.regent.vars,{wj_ty_topic:['outer','inner','local','depose'].includes(kind)?4:3,wj_ty_office:kind==='chancellor'?1:4,wj_ty_dismiss_kind:kind==='local'?2:kind==='depose'?3:1,wj_ty_removal_mode:kind==='inner'?2:1});
+ if(['replace','swap'].includes(kind))x.regent.vars.wj_ty_incumbent=old;
+ if(kind==='replace'){x.regent.uiName='尚书令 '+x.regent.name;old.uiName='尚书令 '+old.name;x.target.uiName='太守 '+x.target.name;}
+ if(kind==='swap'){Object.assign(x.regent.vars,{wj_ty_appointment_mode:2,wj_ty_appointment_source_task:source});x.target.council_task=source;x.target.job=source.position;}
+ if(kind==='outer'){x.regent.vars.wj_ty_rm_task=removed;x.target.council_task=removed;x.target.job=removed.position;}
+ if(['outer','inner'].includes(kind)){
+  // More than the three council seats: the complete actual reviewed post set.
+  x.regent.lists.wj_ty_selected_court_positions=['favored_minister_court_position','chief_eunuch_court_position','WJ_dasima_court_position','court_physician_court_position'].map(name=>x.regent['court_position_type:'+name]);
+  assert(x.regent.lists.wj_ty_selected_court_positions.every(Boolean));
+ }
+ if(kind==='local')x.regent.lists.wj_ty_removal_official_titles=[owned];
+ r.run('WJ_ty_reward_notice_context',x.regent,s);
+ const expected={fill:3,replace:4,swap:5,chancellor:6,outer:7,inner:8,local:9,depose:10}[kind];assert.equal(s.wj_ty_notice_case,expected);
+ const requestKeys=nativeNoticeDescription(one(one(effects.WJ_ty_reward_broadcast,'every_player'),'send_interface_message').children.find(n=>n.key==='desc'),x.regent,s,{RESULT:'personnel_refused'});
+ const request=notificationText(requestKeys[0],s);assert(request.includes(x.regent.name)&&request.includes(x.target.name));
+ if(kind==='swap')assert(request.includes('司徒')&&request.includes('太尉')&&request.includes(old.name));
+ if(kind==='replace'){assert(request.includes(old.name)&&request.includes('太尉'));assert(!request.includes('尚书令'),'current personal title must not masquerade as the proposed office');}
+ if(kind==='outer')assert(request.includes('尚书令'));
+ if(kind==='local')owned.holder=successor;
+ // Successful post removal is checked by the real type/employer predicate.
+ r.run('WJ_ty_reward_broadcast',x.regent,s,{RESULT:kind==='local'?'local_retired':['outer','inner','depose'].includes(kind)?'personnel_dismissed':'personnel_appointed'});
+ const message=x.regent.messages.at(-1);assert(message.body.includes(request));
+ if(kind==='local')assert(message.body.includes('临淮（接任者接任）'));
+ if(['outer','inner'].includes(kind))assert.equal(message.context.lists.wj_ty_notice_removed_posts.length,4,'do not limit to the three council palace posts');
+ const refused=request+notificationText('WJ_ty_mem_personnel_refused_desc',message.context);assert(refused.includes(request)&&refused.includes('未作所议人事变动'));
+ // The next case must not inherit an earlier incumbent/post/title list.
+ Object.assign(x.regent.vars,{wj_ty_topic:2,wj_ty_tier:1});r.run('WJ_ty_reward_notice_context',x.regent,s);
+ assert.equal(s.wj_ty_notice_case,2);assert(!s.wj_ty_notice_incumbent);assert(!s.wj_ty_notice_source_task);
+ assert.equal(s.lists?.wj_ty_notice_posts?.length||0,0);assert.equal(s.lists?.wj_ty_notice_titles?.length||0,0);
+ assert(noticeBody(message,message.context).includes(request),'a later case cannot overwrite the saved prior notice');
+}
+console.log('PASS: complete current result text across both sources, reward tiers, appointment/replacement/swap/chancellorship, complete inner-post sets, and actual local succession; draft cleanup and next-case isolation. Native message rendering/serialization NOT RUN.');
+
+// Screenshot 2026-11-21: dynamically selected loc is not given arbitrary alias
+// data types; GetFlagName is an untranslated key. The old text fails this contract.
+{
+ const x=world();Object.assign(x.scopes,{wj_ty_proposer:x.regent,wj_ty_target:x.target,wj_ty_notice_form:'flag:WJ_ty_notice_memorial'});
+ notificationLoc.WJ_ty_test_untyped="[wj_ty_proposer.GetShortUIName]";
+ notificationLoc.WJ_ty_test_flag="[SCOPE.GetFlagName('wj_ty_notice_form')]";
+ assert.throws(()=>notificationText('WJ_ty_test_untyped',x.scopes,null,0,false),/wj_ty_proposer is not defined/);
+ assert.equal(notificationText('WJ_ty_test_flag',x.scopes),'WJ_ty_notice_memorial');
+ delete notificationLoc.WJ_ty_test_untyped;delete notificationLoc.WJ_ty_test_flag;
+ const xloc=read('localization/simp_chinese/WJ_tingyi_memorial_l_simp_chinese.yml');
+ assert(!/SelectLocalization|TopScope\.GetList|DataModelJoinList/.test(xloc),'notification text must not re-enter unbound global case/list localization');
+ assert(!/wj_ty_notice_(source|removed)_task\.GetPositionName/.test(xloc),'freeze old office key before assignment instead of relying on another undeclared data type');
+}
+console.log('PASS: the screenshot regressions reproduce under native typed-lookup/raw-flag semantics; result headings and nested people now resolve in the same production text checks. Native rendering NOT RUN.');
+
+// The second screenshot has no ERROR but empty typed names inside the global
+// localization dispatcher. Native script descriptions must bind before parsing.
+{
+ const x=world();x.scopes.wj_ty_proposer=x.regent;
+ notificationLoc.WJ_ty_test_nested="[SelectLocalization(true, 'WJ_ty_test_typed', '')]";
+ notificationLoc.WJ_ty_test_typed="[SCOPE.sC('wj_ty_proposer').GetShortUIName]";
+ assert.equal(notificationText('WJ_ty_test_nested',x.scopes),'','reproduce the new empty-name symptom rather than filling it with a fake fixture binding');
+ delete notificationLoc.WJ_ty_test_nested;delete notificationLoc.WJ_ty_test_typed;
+ const allowed=new Set(['WJ_ty_notice_native_details','if','limit','any_in_list','list','always','custom_tooltip','every_in_list','text','subject']);
+ for(const node of walk(effects.WJ_ty_notice_native_details))assert(allowed.has(node.key),'notification metadata must never execute settlement: '+node.key);
+ const scopeGetter='SCOPE.sC';
+ assert(read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/events/siege_events.txt').includes('title = {'));
+ const broadcast=one(one(effects.WJ_ty_reward_broadcast,'every_player'),'send_interface_message');
+ assert(one(broadcast,'title').children&&one(broadcast,'desc').children,'select source/case in native script descriptions');
+}
+console.log('PASS: empty typed names reproduce in unbound nested text; native scripted descriptions restore concrete source/people/office, and EFFECT contains metadata only. Native rendering NOT RUN.');
+
+// Latest correction: portfolio navigation preserves the case; completed cases still return to idle.
+for(const seat of [1,2,3,4,5,6]){
+ const d=world();Object.assign(d.regent.vars,{wj_ty_topic:3,wj_ty_target:d.target,wj_ty_confirmed:1,wj_ty_appointment_snapshot:1});const before=resources(d);
+ assert(action('WJ_ty_gui_role_'+seat,d));assert.equal(d.regent.vars.wj_ty_role,seat);assert.equal(d.regent.vars.wj_ty_topic,3);assert.equal(d.regent.vars.wj_ty_target,d.target);assert(d.regent.vars.wj_ty_confirmed&&d.regent.vars.wj_ty_appointment_snapshot);assert.equal(d.regent.vars.wj_ty_open,1);
+ assert.deepEqual(resources(d),before);
+}
+for(const id of ['WJ_ty_gui_appointment','WJ_ty_gui_office_2','WJ_ty_gui_dismiss_preview_1','WJ_ty_gui_dismiss_preview_2','WJ_ty_gui_dismiss_preview_3','WJ_ty_gui_topic_1','WJ_ty_gui_topic_2']){
+ const d=world();Object.assign(d.regent.vars,{wj_ty_topic:8,wj_ty_law_kind:3,wj_ty_law_selected:'flag:grand_chancellor_law',wj_ty_target:d.emperor});
+ if(id==='WJ_ty_gui_dismiss_preview_3')for(const c of d.all)c['title:e_WJ_minister_cheng_xiang']={holder:d.regent};
+ assert(r.check(one(sg[id],'is_valid').children,d.regent,d.scopes),'the button must already be enabled before cleanup '+id);
+ assert(action(id,d),'the law sovereign must not block ordinary entry '+id);assert(!d.regent.vars.wj_ty_law_selected);
+ assert.notEqual(d.regent.vars.wj_ty_target,d.emperor,'a law-owned person must not become an ordinary candidate '+id);
+}
+{
+ const p=petitionFixture(),d={regent:p.author,scopes:p.scopes};p.run('WJ_ty_memorial_open');Object.assign(p.author.vars,{wj_ty_confirmed:1,wj_ty_memorial_cooldown:1});
+ p.run('WJ_ty_finish_case');assert.equal(p.author.vars.wj_ty_topic,0);assert(p.author.vars.wj_ty_open&&p.author.vars.wj_ty_memorial);assert(!p.author.vars.wj_ty_target);assert(p.author.vars.wj_ty_memorial_cooldown);
+ assert(p.valid('WJ_ty_memorial_session'),'a human idle memorial can navigate');assert(!p.valid('WJ_ty_memorial_can_submit'),'an idle memorial cannot be filed');
+ p.author.vars.wj_ty_target=p.author;assert(!p.valid('WJ_ty_memorial_can_submit'),'a forged target cannot turn idle into a cheap request');
+}
+console.log('PASS: preserved portfolio browsing, enabled law-to-ordinary entry before cleanup, persistent completed-case idle and closed AI lifecycle; no extra fees or idle submission.');
+
+// A selected law can secure a real hook-based support floor without an ordinary person target.
+{
+ const d=world();Object.assign(d.regent.vars,{wj_ty_topic:8,wj_ty_law_kind:1,wj_ty_law_selected:'flag:celestial_bureaucracy_1'});delete d.regent.vars.wj_ty_target;
+ d.shangshu.disciple=[];d.shangshu.opinions.set(d.regent,-1000);d.regent.hooks=[d.shangshu];assert(action('WJ_ty_gui_lobby_2',d));
+ assert(value('WJ_ty_agreement_2',d)<25);assert(check('WJ_ty_lobby_hook_valid',d),'legal-owner identity allows requesting support without selecting a person');
+ r.run('WJ_ty_pay_hook',d.regent,d.scopes);assert(!d.regent.hooks.includes(d.shangshu));assert.equal(d.regent.vars.wj_ty_hook_target,d.emperor);assert.equal(d.regent.vars.wj_ty_target,undefined);assert.equal(value('WJ_ty_agreement_2',d),25);
+ r.run('WJ_ty_invalidate',d.regent,d.scopes);assert.equal(value('WJ_ty_agreement_2',d),25,'refreshing the same law keeps its actual paid hook');
+ assert(action('WJ_ty_gui_appointment',d));assert.equal(d.regent.vars.wj_ty_target,undefined);assert(!d.regent.vars.wj_ty_hook_target,'leaving the law does not turn the sovereign into an appointment candidate');
+}
+console.log('PASS: law support uses the sovereign without an ordinary selected person, and ordinary-entry eligibility works before click.');
+
+{
+ const d=world();Object.assign(d.regent.vars,{wj_ty_topic:8,wj_ty_law_kind:1});delete d.regent.vars.wj_ty_target;d.scopes.candidate=d.target;
+ assert(!r.check(one(sg.WJ_ty_gui_target,'is_valid').children,d.regent,d.scopes),'stale ordinary picker cannot select a law subject');
+ r.execute(one(sg.WJ_ty_gui_target,'effect').children,d.regent,d.scopes);assert.equal(d.regent.vars.wj_ty_target,undefined,'forced stale selection does not populate the law person slot');
+}
+console.log('PASS: neither a fresh law nor an old person-picker callback fills the ordinary candidate slot.');
+
+// The native crown-circle callback prepares the exact law without changing the realm or charging.
+for(let level=0;level<4;level++){
+ const t=world(),key='celestial_bureaucracy_'+level,legal='WJ_ty_law_legal_'+key,old=triggers[legal];
+ // Native legality is an engine boundary here; actual one-step native conditions remain separately checked.
+ delete triggers[legal];primitive[legal]=c=>c.nativeLawAllowed!==false;
+ delete t.emperor.puppeteer;t.emperor.is_ai=false;t.emperor.laws=['celestial_bureaucracy_'+(level===0?3:level-1)];
+ t.emperor.vars.wj_ty_target=t.target;t.emperor.vars.wj_ty_confirmed=1;
+ const d={regent:t.emperor,scopes:{...t.scopes,root:t.emperor}},funds=[t.emperor.gold,t.emperor.prestige,t.emperor.influence,t.emperor.treasury],before=[...t.emperor.laws];
+ assert(action('WJ_ty_gui_route_law_'+key,d));
+ assert.equal(t.emperor.vars.wj_ty_topic,8);assert.equal(t.emperor.vars.wj_ty_law_kind,1);assert.equal(t.emperor.vars.wj_ty_role,0);assert.equal(t.emperor.vars.wj_ty_law_selected,'flag:'+key);assert.equal(t.emperor.vars.wj_ty_law_before,'flag:'+before[0]);
+ assert.equal(t.emperor.vars.wj_ty_target,undefined);assert.equal(t.emperor.vars.wj_ty_confirmed,undefined);assert.equal(t.emperor.vars.wj_ty_open,1);
+ assert.deepEqual(t.emperor.laws,before);assert.deepEqual([t.emperor.gold,t.emperor.prestige,t.emperor.influence,t.emperor.treasury],funds);
+ t.emperor.nativeLawAllowed=false;assert(!action('WJ_ty_gui_route_law_'+key,d));
+ const draft={...t.emperor.vars};r.execute(one(sg['WJ_ty_gui_route_law_'+key],'effect').children,t.emperor,d.scopes);assert.deepEqual(t.emperor.vars,draft,'invalid stale callback cannot alter the prepared draft');
+ triggers[legal]=old;delete primitive[legal];
+}
+console.log('PASS: production authority routing prefills the exact one of four laws, fixed sovereign and emperor portfolio; navigation neither changes the law nor pays, and invalid callbacks are inert.');
+
+// All macro-expanded supervisor labels must be localized, not only literal references.
+for(let seat=0;seat<7;seat++)for(const kind of ['present','neutral','support'])assert(loc.includes(' WJ_ty_manager_'+kind+'_'+seat+':0'),kind+' supervisor label '+seat);
+{
+ const t=world();delete t.emperor.puppeteer;t.emperor.is_ai=false;t.emperor.laws=['budget_allocation_salary_30','budget_allocation_ministry_30','budget_allocation_military_20'];t.emperor.has_treasury=true;
+ const d={regent:t.emperor,scopes:{...t.scopes,root:t.emperor,budget_owner:t.emperor}},before=[...t.emperor.laws],funds=[t.emperor.gold,t.emperor.prestige,t.emperor.treasury];
+ assert(action('WJ_ty_gui_budget_page_open',d));assert(t.emperor.vars.wj_ty_budget_editing);assert.equal(t.emperor.vars.wj_ty_law_kind,10);
+ assert(action('WJ_ty_gui_budget_budget_allocation_salary_40',d));assert(action('WJ_ty_gui_budget_store',d));
+ assert.equal(t.emperor.vars.wj_ty_budget_salary,'flag:budget_allocation_salary_40');assert.equal(t.emperor.vars.wj_ty_budget_ministry,'flag:budget_allocation_ministry_30');assert.equal(t.emperor.vars.wj_ty_budget_military,'flag:budget_allocation_military_20');
+ assert.equal(t.emperor.vars.wj_ty_budget_before_salary,'flag:budget_allocation_salary_30');assert.equal(t.emperor.vars.wj_ty_role,5);assert.equal(t.emperor.vars.wj_ty_open,1);assert(!t.emperor.vars.wj_ty_confirmed,'filing prepares the ready-to-review proposal, never auto-confirms');
+ assert.deepEqual(t.emperor.laws,before);assert.deepEqual([t.emperor.gold,t.emperor.prestige,t.emperor.treasury],funds);
+ d.scopes.budget_owner=t.target;const draft={...t.emperor.vars};assert(!action('WJ_ty_gui_budget_page_open',d));assert.deepEqual(t.emperor.vars,draft,'foreign budget owner cannot replace the Han proposal');
+}
+console.log('PASS: all21 expanded supervisor labels and native-budget open / adjust / file preserve the exact three-law draft, with no early enactment or payment.');
+
+// Native FullName contains TITLE and TIER: reuse the already-used diarchy selector.
+{
+ const formats=Object.fromEntries([...read('localization/simp_chinese/replace/WJ_character_name_formats_l_simp_chinese.yml').matchAll(/^\s*(CHARACTER_\w+):\d*\s+("(?:\\.|[^"\\])*")/gm)].map(m=>[m[1],JSON.parse(m[2])]));
+ const render=(key,tokens)=>formats[key].replace(/\$([A-Z_]+)\$/g,(_,k)=>tokens[k]||'');
+ const tokens={TITLE:'相国',TIER:'相国',DYNASTY:'董',NAME:'卓'};
+ const minister={name:'董卓',government:'celestial_government',primary_title:{isMinister:true},
+  fullName:render('CHARACTER_FULL_NAME_DYNASTY_ALWAYS_FIRST',tokens),titledFirstName:render('CHARACTER_TITLED_FIRST_NAME_DYNASTY_ALWAYS_FIRST',tokens)};
+ assert.equal(minister.fullName,'相国相国，董卓');assert.equal(minister.titledFirstName,'相国，董卓');
+ const local={name:'鲁肃',government:'celestial_government',primary_title:{isMinister:false},fullName:'临淮太守，鲁肃',titledFirstName:'太守，鲁肃'};
+ const scopes={wj_ty_proposer:minister,wj_ty_target:minister,wj_ty_notice_incumbent:minister,wj_ty_notice_office:'flag:WJ_ty_office_8',wj_ty_notice_old_office:'flag:WJ_ty_office_4'};
+ for(const kind of ['fill','replace','swap','chancellor','outer','inner','local','depose']){
+  const key='WJ_ty_notice_request_'+kind,text=notificationText(key,scopes);
+  assert(!text.includes('相国相国'),key+': duplicated office rank');assert(text.includes('相国，董卓'));
+  const territorial=notificationText(key,{...scopes,wj_ty_target:local});assert(territorial.includes(local.fullName),key+': ordinary territorial name must be preserved');
+ }
+}
+console.log('PASS: all8 personnel notice branches reuse the native minister-only name route; office rank appears once, territorial names remain. Native rendering NOT RUN.');

@@ -1,5 +1,7 @@
 ﻿# Picker ROOT stays the chooser, not necessarily the emperor.
 WJ_rf_end = {
+ if = { limit = { has_variable = wj_ty_award_author var:wj_ty_award_action = 4 } WJ_ty_peer_workflow_result = { RESULT = incomplete } }
+ remove_variable = wj_ty_peer_drafting
  remove_variable = wj_rf_target remove_variable = wj_rf_emperor remove_variable = wj_rf_mode
  remove_variable = wj_rf_stage remove_variable = wj_rf_parent remove_variable = wj_rf_capital
  remove_variable = wj_rf_second remove_variable = wj_rf_third remove_variable = wj_rf_page_offset
@@ -7,9 +9,18 @@ WJ_rf_end = {
  remove_variable = wj_rf_name_code remove_variable = wj_rf_use_county_name
  clear_variable_list = wj_rf_choices clear_variable_list = wj_rf_pool clear_variable_list = wj_rf_neighbors
 }
-WJ_rf_begin = {
- hidden_effect = { # Transient picker state must not be evaluated by effect previews.
- WJ_rf_end = yes
+# Also catches already queued former regent requests before opening an invalid picker.
+WJ_rf_begin = { hidden_effect = {
+ if = { limit = { exists = scope:wj_rf_recipient scope:wj_rf_recipient.top_liege = title:h_china.holder }
+  if = { limit = { WJ_ty_can_open = yes scope:wj_rf_recipient = { WJ_ty_duke_candidate = yes } }
+   WJ_ty_open = yes set_variable = { name = wj_ty_target value = scope:wj_rf_recipient }
+   WJ_ty_peer_prepare = { ACTION = 4 }
+  }
+ }
+ else = { WJ_rf_prepare_begin = yes trigger_event = WJ_rf.1 }
+} }
+WJ_rf_prepare_begin = {
+WJ_rf_end = yes
  if = { limit = { NOT = { has_variable = wj_rf_ticket } } set_variable = { name = wj_rf_ticket value = 0 } }
  change_variable = { name = wj_rf_ticket add = 1 }
  save_scope_value_as = { name = wj_rf_ticket value = var:wj_rf_ticket }
@@ -23,8 +34,7 @@ WJ_rf_begin = {
   set_variable = { name = wj_rf_capital value = var:wj_rf_target.capital_county.duchy }
  }
  if = { limit = { var:wj_rf_stage = 0 } WJ_rf_collect_pool = yes }
- WJ_rf_build_choices = yes trigger_event = WJ_rf.1
- }
+ WJ_rf_build_choices = yes
 }
 WJ_rf_begin_expansion = {
  hidden_effect = {
@@ -218,22 +228,24 @@ WJ_rf_select = {
  if = { limit = { WJ_rf_choice_valid = yes }
   if = { limit = { var:wj_rf_stage = 0 }
    set_variable = { name = wj_rf_parent value = scope:wj_rf_choice }
-   set_variable = { name = wj_rf_stage value = 1 } WJ_rf_build_choices = yes trigger_event = WJ_rf.1
+   set_variable = { name = wj_rf_stage value = 1 } WJ_rf_build_choices = yes WJ_ty_peer_fief_continue = yes
   }
   else_if = { limit = { var:wj_rf_mode = 2 } WJ_rf_expand = yes }
   else_if = { limit = { var:wj_rf_stage = 1 }
    set_variable = { name = wj_rf_capital value = scope:wj_rf_choice }
-   set_variable = { name = wj_rf_stage value = 2 } WJ_rf_build_choices = yes trigger_event = WJ_rf.1
+   set_variable = { name = wj_rf_stage value = 2 } WJ_rf_build_choices = yes WJ_ty_peer_fief_continue = yes
   }
   else_if = { limit = { var:wj_rf_stage = 2 }
    set_variable = { name = wj_rf_second value = scope:wj_rf_choice }
-   set_variable = { name = wj_rf_stage value = 3 } WJ_rf_build_choices = yes trigger_event = WJ_rf.1
+   set_variable = { name = wj_rf_stage value = 3 } WJ_rf_build_choices = yes WJ_ty_peer_fief_continue = yes
   }
   else = { set_variable = { name = wj_rf_third value = scope:wj_rf_choice } WJ_rf_commit = yes }
  }
  else = { WJ_rf_retry = yes }
 }
 WJ_rf_retry = {
+ if = { limit = { has_variable = wj_ty_peer_native_exec } WJ_ty_peer_workflow_result = { RESULT = incomplete } WJ_rf_end = yes }
+ else = {
  remove_variable = wj_rf_third remove_variable = wj_rf_second remove_variable = wj_rf_capital
  if = { limit = { WJ_rf_flow_valid = yes }
   if = { limit = { var:wj_rf_mode = 1 }
@@ -254,6 +266,7 @@ WJ_rf_retry = {
   WJ_rf_build_choices = yes trigger_event = WJ_rf.1
  }
  else = { WJ_rf_end = yes }
+}
 }
 # Native transactions; preserve ordinary officers and allow their other holdings to follow.
 WJ_rf_transfer_duchy = {
@@ -288,6 +301,8 @@ WJ_rf_transfer_duchy = {
  set_de_jure_liege_title = scope:wj_rf_new_fief
 }
 WJ_rf_commit = {
+ if = { limit = { WJ_ty_peer_draft_picker = yes } WJ_ty_peer_record_duke = yes }
+ else = {
  if = { limit = { WJ_rf_three_valid = yes }
   var:wj_rf_target = { save_scope_as = wj_rf_beneficiary }
   var:wj_rf_emperor = { save_scope_as = wj_rf_sovereign }
@@ -333,14 +348,19 @@ WJ_rf_commit = {
     scope:wj_rf_new_fief = { save_scope_as = wj_rf_law_title }
     trigger_event = WJ_rf.4
    }
-   if = { limit = { has_variable = wj_rf_active_grant } scope:wj_rf_sovereign = { add_legitimacy = -200 } }
-   WJ_rf_end = yes trigger_event = WJ_rf.2
+   if = { limit = { has_variable = wj_rf_active_grant NOT = { has_variable = wj_ty_award_author } } scope:wj_rf_sovereign = { add_legitimacy = -200 } }
+   WJ_ty_peer_workflow_result = { RESULT = granted }
+   WJ_rf_end = yes if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.2 }
   }
-  else = { WJ_rf_end = yes trigger_event = WJ_rf.3 }
+  else = { WJ_rf_end = yes if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.3 } }
  }
  else = { WJ_rf_retry = yes }
+
+ }
 }
 WJ_rf_expand = {
+ if = { limit = { WJ_ty_peer_draft_picker = yes } WJ_ty_peer_record_expansion = yes }
+ else = {
  if = { limit = { WJ_rf_choice_valid = yes var:wj_rf_mode = 2 var:wj_rf_stage >= 1 scope:wj_rf_choice = { tier = tier_duchy } }
   var:wj_rf_target = { save_scope_as = wj_rf_beneficiary }
   var:wj_rf_emperor = { save_scope_as = wj_rf_sovereign }
@@ -385,17 +405,20 @@ WJ_rf_expand = {
     }
    }
    scope:wj_rf_beneficiary = { set_variable = { name = wj_rf_cooldown value = yes years = 3 } }
-   WJ_rf_end = yes trigger_event = WJ_rf.2
+   WJ_ty_peer_workflow_result = { RESULT = granted }
+   WJ_rf_end = yes if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.2 }
   }
-  else = { WJ_rf_end = yes trigger_event = WJ_rf.3 }
+  else = { WJ_rf_end = yes if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.3 } }
  }
  else = { WJ_rf_retry = yes }
+
+ }
 }
 WJ_rf_promote = {
  hidden_effect = { # Preview cannot resolve a title that is created only on execution.
  if = { limit = { WJ_rf_can_promote = yes }
   save_scope_as = wj_rf_beneficiary top_liege = { save_scope_as = wj_rf_sovereign }
-  every_held_title = { limit = { tier = tier_kingdom has_variable = wj_rf_rank var:wj_rf_rank = 1 } save_scope_as = wj_rf_new_fief }
+  every_held_title = { limit = { tier = tier_kingdom has_variable = wj_rf_rank var:wj_rf_rank = 1 trigger_if = { limit = { root.top_liege = title:h_china.holder } this = title:h_china.holder.var:wj_ty_award_fief WJ_ty_king_fief_valid = yes } } save_scope_as = wj_rf_new_fief }
   create_dynamic_title = { tier = empire name = WJ_rf_promoted_name }
   scope:new_title = {
    save_scope_as = wj_rf_new_kingdom set_variable = { name = wj_rf_rank value = 2 }
@@ -418,11 +441,11 @@ WJ_rf_promote = {
    scope:wj_rf_new_kingdom = { save_scope_as = wj_rf_law_title }
    scope:wj_rf_new_fief.title_capital_county = { save_scope_as = wj_rf_capital_county }
    trigger_event = WJ_rf.4
-   trigger_event = WJ_rf.2
+   if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.2 }
   }
-  else = { trigger_event = WJ_rf.3 }
+  else = { if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.3 } }
  }
- else = { trigger_event = WJ_rf.5 }
+ else = { if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.5 } }
  }
 }
 # One reference to an actually held title for display; no separate inheritance/state ledger.

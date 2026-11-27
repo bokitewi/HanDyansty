@@ -1,8 +1,14 @@
 'use strict';
-// Nov17 production layout after seven engine screenshots. CK3 rendering is NOT_RUN.
+// Accepted shared cards/district geometry plus the authorized two-page central army. Native rendering NOT_RUN.
 const assert=require('node:assert/strict'),vm=require('node:vm'),cp=require('node:child_process');
 const {read,parse,one}=require('./helpers/ck3_effect_harness');
-const gui=s=>parse(s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btemplate\s+(\w+)\s*\{/g,'template_$1 = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));
+// Civilian opt-in hooks do not change the accepted military defaults.
+const militaryHooks=new Set(['profile_menu_content','officer_menu_content','profile_family_content','profile_header_text','profile_actions_content','officer_vertical_text','officer_portrait','officer_background_input','officer_name_age_content','officer_footer_content','full_name_text','full_name_style','general_profile','family_crest_slot','family_crest_art','family_name_style','profile_header_color','profile_age_style'].map(n=>'block_'+n));
+const gui=s=>{
+ const ast=parse(s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btemplate\s+(\w+)\s*\{/g,'template_$1 = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));
+ const defaults=n=>{if(n.children)n.children=n.children.flatMap(c=>{defaults(c);return militaryHooks.has(c.key)?c.children:[c];});return n;};
+ return defaults(ast);
+};
 const walk=n=>[n,...(n.children||[]).flatMap(walk)];
 // Read complete relevant native types; unrelated native GUI syntax is outside this script parser.
 const nativeTypes=s=>{
@@ -19,7 +25,7 @@ const named=(tree,id)=>{const a=walk(tree).filter(n=>n.children?.some(c=>c.key==
 const type=(tree,id)=>one(one(tree,'types'),id),pair=(n,k)=>one(n,k).children.map(c=>Number(c.key));
 const block=(n,id)=>one(n,'block_'+id),over=(n,id)=>one(n,'blockoverride_'+id);
 const sources=Object.fromEntries(['hd_central_army_secondary','WJ_military_transfer','WJ_district_officers','WJ_district_military','WJ_military_people'].map(f=>[f,gui(read('gui/'+f+'.gui'))]));
-const central=sources.hd_central_army_secondary,commander=type(central,'hd_secondary_commander'),copy=named(central,'hd_command_duties');
+const central=sources.hd_central_army_secondary;
 const people=sources.WJ_military_people,profile=type(people,'WJ_mt_profile_card'),general=type(people,'WJ_mt_general_card'),tile=type(people,'WJ_mt_officer_tile');
 const layout=type(people,'WJ_mt_people_layout'),scroll=named(layout,'WJ_military_people_scroll'),left=named(layout,'WJ_military_left_fixed');
 const close=(a,b)=>a.forEach((v,i)=>assert(Math.abs(v-b[i])<.02));
@@ -32,23 +38,25 @@ assert(40+270.75+550.75+12<=907.5-34,'native rail has a white-paper reserve incl
 assert(65+74+420<=646-80,'scroll track ends above lower beast ornaments');
 const rosterHeading=named(layout,'WJ_military_roster_heading');
 assert.equal(rosterHeading.key,'widget','floating flow containers must not center headings in the entire body');
-assert.deepEqual(pair(rosterHeading,'position'),[270.75,0]);assert.deepEqual(pair(rosterHeading,'size'),[520,69]);
+assert.deepEqual(pair(rosterHeading,'position'),[270.75,0]);assert.deepEqual(pair(rosterHeading,'size'),[430,69]);
 assert(!rosterHeading.children.some(n=>['hbox','vbox'].includes(n.key)));
 assert(pair(rosterHeading,'position')[1]+pair(rosterHeading,'size')[1]<pair(scroll,'position')[1]);
 for(const n of rosterHeading.children.filter(n=>n.key.startsWith('text_')))assert(pair(n,'position')[1]+pair(n,'size')[1]<=69);
 const fixedPrimary=named(layout,'WJ_military_primary');assert(left.children.includes(fixedPrimary)&&!walk(scroll).includes(fixedPrimary));
-assert.deepEqual(pair(fixedPrimary,'position'),[0,182.4]);assert.deepEqual(pair(block(profile,'profile_card_size'),'size'),[233.55,326]);
-assert(182.4+326<=523);
+assert.deepEqual(pair(fixedPrimary,'position'),[0,142]);assert.deepEqual(pair(block(profile,'profile_card_size'),'size'),[233.55,326]);
+assert(142+376<=523);
 const profileHeader=one(profile,'WJ_mt_profile_header');assert.deepEqual(pair(block(profileHeader,'profile_header_layout'),'position'),[2,0]);
-const strip=one(profile,'WJ_mt_skills_strip');assert.deepEqual(pair(strip,'position'),[0,39]);
+assert(!walk(profile).some(n=>['WJ_mt_skills_strip','WJ_mt_skill_cell','WJ_mt_prowess'].includes(n.key)),'approved owner/general cards have no attributes or prowess strip');
 const halfbody=type(people,'WJ_mt_halfbody'),body=one(profile,'WJ_mt_halfbody');
-assert.deepEqual(pair(block(body,'profile_figure_layout'),'position'),[0,67]);assert.deepEqual(pair(block(body,'profile_figure_layout'),'size'),[154,156]);
-assert.deepEqual(pair(over(body,'halfbody_portrait_layout'),'size'),[150,156]);
+assert.deepEqual(pair(block(body,'profile_figure_layout'),'position'),[0,42]);close(pair(block(body,'profile_figure_layout'),'size'),[196,187.090909]);
+close(pair(block(over(body,'halfbody_portrait_layout'),'profile_portrait_layout'),'position'),[8.05,0]);close(pair(block(over(body,'halfbody_portrait_layout'),'profile_portrait_layout'),'size'),[179.9,187.090909]);
+close([Number(one(block(over(body,'halfbody_coa_layout'),'profile_coa_layout'),'scale').value)],[.65*14/11]);close([Number(one(block(over(body,'halfbody_opinion_layout'),'profile_opinion_layout'),'scale').value)],[.85*14/11]);
+const primaryStatus=block(over(body,'halfbody_status_layout'),'profile_status_layout');assert(pair(primaryStatus,'position')[1]+60*Number(one(primaryStatus,'scale').value)<=187.090909,'native status column stays inside the enlarged figure');
 const profileName=one(profile,'WJ_mt_full_name'),family=one(profile,'WJ_mt_family'),actions=named(profile,'WJ_mt_profile_strength_actions');
-assert.deepEqual(pair(block(profileName,'profile_full_name_position'),'position'),[0,226]);
-assert.deepEqual(pair(block(family,'profile_family_position'),'position'),[2,273]);
-assert.deepEqual(pair(block(actions,'profile_actions_layout'),'position'),[2,298]);
-assert(67+156<=226&&226+44<=273&&273+22<=298&&298+28<=326,'each information tier has its own vertical band');
+assert.deepEqual(pair(block(profileName,'profile_full_name_position'),'position'),[0,233]);
+assert.deepEqual(pair(block(family,'profile_family_position'),'position'),[2,277]);
+assert.deepEqual(pair(block(actions,'profile_actions_layout'),'position'),[2,300]);
+assert(36<=42&&42+187.090909<=233&&233+44<=277&&277+22<=300&&300+26<=326,'enlarged torso and each following tier have their own vertical band');
 assert(!actions.children.some(n=>n.key==='icon'),'a full-width divider must not consume width inside an hbox');
 for(const n of ['portrait_opinion','portrait_status_icons_small','coa_realm_small_crown'])assert(walk(halfbody).some(x=>x.key===n));
 assert(!walk(halfbody).some(x=>x.key==='character_age_health'));
@@ -58,7 +66,7 @@ assert(read('gui/WJ_military_people.gui').includes('type WJ_mt_profile_header = 
 const headerFlow=one(headerType,'hbox'),heading=one(headerFlow,'text_multi');
 assert.deepEqual(pair(headerFlow,'position'),[0,0]);assert.deepEqual(one(headerFlow,'size').children.map(n=>n.key),['100%','100%']);
 assert.equal(one(heading,'font').value,'StandardGameFont');assert.equal(one(heading,'text').value,'WJ_mt_primary_name');
-assert(167+38.4+3*6<=229.55,'name and native age/health stay within fixed header');
+assert(145+64+3*6<=229.55,'name and native age/health stay within fixed header');
 assert.equal(actions.key,'widget','action flow is contained in its own 28px rectangle');
 assert.deepEqual(pair(one(actions,'hbox'),'position'),[0,0]);
 const age=type(nativeTypes(read('gui/shared/lists.gui')),'character_age_health');assert(one(one(age,'icon'),'tooltip').value.includes('Character.GetHealthInfo'));
@@ -68,34 +76,48 @@ assert.equal(one(one(familyFlow,'text_single'),'font').value,'StandardGameFont')
 const fullName=type(people,'WJ_mt_full_name');assert(one(fullName,'text').value.includes('WJ_GetUIName'));assert.equal(one(fullName,'fontsize').value,'12');
 assert.equal(one(fullName,'fontsize_min').value,'10');assert.equal(one(fullName,'multiline').value,'yes');
 const generalProfile=one(general,'WJ_mt_profile_card');assert.deepEqual(pair(general,'size'),[248,294]);
+for(const slot of ['portrait','status','coa','opinion']){assert(block(over(body,'halfbody_'+slot+'_layout'),'profile_'+slot+'_layout'));assert(!generalProfile.children.some(n=>n.key==='blockoverride_halfbody_'+slot+'_layout'),'array variant uses fresh profile slots');}
 assert.deepEqual(pair(over(generalProfile,'profile_card_size'),'size'),[236,280]);
 pair(over(generalProfile,'profile_figure_layout'),'size').forEach((v,i)=>close([v],[pair(block(body,'profile_figure_layout'),'size')[i]*.7]));
-pair(over(generalProfile,'halfbody_portrait_layout'),'size').forEach((v,i)=>close([v],[pair(over(body,'halfbody_portrait_layout'),'size')[i]*.7]));
-const status=over(generalProfile,'halfbody_status_layout');assert(pair(status,'position')[1]+60*Number(one(status,'scale').value)<=109.2);
+pair(over(generalProfile,'profile_portrait_layout'),'size').forEach((v,i)=>close([v],[pair(block(over(body,'halfbody_portrait_layout'),'profile_portrait_layout'),'size')[i]*.7]));
+assert.deepEqual(pair(over(generalProfile,'profile_figure_layout'),'position'),[0,49]);
+assert.deepEqual(pair(over(generalProfile,'profile_full_name_position'),'position'),[0,183]);assert.deepEqual(pair(over(generalProfile,'profile_family_position'),'position'),[0,229]);
+assert.deepEqual(pair(over(generalProfile,'profile_actions_layout'),'position'),[0,254]);assert.deepEqual(pair(over(generalProfile,'profile_actions_divider_position'),'position'),[0,254]);
+assert(36<=49&&49+130.963636<=183&&183+44<=229&&229+22<=254&&254+25<=280,'array card remains within its accepted 280px inner height');
+const status=over(generalProfile,'profile_status_layout');assert(pair(status,'position')[1]+60*Number(one(status,'scale').value)<=130.963636);
+close([Number(one(over(generalProfile,'profile_coa_layout'),'scale').value)],[.65*14/11*.7]);close([Number(one(over(generalProfile,'profile_opinion_layout'),'scale').value)],[.7*14/11]);
 assert(!walk(profile).some(n=>n.key==='icon_trait'||n.key==='fixedgridbox'),'no dedicated traits in owner/general profile');
 assert.deepEqual(pair(tile,'size'),[123.75,163]);
 const tilePerson=one(tile,'WJ_mt_small_person');assert.deepEqual(pair(tilePerson,'position'),[29,7]);
-const nameAge=named(tile,'WJ_mt_officer_name_age'),nameAgeFlow=one(nameAge,'hbox'),tileName=one(nameAgeFlow,'text_single'),vertical=one(tile,'textbox');
-assert.deepEqual(pair(nameAge,'position'),[8,116]);assert.deepEqual(pair(nameAge,'size'),[108,19]);
-assert.equal(one(tileName,'font').value,'StandardGameFont');assert.equal(one(tileName,'fontsize').value,'14');
+assert.equal(one(named(tile,'WJ_mt_officer_background'),'alwaystransparent').value,'yes','military decoration must not compete with portrait/menu input');
+const nameAge=named(tile,'WJ_mt_officer_name_age'),textInput=named(nameAge,'WJ_mt_officer_text_input_area'),nameAgeFlow=one(textInput,'hbox'),tileName=one(nameAgeFlow,'text_single'),vertical=one(tile,'textbox');
+assert.deepEqual(pair(nameAge,'position'),[2,110]);assert.deepEqual(pair(nameAge,'size'),[119.75,23]);
+assert.equal(one(tileName,'font').value,'StandardGameFont');assert.equal(one(tileName,'fontsize').value,'16');
 assert(walk(nameAge).some(n=>n.key==='character_age_health'),'native age/health follows the name');
-assert(65+4+32<=108,'longest bounded name and health fit the compact row');
+assert.equal(one(tileName,'max_width').value,'52');assert.equal(one(tileName,'fontsize_min').value,'13');
+assert.equal(one(nameAgeFlow,'layoutpolicy_horizontal').value,'growing');
+assert.equal(one(nameAgeFlow,'parentanchor').value,'center');assert.equal(one(nameAgeFlow,'widgetanchor').value,'center');
+assert(!nameAgeFlow.children.some(n=>n.key==='expand'),'reserve the row for name, native health and menu');
+assert(52+41.6+2<=95.75,'name and native health fit their clipped input zone');
+assert.deepEqual(pair(textInput,'position'),[0,0]);assert.deepEqual(pair(textInput,'size'),[95.75,23]);
+assert.equal(one(textInput,'scissor').value,'yes','scaled native age/health cannot accept input in the adjacent menu slot');
 assert.deepEqual(pair(vertical,'position'),[5,8]);assert.equal(one(vertical,'max_width').value,'19');assert.equal(one(vertical,'fontsize').value,'16');assert.equal(one(vertical,'font').value,'MapFont');
 assert(one(vertical,'text').value.includes('Character.GetPrimaryTitle.GetNameNoTooltip'));
 const footer=named(tile,'WJ_mt_officer_footer'),tileCaption=named(footer,'WJ_mt_officer_rank'),strengthCell=named(footer,'WJ_mt_officer_strength');
 assert.deepEqual(pair(footer,'position'),[0,138]);assert.deepEqual(pair(footer,'size'),[123.75,25]);
-assert.deepEqual(pair(strengthCell,'position'),[6,1]);assert.deepEqual(pair(strengthCell,'size'),[58,23]);
-assert.deepEqual(pair(tileCaption,'position'),[67,2]);assert.deepEqual(pair(tileCaption,'size'),[51,21]);
+assert.deepEqual(pair(strengthCell,'position'),[6,0]);assert.deepEqual(pair(strengthCell,'size'),[58,25]);
+assert.deepEqual(pair(tileCaption,'position'),[67,0]);assert.deepEqual(pair(tileCaption,'size'),[51,25]);
 assert.equal(one(tileCaption,'font').value,'StandardGameFont');
 assert(one(tileCaption,'text').value.includes('WJMRName'));assert(one(tileCaption,'tooltip').value.includes('WJ_GetUIName'));
 assert(!walk(footer).some(n=>n.key==='character_age_health'),'age/health must not consume the troop footer');
-assert(116+19<138&&138+25===163);
-const small=type(people,'WJ_mt_small_person'),menu=one(small,'WJ_mt_menu_button');
-assert.deepEqual(pair(block(menu,'small_person_menu_layout'),'position'),[85,90]);
-const corner=over(tilePerson,'small_person_menu_layout');assert.deepEqual(pair(corner,'position'),[81,93]);assert.deepEqual(pair(corner,'size'),[24,24]);
-assert(81<85&&93>90,'move diagonally left/down, not one axis');
-assert(7+93+12<116,'inset menu clears the name and age row');assert(29+81+12<=123.75,'full menu circle fits its own tile');
-const count=over(tilePerson,'menu_counter_layout');assert.deepEqual(pair(count,'position'),[0,-1]);assert.equal(one(count,'widgetanchor').value,'bottom|hcenter');
+assert(110+23<138&&138+25===163);
+const small=type(people,'WJ_mt_small_person'),menu=one(nameAge,'WJ_mt_menu_button');
+assert(!walk(small).some(n=>n.key==='WJ_mt_menu_button'),'military interaction must leave the portrait subtree');
+assert.deepEqual(pair(menu,'size'),[22,22]);
+assert.deepEqual(pair(menu,'position'),[97.75,0.5]);
+assert.equal(one(menu,'parentanchor').value,'top|left');assert.equal(one(menu,'widgetanchor').value,'top|left');
+assert(!walk(textInput).includes(menu),'menu must be outside the clipped name/health subtree');
+const count=over(menu,'menu_counter_layout');assert.deepEqual(pair(count,'position'),[0,-1]);assert.equal(one(count,'widgetanchor').value,'bottom|hcenter');
 assert(read('gui/WJ_military_people.gui').includes('type WJ_mt_gold_portrait = portrait_head_small'));
 const tileHover=named(tile,'WJ_mt_officer_background');assert.equal(one(tileHover,'onclick').value,'"[DefaultOnCharacterClick(Character.GetID)]"');
 assert(walk(tileHover).some(n=>n.key==='texture'&&n.value.includes('seat_dark_pattern_v1.png')));
@@ -104,8 +126,9 @@ assert.equal(one(grid,'addcolumn').value,'130');assert.equal(one(grid,'addrow').
 assert(4*130+12+2+16<=550.75,'four slots have a separate 16px rail gutter');
 for(const grid of walk(layout).filter(n=>n.key==='fixedgridbox'))assert(!grid.children.some(n=>n.key==='ignoreinvisible'),'engine log rejects ignoreinvisible on fixedgridbox');
 const transferSide=one(named(layout,'WJ_military_transfer_fixed'),'WJ_mt_entries');
-assert.deepEqual(pair(over(transferSide,'private_group_layout'),'position'),[0,58]);
-for(const k of ['title','private']){const r=over(transferSide,k+'_receiver_layout');assert(pair(r,'position')[0]+64*Number(one(r,'scale').value)<=233.55+.001);}
+assert.equal(one(transferSide,'scale').value,'0.72');
+assert(324*.72<=233.55&&43+112*.72<132,'one pair entry leaves the commander band free');
+for(const side of ['a','b'])assert(one(over(transferSide,'pair_'+side+'_enabled'),'enabled').value.includes('WJ_mt_ui_district_commander'));
 const frame=type(people,'WJ_mt_people_frame');assert.deepEqual(pair(frame,'size'),[907.5,646]);assert(!one(frame,'icon').children.some(n=>n.key==='spriteType'),'one continuous paper image, matching the accepted preview');
 for(const [f,id]of [['WJ_military_transfer','WJ_military_subordinates'],['WJ_district_officers','WJ_district_officers']]){
  const win=named(sources[f],id),canvas=win.children.find(n=>n.key==='widget'),x=one(canvas,'button_close');
@@ -115,23 +138,48 @@ for(const [f,id]of [['WJ_military_transfer','WJ_military_subordinates'],['WJ_dis
  assert(canvas.children.indexOf(x)>canvas.children.findIndex(n=>n.key==='WJ_mt_people_layout'),'close is above heading hit targets');
  assert(one(x,'tooltip').value==='CLOSE_TOOLTIP');
 }
-const skills=type(people,'WJ_mt_skills_strip');assert.deepEqual(pair(skills,'size'),[198,25]);
-assert(one(skills,'hbox_skills_grid_character_model'),'five native summary fields retained; full details use native item lookup when available');
-for(const skill of ['diplomacy','martial','stewardship','intrigue','learning'])assert.equal(one(over(one(skills,'hbox_skills_grid_character_model'),'wj_mt_skill_'+skill+'_style'),'fontsize').value,'14');
+const skills=type(people,'WJ_mt_skills_strip'),skillCell=type(people,'WJ_mt_skill_cell'),skillRow=one(skills,'hbox');
+assert.deepEqual(pair(skills,'size'),[198,44]);assert.deepEqual(pair(skillCell,'size'),[32,44]);
+assert.equal(one(skillCell,'layoutpolicy_horizontal').value,'fixed');
+assert.deepEqual(pair(one(skillCell,'icon'),'position'),[4,0]);assert.deepEqual(pair(one(skillCell,'icon'),'size'),[24,24]);
+const skillValue=one(skillCell,'text_single');assert.deepEqual(pair(skillValue,'position'),[0,23]);assert.deepEqual(pair(skillValue,'size'),[32,20]);
+assert.equal(one(skillValue,'font').value,'StandardGameFont');assert.equal(one(skillValue,'alwaystransparent').value,'yes');
+assert(one(one(skillValue,'background'),'texture').value.includes('character_view_skills_bg.dds'));
+const skillNames=['diplomacy','martial','stewardship','intrigue','learning'];
+for(const [i,skill] of skillNames.entries()){
+ const cell=named(skillRow,'WJ_mt_skill_'+skill);
+ assert.equal(one(over(cell,'skill_cell_icon_frame'),'frame').value,String(i+1));
+ assert.equal(one(over(cell,'skill_cell_background_frame'),'frame').value,String(i+1));
+ assert.equal(one(over(cell,'skill_cell_value'),'text').value,JSON.stringify("[Character.GetSkill('"+skill+"')]"));
+}
 const prowess=named(skills,'WJ_mt_prowess');assert.equal(one(prowess,'tooltip').value,'"CHARACTER_PROWESS_TOOLTIP"');
-assert.deepEqual(pair(prowess,'position'),[163,0]);assert.deepEqual(pair(prowess,'size'),[35,25]);
+assert.deepEqual(pair(prowess,'size'),[32,44]);assert.deepEqual(pair(one(prowess,'text_single'),'position'),[0,23]);
 assert.equal(one(one(prowess,'text_single'),'text').value,'"CHARACTER_PROWESS"');
+assert(6*32+5*Number(one(skillRow,'spacing').value)<=198,'six separate native icon/value cells cannot overlap learning and prowess');
 assert(!walk(skills).some(n=>n.key==='datacontext'&&n.value.includes('CharacterWindow')),'do not borrow skills from whichever character window happens to be open');
 const formats=one(people,'textformatting');assert.equal(formats.children.length,4);
 for(const fmt of formats.children){assert.equal(fmt.key,'format');assert(one(fmt,'name').value.startsWith('wj_mt_'));assert(one(fmt,'format').value.includes('color:'));}
-// Keep the central band, duties and legacy actions in their approved independent layout.
-for(const [id,pos,size]of [['hd_secondary_transfer_header',[205,448],[1085,82]],['hd_secondary_roster',[205,548],[1085,268]],['hd_secondary_command_band',[205,820],[1085,244]]]){const n=named(central,id);assert.deepEqual(pair(n,'position'),pos);assert.deepEqual(pair(n,'size'),size);}
-assert.deepEqual(pair(commander,'size'),[352,244]);assert(one(copy,'expand'));
-assert.deepEqual(pair(named(commander,'hd_command_portrait_information'),'size'),[198,244]);
-assert(36+160+32+8<=244);
-for(const distinct of [1,2,3]){const available=(1085-12*(distinct-1))/distinct-198-12;assert(80+38.4+12<=available,'native name/age fit after adding prowess');assert(13+4+40+28+24+3*8<=available,'native strength and actions clear the narrowest commander');assert(138<=available,'fixed role column still fits');}
-assert(3*352+2*12<=1085,'three distinct commanders fit without horizontal overflow');
-console.log('PASS: bounded headings/actions, corrected engine-rejected grid field, diagonal inset menu, native fonts/name-age/troop-rank rows, prowess and rail clearance. Native rendering NOT_RUN; native detailed payloads use a guarded pool lookup; outside-pool coverage is partial.');
+const strengthActions=type(people,'WJ_mt_strength_actions');
+assert(!strengthActions.children.some(n=>n.key==='expand'));assert.equal(one(strengthActions,'layoutpolicy_horizontal').value,'growing');
+const strengthType=type(people,'WJ_mt_military_strength'),strengthLayout=over(strengthType,'compact_strength_layout'),strengthNumber=over(strengthType,'compact_strength_value_style');
+assert.deepEqual(pair(strengthLayout,'size'),[77,25]);assert.equal(one(strengthLayout,'layoutpolicy_horizontal').value,'fixed');
+assert.deepEqual(pair(over(strengthType,'compact_strength_icon_style'),'size'),[25,25]);assert.deepEqual(pair(strengthNumber,'size'),[48,25]);
+assert.equal(one(strengthNumber,'layoutpolicy_horizontal').value,'fixed');assert.equal(one(strengthNumber,'align').value,'nobaseline|left|vcenter');
+assert(25+4+48===77,'native soldier icon has its own fixed slot next to the number');
+const nativeTexticons=require('node:fs').readFileSync('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gui/texticons.gui','utf8');
+assert(/icon\s*=\s*soldier_icon[\s\S]*?size\s*=\s*\{\s*25\s+25\s*\}/.test(nativeTexticons),'reserve the real native texticon dimensions rather than inferring them from the number font');
+const tileStrength=one(strengthCell,'WJ_mt_military_strength');
+assert.deepEqual(pair(over(tileStrength,'compact_strength_layout'),'size'),[58,25]);assert.deepEqual(pair(over(tileStrength,'compact_strength_value_style'),'size'),[29,25]);
+assert(25+4+29<=58&&6+58<67,'the number cannot stretch into the rank half of the footer');
+const profileFlow=one(actions,'hbox'),profileGroup=one(profileFlow,'hbox');
+assert.equal(profileFlow.children[profileFlow.children.indexOf(profileGroup)-1].key,'expand');
+assert.equal(profileFlow.children[profileFlow.children.indexOf(profileGroup)+1].key,'expand');
+assert.equal(one(profileGroup,'layoutpolicy_horizontal').value,'growing');assert.equal(one(profileFlow,'spacing').value,'0');
+for(const n of walk(people)){
+ const f=n.children?.find(c=>c.key==='fontsize'),m=n.children?.find(c=>c.key==='fontsize_min');
+ if(f&&m)assert(Number(m.value)>0&&Number(m.value)<Number(f.value),'native font minimum must be smaller: '+n.key);
+}
+console.log('PASS: six native icon/value cells, fixed icon-number gaps, centred content-width action groups, accepted profile geometry and district layout and valid font minima. Engine flow/rendering NOT_RUN; outside-pool detailed data remain partial.');
 const listCtx=counts=>({Not:x=>!x,And:(a,b)=>a&&b,IsDataModelEmpty:a=>a.length===0,GetPlayer:{MakeScope:{GetList:id=>Array(counts[id]||0)}},Character:{GetPrimaryTitle:{MakeScope:{GetList:id=>Array(counts[id]||0)}}}});
 const evaluate=(node,ctx)=>vm.runInNewContext(node.value.slice(2,-2),ctx);
 const chosen=(instance,block,key)=>{
@@ -148,7 +196,7 @@ for(const [file,g,o] of [['WJ_military_transfer','wj_mt_subordinate_generals','w
  assert(!walk(win).filter(n=>n.key==='button_close').some(n=>n.children.some(c=>c.key==='shortcut')));
  assert(one(win,'visible').value.includes('wj_mt_open'));
  assert.equal(walk(win).filter(n=>n.key==='scrollbox').length,0,'only the shared right roster provides a scroll viewport');
- for(const [id,list,wrap,card,block] of [['WJ_military_general_cards',g,2,'WJ_mt_general_card','general'],['WJ_military_officer_tiles',o,4,'WJ_mt_officer_tile','officer']]){
+ for(const [id,list,wrap,card,block] of [['WJ_military_general_cards',g,3,'WJ_mt_compact_general_card','general'],['WJ_military_officer_tiles',o,4,'WJ_mt_officer_tile','officer']]){
   const group=named(layout,id),grid=one(group,'fixedgridbox');
   assert.equal(Number(one(grid,'datamodel_wrap').value),wrap);assert(walk(grid).some(n=>n.key===card));
   assert(chosen(instance,block+'_model','datamodel').value.includes(list));
@@ -156,31 +204,12 @@ for(const [file,g,o] of [['WJ_military_transfer','wj_mt_subordinate_generals','w
  }
  for(const gs of [0,1])for(const os of [0,1])assert.equal(evaluate(chosen(instance,'people_empty','visible'),listCtx({[g]:gs,[o]:os})),!gs&&!os);
 }
-for(const card of [type(central,'hd_secondary_character_box'),type(sources.WJ_military_transfer,'WJ_mt_officer_card')]){
+for(const card of [type(sources.WJ_military_transfer,'WJ_mt_officer_card')]){
  const button=one(card,'WJ_mt_bright_button');assert(one(button,'enabled').value.includes('WJ_mt_ui_subordinates'));
  assert(one(button,'tooltip').value.includes('BuildTooltip'));
 }
-// Evaluate the real visibility expressions across all three-person partitions and vacancies.
-const owner={};owner.MakeScope={};
-const person=id=>{const p={id,IsValid:!!id,IsAlive:!!id,GetTopLiege:owner};p.Self=p;return p;};
-const a=person('a'),b=person('b'),c=person('c'),none=person(null);
-for(const [marshal,dasima,zw] of [[a,a,a],[a,a,b],[a,b,a],[a,b,b],[a,b,c],[none,a,a],[a,none,a],[a,a,none],[none,none,none]]){
- owner.GetCouncillor=()=>marshal;owner.MakeScope.Var=()=>({Char:dasima});owner.GetDiarchy={GetDiarch:zw};
- const flags={hd_dragon_dasima_current:dasima.IsValid,hd_secondary_zw_current:zw.IsValid,hd_secondary_huangyue_current:zw.IsValid};
- const context=p=>({Character:p,CouncilWindow:{GetCharacter:owner},GetScriptedGui:id=>({IsShown:()=>id==='hd_secondary_person_zhongwai'?p===zw&&zw.IsValid:!!flags[id]}),GuiScope:{SetRoot:()=>({End:{}})},ObjectsEqual:(x,y)=>x===y,And:(x,y)=>x&&y,Or:(x,y)=>x||y,Not:x=>!x});
- let shown=0;
- for(const [id,p] of [['general',marshal],['dasima',dasima],['zhongwai',zw]]){
-  const slot=named(central,'hd_secondary_'+id);
-  const rule=slot.children.find(n=>n.key==='blockoverride_command_visible')||one(commander,'block_command_visible');
-  if(evaluate(one(rule,'visible'),context(p)))shown++;
- }
- assert.equal(shown,new Set([marshal,dasima,zw].filter(p=>p.IsValid)).size,'one portrait per actual commander');
- const heldRoles=copy.children.filter(n=>n.key==='vbox');
- for(const p of new Set([marshal,dasima,zw].filter(p=>p.IsValid))){
-  const visible=heldRoles.filter(n=>evaluate(one(n,'visible'),context(p))).map(n=>one(n,'name').value.replaceAll(String.fromCharCode(34),''));
-  for(const [holder,label]of [[marshal,'hd_command_general_duty'],[dasima,'hd_command_dasima_duty'],[zw,'hd_command_zhongwai_duty']])assert.equal(visible.includes(label),p===holder&&holder.IsValid);
- }
-}
+assert(!read('gui/WJ_military_people.gui').includes('type WJ_mt_native_detail_tooltip'),'the failing zero-height custom tooltip tree must be removed');
+assert(!walk(people).some(n=>n.key==='tooltipwidget'),'military cards use standard engine text tooltips, not nested proxy widgets');
 const district=sources.WJ_district_military;
 for(const id of ['WJ_dd_ui_manage_action','WJ_dd_ui_dissolve_action','WJ_dd_ui_create_action','WJ_dd_ui_officers_action']){
  const n=named(district,id);assert(!n.children.some(c=>c.key==='visible'),'observers retain '+id);
@@ -194,26 +223,6 @@ for(const id of ['WJ_dd_ui_manage_action','WJ_dd_ui_dissolve_action','WJ_dd_ui_c
 for(const id of ['WJ_dd_members_toggle','WJ_dd_wars_toggle']){
  const n=named(district,id);assert(!n.children.some(c=>c.key==='enabled'));assert.equal(one(n,'onclick').value,'"[PdxGuiFoldOut.Toggle]"');
 }
-// Live regression: zero-width auto-growing text/scroll areas previously escaped their cards.
-for(const role of copy.children.filter(n=>n.key==='vbox')){
- for(const text of role.children.filter(n=>n.key==='text_multi'||n.key==='text_single')){
-  if(one(text,'text').value==='WJ_mt_huangyue_status')continue;
-  assert(Number(one(text,'max_width').value)<=138,'three separate commanders need a bounded text column');
- }
-}
-assert(one(named(central,'hd_command_zhongwai_duty'),'visible').value.includes('hd_secondary_person_zhongwai'));
-const SG=read('common/scripted_guis/hd_baiguan_scripted_guis.txt');assert(SG.includes('hd_secondary_person_zhongwai = { scope = character is_shown = { is_alive = yes has_trait = WJ_zhongwai } }'));
-assert(read('localization/simp_chinese/hd_baiguan_l_simp_chinese.yml').includes('统理军务，\\n调配武官兵马'));
-console.log('PASS: explicit text caps, real newline escapes, fixed clipped short scroll viewport and person-scoped Zhongwai display. Native rendering pending.');
-
-const {runner,byName}=require('./helpers/ck3_effect_harness');
-const personDisplay=one(byName(parse(SG)).hd_secondary_person_zhongwai,'is_shown');
-const displayCheck=runner({triggers:{},effects:{},values:{},primitives:{has_trait:(c,s,n)=>c.traits.includes(n.value)}});
-for(const alive of [true,false])for(const trait of [true,false]){
- const c={is_alive:alive,traits:trait?['WJ_zhongwai']:[]};
- assert.equal(displayCheck.check(personDisplay.children,c,{root:c}),alive&&trait,'held title display does not require equality with the current diarch');
-}
-
 for(const file of ['gui/hd_central_army_secondary.gui','gui/hd_nobles_secondary.gui','gui/hd_baiguan_dragon_window.gui']){
  const parent=gui(read(file)),keys=walk(parent).filter(n=>n.key==='shortcut');
  const guard=keys.find(n=>n.value.includes('wj_mt_subordinate_head')&&n.value.includes('WJ_dd_ui_officers_visible'));
@@ -250,85 +259,139 @@ for(const id of ['widget_compact_vassal_list_item','character_age_health','hbox_
  assert.deepEqual(plain(type(shared,id)),plain(type(before,id)),'native non-military callers retain full original definition: '+id);
 }
 {
-const strength=type(people,'WJ_mt_military_strength');
-assert(!read('gui/WJ_military_people.gui').includes('LedgerWindow'),'do not borrow an unavailable statistics-window context');
-assert(!read('gui/WJ_military_people.gui').includes('GetMilitaryStrengthText'),'a display string must not replace detailed native troop data');
-assert(!walk(strength).some(n=>n.key==='fontsize'&&Number(n.value)>13));
-assert.equal(one(over(strength,'compact_strength_icon_style'),'alwaystransparent').value,'yes');
-assert(one(one(strength,'tooltipwidget'),'WJ_mt_native_detail_tooltip'));
-assert.equal(one(over(strength,'compact_strength_tooltip'),'tooltip').value,'""');
-assert(one(one(over(strength,'compact_strength_tooltip'),'tooltipwidget'),'WJ_mt_native_detail_tooltip'));
-const tip=type(people,'WJ_mt_native_detail_tooltip'),flow=one(tip,'vbox');
-assert(read('gui/WJ_military_people.gui').includes('type WJ_mt_native_detail_tooltip = widget'));
-assert.equal(one(flow,'set_parent_size_to_minimum').value,'yes','native tooltip sizing follows its content, not a fixed empty height');
-assert(tip.children.some(n=>n.key==='using'&&n.value==='DefaultTooltipBackground'));
-assert(!walk(tip).some(n=>['onclick','oncreate','on_start'].includes(n.key)),'lookup never opens a native view or changes its filters');
-const pools=flow.children.filter(n=>n.key==='vbox'&&n.children.some(x=>x.key==='datamodel'));
-assert.equal(pools.length,3);
-const missing=flow.children.find(n=>n.key==='vbox'&&n.children.some(x=>x.key==='block_native_missing_detail'));
-const self=flow.children.find(n=>n.key==='widget'&&n.children.some(x=>x.key==='block_native_self_detail'));
-const sourcesExpected=['AccessMyRealmWindow.GetPowerfulVassals','AccessMyRealmWindow.GetRegularVassals','AccessCourtWindow.GetCourt'];
-const labels=['powerful','regular','court'];
-for(let i=0;i<pools.length;i++){
- const pool=pools[i],entry=one(one(pool,'item'),'vbox');
- assert.equal(one(pool,'datacontext').value,'"['+sourcesExpected[i]+']"');
- assert.equal(one(pool,'datamodel').value,'"[CharacterSelectionList.GetList]"');
- assert(!walk(entry).some(n=>n.key==='datacontext'),'keep original card Character while adding only the native CharacterListItem');
- assert(one(entry,'visible').value.includes('ObjectsEqual(CharacterListItem.GetCharacter, Character.Self)'));
- const payload=one(block(entry,'native_'+labels[i]+'_detail'),'WJ_mt_detail_text');
- assert.equal(one(payload,'text').value,'"[CharacterListItem.GetMilitaryStrengthTooltip]"');
-}
-const playerBody=one(block(self,'native_self_detail'),'WJ_mt_detail_text');
-assert.equal(one(playerBody,'datacontext').value,'"[GetPlayerArmyComposition]"');
-assert.equal(one(playerBody,'text').value,'"[ArmyComposition.GetArmyCompositionTooltip]"');
-const locSource=read('localization/simp_chinese/hd_baiguan_l_simp_chinese.yml');
-const getLoc=key=>{const line=locSource.split(/\r?\n/).find(l=>l.startsWith(' '+key+': '));assert(line,key);return JSON.parse(line.slice(line.indexOf(':')+1).trim());};
-const marker={value:JSON.stringify(getLoc('WJ_mt_native_detail_match'))};
-assert.equal(getLoc('WJ_mt_native_detail_separator'),'');
-const mk=(id,name='same name')=>({id,name});
-const player=mk('player'),other=mk('other'),a=mk('a'),b=mk('b');
-const cases=[
- {target:a,powerful:[b,a],regular:[other],court:[],want:'powerful'},
- {target:b,powerful:[a],regular:[b,other],court:[],want:'regular'},
- {target:a,powerful:[],regular:[],court:[b,a],want:'court'},
- {target:a,powerful:[a],regular:[a],court:[a],want:'powerful'},
- {target:a,powerful:[],regular:[a],court:[a],want:'regular'},
- {target:a,powerful:[b],regular:[other],court:[],want:'missing'},
- {target:a,powerful:[],regular:[],court:[],want:'missing'},
- {target:player,powerful:[a],regular:[b],court:[other],want:'self'},
-];
-// Fixture assumption: DataModelJoinList adds the native list item without replacing
-// the inherited card Character. Actual native model availability/lifecycle is NOT_RUN.
-for(const c of cases){
- const refs=Object.fromEntries(labels.map(k=>[k,c[k].map(person=>({GetCharacter:person}))]));
- const ctx={Character:{Self:c.target},GetPlayer:player,ObjectsEqual:(x,y)=>x?.id===y?.id,
-  Not:x=>!x,And:(x,y)=>x&&y,StringIsEmpty:s=>s.length===0,Select_CString:(q,x,y)=>q?x:y,
-  AccessMyRealmWindow:{GetPowerfulVassals:{GetList:refs.powerful},GetRegularVassals:{GetList:refs.regular}},
-  AccessCourtWindow:{GetCourt:{GetList:refs.court}}};
- ctx.DataModelJoinList=(items,key,sep)=>{assert.equal(key,'WJ_mt_native_detail_match');assert.equal(sep,'WJ_mt_native_detail_separator');return items.map(item=>evaluate(marker,{...ctx,CharacterListItem:item})).join(getLoc(sep));};
- const shown=[];
- if(evaluate(one(self,'visible'),ctx))shown.push('self');
- pools.forEach((pool,i)=>{
-  const gate=pool.children.find(n=>n.key==='visible');if(gate&&!evaluate(gate,ctx))return;
-  const row=one(one(pool,'item'),'vbox');
-  for(const item of refs[labels[i]])if(evaluate(one(row,'visible'),{...ctx,CharacterListItem:item}))shown.push(labels[i]);
- });
- if(evaluate(one(missing,'visible'),ctx))shown.push('missing');
- assert.deepEqual(shown,[c.want],'one matching native person / fallback, never another character with the same name');
-}
-for(const [skill,cap]of [['diplomacy','Diplomacy'],['martial','Martial'],['stewardship','Stewardship'],['intrigue','Intrigue'],['learning','Learning']]){
- const popup=type(people,'WJ_mt_'+skill+'_detail_tooltip');
- for(const label of labels){
-  const text=one(over(popup,'native_'+label+'_detail'),'WJ_mt_detail_text');
-  assert.equal(one(text,'datacontext').value,'"[CharacterListItem.Get'+cap+'Skill]"');
-  assert.equal(one(text,'text').value,'"SKILL_ITEM_TOOLTIP"');
+ const strength=type(people,'WJ_mt_military_strength');
+ assert.equal(one(strength,'tooltip').value,'WJ_mt_military_detail_tooltip');
+ assert.equal(one(over(strength,'compact_strength_tooltip'),'tooltip').value,'""');
+ assert(!read('gui/WJ_military_people.gui').includes('LedgerWindow'),'do not restore the unverified cross-window candidate');
+ for(const skill of skillNames){
+  assert.equal(one(over(named(skillRow,'WJ_mt_skill_'+skill),'skill_cell_tooltip'),'tooltip').value,'WJ_mt_'+skill+'_detail_tooltip');
  }
- const style=over(one(skills,'hbox_skills_grid_character_model'),'wj_mt_skill_'+skill+'_style');
- assert.equal(one(style,'tooltip').value,'""','generic concept tooltip is cleared only in military callers');
- assert(one(one(style,'tooltipwidget'),'WJ_mt_'+skill+'_detail_tooltip'));
- const fallback=getLoc('WJ_mt_'+skill+'_direct_detail');
- assert(fallback.includes("Character.GetModifierDescription('"+skill+"')"));
- assert(!fallback.includes('SkillItem'),'outside the native pools do not invent a SkillItem or full effects');
+ const value=one(skillCell,'text_single');
+ for(const n of [value,one(skillCell,'icon'),one(prowess,'text_single'),one(prowess,'icon')]){
+  assert.equal(one(n,'parentanchor').value,'top|left');assert.equal(one(n,'widgetanchor').value,'top|left');
+ }
+ assert.equal(one(value,'autoresize').value,'no');assert.equal(one(one(prowess,'text_single'),'autoresize').value,'no');
+ const dark=skills.children.find(n=>n.key==='background'&&n.children.some(x=>x.key==='color'));
+ const c=one(dark,'color').children.map(n=>Number(n.key));assert(c.slice(0,3).every(v=>v<.1)&&c[3]>=.9,'a stable dark mask keeps the values readable on cream paper');
+ const counter=over(one(strengthActions,'WJ_mt_menu_button'),'menu_counter_layout');
+ assert.equal(one(counter,'widgetanchor').value,'bottom|hcenter');assert.deepEqual(pair(counter,'position'),[0,-1]);
 }
-console.log('PASS: native realm/court matching guards, same-name different-ID exclusion, missing/empty/filtered pool fallback, per-skill payloads, player composition and no controller/filter writes. Engine model lifecycle and native tooltip rendering remain NOT_RUN; outside-pool skill/military details are partial.');
+console.log('PASS: standard native-height text tooltips, explicit non-resizing value anchors, dark attribute mask, bounded commander footer and inset interaction counters. Live rendering NOT_RUN.');
+
+// Regression observed in the 2026-11-19 engine screenshots: clipped glyphs,
+// undersized native age/health, and a text-stack background drawn across the frame.
+for(const n of [skillValue,one(prowess,'text_single')]){
+ assert.equal(pair(n,'size')[1],20);assert.equal(pair(n,'position')[1],23);
+ assert(Number(one(n,'fontsize').value)+6<=pair(n,'size')[1],'reserve glyph ascender/descender height, not just fontsize');
+ assert(one(n,'align').value.includes('nobaseline'));
+ assert(pair(n,'position')[1]+pair(n,'size')[1]<pair(skills,'size')[1],'values clear the dark frame lower edge');
+}
+for(const flow of [headerFlow,type(people,'WJ_mt_name_age')]){
+ const ageBounds=one(flow,'widget'),ageCanvas=one(ageBounds,'widget');
+ assert.deepEqual(pair(ageBounds,'size'),[64,28]);assert.equal(one(ageCanvas,'scale').value,'1');
+}
+assert(62+2*6+64<=138,'the enlarged native age/health fits the narrowest command heading');
+assert.equal(one(tileCaption,'fontsize').value,'12');assert(one(tileCaption,'align').value.includes('vcenter')&&one(tileCaption,'align').value.includes('nobaseline'));
+assert.equal(one(tileCaption,'multiline').value,'no','long rank names elide with a real full-name tooltip instead of dropping below the footer');
+const tileAge=one(nameAgeFlow,'widget');assert.deepEqual(pair(tileAge,'size'),[41.6,18.2]);assert.equal(one(one(tileAge,'widget'),'scale').value,'0.65');
+const subheading=one(rosterHeading,'text_single');assert.equal(one(subheading,'fontsize').value,'15');assert.deepEqual(pair(subheading,'size'),[430,22]);
+assert.equal(one(over(tileStrength,'compact_strength_value_style'),'fontsize').value,'13');
+assert.equal(one(over(one(strengthActions,'WJ_mt_military_strength'),'compact_strength_value_style'),'block_strength_text_layout').children.find(n=>n.key==='fontsize').value,'18');
+console.log('PASS: raised/larger compact names, native age/health at65%/100%, centered12px rank footer,15px district subtitle and18px central military count.');
+
+// Current army and district share native modules; the original outer frames remain distinct.
+{
+ const caCanvas=named(central,'hd_secondary_canvas'),caLeft=named(central,'WJ_ca_left_fixed'),caScroll=named(central,'WJ_ca_roster_scroll'),caHeading=named(central,'WJ_ca_roster_heading');
+ assert.deepEqual(pair(caCanvas,'size'),[1600,1140]);
+ assert.deepEqual(pair(caLeft,'position'),[190,405]);assert.deepEqual(pair(caLeft,'size'),[345,636]);
+ assert.deepEqual(pair(caHeading,'position'),[543,450]);assert.deepEqual(pair(caHeading,'size'),[916,66]);
+ assert.deepEqual(pair(caScroll,'position'),[536,523]);assert.deepEqual(pair(caScroll,'size'),[952,474]);
+ assert(523+474<=997&&536+952<=1488);
+ assert.equal(one(named(central,'WJ_ca_original_army_frame'),'texture').value,'"gfx/interface/hd_baiguan/secondary_frame.png"');
+ const holder=named(central,'WJ_ca_command_card'),active=named(central,'WJ_ca_active_commander');
+ assert.deepEqual(pair(holder,'position'),[0,164]);assert(164+452<=636);
+ assert.deepEqual(pair(active,'position'),[0,0]);assert.equal(one(active,'scale').value,'1');
+ assert(!walk(caScroll).includes(active));
+ assert(!walk(central).some(n=>['WJ_mt_skills_strip','WJ_mt_prowess','WJ_ca_office_slot'].includes(n.key)));
+ const caEntries=walk(caLeft).find(n=>n.key==='WJ_mt_entries');
+ for(const slot of ['pair_a_enabled','pair_b_enabled','pair_button_enabled']){
+  const gate=one(over(caEntries,slot),'enabled').value;
+  assert(gate.includes('WJ_ca_ui_external_commander')&&gate.includes('WJ_ca_ui_central_commander'));
+ }
+ assert(one(over(caEntries,'pair_button_enabled'),'enabled').value.includes('WJ_mt_ui_open_title'));
+ const caX=one(caCanvas,'button_close');assert.deepEqual(pair(caX,'position'),[1415,461]);
+ for(const [id,list,columns]of [['dudu','wj_ca_dudus',3],['generals','wj_ca_generals',3]]){
+  const g=named(central,'WJ_ca_group_'+id);
+  assert(one(over(g,'group_roster'),'datamodel').value.includes(list));
+  assert.equal(Number(one(over(g,'group_columns'),'datamodel_wrap').value),columns);
+  assert(one(g,'visible').value.includes('IsDataModelEmpty'));
+ }
+ const junior=named(central,'WJ_ca_group_officers');
+ const smallGrids=walk(junior).filter(n=>n.key==='dynamicgridbox');assert.equal(smallGrids.length,2);
+ for(const key of ['zhonglang','xiaowei']){const page=named(junior,'WJ_ca_'+key+'_page');const grid=walk(page).find(n=>n.key==='dynamicgridbox');assert.equal(one(grid,'datamodel_wrap').value,'5');assert.equal(one(grid,'datamodel').value,'"[GetPlayer.MakeScope.GetList(\'wj_ca_'+key+'\')]"');}
+ const tabs=one(named(central,'WJ_ca_rank_tabs'),'hbox');assert.deepEqual(pair(tabs,'size'),[324,36]);assert.equal(one(tabs,'parentanchor').value,'center');assert.equal(one(tabs,'widgetanchor').value,'center');
+ const compact=type(people,'WJ_mt_compact_general_card');assert.equal(one(compact,'scale').value,'0.66');
+ const districtGrid=one(named(layout,'WJ_military_general_cards'),'fixedgridbox');
+ assert(2*Number(one(districtGrid,'addcolumn').value)+248*.66<=520,'three actual scaled half-body cards fit the 520px district');
+ assert.equal(one(one(type(central,'WJ_ca_general_item'),'WJ_mt_compact_general_card'),'scale').value,'1');
+ assert(!walk(type(central,'WJ_ca_general_item')).some(n=>n.key==='WJ_ca_district_button'));
+ assert(!walk(type(central,'WJ_ca_small_item')).some(n=>n.key==='WJ_ca_district_button'));
+ const emperor=type(central,'WJ_ca_emperor_card');assert.deepEqual(pair(emperor,'size'),[480,300]);
+ const portrait=one(emperor,'portrait_button');assert.deepEqual(pair(portrait,'size'),[208,224]);
+ assert(one(portrait,'portrait_texture').value.includes("'emperor'"));
+ assert(walk(emperor).some(n=>n.key==='portrait_status_icons'));
+ assert(walk(emperor).some(n=>n.key==='coa_realm_small_crown'));
+ assert(!walk(emperor).some(n=>n.key==='WJ_ca_district_button'||n.key==='WJ_rank_background'));
+ const vacancy=type(central,'WJ_ca_command_vacancy'),routes=walk(vacancy).filter(n=>n.key==='onclick').map(n=>n.value).join(' ');
+ for(const key of ['WJ_ty_gui_open_empty','WJ_ty_gui_role_3','WJ_ty_gui_office_7','WJ_ca_ui_zhongwai_catalog'])assert(routes.includes(key));
+ assert(!routes.includes('WJ_ca_ui_appoint_open'),'no retired direct grant route');
+ const army=type(central,'WJ_ca_army_page');assert(!army.children.some(n=>n.key==='WJ_ca_army_row'));
+ assert(read('gui/hd_central_army_secondary.gui').includes("GetList('wj_ca_personal_units')"));
+ assert(read('gui/hd_central_army_secondary.gui').includes("GetList('wj_ca_title_armies')"));
+ assert(one(one(walk(type(central,'WJ_ca_title_armies')).find(n=>n.key==='dynamicgridbox'),'item'),'WJ_ca_unit_item'));
+ assert(walk(type(central,'WJ_ca_unit_item')).some(n=>n.key==='using'&&n.value==='regiment_container_text_tooltip'));
+ assert(!walk(type(central,'WJ_ca_unit_item')).some(n=>n.key==='onclick'),'army display is read-only');
+ const raw=read('gui/hd_central_army_secondary.gui');assert(raw.includes("Var('wj_ty_open').IsSet"),'Tingyi covers the army window without clearing its return flag');
+ assert(!raw.includes('e_WJ_military_'));
+ assert.equal(one(one(walk(emperor).find(n=>n.key==='widget'&&n.children?.some(c=>c.key==='coa_house_tiny')),'coa_house_tiny'),'scale').value,'1.285714');
+ assert(!walk(emperor).filter(n=>n.key==='text_multi'&&n.children?.some(c=>c.key==='text'&&c.value?.includes('GetPrimaryTitle'))).some(n=>n.children.some(c=>c.key==='background')));
+ for(const id of ['WJ_ca_large_item','WJ_ca_general_item']){
+  const card=type(central,id),inner=one(card,'WJ_mt_compact_general_card');
+  assert(!card.children.some(n=>n.key.startsWith('margin_')),'no fixed-size margin/client-area trap');
+  assert(3*pair(card,'size')[0]<=916);assert(pair(inner,'position')[0]+248<=pair(card,'size')[0]);
+ }
+ const smallItem=type(central,'WJ_ca_small_item'),smallInstance=one(smallItem,'WJ_mt_officer_tile');
+ assert(!smallItem.children.some(n=>n.key.startsWith('margin_')));assert(!walk(smallItem).some(n=>n.key==='background'),'single card frame, no duplicate wrapper edge');
+ assert(5*pair(smallItem,'size')[0]<=916,'five junior cards occupy the usable roster width');
+ const outerScale=Number(one(smallInstance,'scale').value),[ix,iy]=pair(smallInstance,'position'),[iw,ih]=pair(smallItem,'size');
+ const [rx,ry]=pair(nameAge,'position'),[mx,my]=pair(menu,'position'),[mw,mh]=pair(menu,'size');
+ assert(ix+outerScale*(rx+mx)>=0&&ix+outerScale*(rx+mx+mw)<=iw,'entire menu fits actual outer input ancestor, not just its inner portrait');
+ assert(iy+outerScale*(ry+my)>=0&&iy+outerScale*(ry+my+mh)<=ih);
+ const restored=one(over(compact,'general_profile'),'WJ_mt_profile_card');
+ assert.deepEqual(pair(over(restored,'profile_card_size'),'size'),[236,288]);
+ assert.deepEqual(pair(over(restored,'profile_figure_layout'),'size'),[186.3,177.831819]);
+ assert.equal(over(restored,'profile_family_content').children.length,0);
+ assert.deepEqual(pair(over(restored,'profile_actions_layout'),'position'),[0,255]);
+ assert(30+177.831819-1<208&&208+42<255&&255+32<=288&&5+288<=294,'enlarged footer remains inside both input and outer-card bounds');
+ assert(!walk(emperor).some(n=>n.value==='WJ_ca_imperial_house'));
+ assert(walk(named(emperor,'WJ_ca_emperor_palace')).some(n=>n.value?.includes('Illustration.GetTexture(Character.MakeScope)')));
+
+ assert(!walk(type(people,'WJ_mt_compact_general_card')).some(n=>n.key==='text'&&n.value?.includes('GetPrimaryTitle')),'title labels are reserved for emperor');
+ console.log('PASS: native emperor/hu layout and character-view palace, vacancy routes, district3 / outer3+3+5, plain bounded input ancestors and actual emperor MAA display. Engine NOT_RUN.');
+}
+
+// Two prior geometry fixes failed in game. Assert separation of input layers, not simulated native clicking.
+{
+ const small=type(people,'WJ_mt_small_person'),face=one(small,'WJ_mt_gold_portrait');
+ assert.deepEqual(pair(small,'size'),[85,90]);assert.deepEqual(pair(face,'size'),[85,90]);
+ assert.deepEqual(pair(face,'position'),[0,0]);assert.equal(one(face,'parentanchor').value,'top|left');assert.equal(one(face,'widgetanchor').value,'top|left');
+ const [rx,ry]=pair(nameAge,'position'),[rw,rh]=pair(nameAge,'size'),[tw,th]=pair(tile,'size');
+ const [bw,bh]=pair(menu,'size'),[bx,by]=pair(menu,'position'),[sx,sy]=pair(textInput,'position'),[sw,sh]=pair(textInput,'size');
+ assert(rx>=0&&ry>=0&&rx+rw<=tw&&ry+rh<=th&&bx>=0&&by>=0&&bx+bw<=rw&&by+bh<=rh,'button fits its fixed real parent');
+ assert(sx+sw<bx&&sy>=0&&sy+sh<=rh,'clipped name/health target and menu are disjoint, with a real gap');
+ assert(7+90<ry&&ry+rh<138,'interaction row clears portrait/status and troop footer');
+ const button=type(sources.WJ_military_transfer,'WJ_mt_menu_button');
+ assert.equal(one(one(button,'text_single'),'alwaystransparent').value,'yes','count must not intercept clicks');
+ assert(one(button,'onclick').value.includes('ToggleFilteredCharacterInteractionMenu(Character.Self'));
+ console.log('PASS: military background is mouse-transparent; clipped text/health and fixed menu slots do not overlap; portrait and handler preserved. Native mouse routing NOT_RUN.');
 }

@@ -34,11 +34,11 @@ for(const key of ['count','duke','count_plural','duke_plural','count_feudal_male
  assert(line&&!/"(大夫|卿|太守)"/.test(line),'unqualified shared label: '+key);
 }
 // Mixed-government native child keys use the actual parent's government, never a hard-coded 大司马府.
-const childDefs=defs('common/customizable_localization/WJ_imperial_title_loc.txt');
+const childDefs=defs('common/customizable_localization/WJ_native_names.txt');
 let childEngine;
 childEngine=runner({effects:{},triggers:{},values:{},primitives:{any_parent:(c,s,n,p)=>(c.parents||[]).some(parent=>childEngine.check(n.children,parent,s,p))}});
-for(const key of ['WJ_quanchen_zi','WJ_quanchen_nv','WJ_yuzuo_zi','WJ_yuzuo_nv']){
- const choices=childDefs[key].children.filter(n=>n.key==='text');assert.equal(choices.length,2);
+for(const key of ['WJ_NativeImperialChild','WJ_NativeLocalChild']){
+ const choices=childDefs[key].children.filter(n=>n.key==='text');assert.equal(choices.length,3);
  const first=one(choices[0],'trigger');
  assert(childEngine.check(first.children,{parents:[{governmentFlags:['government_is_celestial']}]}));
  assert(!childEngine.check(first.children,{parents:[{governmentFlags:[]}]}));
@@ -54,7 +54,7 @@ for(const key of ['WJ_name_fathers_son','WJ_name_fathers_daughter','WJ_name_moth
  assert(line.includes('WJ_NameParentIdentity'));assert(!line.includes('GetFirstName'),'parent identity, not parent personal name');
 }
 assert(!names.split('\n').find(l=>l.startsWith(' WJ_name_parent_family:')).includes('家主'));
-const loc=read('localization/simp_chinese/replace/zz_uuii_title_tiers_l_simp_chinese.yml');
+const loc=read('localization/simp_chinese/replace/WJ_native_overrides_l_simp_chinese.yml');
 for(const [key,label] of [['county_celestial_chinese_vassal','县'],['duchy_celestial_chinese_vassal','郡'],['kingdom_celestial_chinese_vassal','刺史部'],['empire_celestial_chinese_vassal','']])assert(loc.split('\n').find(l=>l.startsWith(' '+key+':')).includes('"'+label+'"'));
 assert(names.split('\n').find(l=>l.startsWith(' WJ_title_local_king:')).includes('""'));
 const fiefs=defs('common/scripted_effects/WJ_real_fief_effects.txt');

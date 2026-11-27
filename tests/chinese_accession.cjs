@@ -6,6 +6,9 @@ const {parse, byName, one, runner} = require('./helpers/ck3_effect_harness');
 const base = path.resolve(__dirname, '..');
 const read = p => fs.readFileSync(path.join(base,p),'utf8');
 const effects = byName(parse(read('common/scripted_effects/WJ_abdication_effects.txt')));
+const successionEffects=byName(parse(read('common/scripted_effects/WJ_ty_official_matters_effects.txt')));
+for(const k of ['WJ_ty_succession_clear','WJ_ty_succession_completed'])effects[k]=successionEffects[k];
+const successionTriggers=byName(parse(read('common/scripted_triggers/WJ_ty_official_matters_triggers.txt')));
 const events = byName(parse(read('events/WJ_abdication_events.txt')));
 const all = n => [n,...(n.children||[]).flatMap(all)];
 const engine = runner({effects,triggers:{},values:{},onEffect(n,ctx,scopes){
@@ -47,11 +50,11 @@ engine.run('WJ_ab_abort',active,{wj_ab_ticket:7});
 assert.deepEqual(oldEmperor.modifiers,['unrelated']);assert.equal(oldEmperor.vars.wj_ab_successor,undefined);
 assert.equal(active.vars.wj_ab_emperor,undefined);assert.equal(active.vars.wj_ab_declines,undefined);assert.equal(active.vars.wj_ab_ticket,7);
 // Division is not a veto; final transfer uses the two cached participants only.
-const abTriggers=byName(parse(read('common/scripted_triggers/WJ_abdication_triggers.txt')));
+const abTriggers={...successionTriggers,...byName(parse(read('common/scripted_triggers/WJ_abdication_triggers.txt')))};
 // Historical callers enqueue the same ritual; native transfer is a boundary stub here.
 // Exercise every dispatch branch, interruptions and stale/replayed tickets against production code.
 let historyEngine, handovers=0;
-historyEngine=runner({effects,triggers:abTriggers,values:{},onEffect(n,c,s,p){
+historyEngine=runner({effects,triggers:abTriggers,values:{},primitives:{always:(c,s,n)=>n.value==='yes'},onEffect(n,c,s,p){
  if(n.key==='trigger_event'){(c.events||=[]).push(n.value);return true;}
  if(n.key==='switch'){
   const branch=n.children.find(x=>x.key===historyEngine.resolve(one(n,'trigger').value,c,s,p));
@@ -99,7 +102,7 @@ assert(capEngine.check(one(oldCap,'limit').children,{vars:{},legitimacy:900},{},
 assert(!capEngine.check(one(oldCap,'limit').children,{vars:{wj_ab_history:'flag:caopi'},legitimacy:900},{},{LEVEL:'2'}),'formal handover must not apply the old cap');
 const emptyHan={tier:5,counties:false,vars:{},is_noble_family_title:false,is_landless_type_title:false,tgp_is_minister_title:false};
 let phaseEngine, nativeTransfers=0;
-phaseEngine=runner({effects,triggers:{...byName(parse(read('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'))),...abTriggers,...byName(parse(read('common/scripted_triggers/WJ_regent_petition_triggers.txt')))},values:{},primitives:{
+phaseEngine=runner({effects,triggers:{...successionTriggers,...byName(parse(read('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'))),...abTriggers,...byName(parse(read('common/scripted_triggers/WJ_regent_petition_triggers.txt')))},values:{},primitives:{
  any_de_jure_county:ctx=>!!ctx.counties,
  this:(ctx,s,n)=>n.op==='!='?ctx!==phaseEngine.resolve(n.value,ctx,s):ctx===(n.value==='title:e_han'?emptyHan:phaseEngine.resolve(n.value,ctx,s)),
  is_landed:(ctx,s,n)=>!!ctx.is_landed===(n.value==='yes'),
@@ -118,16 +121,17 @@ phaseEngine=runner({effects,triggers:{...byName(parse(read('common/scripted_trig
 }});
 const hegemony={tier:6,vars:{},is_landless_type_title:true};
 const previous={is_alive:true,is_ai:true,governmentFlags:[],is_landed:false,vars:{wj_ab_successor:true},titles:[hegemony],modifiers:['WJ_ab_protection','unrelated']};
-const pending={is_alive:true,is_adult:true,is_ai:false,governmentFlags:['government_is_celestial'],dlc:true,rules:[],top_liege:previous,'title:h_china':hegemony,titles:[{tier:5,vars:{wj_rf_rank:2}}],vars:{wj_ab_emperor:previous,wj_ab_throne:hegemony,wj_ab_ticket:7,wj_ab_round:3,wj_ab_declines:2,wj_ab_penalty:0}};
+const pending={is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,governmentFlags:['government_is_celestial'],dlc:true,rules:[],top_liege:previous,'title:h_china':hegemony,titles:[{tier:5,vars:{wj_rf_rank:2}}],vars:{wj_ab_emperor:previous,wj_ab_throne:hegemony,wj_ab_ticket:7,wj_ab_round:3,wj_ab_declines:2,wj_ab_penalty:0}};
 previous['title:h_china']=hegemony;hegemony.holder=previous;
+Object.assign(pending.vars,{wj_ty_succ_kind:2,wj_ty_succ_crown:hegemony,wj_ty_succ_emperor:previous});
 for(const phase of ['stability','stability_expansion','stability_advancement','instability_conquest','instability','hd_recovery','hd_collapse','chaos','hd_standoff']){
  pending['situation:dynastic_cycle']={phase:'situation_dynastic_cycle_phase_'+phase};
  assert.equal(phaseEngine.check(abTriggers.WJ_ab_flow_valid.children,pending,{wj_ab_ticket:7}),true);
  assert.equal(phaseEngine.check(abTriggers.WJ_ab_transfer_valid.children,pending,{wj_ab_ticket:7}),true);
- const settled={is_alive:true,'situation:dynastic_cycle':{phase:'situation_dynastic_cycle_phase_'+phase},vars:{wj_ab_emperor:previous,wj_ab_ticket:7,wj_ab_transferred:true,wj_ab_placement:true}};
+ const settled={is_alive:true,'title:h_china':hegemony,'situation:dynastic_cycle':{phase:'situation_dynastic_cycle_phase_'+phase},vars:{wj_ab_emperor:previous,wj_ab_ticket:7,wj_ab_transferred:true,wj_ab_placement:true,wj_ab_throne:hegemony,wj_ty_succ_kind:2,wj_ty_succ_crown:hegemony,wj_ty_succ_emperor:previous}};hegemony.holder=settled;
  assert.equal(phaseEngine.check(abTriggers.WJ_ab_flow_valid.children,settled,{wj_ab_ticket:7}),true);
  phaseEngine.run('WJ_ab_transfer',settled,{wj_ab_ticket:7});
- assert.equal(settled.vars.wj_ab_placement,true);assert.equal(nativeTransfers,0);
+ assert.equal(settled.vars.wj_ab_placement,true);assert.equal(nativeTransfers,0);hegemony.holder=previous;
 }
 const entry={...pending,vars:{}};
 assert.equal(abTriggers.WJ_ab_player_test.children[0].value,'no','release disables player exemption');
@@ -149,7 +153,7 @@ for(const departed of [false,true]){
  assert.equal(applicant.vars.wj_ab_emperor,undefined);assert.equal(applicant.vars.wj_ab_declines,undefined);
  assert.deepEqual(old.modifiers,['unrelated']);assert.equal(nativeTransfers,0);
 }
-const transfer=all(effects.WJ_ab_transfer);
+const transfer=[...all(effects.WJ_ab_transfer),...all(effects.WJ_ab_transfer_court),...all(effects.WJ_ab_prepare_placement)];
 assert.ok(transfer.some(n=>n.key==='change_title_holder_include_vassals'));
 assert.ok(!transfer.some(n=>['every_courtier','move_to_pool','add_courtier'].includes(n.key)));
 assert.ok(transfer.some(n=>n.key==='WJ_rf_restore_destroyed_fief'));
@@ -157,7 +161,7 @@ assert.ok(transfer.filter(n=>n.key==='destroy_title').every(n=>n.value!=='yes'))
 assert.ok(transfer.some(n=>n.key==='trigger_event'&&n.value==='WJ_ab.4'));
 assert.ok(transfer.some(n=>n.key==='is_noble_family_title'&&n.value==='no'));
 // main's landless hegemony is an explicit exception; titular offices/family remain excluded.
-const donorBlock=all(effects.WJ_ab_transfer).find(n=>n.key==='scope:wj_ab_old_emperor'&&n.children?.some(x=>x.key==='every_held_title'));
+const donorBlock=[...all(effects.WJ_ab_transfer),...all(effects.WJ_ab_transfer_court),...all(effects.WJ_ab_prepare_placement)].find(n=>n.key==='scope:wj_ab_old_emperor'&&n.children?.some(x=>x.key==='every_held_title'));
 const titleCollector=one(donorBlock,'every_held_title'),collectorLimit=one(titleCollector,'limit');
 for(const [t,want]of [[hegemony,true],[emptyHan,false],[{is_landless_type_title:false,is_noble_family_title:false,tgp_is_minister_title:false,vars:{}},true],[{is_landless_type_title:true,is_noble_family_title:false,tgp_is_minister_title:true,vars:{}},false],[{is_landless_type_title:false,is_noble_family_title:true,tgp_is_minister_title:false,vars:{}},false],[{is_landless_type_title:false,is_noble_family_title:false,tgp_is_minister_title:false,vars:{SanGong_DongGong_title:true}},false]])assert.equal(phaseEngine.check(collectorLimit.children,t,{wj_ab_throne:hegemony}),want);
 emptyHan.counties=true;assert(phaseEngine.check(collectorLimit.children,emptyHan,{wj_ab_throne:hegemony}));emptyHan.counties=false;
@@ -399,7 +403,7 @@ localEmperor.diarchy_swing=79;assert(!phaseEngine.check(abTriggers.WJ_ab_can_sta
 abTriggers.WJ_ab_player_test.children[0].value='yes';
 Object.assign(localDuke.vars,{wj_ab_emperor:localEmperor,wj_ab_ticket:9});assert(phaseEngine.check(abTriggers.WJ_ab_transfer_valid.children,localDuke,{wj_ab_ticket:9}));
 localEmperor.primary_title.holder={};assert(!phaseEngine.check(abTriggers.WJ_ab_transfer_valid.children,localDuke,{wj_ab_ticket:9}));localEmperor.primary_title.holder=localEmperor;
-const release=all(effects.WJ_ab_transfer).find(n=>n.key==='if'&&n.children.some(x=>x.key==='hd_court_release_effect'));
+const release=[...all(effects.WJ_ab_transfer),...all(effects.WJ_ab_transfer_court),...all(effects.WJ_ab_prepare_placement)].find(n=>n.key==='if'&&n.children.some(x=>x.key==='hd_court_release_effect'));
 assert(!phaseEngine.check(one(release,'limit').children,localDuke,{wj_ab_throne:localEmperor.primary_title}));
 assert(phaseEngine.check(one(release,'limit').children,pending,{wj_ab_throne:hegemony}));
 const displayOuter=byName(parse(read('common/scripted_effects/WJ_title_display_effects.txt'))).WJ_title_style_reconcile;

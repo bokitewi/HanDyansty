@@ -21,6 +21,7 @@ function character(properties = {}) {
 
 function play(properties = {}, agenda = {}) {
   const king = character({ is_ai: false, vars: { wj_ty_open: 1, wj_ty_target: 'separate draft' } });
+  king.random_vassal_or_below=properties.random_vassal||[];
   const regent = character();
   const steward = character();
   const author = character({ top_liege: king, 'title:h_china': { holder: king }, ...properties });
@@ -34,6 +35,9 @@ function play(properties = {}, agenda = {}) {
       WJ_ty_threshold: 400, WJ_ty_total: agenda.score ?? 400,
       WJ_ty_chip_gain_gold: Number(values.WJ_ty_chip_gain_gold.value),
       WJ_ty_chip_gain_prestige: Number(values.WJ_ty_chip_gain_prestige.value),
+      WJ_ty_chip_gain_influence: Number(values.WJ_ty_chip_gain_influence.value),
+      WJ_ty_chip_gain_weak: Number(values.WJ_ty_chip_gain_weak.value),
+      WJ_ty_chip_gain_strong: Number(values.WJ_ty_chip_gain_strong.value),
       WJ_ty_agreement_0: agenda.royal ?? -50, WJ_ty_agreement_1: agenda.regent ?? -50,
       WJ_ty_agreement_2: agenda.manager ?? -50,
       WJ_ty_agreement_5: agenda.manager ?? -50,
@@ -42,21 +46,27 @@ function play(properties = {}, agenda = {}) {
     primitives: {
       has_trait: (ctx, s, n) => ctx.traits.includes(n.value),
       WJ_ty_memorial_local_eligible: ctx=>!!ctx.localEligible,
+      WJ_ty_memorial_can_request_local: ctx=>(ctx.random_vassal||[]).some(c=>c.localEligible),
       has_relation_rival: ctx=>!!ctx.rival,
       WJ_ty_memorial_can_open: () => !agenda.seated && !agenda.foreign,
       WJ_ty_reward_ai_can_open: () => !!agenda.seated,
+      WJ_ty_reward_ai_gold_actor: () => !!agenda.seated,
+      WJ_ty_reward_ai_merit_actor: () => !!agenda.seated,
       WJ_ty_memorial_in_realm: () => !agenda.foreign,
       WJ_ty_memorial_recipient: ctx => ctx !== king && !ctx.foreign,
       WJ_ty_memorial_can_submit: () => !agenda.blocked,
       WJ_ty_manager_ready: () => !agenda.managerOpposed,
       WJ_ty_lobby_hook_valid: () => !!agenda.hook,
-      WJ_ty_lobby_gold_valid: () => true,
-      WJ_ty_lobby_prestige_valid: () => true,
+      WJ_ty_lobby_gold_valid: c => c.vars.wj_ty_memorial ? c.gold>=310 : c.gold>=300,
+      WJ_ty_lobby_prestige_valid: c => c.vars.wj_ty_memorial ? c.prestige>=320 : c.prestige>=300,
+      WJ_ty_lobby_influence_valid: ctx => (ctx.influence ?? 0) >= 200 && agenda.influence !== false,
+      WJ_ty_lobby_weak_valid: () => agenda.weak !== false,
+      WJ_ty_lobby_strong_valid: () => agenda.strong !== false,
       'var:wj_kaoke_last_date': (ctx, s, n) => ctx.vars.wj_kaoke_last_date >= r.number(n, ctx, s),
     },
     onEffect(n, ctx, s, p) {
       if (n.key === 'clear_saved_scope') { delete s[n.value]; return true; }
-      if (['random_relation', 'random_courtier', 'random_close_family_member', 'random_vassal'].includes(n.key)) {
+      if (['random_relation', 'random_courtier', 'random_close_family_member', 'random_vassal', 'random_vassal_or_below'].includes(n.key)) {
         const pool = n.key === 'random_relation' ? ctx[one(n, 'type').value] : ctx[n.key];
         const target = (pool || []).find(c => r.check(one(n, 'limit').children, c, s, p));
         if (target) r.execute(n.children.filter(c => !['limit', 'type'].includes(c.key)), target, s, p);
@@ -69,6 +79,7 @@ function play(properties = {}, agenda = {}) {
         ctx.vars.wj_ty_emperor = king;
         return true;
       }
+      if (n.key === 'WJ_ty_memorial_prepare_merit') {ctx.vars.wj_ty_topic=1;steps.push('prepare merit');return true;}
       if (n.key === 'WJ_ty_memorial_prepare_local') {ctx.vars.wj_ty_topic=4;steps.push('prepare local');return true;}
       if (n.key === 'WJ_ty_removal_snapshot') {steps.push(['review',ctx.vars.wj_ty_target]);return true;}
       if (n.key.startsWith('WJ_ty_pay_')) { steps.push([n.key, ctx.vars.wj_ty_lobby]); return true; }
@@ -91,7 +102,9 @@ const governor=character({localEligible:true,rival:true});
 const removal=play({highest_held_title_tier:5, random_vassal:[character({localEligible:false,rival:true}),governor]}, {managerOpposed:true, hook:true});
 assert.deepEqual(removal.steps,['WJ_ty_memorial_open','prepare local',['review',governor],['WJ_ty_pay_hook',removal.steward],['submit',governor],'close']);
 for (const props of [{}, { ...greedy, is_ai: false }, { ...greedy, vars: { wj_ty_open: 1 } },
-  { ...greedy, is_imprisoned: true }, { ...greedy, prestige: 19 }]) assert.deepEqual(play(props).steps, []);
+  { ...greedy, is_imprisoned: true }]) assert.deepEqual(play(props).steps, []);
+assert.deepEqual(play({...greedy,prestige:0}).steps,[],'public filing still needs its base charge');
+{const seated=play({...greedy,prestige:0},{seated:true});assert(seated.steps.some(x=>Array.isArray(x)&&x[0]==='submit'),'seated deliberation has no base filing charge');}
 assert.deepEqual(play(greedy, { foreign: true }).steps, []);
 assert.deepEqual(play({ ...greedy, vars: { wj_ty_memorial_cooldown: 1 } }).steps, []);
 assert.deepEqual(play(greedy, { blocked: true }).steps, ['WJ_ty_memorial_open', 'close']);
@@ -107,7 +120,7 @@ s = play(greedy, { managerOpposed: true, hook: true });
 assert.deepEqual(s.steps[1], ['WJ_ty_pay_hook', s.steward]);
 s = play(greedy, { score: 250, puppet: true });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['WJ_ty_pay_gold', s.regent], ['submit', s.author], 'close']);
-s = play({ ...greedy, gold: 309 }, { managerOpposed: true, manager: 10 });
+s = play({ ...greedy, gold: 299 }, { managerOpposed: true, manager: 10 });
 assert.deepEqual(s.steps[1], ['WJ_ty_pay_prestige', s.steward]);
 s = play(greedy, { score: 250, royal: -150, regent: -150 });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
@@ -134,7 +147,7 @@ const realGates = runner({
 const gate = (name, c) => realGates.check(memTriggers[name].children, c);
 assert(!gate('WJ_ty_memorial_can_open', oldCourtier), 'a courtier without a real office cannot sign a petition');
 assert(gate('WJ_ty_memorial_recipient', oldCourtier));
-assert(realGates.check(one(yearly, 'trigger').children, oldCourtier));
+assert(!realGates.check(one(yearly, 'trigger').children, oldCourtier), 'ordinary courtiers are rejected before annual RNG or candidate selection');
 const seated = { ...oldCourtier, position: 'favored_minister_court_position' };
 assert(!gate('WJ_ty_memorial_can_open', seated));
 assert(gate('WJ_ty_reward_ai_can_open', seated));
@@ -146,3 +159,27 @@ assert.equal(recipients.children.filter(n => n.key === 'send_interface_message')
 assert.deepEqual([...locals, foreignPlayer].filter(c => realGates.check(one(recipients, 'limit').children, c)), locals);
 assert(!gate('WJ_ty_memorial_can_open', { ...oldCourtier, is_independent_ruler: true }));
 console.log('PASS: annual AI route, motives, distinct signatures, affordable useful lobby, formal filing and actor-local cleanup.');
+
+const merit=play({traits:['ambitious']});
+assert.deepEqual(merit.steps,['WJ_ty_memorial_open','prepare merit',['submit',merit.author],'close']);
+assert.deepEqual(play({traits:['ambitious'],vars:{wj_ty_merit_cooldown:1},gold:400}).steps,[]);
+
+const protege=character({traits:['ambitious']});
+const sponsored=play({disciple:[protege]}, {seated:true});
+assert.deepEqual(sponsored.steps,['WJ_ty_reward_ai_open','prepare merit',['submit',protege],'close']);
+
+// Production choice/gain logic, with the real settlement covered in tingyi_basic.
+for(const [properties,agenda,term] of [
+ [{influence:200},{manager:10},'influence'],
+ [{influence:199},{manager:10},'weak'],
+ [{influence:200},{manager:-70},'strong'],
+ [{influence:200},{manager:10,influence:false,weak:false},'strong'],
+]){
+ const x=play({...greedy,gold:299,prestige:299,...properties},{managerOpposed:true,...agenda});
+ assert.deepEqual(x.steps[1],['WJ_ty_pay_'+term,x.steward],term);
+}
+for(const agenda of [{manager:-150},{manager:10,influence:false,weak:false,strong:false}]){
+ const x=play({...greedy,gold:299,prestige:299,influence:200},{managerOpposed:true,...agenda});
+ assert(!x.steps.some(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_')));
+}
+console.log('PASS: influence affordability, weak/strong favor fallback and useful attitude-band gains.');

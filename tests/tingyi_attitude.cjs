@@ -15,8 +15,11 @@ const values={...defs('common/script_values/WJ_tingyi_values.txt'),...defs('comm
 const mufu=defs('common/scripted_triggers/WJ_mufu_triggers.txt');
 const triggers=Object.fromEntries(['WJ_mufu_member_valid','WJ_mufu_owner_eligible','WJ_mufu_same_realm'].map(k=>[k,mufu[k]]));
 triggers.WJ_ty_case_support = defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_case_support;
+triggers.WJ_ty_hook_subject_current = defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_hook_subject_current;
 let r,activeRowTrace;
 const primitives={
+ // Native dynasty equality is false when the other character has no dynasty.
+ dynasty:(c,s,n)=>{const other=r.resolve(n.value,c,s);return Boolean(c.dynasty&&other&&c.dynasty===other);},
  custom_description:(c,s,n,p)=>r.check(n.children.filter(x=>x.key!=='text'),c,s,p),
  is_clergy:(c,s,n)=>c.clergy===(n.value==='yes'),
  has_doctrine_parameter:(c,s,n)=>c.parameters.includes(n.value),
@@ -45,15 +48,15 @@ let checks=0;
 function close(actual,expected,why){assert.ok(Math.abs(actual-expected)<1e-9,why+': '+actual+' != '+expected);checks++;}
 function equal(key,expected,why=key){close(value(key),expected,why);}
 
-// Real native family bases and asymmetric relationship types, in observer -> subject direction.
+// Legacy native family bases plus the direct sibling +30 policy, in observer -> subject direction.
 for(const kind of ['parent','child','sibling','spouse']){
  const {observer:o,subject:s}=pair();
  if(kind==='parent')o.parents=[s];else if(kind==='child')s.parents=[o];else if(kind==='sibling')o.siblings=[s];else o.spouses=[s];
- equal('relation_'+kind,scalar('NCharacterOpinion',{parent:'FATHER',child:'CHILD',sibling:'SIBLING',spouse:'SPOUSE'}[kind])*.2);
+ equal('relation_'+kind,kind==='sibling'?30:scalar('NCharacterOpinion',{parent:'FATHER',child:'CHILD',spouse:'SPOUSE'}[kind])*.2);
  const reverse={parent:'child',child:'parent',sibling:'sibling',spouse:'spouse'}[kind];
  if(kind==='sibling')s.siblings=[o];if(kind==='spouse')s.spouses=[o];
  scopes.wj_ty_observer=s;scopes.wj_ty_subject=o;
- equal('relation_'+reverse,scalar('NCharacterOpinion',{parent:'FATHER',child:'CHILD',sibling:'SIBLING',spouse:'SPOUSE'}[reverse])*.2);
+ equal('relation_'+reverse,reverse==='sibling'?30:scalar('NCharacterOpinion',{parent:'FATHER',child:'CHILD',spouse:'SPOUSE'}[reverse])*.2);
 }
 for(const rel of relationNames){const {observer:o,subject:s}=pair();o.relations[rel]=[s];equal('relation_'+rel,Number(one(nativeRelations[rel],'opinion').value)*.2);}
 {
@@ -63,7 +66,7 @@ for(const rel of relationNames){const {observer:o,subject:s}=pair();o.relations[
  o.relations={elder:[s]};s.relations={disciple:[o]};equal('relation_elder',4);scopes.wj_ty_observer=s;scopes.wj_ty_subject=o;equal('relation_disciple',2);
 }
 {
- const {observer:o,subject:s}=pair();o.dynasty=s.dynasty={};equal('relation_dynasty',scalar('NCharacterOpinion','SAME_DYNASTY')*.2);
+ const {observer:o,subject:s}=pair();o.dynasty=s.dynasty={};equal('relation_dynasty',15);
  delete o.dynasty;delete s.dynasty;equal('relation_dynasty',0,'two absent dynasty scopes are not shared ancestry');
 }
 
@@ -189,7 +192,8 @@ function checkProjectedRows(label){
   const sourceTrace=activeRowTrace;activeRowTrace=undefined;
   // Every visible row names the person actually used by the calculation.
   if(amount!==0&&group!==9){
-   const expected=({1:operator.vars.wj_ty_proposer,2:operator.vars.wj_ty_target,3:operator.vars.wj_ty_target,4:operator.vars.wj_ty_incumbent,5:operator.vars.wj_ty_incumbent,6:operator['title:e_minister_chancellor'].holder,7:operator.vars.wj_ty_emperor.diarch,8:operator.vars.wj_ty_appointment_zhongwai})[group];
+   const lawRegent=operator.vars.wj_ty_topic===8&&operator.vars.wj_ty_law_kind===3;
+   const expected=({1:operator.vars.wj_ty_proposer,2:lawRegent?operator.vars.wj_ty_law_candidate:operator.vars.wj_ty_target,3:[17,18].includes(operator.vars.wj_ty_topic)?operator.vars.wj_ty_emperor:lawRegent?operator.vars.wj_ty_law_regent:operator.vars.wj_ty_target,4:operator.vars.wj_ty_incumbent,5:operator.vars.wj_ty_incumbent,6:operator['title:e_minister_chancellor'].holder,7:operator.vars.wj_ty_emperor.diarch,8:operator.vars.wj_ty_appointment_zhongwai})[group];
    assert(expected,'Missing displayed person: '+label+' / '+group+' / '+source);
    assert(sourceTrace.length>0,'No production source emitted');
    for(const row of sourceTrace){assert.equal(row.source,source);assert.equal(row.group,group);assert.equal(row.subject,expected,'GUI must name actual production subject: '+label+' / '+group+' / '+source);} 
@@ -557,3 +561,36 @@ delete operator['title:e_WJ_minister_cheng_xiang'];
 function walk(node){return[node,...(node.children||[]).flatMap(walk)];}
 for(const def of Object.values(byName(parse(coreText))))for(const node of walk(def))if(node.children?.some(n=>n.key==='desc'))assert(!node.children.some(n=>n.key==='format'),'Do not duplicate numeric formatting in native breakdown labels: '+def.key);
 console.log('PASS: '+checks+' social and integrated attitude assertions; real multi-post removals, replacement/transfer/swap, per-person direction/cause/standing, directed lobby and seven-seat totals. CK3 data/tooltip rendering remains unverified.');
+
+// 2026-11-19: these are direct political attitude values, shared by proposals and public memorials.
+for(const memorial of [false,true])for(const ai of [false,true]){
+ w=world();operator.vars.wj_ty_topic=2;if(memorial)operator.vars.wj_ty_memorial=1;
+ w.observer.is_ai=ai;const before=agreement(2);
+ w.observer.siblings=[w.proposer];w.observer.dynasty=w.proposer.dynasty={};
+ expect(row(1,'relation_sibling'),30,'sibling direct attitude');
+ expect(row(1,'relation_dynasty'),15,'dynasty direct attitude');
+ expect(agreement(2)-before,45,'the two real contributions reach the total exactly once');
+ checkProjectedRows('sibling30-dynasty15-'+memorial+'-'+ai);
+}
+console.log('PASS: sibling +30 and dynasty +15 reach source rows, subtotals and actual totals for player/AI and deliberation/memorial.');
+
+// The law's owner is not its regency beneficiary: no hidden emperor/proposer substitution.
+w=world();Object.assign(operator.vars,{wj_ty_topic:8,wj_ty_law_kind:3,wj_ty_law_candidate:w.target,wj_ty_law_regent:w.incumbent});delete operator.vars.wj_ty_target;
+const regentIssue=core('WJ_ty_issue_subtotal_2');
+w.observer.opinions.set(w.emperor,100);expect(core('WJ_ty_issue_subtotal_2'),regentIssue,'law ownership alone is not a personal appointment benefit');
+w.observer.opinions.set(w.target,60);expect(core('WJ_ty_issue_subtotal_2'),regentIssue+18,'real nominee opinion reaches the law attitude');
+w.observer.opinions.set(w.incumbent,60);expect(core('WJ_ty_issue_subtotal_2'),regentIssue,'displaced incumbent opinion has the opposite sign');
+checkProjectedRows('fixed law owner and separate regency parties');
+operator.vars.wj_ty_seat_2=w.incumbent;expect(row(3,'self_loss'),-100,'the displaced regent still opposes loss of his own post');
+operator.vars.wj_ty_seat_2=w.observer;operator.vars.wj_ty_law_candidate=w.incumbent;expect(row(3,'self_loss'),0,'the same incumbent cannot lose and gain the same role');
+checkProjectedRows('same regent is not counted as displaced');
+console.log('PASS: fixed sovereign law ownership, distinct regency beneficiary/incumbent, preserved self-loss opposition and matching detail labels.');
+
+for(const topic of [17,18]){
+ w=world();Object.assign(operator.vars,{wj_ty_topic:topic,wj_ty_tier:1,wj_ty_target:w.target});
+ const before=core('WJ_ty_issue_subtotal_2');w.observer.opinions.set(w.emperor,100);assert(core('WJ_ty_issue_subtotal_2')<before,'ties to the old emperor oppose the handover');
+ checkProjectedRows('succession beneficiary and losing emperor');
+ operator.vars.wj_ty_seat_2=w.emperor;expect(row(3,'self_loss'),-100,'actual emperor loses the sovereign power');checkProjectedRows('emperor own loss');
+}
+assert(read('gui/shared/WJ_tingyi_attitude.gui').includes("'(CFixedPoint)18')), 'wj_ty_emperor'"),'harmed-person label follows the real emperor');
+console.log('PASS succession has distinct beneficiary/losing-emperor directions, real sovereign self-loss and complete projected source rows.');

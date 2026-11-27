@@ -22,10 +22,14 @@ engine = runner({effects, triggers, values:{activity_general_ai_will_do_value:c=
  is_diarch_of_target:(c,s,e)=>engine.resolve(e.value,c,s)?.diarch===c,
  has_trait:(c,s,e)=>(c.traits||[]).includes(e.value),
  has_activity_type:(c,s,e)=>c.activityType===e.value,
+ is_participant_in_activity:(c,s,e)=>c.activity===engine.resolve(e.value,c,s),
 }, onEffect:(e,c,s,p)=>{
  if(e.key==='send_interface_toast'){engine.execute(e.children.filter(n=>!['title','type','left_icon','right_icon'].includes(n.key)),c,s,p);return true;}
  if(e.key==='change_merit'){c.merit=(c.merit||0)+engine.number(e,c,s,p);return true;}
  if(e.key==='add_prestige')return true; // Native prestige is unchanged in this batch.
+ if(e.key==='add_gold'){c.gold=(c.gold||0)+engine.number(e,c,s,p);return true;}
+ if(e.key==='add_stress'){c.stress=(c.stress||0)+engine.number(e,c,s,p);return true;}
+ if(/^add_(learning|diplomacy)_lifestyle_xp$/.test(e.key)){c[e.key]=(c[e.key]||0)+engine.number(e,c,s,p);return true;}
  // Native laws of one group replace each other; no custom law mirror in production.
  if(e.key==='add_realm_law_skip_effects'){c.laws=[e.value];return true;}
  if(e.key==='try_start_diarchy'){c.diarchyType=e.value;return true;}
@@ -110,7 +114,7 @@ const activity={activityType:'activity_wj_qingyi',activity_host:emperor,vars:{}}
 const capacityEvents={...defs('events/activities/WJ_qingyi_activity/WJ_qingyi_capacity_events.txt'),...defs('events/WJ_yinshi_capacity_events.txt')};
 const pools=defs('common/on_action/activities/WJ_qingyi_on_actions.txt');
 const all=n=>[n,...(n.children||[]).flatMap(all)];
-const meritLoc=read('localization/simp_chinese/mechanisms/WJ_merit_capacity_l_simp_chinese.yml');
+const meritLoc=read('localization/simp_chinese/mechanisms/WJ_merit_capacity_l_simp_chinese.yml')+read('localization/simp_chinese/event/WJ_qingyi_events_l_simp_chinese.yml')+read('localization/simp_chinese/event/WJ_yinshi_events_l_simp_chinese.yml');
 const activityType=defs('common/activities/activity_types/WJ_qingyi_activity.txt').activity_wj_qingyi;
 const intents=defs('common/activities/intents/WJ_qingyi_intents.txt');
 const qingyiValues=defs('common/script_values/WJ_qingyi_values.txt');
@@ -128,18 +132,18 @@ assert.equal(one(cadence,'county').value,'60');
 for(const tier of ['duchy','kingdom','empire','hegemony'])assert.equal(one(cadence,tier).value,'36');
 assert.equal(one(activityType,'max_guests').value,'20');
 assert.equal(one(one(activityType,'cooldown'),'years').value,'3');
-for(const [effect,ai,want] of [['WJ_qingyi_host_reward_effect',true,180],['WJ_qingyi_guest_reward_effect',true,90],['WJ_qingyi_host_reward_effect',false,60],['WJ_qingyi_guest_reward_effect',false,30]]){
+for(const [effect,ai,want] of [['WJ_qingyi_host_reward_effect',true,360],['WJ_qingyi_guest_reward_effect',true,180],['WJ_qingyi_host_reward_effect',false,120],['WJ_qingyi_guest_reward_effect',false,60]]){
  const recipient={is_ai:ai,vars:{}};engine.run(effect,recipient);assert.equal(recipient.merit,want);
 }
 for(const [traits,want] of [[[],200],[['ambitious'],250]])assert.equal(engine.number(one(intents.qingyi_yuedan_intent,'ai_will_do'),{traits}),want,'AI Yuedan intent tendency');
 for(const [id,event] of Object.entries(capacityEvents).filter(([id])=>id!=='namespace')){
- const c={is_alive:true,is_imprisoned:false,is_incapable:false,traits:['WJ_yangwang_trait'],flags:[],modifiers:[]};
- const s={activity,root:c};
+ const c={is_alive:true,is_imprisoned:false,is_incapable:false,gold:100,activity,traits:['WJ_yangwang_trait'],flags:[],modifiers:[]};
+ const s={activity,root:c,host:emperor};
  assert(engine.check(one(event,'trigger').children,c,s),id+' unavailable to a non-official');
  if(id.startsWith('WJ_yinshi.'))engine.execute(one(event,'immediate').children,c,s);
  const option=event.children.find(n=>n.key==='option');
  assert(Number(one(one(option,'ai_chance'),'base').value)>0,id+' cap choice disabled for AI');
- engine.execute(option.children.filter(n=>!['name','ai_chance','trigger','show_as_unavailable','trait'].includes(n.key)),c,s);
+ engine.execute(option.children.filter(n=>!['name','ai_chance','trigger','show_as_unavailable','show_unlock_reason','trait','stress_impact'].includes(n.key)),c,s);
  assert.equal(c.modifiers.length,1);assert.equal(Number(one(modifiers[c.modifiers[0]],'character_max_merit_level_add').value),1);
  assert(!engine.check(one(event,'trigger').children,c,s),id+' can repeat its permanent bonus');
  for(const entry of all(event).filter(n=>['title','desc','name'].includes(n.key)&&n.value?.startsWith(id)))assert(meritLoc.includes(' '+entry.value+':0'),entry.value+' missing localization');
@@ -175,7 +179,7 @@ const slots=all(effects.WJ_qingyi_yuedan_award_effect).find(n=>n.key==='add_acti
 for(let i=1;i<=8;i++)activity.vars['wj_yd_c'+i]=nominee(i===8?3:i>=5?2:1);
 engine.execute([slots],activity,{activity});
 for(let i=1;i<=8;i++)assert.deepEqual(activity.vars['wj_yd_c'+i].modifiers,['WJ_yuedan_'+(i===8?'winner':i>=5?'finalist':'nominated')+'_capacity_modifier']);
-for(let i=1;i<=8;i++)assert.equal(activity.vars['wj_yd_c'+i].merit,i===8?600:i>=5?300:150);
+for(let i=1;i<=8;i++)assert.equal(activity.vars['wj_yd_c'+i].merit,i===8?1200:i>=5?600:300);
 const playerNominee={...nominee(3),is_ai:false};capacity(playerNominee);assert.equal(playerNominee.merit,undefined);
 const finalGate=one(one(effects.WJ_qingyi_yuedan_final_effect,'if'),'limit');
 activity.vars.wj_yd_active=true;assert(engine.check(finalGate.children,emperor,{activity}));
@@ -192,4 +196,4 @@ for(const ai of [false,true])for(const grade of [1,2,3,4,5]){
 assert(finish.children.some(n=>n.key==='else'&&n.children.some(x=>x.key==='WJ_kaoke_begin_effect')),'next period must reset the due date');
 assert(all(effects.WJ_qingyi_yuedan_final_effect).some(n=>n.key==='WJ_qingyi_yuedan_award_effect'));
 assert(!all(effects.WJ_qingyi_yuedan_cleanup_effect).some(n=>n.key==='WJ_qingyi_yuedan_capacity_effect'),'cancel/cleanup awards capacity');
-console.log('PASS: AI-only 180/90 and 150/300/600 merit, final settlement reentry guard, native plague/cadence wiring, five-year cap stacks and player/bad-grade exclusions; ten cap modifiers, six events, original tier upgrades and quarterly regency handover/display exclusions. Native calendar, cap clamp and modifier stacking still need game verification.');
+console.log('PASS: doubled Qingyi merit (AI 360/180 and 300/600/1200), final settlement reentry guard, native plague/cadence wiring, five-year cap stacks and player/bad-grade exclusions; ten cap modifiers, six events, original tier upgrades and quarterly regency handover/display exclusions. Native calendar, cap clamp and modifier stacking still need game verification.');

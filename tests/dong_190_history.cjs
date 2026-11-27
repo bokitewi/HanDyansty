@@ -87,10 +87,10 @@ assert.deepEqual(held('zhang_zhong'), ['c_uuii_p_793']);
 assert.equal(state.e_minister_grand_marshal.holder, '0');
 assert.equal(state.e_han.holder, '0');
 assert.equal(state.k_uuii_bingzhou.holder, '0');
-assert.equal(state.k_uuii_sili.liege, 'e_WJ_minister_cheng_xiang');
-assert.equal(liege('dong_min'), 'dong_zhuo_2');
-assert.deepEqual(chain('dong_huang'), ['dong_huang', 'wj_184_county_c_uuii_p_880', 'dong_min', 'dong_zhuo_2', 'liu_xie']);
-assert.deepEqual(chain('zhang_zhong'), ['zhang_zhong', 'dong_min', 'dong_zhuo_2', 'liu_xie']);
+assert.equal(state.k_uuii_sili.liege, 'h_china');
+assert.equal(liege('dong_min'), 'liu_xie');
+assert.deepEqual(chain('dong_huang'), ['dong_huang', 'wj_184_county_c_uuii_p_880', 'dong_min', 'liu_xie']);
+assert.deepEqual(chain('zhang_zhong'), ['zhang_zhong', 'dong_min', 'liu_xie']);
 // The generated 190 table still gives many counties to Dong Zhuo. The later
 // correction must restore their existing holders, not hand them to Dong Min.
 for (const p of [758,774,775,776,784,790,791,798,814,821,836,867,880,881,890,892]) {
@@ -100,7 +100,8 @@ for (const p of [782,786]) assert.equal(state[`c_uuii_p_${p}`].holder, 'wj_184_c
 for (const t of ['d_fufeng','c_uuii_p_1507','c_uuii_p_6294']) {
   assert.equal(state[t].holder, 'wj_184_county_c_uuii_p_880');
 }
-const domain = counties.filter(t => state[t]?.holder && chain(state[t].holder).includes('dong_zhuo_2'));
+// Accepted 814aecee territory IDs before Sili moved to the emperor; new hierarchy must retain them.
+const domain = ["c_uuii_p_1753","c_uuii_p_853","c_uuii_p_854","c_uuii_p_857","c_uuii_p_863","c_uuii_p_867","c_uuii_p_871","c_uuii_p_912","c_uuii_p_914","c_uuii_p_1507","c_uuii_p_6294","c_uuii_p_880","c_uuii_p_881","c_uuii_p_890","c_uuii_p_891","c_uuii_p_892","c_uuii_p_899","c_uuii_p_5644","c_uuii_p_900","c_uuii_p_905","c_uuii_p_904","c_uuii_p_906","c_uuii_p_895","c_uuii_p_873","c_uuii_p_5114","c_uuii_p_877","c_uuii_p_898","c_uuii_p_896","c_uuii_p_901","c_uuii_p_758","c_uuii_p_774","c_uuii_p_775","c_uuii_p_776","c_uuii_p_782","c_uuii_p_784","c_uuii_p_786","c_uuii_p_787","c_uuii_p_790","c_uuii_p_791","c_uuii_p_793","c_uuii_p_798","c_uuii_p_814","c_uuii_p_821","c_uuii_p_836","c_uuii_p_818","c_uuii_p_820","c_uuii_p_826","c_uuii_p_829","c_uuii_p_839","c_uuii_p_842","c_uuii_p_843","c_uuii_p_845","c_uuii_p_849","c_uuii_p_850","c_uuii_p_1000","c_uuii_p_1001","c_uuii_p_1010","c_uuii_p_1012","c_uuii_p_1014","c_uuii_p_1022","c_uuii_p_1024","c_uuii_p_1064","c_uuii_p_1066","c_uuii_p_2453","c_uuii_p_2466","c_uuii_p_980","c_uuii_p_983","c_uuii_p_992","c_uuii_p_995","c_uuii_p_996","c_uuii_p_998","c_zhouyang","c_dama","c_yubi","c_uuii_p_1751","c_uuii_p_3758","c_uuii_p_800","c_uuii_p_830","c_uuii_p_761","c_uuii_p_757","c_uuii_p_2442","c_uuii_p_2448","c_uuii_p_910","c_uuii_p_917","c_uuii_p_923","c_uuii_p_964","c_uuii_p_946","c_uuii_p_937","c_uuii_p_942","c_uuii_p_929","c_uuii_p_951","c_uuii_p_1469","c_uuii_p_1467","c_uuii_p_932","c_uuii_p_934","c_uuii_p_935","c_uuii_p_957","c_uuii_p_967","c_uuii_p_969","c_uuii_p_981","c_uuii_p_986","c_uuii_p_909","c_uuii_p_936"];
 assert.equal(domain.length, 103, 'all 103 former realm counties retained; no foreign land taken');
 const people = new Set(domain.map(t => state[t].holder));
 for (const id of people) {
@@ -115,11 +116,11 @@ for (const id of people) {
     if (h && h !== id && alive(h) && chain(h).at(-1) === 'liu_xie' && rank(primary(h)) > rank(t)) break;
     parent = parents[parent];
   }
-  const expected = parent && parent !== '0' && parent[0] !== 'h' ? state[parent].holder : 'dong_zhuo_2';
+  const expected = t === 'k_uuii_sili' ? 'liu_xie' : parent && parent !== '0' && parent[0] !== 'h' ? state[parent].holder : 'dong_zhuo_2';
   assert.equal(liege(id), expected, `${id}/${t}: nearest living same-court de jure holder, else chancellor`);
 }
 // Explicit negative cases: no fabricated empty duchy/kingdom, no foreign liege.
-assert.equal(state.c_uuii_p_1751.liege, 'k_uuii_sili');
+assert.equal(state.c_uuii_p_1751.liege, 'd_shangluo');
 assert.equal(state.d_fengyi.liege, 'e_WJ_minister_cheng_xiang');
 assert.equal(state.c_uuii_p_761.liege, 'e_WJ_minister_cheng_xiang');
 assert.equal(state.d_henei.liege, '0'); // Wang Kuang stays independent.
@@ -149,7 +150,7 @@ for (const t of ['k_uuii_sili','d_henan','c_uuii_p_787', ...correction.children
   }
   assert(history.some(e => e.title === t && e.date === 2180101 && e.nodes.some(n => n.key === 'liege')), `${t}: 218 reset`);
 }
-console.log(`PASS: merged ${files('history/titles').length} title histories; Dong Zhuo 2 titles, Dong Min 3; ${domain.length} counties / ${people.size} holders preserve the same court and valid de jure hierarchy; emperor, vacancy, Sili contract and 218 overrides checked. Engine callbacks remain untested.`);
+console.log(`PASS: merged ${files('history/titles').length} title histories; Dong Zhuo 2 titles, Dong Min 3; Sili office holder directly under emperor; ${domain.length} counties / ${people.size} holders preserve the same court and valid de jure hierarchy; emperor, vacancy, Sili contract and 218 overrides checked. Engine callbacks remain untested.`);
 
 // Execute the production branches. Native wars/appointments, scheduled events,
 // story bookkeeping and building/purge effects are boundary fixtures, not CK3.
@@ -169,7 +170,7 @@ for(const [id,county,trait]of [['huang_fu_song','c_uuii_p_896','WJ_mr_zhonglang_
  assert.equal(before189[county].holder,'wj_184_county_'+county,'earlier history unchanged');
  for(const state of [in189,after190]){
   assert.equal(state[county].holder,id,'dated grant survives the later 190 table');
-  assert.equal(state[county].government,'celestial_government');assert.equal(state[county].liege,'k_uuii_sili');
+  assert.equal(state[county].government,'celestial_government');assert.equal(state[county].liege,state===after190?(id==='lu_zhi'?'d_xianyang':'d_shiping'):'k_uuii_sili');
  }
  assert.equal(in218[county].holder,'cao_cao','later bookmark ownership remains');assert.equal(in218[county].liege,'d_shiping');
  assert(characters[id].children.some(n=>n.key==='trait'&&n.value===trait),'existing military trait retained');
@@ -180,6 +181,23 @@ for(const [id,county,trait]of [['huang_fu_song','c_uuii_p_896','WJ_mr_zhonglang_
  delete c.contract;c.titles=[];historyEngine.execute(effect.children,c,{root:c});assert(!c.contract,'contract guard respects later loss of the county');
 }
 console.log('PASS: 189 Huangfu Song/Lu Zhi county history, real military contract, 190 retention, pre-189/later-218 boundaries and title-loss guard; no startup grant. Engine not run.');
+
+
+// User-authorised 190 test appointments; native office contracts/succession are checked by central_army_roster.
+assert.equal(after190.k_uuii_sili.holder,'dong_min');
+for(const [t,id]of [['d_xianyang','lu_zhi'],['d_shiping','huang_fu_song'],['d_shangluo','du_ji'],['d_changcheng','wj_184_county_c_uuii_p_964']]){
+ assert.equal(after190[t].holder,id);assert(alive(id),t+' governor alive at start');
+ assert.equal(chain(id).at(-1),'liu_xie');
+}
+assert.equal(after190.d_ji.holder,'wang_kuang');assert.equal(chain('wj_184_county_c_uuii_p_1107').at(-1),'wang_kuang','creating Ji must not annex Wang Kuang capital county');
+assert.equal(in218.d_ji.holder,'cao_cao');
+assert.equal(parents.d_changcheng,'k_uuii_bingzhou','Changcheng stays outside the capital de-jure kingdom');
+assert.equal(in218.d_changcheng.holder,'0');
+for(const t of ['e_WJ_military_piaoqi','e_WJ_military_cheqi','e_WJ_military_wei']){
+ assert(!after190[t],'withdrawn court has no 190 historical holder');
+ assert(!read('common/landed_titles/01_landed_titles.txt').includes(t));
+}
+console.log('PASS: Dong Min retains Sili directly under emperor, five duchies retained and three test courts withdrawn; later bookmarks retained. Engine NOT_RUN.');
 
 const scriptFiles = ['zz_hd_190_startup_effects', 'zz_hd_palace_crisis_effects', 'zz_hd_anti_regent_lifecycle_effects'];
 const effects = Object.assign({}, ...scriptFiles.map(f => byName(parse(read(`common/scripted_effects/${f}.txt`)))));

@@ -1,6 +1,8 @@
 ﻿# Root stays the issuer. Only choosing a valid terminal title can commit a grant.
 WJ_peer_end_workflow = {
+ if = { limit = { has_variable = wj_ty_award_author var:wj_ty_award_action <= 2 } WJ_ty_peer_workflow_result = { RESULT = incomplete } }
  if = { limit = { has_variable = wj_ab_placement } WJ_ab_cleanup = yes }
+ remove_variable = wj_ty_peer_drafting
  remove_variable = wj_peer_target remove_variable = wj_peer_pending_rank
  remove_variable = wj_peer_pending_name remove_variable = wj_peer_pending_food
  remove_variable = wj_peer_parent remove_variable = wj_peer_flow_version remove_variable = wj_peer_page_offset
@@ -170,7 +172,8 @@ WJ_peer_get_family = {
 # Remove only the character's mirror; never release family/source occupancy here.
 WJ_peer_clear_mirror = {
  # The death callback freezes only a currently valid grant; revocation never sets this marker.
- if = { limit = { NOT = { has_variable = wj_peer_memorial } }
+ # Native death clears ordinary variables; heir synchronization must never strip the deceased's badge.
+ if = { limit = { is_alive = yes NOT = { has_variable = wj_peer_memorial } }
   remove_trait = WJ_peerage_trait remove_variable = wj_peer_rank remove_variable = wj_peer_name remove_variable = wj_peer_princess
   remove_variable = wj_peer_retired_emperor
  }
@@ -234,6 +237,8 @@ WJ_peer_clear = {
  else = { WJ_peer_clear_mirror = yes }
 }
 WJ_peer_commit = {
+ if = { limit = { WJ_ty_peer_draft_picker = yes } WJ_ty_peer_record_marquis = yes }
+ else = {
  if = { limit = { WJ_peer_commit_valid = yes }
   save_scope_as = wj_peer_issuer
   if = { limit = { OR = { has_variable = wj_ab_placement var:wj_peer_target = { dynasty = root.var:wj_peer_crown.dynasty } } }
@@ -270,11 +275,14 @@ WJ_peer_commit = {
    }
   }
  }
+
+ }
 }
 WJ_peer_finish_grant = {
  if = { limit = { var:wj_peer_pending_rank = 4 NOT = { has_variable = wj_ab_placement } } WJ_peer_pay_grant_cost = yes }
  var:wj_peer_target = { trigger_event = WJ_peer.020 }
  if = { limit = { has_variable = wj_ab_placement } WJ_ab_cleanup = yes }
+ WJ_ty_peer_workflow_result = { RESULT = granted }
  WJ_peer_end_workflow = yes
 }
 WJ_peer_pay = {
@@ -285,8 +293,14 @@ WJ_peer_pay = {
   var:wj_peer_family ?= { set_variable = { name = wj_peer_last_paid value = current_year } }
   set_variable = { name = wj_peer_last_paid value = current_year }
   set_variable = { name = wj_peer_amount value = WJ_peer_annual_gold }
-  # Reserve the annual ledger before opening the choice. AI keeps its existing full payment.
-  if = { limit = { is_ai = yes } add_gold = var:wj_peer_amount }
+  # Reserve the year even if the fief is abroad: no payment or relief rewards this year.
+  if = { limit = { WJ_peer_income_in_realm = no }
+   if = { limit = { is_ai = no }
+    var:wj_peer_food = { save_scope_as = wj_peer_income_food }
+    trigger_event = WJ_peer.101
+   }
+  }
+  else_if = { limit = { is_ai = yes } add_gold = var:wj_peer_amount }
   else = {
    set_variable = { name = wj_peer_income_pending value = current_year }
    save_scope_value_as = { name = wj_peer_income_year value = current_year }
@@ -300,6 +314,11 @@ WJ_peer_resolve_income = {
  if = { limit = { WJ_peer_income_choice_valid = yes }
   hidden_effect = { remove_variable = wj_peer_income_pending }
   if = { limit = { $SHARE$ > 0 } add_gold = { value = var:wj_peer_amount multiply = $SHARE$ } }
+  if = { limit = { $SHARE$ < 1 var:wj_peer_amount > 0 }
+   save_scope_value_as = { name = wj_peer_forgone value = { value = 1 subtract = $SHARE$ multiply = var:wj_peer_amount } }
+   add_prestige = { value = scope:wj_peer_forgone multiply = 15 min = 50 max = 500 }
+   dynasty ?= { add_dynasty_prestige = { value = scope:wj_peer_forgone multiply = 10 min = 30 max = 200 } }
+  }
   if = { limit = { $SHARE$ < 1 }
    scope:wj_peer_income_county = {
     remove_county_modifier = WJ_peer_half_relief_modifier
@@ -388,10 +407,90 @@ WJ_peer_clear_personal = {
 }
 # Called before native death cleanup: keep the badge/name only, no income or occupation.
 WJ_peer_before_death = {
- if = { limit = { WJ_peer_valid = yes }
+ if = { limit = { WJ_peer_death_identity = yes }
+  WJ_peer_queue_dead_trait = yes
   set_variable = { name = wj_peer_memorial value = yes }
   if = { limit = { has_variable = wj_peer_personal } WJ_peer_clear_personal = yes }
  }
+ else_if = { limit = { has_trait = WJ_peerage_trait } debug_log = "WJ_PEER_MEMORIAL MISSING_IDENTITY" }
+}
+
+# Like the posthumous-name chain: a living court ruler carries an explicit deceased scope.
+WJ_peer_queue_dead_trait = {
+ save_scope_as = wj_peer_deceased
+ var:wj_peer_name = { save_scope_as = wj_peer_death_name }
+ save_scope_value_as = { name = wj_peer_death_rank value = var:wj_peer_rank }
+ save_scope_value_as = { name = wj_peer_death_parts value = 1 }
+ save_scope_value_as = { name = wj_peer_death_princess value = 0 }
+ save_scope_value_as = { name = wj_peer_death_retired value = 0 }
+ save_scope_value_as = { name = wj_peer_death_wuxiang value = 0 }
+ if = { limit = { has_variable = hd_zgl_wuxiang } save_scope_value_as = { name = wj_peer_death_wuxiang value = 1 } }
+ clear_saved_scope = wj_peer_shihao_realm
+ clear_saved_scope = wj_peer_shihao_family
+ if = { limit = { is_independent_ruler = yes }
+  var:wj_peer_family ?= { save_scope_as = wj_peer_shihao_family }
+ }
+ else = { var:wj_peer_realm ?= { save_scope_as = wj_peer_shihao_realm } }
+ if = { limit = { has_variable = wj_peer_princess } save_scope_value_as = { name = wj_peer_death_princess value = 1 } }
+ if = { limit = { has_variable = wj_peer_retired_emperor } save_scope_value_as = { name = wj_peer_death_retired value = 1 } }
+ clear_saved_scope = wj_peer_memorial_receiver
+ if = { limit = { exists = var:wj_peer_realm.holder var:wj_peer_realm.holder = { is_alive = yes NOT = { this = scope:wj_peer_deceased } } }
+  var:wj_peer_realm.holder = { save_scope_as = wj_peer_memorial_receiver }
+ }
+ else_if = { limit = { exists = primary_heir primary_heir = { is_alive = yes NOT = { this = scope:wj_peer_deceased } } }
+  primary_heir = { save_scope_as = wj_peer_memorial_receiver }
+ }
+ if = { limit = { exists = scope:wj_peer_memorial_receiver }
+  # Freeze the text now, before the original title or its holder can change.
+  # ponytail: one isolated persistent name record per deceased peer; replace if native per-character frozen text becomes available.
+  create_character = {
+   location = scope:wj_peer_deceased.location culture = scope:wj_peer_deceased.culture rite = scope:wj_peer_deceased.rite
+   gender = male age = 30 save_scope_as = wj_peer_death_label
+  }
+  scope:wj_peer_death_label = {
+   # Nickname localization receives Character; event-scope aliases are not its character context.
+   set_variable = { name = wj_peer_name value = scope:wj_peer_death_name }
+   set_variable = { name = wj_peer_rank value = scope:wj_peer_death_rank }
+   if = { limit = { scope:wj_peer_death_princess = 1 } set_variable = { name = wj_peer_princess value = 1 } }
+   if = { limit = { scope:wj_peer_death_retired = 1 } set_variable = { name = wj_peer_retired_emperor value = 1 } }
+   if = { limit = { scope:wj_peer_deceased = { has_variable = hd263_guiming } } set_variable = { name = hd263_guiming value = 1 } }
+   if = { limit = { scope:wj_peer_deceased = { has_variable = hd_zgl_wuxiang } } set_variable = { name = hd_zgl_wuxiang value = 1 } }
+   give_nickname = WJ_peer_frozen_place_name
+   make_unprunable = yes
+   death = natural
+  }
+  debug_log = WJ_peer_memorial_frozen_log
+  scope:wj_peer_memorial_receiver = {
+   trigger_event = { id = WJ_peer.102 delayed = yes }
+   trigger_event = { id = WJ_peer.102 days = 1 }
+  }
+  debug_log = "WJ_PEER_MEMORIAL RELAY_QUEUED"
+ }
+ else = { debug_log = "WJ_PEER_MEMORIAL NO_LIVING_RECEIVER" }
+}
+
+# Hidden event ROOT is living; only the explicit deceased receives the record/trait.
+WJ_peer_write_dead_memorial = {
+ if = { limit = { exists = scope:wj_peer_deceased exists = scope:wj_peer_death_label }
+  scope:wj_peer_deceased = {
+   if = { limit = { is_alive = no NOT = { has_trait = WJ_peer_memorial_trait } }
+    set_dead_character_variable = { name = wj_last_hanjin value = 1 years = 10000 }
+    set_dead_character_variable = { name = wj_peer_frozen_label value = scope:wj_peer_death_label years = 10000 }
+    set_dead_character_variable = { name = wj_peer_rank value = scope:wj_peer_death_rank years = 10000 }
+    if = { limit = { scope:wj_peer_death_parts = 1 } set_dead_character_variable = { name = wj_peer_memorial_parts value = 1 years = 10000 } }
+    if = { limit = { scope:wj_peer_death_wuxiang = 1 } set_dead_character_variable = { name = wj_peer_wuxiang value = 1 years = 10000 } }
+    if = { limit = { scope:wj_peer_death_princess = 1 } set_dead_character_variable = { name = wj_peer_princess value = 1 years = 10000 } }
+    if = { limit = { scope:wj_peer_death_retired = 1 } set_dead_character_variable = { name = wj_peer_retired_emperor value = 1 years = 10000 } }
+    add_trait = WJ_peer_memorial_trait
+    remove_trait = WJ_peerage_trait
+    debug_log = WJ_peer_memorial_stored_log
+    if = { limit = { scope:wj_peer_death_parts = 1 OR = { exists = scope:wj_peer_shihao_realm exists = scope:wj_peer_shihao_family } }
+     root = { trigger_event = { id = WJ_peer.103 days = 3 } }
+    }
+   }
+  }
+ }
+ else = { debug_log = "WJ_PEER_MEMORIAL PAYLOAD_MISSING" }
 }
 
 WJ_peer_pay_grant_cost = {

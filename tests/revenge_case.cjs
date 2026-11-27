@@ -15,11 +15,13 @@ engine=runner({effects,triggers,values,primitives:{
  WJ_has_entry_road_trigger:(c,s,n)=>n.value==='yes',
  is_available_adult:(c,s,n)=>Boolean(c.is_alive&&c.is_adult&&!c.is_imprisoned&&!c.is_incapable&&!c.unavailable)===(n.value==='yes'),
  is_imprisoned_by:(c,s,n,p)=>c.is_imprisoned&&c.imprisoner===engine.resolve(n.value,c,s,p),
+ vassal_contract_has_flag:(c,s,n)=>(c.contractFlags||[]).includes(n.value),
 },onEffect(n,c,s,p){
  if(n.key==='create_character'){
   created++;
   const woman={is_alive:true,is_adult:true,is_ai:true,is_ruler:false,is_imprisoned:false,vars:{},flags:[],gold:0,traits:n.children.filter(x=>x.key==='trait').map(x=>x.value)};
-  for(const k of ['age','gender','dynasty','diplomacy','martial','stewardship','intrigue','learning','prowess','location','culture','faith','rite'])woman[k]=engine.resolve(one(n,k).value,c,s,p)??one(n,k).value;
+  for(const list of n.children.filter(x=>x.key==='random_traits_list'))woman.traits.push(...list.children.filter(x=>x.key!=='count').slice(0,Number(one(list,'count').value)).map(x=>x.key));
+  for(const k of ['age','gender','dynasty','diplomacy','martial','stewardship','intrigue','learning','prowess','location','culture','faith','rite']){const item=n.children.find(q=>q.key===k);woman[k]=item?(item.children?Number(item.children[0].key):engine.resolve(item.value,c,s,p)??item.value):12;}
   s[one(n,'save_scope_as').value]=woman;
   engine.execute(one(n,'after_creation').children,woman,s,p);return true;
  }
@@ -93,7 +95,7 @@ function choose(x,i,die=0){notices=[];roll=die;engine.execute(opts[i].children.f
 assert.equal(opts.length,6);assert.equal(one(one(event,'cooldown'),'years').value,'15');
 const traits=defs('common/traits/00_traits.txt');
 let x=prepare();
-assert.deepEqual(x.woman.traits.filter(k=>one(traits[k],'category').value==='personality'),['chaste','brave','just']);
+assert.equal(x.woman.traits.filter(k=>one(traits[k],'category').value==='personality').length,3);assert(x.woman.traits.includes('chaste'));
 assert(x.woman.traits.includes('loyal'));assert(x.woman.traits.includes('education_martial_3'));
 const creation=walk(effects.hd_hanfl_revenge_prepare_effect).find(n=>n.key==='create_character');assert.equal(one(creation,'random_traits').value,'no');
 for(const [income,fee,wealth,cost]of [[0,0,100,30],[5000,5000,300,100]]){
@@ -104,8 +106,8 @@ values.medium_gold_value=180;values.minor_gold_value=60;
 for(const mutate of [x=>x.c.is_ai=true,x=>x.c.titles=[],x=>x.c.unavailable=true]){
  const gated=prepare();mutate(gated);assert(!engine.check(one(event,'trigger').children,gated.c,gated.s),'no normal AI/unavailable/nonlocal creation');
 }
-assert.equal(x.woman.gender,'female');assert.equal(x.woman.age,24);
-assert(!walk(effects.hd_hanfl_revenge_prepare_effect).some(n=>n.key==='template'||n.key==='random_traits_list'),'no implicit random personality template');
+assert.equal(x.woman.gender,'female');assert(x.woman.age>=20&&x.woman.age<=28);
+assert(!walk(effects.hd_hanfl_revenge_prepare_effect).some(n=>n.key==='template'),'no implicit random personality template');
 let successful=0;
 for(const [i,die,points,title]of [[0,0,0,'a.result'],[1,0,20,'b.result'],[2,0,-20,'c.result'],[3,0,20,'d.success'],[3,1,-10,'d.failure'],[4,0,0,'e.result']]){
  x=prepare();choose(x,i,die);successful++;
@@ -149,4 +151,4 @@ for(const [i,mutate]of [[2,x=>x.woman.gold=0],[3,x=>x.c.gold=0]]){
 }
 const loc=read('localization/simp_chinese/zz_hd_hanfl_l_simp_chinese.yml');assert.equal(loc.charCodeAt(0),0xfeff);
 for(const definition of [event,...Object.values(effects).filter(n=>n.key.startsWith('hd_hanfl_revenge_'))])for(const n of walk(definition))if(['name','title','desc','custom_tooltip'].includes(n.key)&&/^hd_hanfl\.1003\./.test(n.value||''))assert(loc.includes(' '+n.value+':0'),n.value);
-console.log('PASS: revenge case '+successful+' production outcomes, '+staleCases.length*5+' stale paths, fixed 3 personalities + loyal, actual payer/fee, custody/death/release/court/pool, replay guards and localization. Native primitives are fixtures; ENGINE/UI: NOT RUN.');
+console.log('PASS: revenge case '+successful+' production outcomes, '+staleCases.length*5+' stale paths, three bounded personalities + loyal, actual payer/fee, custody/death/release/court/pool, replay guards and localization. Native primitives are fixtures; ENGINE/UI: NOT RUN.');
