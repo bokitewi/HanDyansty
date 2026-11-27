@@ -37,6 +37,7 @@ FILES = {
         "zz_hd_yiguan_on_actions.txt",
         "hjbz_guard_on_actions.txt",
         "zz_hd_hi_on_actions.txt",
+        "yf_beijing_on_actions.txt",  # 营造法式遮蔽文件：营造法式排在本mod之后加载时会缺标记
     ],
     "common/scripted_effects": [
         "00_war_effects.txt",
@@ -49,6 +50,7 @@ FILES = {
         "hd_court_entry_effects.txt",
         "zz_hd_nbc_startup_effects.txt",
         "zz_hd_hist_warlords_effects.txt",
+        "yf_great_project_effects.txt",  # 营造法式遮蔽文件
     ],
     "common/scripted_triggers": [
         "00_war_and_peace_triggers.txt",

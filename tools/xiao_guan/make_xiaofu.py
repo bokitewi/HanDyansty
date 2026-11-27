@@ -45,5 +45,5 @@ png = STAGE / "hd_xiaofu_palette.png"
 Image.fromarray(pal, "RGBA").save(png)
 out_dir = CLO / "gfx/portraits/accessory_variations/hd_xiaofu"
 out_dir.mkdir(parents=True, exist_ok=True)
-subprocess.run([str(TEXCONV), "-nologo", "-y", "-f", "R8G8B8A8_UNORM", "-m", "5", "-o", str(out_dir), str(png)], check=True, capture_output=True)
+subprocess.run([str(TEXCONV), "-nologo", "-y", "-f", "B8G8R8A8_UNORM", "-m", "5", "-o", str(out_dir), str(png)], check=True, capture_output=True)
 print("palette", out_dir / "hd_xiaofu_palette.dds", (out_dir / "hd_xiaofu_palette.dds").stat().st_size, "alpha", np.unique(van[..., 3]))

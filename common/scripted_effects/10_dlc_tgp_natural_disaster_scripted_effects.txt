@@ -6,7 +6,7 @@ spawn_earthquake_in_region_effect = {
 	random_county_in_region = {
 		region = $REGION$
 		limit = { 
-			development_level >= 10
+			prosperity_level >= 10
 			NOT = {
 				any_county_situation = {
 					situation_type = natural_disaster_earthquake
@@ -14,7 +14,7 @@ spawn_earthquake_in_region_effect = {
 			}
 		}
 		alternative_limit = { 
-			development_level >= 5
+			prosperity_level >= 5
 			NOT = {
 				any_county_situation = {
 					situation_type = natural_disaster_earthquake
@@ -22,7 +22,7 @@ spawn_earthquake_in_region_effect = {
 			}
 		}
 		alternative_limit = { 
-			development_level >= 2
+			prosperity_level >= 2
 			NOT = {
 				any_county_situation = {
 					situation_type = natural_disaster_earthquake
@@ -138,9 +138,9 @@ spawn_flood_in_region_effect = {
 
 	random_county_in_region = {
 		region = $REGION$
-		limit = { development_level >= 10 }
-		alternative_limit = { development_level >= 5 }
-		alternative_limit = { development_level >= 2 }
+		limit = { prosperity_level >= 10 }
+		alternative_limit = { prosperity_level >= 5 }
+		alternative_limit = { prosperity_level >= 2 }
 		weight = {
 			base = 1
 			modifier = {
@@ -183,75 +183,79 @@ spawn_flood_in_region_effect = {
 
 spawn_flood_in_county_effect = {
 	$COUNTY$ = { save_scope_as = flood_county }
-
+	# 黄河局势（docs/黄河局势_设计.md §4.3）：海晏河清期间黄泛区不生成洪水
 	if = {
-		limit = { NOT = { exists = scope:river_region } }
-		random_in_global_list = {
-			variable = flood_region_list
-			limit = {
-				save_temporary_scope_as = region_temp
-				NOT = {
-					any_in_global_list = {
-						variable = ongoing_floods
-						scope:region_temp = this
+		limit = { NOT = { scope:flood_county = { hd_hh_flood_blocked_trigger = yes } } }
+
+		if = {
+			limit = { NOT = { exists = scope:river_region } }
+			random_in_global_list = {
+				variable = flood_region_list
+				limit = {
+					save_temporary_scope_as = region_temp
+					NOT = {
+						any_in_global_list = {
+							variable = ongoing_floods
+							scope:region_temp = this
+						}
 					}
+					scope:flood_county.title_province = { geographical_region =  scope:region_temp }
 				}
-				scope:flood_county.title_province = { geographical_region =  scope:region_temp }
-			}
-			save_scope_as = river_region
-		}
-	}
-
-	start_situation = {
-		type = natural_disaster_flood
-		save_scope_as = situation
-	}
-
-	# Track globally for exclusivity and distribution
-	scope:situation ?= {
-		set_situation_center_province = scope:flood_county.title_province
-		add_to_global_variable_list = {
-			name = ongoing_floods
-			target = this
-		}
-
-		# Save region for exclusivity checks and Situation naming
-		set_variable = {
-			name = river_region
-			value = scope:river_region
-		}
-		set_variable = { name = epicenter_county value = scope:flood_county }
-		
-		set_variable = {
-			name = fatalities
-			value = 0
-		}
-
-		save_scope_value_as = {
-			name = min_severity
-			value = scope:flood_county.title_province.natural_disaster_flood_min_severity
-		}
-		save_scope_value_as = {
-			name = max_severity
-			value = scope:flood_county.title_province.natural_disaster_flood_max_severity
-		}
-
-		set_variable = {
-			name = severity
-			value = {
-				add = {
-					fixed_range = {
-						min = 1
-						max = 3
-					}
-					min = scope:min_severity
-					max = scope:max_severity
-				}
+				save_scope_as = river_region
 			}
 		}
 
-		random_situation_sub_region = { add_geographical_region = scope:river_region }
-		log_natural_disaster = "started"
+		start_situation = {
+			type = natural_disaster_flood
+			save_scope_as = situation
+		}
+
+		# Track globally for exclusivity and distribution
+		scope:situation ?= {
+			set_situation_center_province = scope:flood_county.title_province
+			add_to_global_variable_list = {
+				name = ongoing_floods
+				target = this
+			}
+
+			# Save region for exclusivity checks and Situation naming
+			set_variable = {
+				name = river_region
+				value = scope:river_region
+			}
+			set_variable = { name = epicenter_county value = scope:flood_county }
+			
+			set_variable = {
+				name = fatalities
+				value = 0
+			}
+
+			save_scope_value_as = {
+				name = min_severity
+				value = scope:flood_county.title_province.natural_disaster_flood_min_severity
+			}
+			save_scope_value_as = {
+				name = max_severity
+				value = scope:flood_county.title_province.natural_disaster_flood_max_severity
+			}
+
+			set_variable = {
+				name = severity
+				value = {
+					add = {
+						fixed_range = {
+							min = 1
+							max = 3
+						}
+						min = scope:min_severity
+						max = scope:max_severity
+					}
+				}
+			}
+
+			random_situation_sub_region = { add_geographical_region = scope:river_region }
+			log_natural_disaster = "started"
+		}
 	}
 }
 
@@ -308,7 +312,6 @@ natural_disaster_ruler_start_effect = {
 	}
 }
 
-# HD 2026-11-01：恢复原版（灾害保险赔付；e_minister_of_revenue 存在）
 natural_disaster_insurance_effect = {
 	if = {
 		limit = {
@@ -862,7 +865,7 @@ natural_disaster_save_disaster_province_effect = {
 		}
 		random_in_list = {
 			list = disaster_counties
-			limit = { situation_center_province.county ?= this }
+			limit = { scope:situation.situation_center_province.county ?= this }
 			alternative_limit = { holder ?= scope:disaster_province_ruler }
 			alternative_limit = { holder.liege ?= scope:disaster_province_ruler }
 			alternative_limit = { always = yes }
@@ -879,12 +882,25 @@ natural_disaster_impact_effect = {
 				every_situation_county = {
 					custom = every_disaster_county_custom
 					change_county_control = natural_disaster_earthquake_control_loss_value
+					every_county_province = {
+						limit = { has_holding = yes }
+						change_province_size_progress = natural_disaster_province_size_loss_value
+					}
 					if = {
 						limit = { scope:situation.var:severity >= 2.5 }
 						add_county_modifier = {
 							modifier = tgp_natural_disaster_earthquake_3_county_modifier
 							duration_desc = until_the_disaster_is_over
 							years = 25
+						}
+						hidden_effect = {
+							title_province.barony.trade_market = {
+								add_trade_market_modifier = {
+									modifier = gdp_natural_disaster_3_trade_modifier
+									duration_desc = until_the_disaster_is_over
+									years = 25
+								}
+							}
 						}
 					}
 					else_if = {
@@ -894,12 +910,30 @@ natural_disaster_impact_effect = {
 							duration_desc = until_the_disaster_is_over
 							years = 25
 						}
+						hidden_effect = {
+							title_province.barony.trade_market = {
+								add_trade_market_modifier = {
+									modifier = gdp_natural_disaster_2_trade_modifier
+									duration_desc = until_the_disaster_is_over
+									years = 25
+								}
+							}
+						}
 					}
 					else = {
 						add_county_modifier = {
 							modifier = tgp_natural_disaster_earthquake_1_county_modifier
 							duration_desc = until_the_disaster_is_over
 							years = 25
+						}
+						hidden_effect = {
+							title_province.barony.trade_market = {
+								add_trade_market_modifier = {
+									modifier = gdp_natural_disaster_1_trade_modifier
+									duration_desc = until_the_disaster_is_over
+									years = 25
+								}
+							}
 						}
 					}
 				}
@@ -908,12 +942,25 @@ natural_disaster_impact_effect = {
 				every_situation_county = {
 					custom = every_disaster_county_custom
 					change_county_control = natural_disaster_flood_control_loss_value
+					every_county_province = {
+						limit = { has_holding = yes }
+						change_province_size_progress = natural_disaster_province_size_loss_value
+					}
 					if = {
 						limit = { scope:situation.var:severity >= 2.5 }
 						add_county_modifier = {
 							modifier = tgp_natural_disaster_flood_3_county_modifier
 							duration_desc = until_the_disaster_is_over
 							years = 25
+						}
+						hidden_effect = {
+							title_province.barony.trade_market = {
+								add_trade_market_modifier = {
+									modifier = gdp_natural_disaster_3_trade_modifier
+									duration_desc = until_the_disaster_is_over
+									years = 25
+								}
+							}
 						}
 					}
 					else_if = {
@@ -923,12 +970,30 @@ natural_disaster_impact_effect = {
 							duration_desc = until_the_disaster_is_over
 							years = 25
 						}
+						hidden_effect = {
+							title_province.barony.trade_market = {
+								add_trade_market_modifier = {
+									modifier = gdp_natural_disaster_2_trade_modifier
+									duration_desc = until_the_disaster_is_over
+									years = 25
+								}
+							}
+						}
 					}
 					else = {
 						add_county_modifier = {
 							modifier = tgp_natural_disaster_flood_1_county_modifier
 							duration_desc = until_the_disaster_is_over
 							years = 25
+						}
+						hidden_effect = {
+							title_province.barony.trade_market = {
+								add_trade_market_modifier = {
+									modifier = gdp_natural_disaster_1_trade_modifier
+									duration_desc = until_the_disaster_is_over
+									years = 25
+								}
+							}
 						}
 					}
 				}
@@ -971,24 +1036,42 @@ natural_disaster_great_project_mandatory_investment_reward_effect = {
 
 natural_disaster_assign_councillor_to_manage_effect = {
 	if = {
-		limit = { government_has_flag = government_is_nomadic }
+		limit = {
+			government_has_flag = government_is_nomadic
+			any_councillor = { is_kurultai_trigger = yes }
+		}
 		random_councillor = {
 			limit = { is_kurultai_trigger = yes }
 			save_scope_as = councillor
 		}
 	}
 	else_if = {
-		limit = { government_has_flag = government_is_landless_adventurer }
-		random_entourage_character = {
+		limit = {
+			government_has_flag = government_is_landless_adventurer
+			any_court_position_holder = { type = second_camp_officer }
+		}
+		random_court_position_holder = {
+			type = second_camp_officer
 			save_scope_as = councillor
 		}
 	}
 	else_if = {
-		limit = { tgp_has_access_to_ministry_trigger = yes }
+		limit = {
+			tgp_has_access_to_ministry_trigger = yes
+			exists = cp:minister_works
+		}
 		cp:minister_works = { save_scope_as = councillor }
 	}
-	else = {
+	else_if = {
+		limit = { exists = cp:councillor_steward }
 		cp:councillor_steward = { save_scope_as = councillor }
+	}
+	else_if = {
+		limit = { any_councillor = {} }
+		random_councillor = { save_scope_as = councillor }
+	}
+	else = {
+		random_courtier = { save_scope_as = councillor }
 	}
 	$GREAT_PROJECT$ = {
 		set_variable = {
@@ -1039,7 +1122,7 @@ natural_disaster_all_counties_investment_modifier_effect = {
 			limit = { holder.top_liege = scope:owner }
 			custom = every_realm_disaster_county_great_project_custom
 			if = { 
-				limit = { exists = $YEARS$ }
+				limit = { $YEARS$ >= 0 }
 				$OPERATION$_county_modifier = {
 					modifier = $MODIFIER$
 					years = $YEARS$
@@ -1061,35 +1144,8 @@ natural_disaster_great_project_save_scopes_effect = {
 	}
 }
 
-
-# CK3 1.20 dependencies required by the logged callers.
-tenet_benevolent_governance_disaster_neglect_effect = {
-	if = {
-		limit = {
-			exists = scope:situation
-			NOT = { exists = scope:great_project.var:benevolent_governance_relief_funded }
-			scope:owner ?= {
-				has_personal_tenet_flag = tenet_benevolent_governance_disaster_relief_fulfillment
-				tgp_natural_disaster_is_valid_contributor_trigger = yes
-			}
-		}
-		scope:owner = {
-			if = {
-				limit = { is_ai = no }
-				send_interface_toast = {
-					type = event_generic_bad
-					title = benevolent_governance_disaster_neglect_toast
-					left_icon = root
-					change_spiritual_fulfillment = tenet_benevolent_governance_disaster_neglect_loss_value
-				}
-			}
-			else = {
-				change_spiritual_fulfillment = tenet_benevolent_governance_disaster_neglect_loss_value
-			}
-		}
-	}
-}
-
+# Called from on_contribution_funded of every natural disaster contribution, root is the contributor.
+# AMOUNT: spiritual fulfillment gained, scaled to whether the contribution was mandatory or voluntary.
 tenet_benevolent_governance_disaster_relief_effect = {
 	save_temporary_scope_as = benevolent_governance_contributor
 	# Recorded regardless of tenet, so a later adopter is not reproached for a disaster they did fund
@@ -1132,6 +1188,35 @@ tenet_benevolent_governance_disaster_relief_effect = {
 		}
 		else = {
 			change_spiritual_fulfillment = $AMOUNT$
+		}
+	}
+}
+
+# Called from the disaster great project's on_complete, root is the project.
+# Expects scope:situation, set by natural_disaster_great_project_save_scopes_effect.
+tenet_benevolent_governance_disaster_neglect_effect = {
+	if = {
+		limit = {
+			exists = scope:situation
+			NOT = { exists = scope:great_project.var:benevolent_governance_relief_funded }
+			scope:owner ?= {
+				has_personal_tenet_flag = tenet_benevolent_governance_disaster_relief_fulfillment
+				tgp_natural_disaster_is_valid_contributor_trigger = yes
+			}
+		}
+		scope:owner = {
+			if = {
+				limit = { is_ai = no }
+				send_interface_toast = {
+					type = event_generic_bad
+					title = benevolent_governance_disaster_neglect_toast
+					left_icon = root
+					change_spiritual_fulfillment = tenet_benevolent_governance_disaster_neglect_loss_value
+				}
+			}
+			else = {
+				change_spiritual_fulfillment = tenet_benevolent_governance_disaster_neglect_loss_value
+			}
 		}
 	}
 }

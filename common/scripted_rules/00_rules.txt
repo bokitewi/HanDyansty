@@ -21,18 +21,31 @@ ghw_give_barony_to_beneficiary = {
 	has_holding_type = castle_holding
 }
 
-# Rite creation uses the existing can_create_rite rule and its mod trigger below.
-# The retired faith_creation engine rule is intentionally omitted.
+# Determines if a rite can be edited, on top of the piety requirement, and the doctrine requirements
+# Root is the rite editor
+can_edit_rite = {
+	can_edit_rite_trigger = yes
+}
+
+# Determines if a rite can be created, on top of the piety requirement, and the doctrine requirements
+# Also handles reforming a rite, check for the unreformed doctrine to enable those additional checks
+# Root is the rite creator
+can_create_rite = {
+	can_create_rite_trigger = yes
+}
 
 # Determines if a character can convert faith via the convert faith UI, on top of the piety requirement
-# Root is the faith creator
+# Root is the character that would convert
 # scope:new_faith is the faith they want to convert to
 faith_conversion = {
 	is_adult = yes
 	faith.religious_head != root
-	custom_tooltip = {
-		text = is_antipope_tt
-		pam_is_antipope_trigger = no
+	trigger_if = {
+		limit = { pam_is_antipope_trigger = yes }
+		custom_tooltip = {
+			text = is_antipope_blocked_tt
+			always = no
+		}
 	}
 	is_in_ongoing_great_holy_war = no
 	scope:new_faith.main_rite= {
@@ -80,6 +93,46 @@ faith_conversion = {
 	}
 }
 
+# Determines if a character can convert rite via the convert rite UI, on top of the piety requirement
+# Root is the character that would convert
+# scope:new_rite is the rite they want to convert to
+rite_conversion = {
+	is_adult = yes
+	faith.religious_head != root
+	trigger_if = {
+		limit = { pam_is_antipope_trigger = yes }
+		custom_tooltip = {
+			text = is_antipope_blocked_tt
+			always = no
+		}
+	}
+	is_in_ongoing_great_holy_war = no
+	scope:new_rite = {
+		is_rite_enabled = yes
+		can_convert_to_rite = yes
+	}
+	faith = scope:new_rite.faith
+
+	# The realm teaches its own State Rite: adopting it skips the recency and knowledge gates
+	trigger_if = {
+		limit = {
+			exists = top_liege.primary_title.state_rite
+			scope:new_rite = top_liege.primary_title.state_rite
+		}
+		always = yes
+	}
+	trigger_else = {
+		custom_tooltip = {
+			text = faith_conversion_recently_converted
+			NOT = {
+				has_character_flag = faith_conversion_recently_converted
+			}
+		}
+
+		"knows_rite_level(scope:new_rite)" > pam_same_faith_rite_knowledge_requirement
+	}
+}
+
 # Determines if a character can change faith at all, like a Head of Faith cannot
 # Checked for every faith change: converting, creating a faith, and script effects such as set_character_faith
 # Root is the character whose faith would change
@@ -111,31 +164,6 @@ can_be_knight = {
 	}
 }
 
-# Determines if a character is allowed to be granted specific title by another character
-# Root is the target character
-# scope:liege is the granter
-# scope:landed_title is the title in question
-allowed_to_be_granted_titles_by = {
-	trigger_if = {
-		limit = {
-			scope:landed_title = {
-				tier <= tier_county
-				title_province = { has_holding_type = church_holding }
-			}
-			scope:liege.rite = {
-				NOT = { rite_has_parameter = lay_clergy }
-			}
-		}
-		custom_tooltip = {
-			text = grant_title_clerical_gender_tt
-			can_be_granted_theocratic_titles_by = { RULER = scope:liege }
-		}
-	}
-	trigger_else = {
-		can_be_granted_titles_by = { RULER = scope:liege }
-	}
-}
-
 # Is a character allowed to be a player
 # (they might get changed once a player takes control, such as becoming a landless adventurer)
 is_character_allowed_to_be_player = {
@@ -148,9 +176,18 @@ is_character_allowed_to_be_player = {
 			NOT = { government_has_flag = government_is_theocracy }
 		}
 
-		custom_description = {
-			text = "GAME_OVER_CANNOT_PLAY_REPUBLIC"
-			NOT = { government_has_flag = government_is_republic }
+		trigger_if = {
+			limit = {
+				NOT = { has_dlc_feature = playable_republics }
+			}
+			custom_description = {
+				text = "GAME_OVER_CANNOT_PLAY_REPUBLIC"
+				NOT = { government_has_flag = government_is_republic }
+			}
+			custom_description = {
+				text = "GAME_OVER_CANNOT_PLAY_MERCHANT"
+				NOT = { government_has_flag = government_is_merchant }
+			}
 		}
 
 		custom_description = {
@@ -181,19 +218,22 @@ is_character_allowed_to_be_player = {
 		# We cannot become landless adventurers
 		trigger_if = {
 			limit = {
-				NOT = { has_dlc_feature = roads_to_power }
+				NOT = { has_dlc_feature = landless_adventurer }
 			}
 			custom_description = {
 				text = "GAME_OVER_CANNOT_PLAY_ADVENTURER"
 				NOT = { government_has_flag = government_is_landless_adventurer }
 			}
+		}
+
+		trigger_if = {
+			limit = {
+				NOT = { has_dlc_feature = roads_to_power }
+			}
 			custom_description = {
 				text = "GAME_OVER_CANNOT_PLAY_BARON"
 				NOT = { highest_held_title_tier = tier_barony }
 			}
-
-			# This is a generic "catch all", we should have caught it before this
-			is_playable_character = yes
 		}
 
 		# This character is not playable
@@ -212,15 +252,15 @@ is_character_allowed_to_be_player = {
 		# We can become landless adventurers
 		trigger_else = {
 			# This is a generic "catch all", we should have caught it before this
-			OR = {
-				AND = {
-					is_ruler = no # We're not a ruler, but we can become a landless adventurer
+			trigger_if = {
+				limit = { is_playable_character = no }
+				is_ruler = no # We're not a ruler, but we can become a landless adventurer
+				custom_tooltip = {
+					text = is_valid_for_laampdom_tt
 					is_valid_for_laampdom = yes
+					NOT = { has_character_flag = declined_become_laamp }
 				}
-				is_playable_character = yes # General catch-all, we can continue playing
 			}
-			NOT = { has_character_flag = declined_become_laamp }
-			
 		}
 	}
 }
@@ -367,10 +407,7 @@ is_alliance_valid = {
 		}
 		#childhood friendship with hostage event, where they swear to be friends forever
 		AND = {
-			OR = {
-				has_relation_friend = scope:second
-				has_relation_best_friend = scope:second
-			}
+			has_relation_friend = scope:second
 			OR = {
 				any_memory = {
 					memory_type = hostage_oath_of_friendship
@@ -404,8 +441,8 @@ cares_about_powerful_vassal_council_position = {
 }
 
 # Does the character approve of succession law changes? Used for the succession law change GUI to designate oppose vs. approve for powerful vassals
-approves_of_succession_law_change = {
-	opposes_succession_law_change_trigger = no
+approves_of_law_change = {
+	opposes_law_change_trigger = no
 }
 
 # Does the character get a second chance when rolling a natural death
@@ -449,7 +486,7 @@ can_defensively_join_holy_war = {
 		has_relation_rival = scope:defender
 	}
 	OR = {
-		primary_title.tier >= tier_duchy # Of significant size
+		highest_held_title_tier >= tier_duchy # Of significant size
 		current_military_strength >= scope:defender.current_military_strength # Avoid having too many small counts join in
 	}
 	OR = {
@@ -861,8 +898,8 @@ ai_wants_grand_wedding_promise = {
 	# Only do Grand Weddings for rulers of your tier or above
 	exists = scope:recipient.primary_title
 	OR = {
-		scope:recipient.primary_title.tier >= primary_title.tier
-		scope:recipient.primary_title.tier >= tier_kingdom
+		scope:recipient.highest_held_title_tier >= primary_title.tier
+		scope:recipient.highest_held_title_tier >= tier_kingdom
 	}
 }
 
@@ -952,6 +989,7 @@ can_name_after_birth = {
 # scope:checking_native_language = are we scoring our own language?
 can_adopt_court_language = {
 	in_diplomatic_range = scope:target
+	NOT = { has_title = title:k_papal_state } # The Papacy always keeps Latin, so never let the AI shop around
 }
 
 
@@ -979,19 +1017,20 @@ ai_should_repair_artifact = {
 # scope:host = the activity host
 can_be_activity_guest = {
 	is_available_allow_travelling = yes
-	OR = {
-		is_travelling = no
-		# If travelling then it must be already to this activity after it has been created
-		AND = {
-			exists = scope:host.involved_activity
-			exists = current_travel_plan.travel_plan_activity
-			scope:host.involved_activity = current_travel_plan.travel_plan_activity
+	# If travelling then it must be already to this activity after it has been created
+	trigger_if = {
+		limit = {
+			NAND = {
+				exists = scope:host.involved_activity
+				exists = current_travel_plan.travel_plan_activity
+				scope:host.involved_activity = current_travel_plan.travel_plan_activity
+			}
 		}
+		is_travelling = no
 	}
 	# Diarchs with official responsibilities can't come out to play, unless within their liege's realm.
 	trigger_if = {
 		limit = {
-			exists = liege
 			OR = {
 				is_diarch = yes
 				is_designated_diarch = yes
@@ -1042,7 +1081,7 @@ is_diarch_valid = { is_diarch_valid_trigger = yes }
 # root - the liege who is tested for diarchy
 should_have_diarchy = {
 	basic_eligible_for_diarchy_trigger = yes
-	regency_for_personal_reasons_trigger = yes
+	entrenched_regency_for_personal_reasons_trigger = yes
 }
 
 # Does target character fulfil the basic requirements to be an Acclaimed Knight
@@ -1057,19 +1096,16 @@ can_be_acclaimed_knight = {
 # can be used to check the relations between these 3 people
 # root - hostage being evaluated
 is_hostage_valid = {
-	home_court = { is_landed = yes }
-	warden = { is_landed = yes }
+	home_court = { highest_held_title_tier >= tier_county }
+	warden = { highest_held_title_tier >= tier_county }
 	OR = {
 		is_child_of = home_court
 		is_grandchild_of = home_court
 		is_sibling_of = home_court
 		is_nibling_of = home_court
 		AND = {
-			age < 16
-			OR = {
-				mother = { is_hostage_of = root.warden }
-				father = { is_hostage_of = root.warden }
-			}
+			is_adult = no
+			any_parent = { is_hostage_of = root.warden }
 		}
 	}
 }
@@ -1136,6 +1172,9 @@ is_dominant_family = {
 # Code also checks if the character is available by looking at what
 # wars they are involved in, where root only will be available if they
 # are not in a war already.
+# When counting hired rulers, Code differentiates between mercenaries and
+# other rulers (e.g. allies) depending on whether the character has the
+# 'joined_as_mercenary' variable set to the employer.
 #
 # Supported scopes:
 #	root ( character )
@@ -1213,6 +1252,7 @@ can_move_domicile = {
 					scope:owner.domicile.domicile_location != scope:province_temp
 				}
 			}
+			# Camp
 			trigger_if = {
 				limit = { is_domicile_type = camp }
 				# Cannot move domicile to places you've been exiled from.
@@ -1226,6 +1266,75 @@ can_move_domicile = {
 					}
 				}
 				scope:owner = { is_available = yes }
+			}
+			# Company or Republic
+			trigger_if = {
+				limit = {
+					is_domicile_type = merchant_company
+				}
+				trigger_if = {
+					limit = {
+						scope:owner = {
+							government_has_flag = government_is_republic
+						}
+					}
+					trigger_if = {
+						limit = {
+							scope:owner = { is_independent_ruler = no }
+							scope:owner.liege = {
+								gdp_is_assembly_head_trigger = yes
+							}
+						}
+						custom_tooltip = {
+							text = can_move_domicile_estate_republic_tt
+							root = scope:owner.liege.capital_province
+						}
+					}
+					trigger_else_if = {
+						limit = {
+							scope:owner = {
+								gdp_is_assembly_head_trigger = yes
+							}
+						}
+						custom_tooltip = {
+							text = can_move_domicile_estate_republic_tt
+							root = scope:owner.capital_county.title_province
+						}
+					}
+					trigger_else = {
+						custom_tooltip = {
+							text = can_move_domicile_estate_republic_tt
+							always = no
+						}
+					}
+				}
+				trigger_if = {
+					limit = {
+						scope:owner = { government_has_flag = government_is_merchant }
+					}
+					custom_tooltip = {
+						text = can_move_domicile_company_market_capital_tt
+						scope:province_temp = { gdp_is_market_capital_province_trigger = yes }
+					}
+					custom_tooltip = {
+						text = can_move_domicile_company_range_tt
+						scope:province_temp = {
+							squared_distance = {
+								target = scope:owner.domicile.domicile_location
+								value <= scope:owner.merchant_company_move_range_value
+							}
+						}
+					}
+				}
+				# Cannot move estate to its current location
+				custom_tooltip = {
+					text = can_move_domicile_consortery_same_location_tt
+					scope:owner.domicile.domicile_location != scope:province_temp
+				}
+				scope:owner = {
+					has_raised_armies = no
+					is_available = yes
+				}
 			}
 		}
 	}
@@ -1258,7 +1367,10 @@ is_kurultai_succession_chaotic = {
 		has_chaotic_succession_trigger_action = yes
 	}
 	trigger_else = {
-		always = no
+		custom_tooltip = {
+			text = kurultai_succession_is_stable_tooltip
+			always = no
+		}
 	}
 }
 
@@ -1275,7 +1387,7 @@ ai_wants_to_migrate = {
 					OR = {
 						story_type = story_mongol_invasion
 						story_type = story_greatest_of_khans
-						
+
 					}
 				}
 				mpo_has_gok_mongol_empire_trigger = yes
@@ -1287,6 +1399,7 @@ ai_wants_to_migrate = {
 		limit = {
 			capital_county = {
 				any_county_situation_sub_region = {
+					situation_sub_region_has_county = prev
 					sub_region_current_phase = situation_steppe_havsarsan_zud_season
 				}
 			}
@@ -1300,7 +1413,7 @@ ai_wants_to_migrate = {
 				has_realm_law = nomadic_authority_4
 				has_realm_law = nomadic_authority_5
 			}
-			primary_title.tier < tier_kingdom
+			highest_held_title_tier < tier_kingdom
 		}
 		always = yes
 	}
@@ -1358,7 +1471,9 @@ can_raze_own_holding = {
 			}
 			custom_tooltip = {
 				text = can_raze_own_holding_meritocratic_khanate_tt
-				county.title_province = { has_holding_type = castle_holding }
+				county.title_province = {
+					holding_is_feudalized = yes
+				}
 				NOT = { this = county.title_province }
 			}
 		}
@@ -1409,21 +1524,50 @@ can_raze_own_holding = {
 	}
 }
 
+# CK3 1.20 native title creation rule; title-specific requirements remain in code.
+# 天朝循环大修：治世与崩溃期禁止非霸权持有者创建汉地王国/帝国。root = 创建者，scope:title = 头衔
+can_create_title = {
+	custom_tooltip = {
+		text = hd_cycle_title_creation_locked_tt
+		hd_cycle_title_creation_allowed_trigger = { TITLE = scope:title }
+	}
+}
+
+# Used to restrict a character from destroying titles, in addition to any title-specific limitation from the can_destroy block in the title definition.
+# For modder usage; new general title destruction requirements in vanilla should be done in code.
+#
+# Supported scopes:
+#	root ( character )
+#		the ruler that might destroy a title
+#	scope:title ( title )
+#		the title to destroy or not
+can_destroy_title = {
+	always = yes
+}
+
 # check if the AI ruler in scope should evaluate creating the target title. Available scope:
 #	root: the ruler that could create the title
 # 	scope:title the title to create
 ai_should_create_title = {
 	# emperors should not create kingdoms / empires
 	nand = {
-		root.primary_title.tier = tier_empire
+		root.highest_held_title_tier = tier_empire
 		scope:title.tier >= tier_kingdom
 		scope:title.tier <= tier_empire
 	}
-	
+
 	# hegemons should not create empires / hegemonies
 	nand = {
-		root.primary_title.tier = tier_hegemony
+		root.highest_held_title_tier = tier_hegemony
 		scope:title.tier >= tier_empire
+	}
+
+	# Republics may not create higher tier titles (they have a special law to gain higher tier titles instead)
+	trigger_if = {
+		limit = {
+			government_has_flag = government_is_republic
+		}
+		highest_held_title_tier > scope:title.tier
 	}
 }
 
@@ -1522,58 +1666,50 @@ can_build_in_same_realm = {
 	}
 }
 
-can_edit_rite = {
-	can_edit_rite_trigger = yes
-}
-
-can_create_rite = {
-	can_create_rite_trigger = yes
-}
-
-rite_conversion = {
-	is_adult = yes
-	faith.religious_head != root
-	custom_tooltip = {
-		text = is_antipope_tt
-		pam_is_antipope_trigger = no
-	}
-	is_in_ongoing_great_holy_war = no
-	scope:new_rite = {
-		is_rite_enabled = yes
-		can_convert_to_rite = yes
-	}
-	faith = scope:new_rite.faith
-
-	# The realm teaches its own State Rite: adopting it skips the recency and knowledge gates
+# Should a character be able to construct a trade post in a holding they do not control themselves?
+#
+# Scopes:
+#	root: the character trying to build a trade post
+#   province: the province where the trade post would be built
+#
+can_build_external_trade_post = {
+	# Does your government allow you to build trade posts at all?
 	trigger_if = {
 		limit = {
-			exists = top_liege.primary_title.state_rite
-			scope:new_rite = top_liege.primary_title.state_rite
+			government_has_flag = government_has_trade_posts
 		}
-		always = yes
+		# Diplomatic range is checked against the county holder
+		custom_tooltip = {
+			text = county_is_not_in_diplomatic_range_desc
+			in_diplomatic_range = scope:province.county.holder
+		}
+		# You are not at your trade post limit
+		custom_tooltip = {
+			text = trade_post_limit_reached_desc
+			trade_post_count < trade_post_limit
+		}
 	}
+	# We explicitly block everyone else - we do this to simplify the tooltip and not show irrelevant information
 	trigger_else = {
 		custom_tooltip = {
-			text = faith_conversion_recently_converted
-			NOT = {
-				has_character_flag = faith_conversion_recently_converted
-			}
+			text = government_does_not_allow_trade_posts_desc
+			always = no
 		}
-
-		"knows_rite_level(scope:new_rite)" > pam_same_faith_rite_knowledge_requirement
 	}
 }
 
-# CK3 1.20 native title creation rule; title-specific requirements remain in code.
-# 天朝循环大修：治世与崩溃期禁止非霸权持有者创建汉地王国/帝国。root = 创建者，scope:title = 头衔
-can_create_title = {
-	custom_tooltip = {
-		text = hd_cycle_title_creation_locked_tt
-		hd_cycle_title_creation_allowed_trigger = { TITLE = scope:title }
-	}
+# Should a character be allowed to become or stay a trader?
+#
+can_be_trader = {
+	gdp_can_be_trader_trigger = yes
 }
 
-# Restored from vanilla 1.20.0.4 (missing from this older copy; the engine logged "No script rule defined").
-can_destroy_title = {
-	always = yes
+# Should this character be able to hire mercenaries?
+#
+can_hire_mercenaries = {
+}
+
+# Should this character be able to hire holy orders?
+#
+can_hire_holy_orders = {
 }

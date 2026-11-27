@@ -263,6 +263,8 @@ FORCE_LIEGE = {
     'd_jibei', 'd_jinan', 'd_lean', 'd_leling_qingzhou', 'd_pingyuan', 'd_qiguo', 'd_uuii_p_4337',
     'c_uuii_p_170', 'c_uuii_p_176', 'c_uuii_p_185', 'c_uuii_p_187', 'c_uuii_p_4170',
     'c_uuii_p_2862', 'c_uuii_p_4214', 'c_uuii_p_4659',
+    # 2026-11-26 boki：魏兴郡六县（乐城、黄金、安阳、子午道、西城、黄沙）不再逐县独立，照 184 底板归汉中苏固（刘焉封臣），liege 显式写出
+    'c_uuii_p_2168', 'c_uuii_p_3105', 'c_uuii_p_3106', 'c_uuii_p_3117', 'c_uuii_p_3635', 'c_uuii_p_4732',
 }
 
 # 2026-10-23 R7：184 底板散布在各县、190 年身份对不上的史实人物，收回他们的有地头衔（名门家族头衔不动）。
@@ -334,6 +336,8 @@ COURT = {
     'e_minister_of_revenue': 'zhou_zhong',
     'e_minister_of_works': 'zhao_qi',
 }
+# 2026-11-26：廷议改革后光禄寺/太傅府/宗正卿府头衔已删，不存在的朝官头衔跳过（否则 6、7 节 tier[t] KeyError）
+COURT = {k: v for k, v in COURT.items() if k in tier}
 
 # 并州解体：realm = 底板里 liege 为 k_uuii_bingzhou 的郡 + 其下县。游牧/非华夏的郡不清空，只设独立。
 BINGZHOU_KEEP_DUCHY = {'d_shangdang', 'd_jianxing'}   # 张杨（联盟成员）
@@ -352,13 +356,13 @@ CIRCLED = [
     'd_chengyang', 'd_chenliu', 'd_runan', 'd_nandun', 'd_ruyang',
 ]
 
-# boki 2026-10-23 第二批逐县独立名单（同 CIRCLED 处理）。郡在真实人物手里时：他保留首府所在的郡，名单里的其余郡照拆；
+# boki 2026-10-23 第二批逐县独立名单（同 CIRCLED 处理）。2026-11-26 移除魏兴 d_weixing（六县归汉中苏固，见 FORCE_LIEGE）。郡在真实人物手里时：他保留首府所在的郡，名单里的其余郡照拆；
 # 只持一郡的人（曹寅武陵、任岐犍为、于夫罗西河=「匈奴」）整郡保留。「安康」按西城一带取魏兴；「新春」=蕲春；
 # 同名郡只拆荆州武陵 d_wuling 和本来的张掖 d_zhangye（宁州武陵、d_wuwei_liangzhou 不动）。
 SPLIT_1023 = [
     'd_wuling', 'd_gaoliang', 'd_luling', 'd_yinping1', 'd_wuwei', 'd_changguang', 'd_uuii_p_4337', 'd_chemou',
     'd_leling_qingzhou', 'd_pingyuan', 'd_jibei', 'd_weijun_sili', 'd_xuegan', 'd_xihe', 'd_tiefu', 'd_zhaoxing',
-    'd_anding', 'd_pingliang', 'd_nanan', 'd_zhangye', 'd_longdong', 'd_weixing', 'd_ancheng', 'd_poyang',
+    'd_anding', 'd_pingliang', 'd_nanan', 'd_zhangye', 'd_longdong', 'd_ancheng', 'd_poyang',
     'd_yuzhang', 'd_dongguanjun', 'd_linhai_jiangzhou', 'd_linhai', 'd_hanjia', 'd_qianwei', 'd_jianping',
     'd_fangling', 'd_qichun', 'd_luan', 'd_qiaojun', 'd_linhuan', 'd_longkang', 'd_liangguo', 'd_ruyin',
     'd_daijun', 'd_shanggu', 'd_yanmen_youzhou',
@@ -366,6 +370,22 @@ SPLIT_1023 = [
 ]
 # boki 10-23 追加：这些郡不按首府郡豁免，照拆；原持有人只留郡首府县（同并州做法）
 SPLIT_1023_FORCE = {'d_wuling': 'cao_yin'}   # 武陵：曹寅留首府迁陵
+
+# 2026-11-26 boki：武平郡也逐县独立（兴古已在 CIRCLED）
+CIRCLED.append('d_wuping')
+# 2026-11-26 boki：这些郡先照逐县独立拆（补占位人物），再在 4b 之后以郡为单位合起来：
+#   郡守 = 首府县现持有人（他在本郡外还持有头衔就新补占位郡守并给他首府县），其余县令留任作郡守封臣。
+#   值 = 郡的 liege：'0' 整郡独立；高凉归交州朱符。
+DUCHY_UNIT_INDEP = {
+    'd_hengyang_jingzhou': '0', 'd_hengyang': '0', 'd_xiangdong': '0',   # 沅江、衡阳、湘东
+    'd_luling': '0', 'd_ancheng': '0',                                      # 庐陵、安城
+    'd_leling_qingzhou': '0', 'd_jibei': '0',                               # 乐陵、高鱼
+    'd_weijun_sili': '0',                                                   # 朝歌
+    'd_uuii_p_4337': '0', 'd_changguang': '0', 'd_chemou': '0',             # 东莱、长广、车牟
+    'd_gaoliang': 'k_uuii_jiaozhou',                                        # 高凉 -> 交州
+}
+# 2026-11-26 boki：魏兴郡六县归汉中苏固（d_weixing 已移出 SPLIT_1023；西城底板宗主是上庸，这里显式改）
+WEIXING_TO_HANZHONG = ['c_uuii_p_2168', 'c_uuii_p_3105', 'c_uuii_p_3106', 'c_uuii_p_3117', 'c_uuii_p_3635', 'c_uuii_p_4732']
 
 ############################################################
 # 3. 状态与改动
@@ -1069,6 +1089,37 @@ if ENCLAVE_AFTER_SPLIT:
     _plan2, _log2 = detect_enclaves()
     ENCLAVE_LOG.extend(['[拆县后新冒出的飞地] ' + x for x in _log2])
     apply_enclaves(_plan2)
+# 4b'. 以郡为单位独立（DUCHY_UNIT_INDEP）与魏兴六县归汉中
+UNIT_LOG = []
+_held_u = collections.defaultdict(list)
+for _t in tier:
+    if tier[_t] in 'cdkeh' and not _t.startswith(('c_hd_nf_', 'c_hd184_nf_')):
+        _hh = cur(_t, 'holder')
+        if _hh and _hh != '0':
+            _held_u[_hh].append(_t)
+for d, dlg in DUCHY_UNIT_INDEP.items():
+    assert d in CIRCLED and tier.get(d) == 'd', d
+    # 法理属另一个整郡独立郡的县归它的法理郡（如底板挂东莱的车牟、长广诸县）
+    mem = sorted(c for c in CIRCLE_MEMBERS[d] if cur(c, 'liege') == '0' and cur(c, 'holder') not in (None, '0')
+                 and (parent.get(c) == d or parent.get(c) not in DUCHY_UNIT_INDEP))
+    if not mem:
+        UNIT_LOG.append(f'  无可合并县 {d}({zh(d)})')
+        continue
+    cap_ = capital.get(d) if capital.get(d) in mem else mem[0]
+    h = cur(cap_, 'holder')
+    outside = [x for x in _held_u.get(h, ()) if x not in mem and x != d]
+    if not alive(h) or h in court_people or h in protected_ids or outside:
+        h = make_filler(d, culture_near(d))
+        setf(cap_, holder=h, gov=cur(cap_, 'gov') or CEL)
+    setf(d, holder=h, liege=dlg, gov=CEL)
+    for c in mem:
+        setf(c, liege=d)
+    UNIT_LOG.append(f'  整郡 {d}({zh(d)}) 郡守={h} 首府={cap_}({zh(cap_)}) {len(mem)}县 liege={dlg}')
+for c in WEIXING_TO_HANZHONG:
+    setf(c, liege='d_hanzhong')
+print('[以郡为单位独立]')
+for x in UNIT_LOG:
+    print(x)
 print('[SPLIT_1023]')
 for x in SPLIT_1023_LOG:
     print(x)

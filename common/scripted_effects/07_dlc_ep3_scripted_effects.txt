@@ -13,6 +13,30 @@ create_landless_adventurer_title_history_effect = {
 	}
 }
 
+set_landless_adventurer_government_type_effect = {
+	scope:new_landless_adventurer = {
+		if = {
+			limit = {
+				NOT = { has_government = landless_adventurer_government }
+			}
+			change_government = landless_adventurer_government
+		}
+		if = {
+			limit = {
+				NOT = { has_realm_law = landless_adventurer_succession_law }
+			}
+			add_realm_law = landless_adventurer_succession_law
+		}
+		if = {
+			limit = {
+				has_realm_law = crown_authority_0
+			}
+			remove_realm_law = crown_authority_0
+		}
+		domicile = { change_provisions = starting_provisions_value }
+	}
+}
+
 create_landless_adventurer_title_effect = {
 	save_scope_as = new_landless_adventurer
 	if = {
@@ -586,24 +610,10 @@ create_landless_adventurer_title_effect = {
 	set_variable = flavourise_camp_purpose_wanderers
 }
 
-destroy_landless_title_no_dlc_effect = {
-	if = {
-		limit = {
-			NOT = { has_dlc_feature = roads_to_power }
-			game_start_date = $DATE$
-		}
-		holder ?= {
-			# Clears liquid treasury whenever balance > 0
-			empty_treasury_when_abandoning_landed_life_effect = yes
-			destroy_title = prev
-		}
-	}
-}
-
 set_landless_government_effect = {
 	if = {
 		limit = {
-			has_dlc_feature = roads_to_power
+			has_playable_adventurer_dlc_trigger = yes
 		}
 		change_government = landless_adventurer_government
 	}
@@ -645,9 +655,7 @@ destroy_laamp_effect = {
 		save_scope_as = the_adventurer
 		# If we weren't an adventurer before, make us one.
 		if = {
-			limit = {
-				NOT = { has_trait = adventurer }
-			}
+			limit = { NOT = { has_trait = adventurer } }
 			add_trait = adventurer
 		}
 		hidden_effect = {
@@ -659,9 +667,10 @@ destroy_laamp_effect = {
 				add_trait = adventurer_follower
 			}
 		}
+		# Liquidate camp
 		custom_tooltip = {
 			text = destroy_laamp_effect.tt.domicile_liquidated
-			laamp_clear_domicile_buildings_effect = yes
+			laamp_clear_domicile_buildings_liquidator_effect = yes
 		}
 		# Contacts have opinions™ about you.
 		## Be they good.
@@ -720,15 +729,10 @@ destroy_laamp_effect = {
 		# Ironically, we only want to use this effect if you're _not_ admin — it'll reset you nicely to the best government for you, but if you're admin, you should stay admin.
 		if = {
 			limit = {
-				NOR = {
-					government_has_flag = government_is_administrative
-					government_has_flag = government_is_nomadic
-					government_has_flag = government_is_steppe_admin
-					government_has_flag = government_is_wanua
-					government_has_flag = government_is_mandala
-					government_has_flag = government_is_celestial
-					government_has_flag = government_is_meritocratic
-					government_has_flag = government_is_japan_feudal
+				OR = {
+					government_has_flag = government_is_clan
+					government_has_flag = government_is_tribal_excluding_wanua
+					government_has_flag = government_is_feudal
 				}
 			}
 			admin_government_reset_effect = yes #this only contains Clan, Tribal, Nomadic and Feudal
@@ -818,19 +822,40 @@ ep3_become_landed_save_liege_effect = {
 		}
 		scope:ruler = { save_scope_as = new_liege }
 	}
+	scope:new_liege.government_type ?= {
+		save_scope_as = old_government
+	}
 }
 
 ep3_become_landed_transfer_effect = {
-	hidden_effect = {
-		# Liquidate camp
-		$TITLE_RECEIVER$ = { laamp_clear_domicile_buildings_liquidator_effect = yes }
-	}
-	$TITLE_RECEIVER$ = {
+	$TITLE_RECEIVER$ = { save_scope_as = purchaser }
+	scope:purchaser = {
+		# LAAMP HANDLING
+		hidden_effect = {
+			if = {
+				limit = {
+					government_has_flag = government_is_landless_adventurer
+				}
+				set_variable = { # Used to prevent invalid NF creation
+					name = laamp_invasion_flag
+					value = scope:target
+					days = 1
+				}
+				save_temporary_scope_as = was_adventurer
+			}
+			else_if = {
+				limit = {
+					government_has_flag = government_is_merchant
+				}
+				save_temporary_scope_as = was_merchant
+			}
+		}
 		if = {
 			limit = { character:90028 ?= this }
 			custom_tooltip = ep3_story_cycle_harrying.3053.b.tt
 			add_character_flag = hereward_settled_flag
 		}
+		# TRACKING
 		set_variable = {
 			name = ascended_throne_reason
 			value = $REASON$
@@ -840,129 +865,63 @@ ep3_become_landed_transfer_effect = {
 			name = ascended_throne_value
 			value = $REASON$
 		}
-		set_variable = { # Used to prevent invalid NF creation
-			name = laamp_invasion_flag
-			value = scope:target
-			days = 1
-		}
 	}
+	# TRANSFER
 	create_title_and_vassal_change = {
 		type = $TYPE$
 		add_claim_on_loss = yes
 		save_scope_as = title_change
 	}
+	# SAVE PREVIOUS HOLDER
 	scope:target.holder ?= { save_scope_as = old_holder }
 	if = {
 		limit = { NOT = { exists = scope:old_holder } }
-		scope:target = {
+		scope:new_primary_title = {
 			ordered_de_jure_county = {
 				limit = { holder.top_liege = scope:defender.top_liege }
-				order_by = development_level
+				order_by = prosperity_level
 				holder = { save_scope_as = old_holder }
 			}
 		}
 	}
+	# SAVE SPECIAL GOVERNMENT OVERRIDES
 	scope:supporter ?= { save_scope_as = government_giver }
 	if = {
 		limit = { NOT = { exists = scope:government_giver } }
 		scope:old_holder = { save_scope_as = government_giver }
 	}
-	scope:government_giver ?= {
-		switch = {
-			trigger = government_has_flag
-			government_is_administrative = {
-				save_scope_value_as = { name = old_government value = flag:admin }
-			}
-			government_is_feudal = {
-				save_scope_value_as = { name = old_government value = flag:feudal }
-			}
-			government_is_clan = {
-				save_scope_value_as = { name = old_government value = flag:clan }
-			}
-			government_is_tribal = {
-				save_scope_value_as = { name = old_government value = flag:tribal }
-			}
-			government_is_republic = {
-				if = {
-					limit = {
-						scope:government_giver ?= { ep3_is_clan_inclined_trigger = yes }
-					}
-					save_scope_value_as = { name = old_government value = flag:clan }
-				}
-				else = {
-					save_scope_value_as = { name = old_government value = flag:feudal }
-				}
-			}
-			government_is_theocracy = {
-				if = {
-					limit = {
-						scope:government_giver ?= { ep3_is_clan_inclined_trigger = yes }
-					}
-					save_scope_value_as = { name = old_government value = flag:clan }
-				}
-				else = {
-					save_scope_value_as = { name = old_government value = flag:feudal }
-				}
-			}
-			government_is_wanua = {
-				save_scope_value_as = { name = old_government value = flag:wanua }
-			}
-			government_is_nomadic = {
-				save_scope_value_as = { name = old_government value = flag:nomad }
-			}
-			government_is_herder = {
-				save_scope_value_as = { name = old_government value = flag:nomad }
-			}
-			government_is_celestial = {
-				save_scope_value_as = { name = old_government value = flag:celestial }
-			}
-			government_is_steppe_admin = {
-				save_scope_value_as = { name = old_government value = flag:steppe_admin }
-			}
-			government_is_meritocratic = {
-				save_scope_value_as = { name = old_government value = flag:meritocratic }
-			}
-			government_is_japan_administrative = {
-				save_scope_value_as = { name = old_government value = flag:japan_administrative }
-			}
-			government_is_japan_feudal = {
-				save_scope_value_as = { name = old_government value = flag:japan_feudal }
-			}
-			government_is_mandala = {
-				save_scope_value_as = { name = old_government value = flag:mandala }
-			}
-		}
+	scope:government_giver.government_type ?= {
+		save_scope_as = old_government
 	}
-	if = {
-		limit = {
-			NOT = { exists = scope:new_capital }
-		}
-		ordered_in_list = {
-			list = $TITLE_LIST$
-			limit = { tier = tier_county }
-			order_by = development_level
-			save_scope_as = new_capital
-		}
-	}
-	if = {
-		limit = {
-			NOT = { exists = scope:new_capital }
-		}
-		scope:new_primary_title ?= {
-			ordered_de_jure_county = {
-				limit = { holder = scope:defender }
-				alternative_limit = { holder.top_liege = scope:defender.top_liege }
-				order_by = development_level
-				save_scope_as = new_capital
-			}
-		}
-	}
+	# SAVE FUTURE PRIMARY TITLE
 	ordered_in_list = {
 		list = $TITLE_LIST$
 		order_by = tier
 		save_scope_as = new_primary_title
 	}
-	$TITLE_RECEIVER$ = {
+	# SAVE FUTURE CAPITAL
+	if = {
+		limit = { NOT = { exists = scope:new_capital } }
+		ordered_in_list = {
+			list = $TITLE_LIST$
+			limit = { tier = tier_county }
+			order_by = prosperity_level
+			save_scope_as = new_capital
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:new_capital } }
+		scope:new_primary_title ?= {
+			ordered_de_jure_county = {
+				limit = { holder = scope:old_holder }
+				alternative_limit = { holder.top_liege = scope:old_holder.top_liege }
+				order_by = prosperity_level
+				save_scope_as = new_capital
+			}
+		}
+	}
+	# TRANSFER TITLES
+	scope:purchaser = {
 		if = {
 			limit = {
 				exists = scope:new_primary_title
@@ -974,7 +933,7 @@ ep3_become_landed_transfer_effect = {
 		else = {
 			scope:new_primary_title ?= {
 				change_title_holder_include_vassals = {
-					holder = $TITLE_RECEIVER$
+					holder = scope:purchaser
 					change = scope:title_change
 					take_baronies = no
 				}
@@ -1029,7 +988,7 @@ ep3_become_landed_transfer_effect = {
 			NOT = { scope:new_primary_title ?= this }
 		}
 		change_title_holder_include_vassals = {
-			holder = $TITLE_RECEIVER$
+			holder = scope:purchaser
 			change = scope:title_change
 			take_baronies = no
 		}
@@ -1044,6 +1003,7 @@ ep3_become_landed_transfer_effect = {
 			save_scope_as = title_change
 		}
 	}
+	# SET VASSALAGE/INDEPENDENCE
 	if = {
 		limit = {
 			exists = scope:new_liege
@@ -1055,7 +1015,7 @@ ep3_become_landed_transfer_effect = {
 				}
 			}
 		}
-		$TITLE_RECEIVER$ = {
+		scope:purchaser = {
 			change_liege = {
 				liege = scope:new_liege
 				change = scope:title_change
@@ -1067,64 +1027,36 @@ ep3_become_landed_transfer_effect = {
 		becomes_independent = { change = scope:title_change }
 	}
 	resolve_title_and_vassal_change = scope:title_change
+	# ENNOBLED PENALTIES
 	if = {
 		limit = {
-			$REASON$ = flag:purchased
-			any_in_list = {
-				list = purchase_land_vassals_taken
-				always = yes
+			$NEVER_ENNOBLED$ = flag:no
+			trigger_if = {
+				limit = { exists = scope:republic }
+				scope:republic = no
 			}
 		}
-		create_title_and_vassal_change = {
-			type = $TYPE$
-			add_claim_on_loss = yes
-			save_scope_as = purchase_land_vassal_change
-		}
-		every_in_list = {
-			list = purchase_land_vassals_taken
-			change_liege = {
-				liege = $TITLE_RECEIVER$
-				change = scope:purchase_land_vassal_change
+		scope:purchaser = {
+			# TODO_GDP_CD: Should TITLE_RECEIVER be needed here?
+			ep3_become_landed_ennobled_penalty_effect = {
+				TITLE = scope:new_primary_title
+				TITLE_RECEIVER = scope:purchaser
 			}
 		}
-		resolve_title_and_vassal_change = scope:purchase_land_vassal_change
-	}
-	# Because target may be either a title or a character, we check if a scope value has been set up in advance if this is being called from the Seize Realm scheme specifically
-	if = {
-		limit = { exists = scope:old_government_type }
-		scope:old_government_type = { save_scope_as = old_government }
 	}
 	# Set government type
+	# Skip republics, gdp_found_a_republic_effect handles that path
 	if = {
-		limit = { exists = scope:old_government }
+		limit = {
+			exists = scope:old_government
+			NOT = {
+				scope:republic ?= yes
+			}
+		}
 		# We don't expect to actually trigger most of the below, as most are not valid targets to begin with, but all are included for completeness and mod support
 		switch = {
 			trigger = scope:old_government
-			flag:feudal = {
-				change_government = feudal_government
-			}
-			flag:republic = {
-				change_government = republic_government
-			}
-			flag:theocracy = {
-				change_government = theocracy_government
-			}
-			flag:clan = {
-				change_government = clan_government
-			}
-			flag:tribal = {
-				change_government = tribal_government
-			}
-			flag:wanua = {
-				change_government = wanua_government
-			}
-			flag:holy_order = {
-				change_government = holy_order_government
-			}
-			flag:administrative = {
-				change_government = administrative_government
-			}
-			flag:nomad = {
+			government_type:nomad_government = {
 				#Did you demand a herder's pastureland?
 				if = {
 					limit = {
@@ -1137,16 +1069,10 @@ ep3_become_landed_transfer_effect = {
 				}
 				change_government = nomad_government
 			}
-			flag:herder = {
-				change_government = herder_government
-			}
-			flag:celestial = {
-				change_government = celestial_government
-			}
-			flag:mandala = {
+			government_type:mandala_government = {
 				if = {
 					limit = {
-						rite = { rite_has_doctrine = doctrine_polytheist }
+						faith = { has_doctrine = doctrine_polytheist }
 					}
 					change_government = mandala_government
 					#Sort out the House shenanigans
@@ -1171,23 +1097,25 @@ ep3_become_landed_transfer_effect = {
 					}
 				}
 				else = {
-					if = {
-						limit = { ep3_is_clan_inclined_trigger = yes }
-						change_government = clan_government
-					}
-					else = { change_government = feudal_government }
+					assign_feudal_governments_effect = yes
 				}
 			}
-			flag:steppe_admin = {
+			government_type:herder_government = {
+				change_government = herder_government
+			}
+			government_type:celestial_government = {
+				change_government = celestial_government
+			}
+			government_type:steppe_admin_government = {
 				change_government = steppe_admin_government
 			}
-			flag:meritocratic = {
+			government_type:meritocratic_government = {
 				change_government = meritocratic_government
 			}
-			flag:japan_feudal = {
+			government_type:japan_feudal_government = {
 				change_government = japan_feudal_government
 			}
-			flag:japan_administrative = {
+			government_type:japan_administrative_government = {
 				if = {
 					limit = {
 						scope:new_liege ?= { has_government = japan_administrative_government }
@@ -1196,223 +1124,157 @@ ep3_become_landed_transfer_effect = {
 				}
 				else = { change_government = feudal_government }
 			}
+			fallback = {
+				change_government = scope:old_government
+			}
 		}
 	}
 	# Otherwise we proceed as normal
-	else = {
-		$TITLE_RECEIVER$ = {
+	else_if = {
+		limit = { NOT = { scope:republic = yes } }
+		scope:purchaser = {
 			# Change our government according to the government of our liege.
-			## Nomad.
-			if = {
-				limit = {
-					OR = {
-						government_has_flag = government_is_nomadic
-						scope:new_liege ?= { government_has_flag = government_is_nomadic }
-						scope:old_government ?= flag:nomad
-						scope:new_capital.title_province = {
-							OR = {
-								has_holding_type = nomad_holding
-								has_holding_type = herder_holding
-							}
-						}
+			assign_new_government_effect = yes
+		}
+	}
+	### CLEANUP LANDLESS
+	if = {
+		limit = { exists = scope:was_adventurer }
+		destroy_laamp_effect = { ADVENTURER = scope:purchaser }
+	}
+	# When a merchant founds a republic, their company stays as the founding patrician family title
+	# gdp_found_a_republic_effect handles the full transition, so we do not destroy the company here
+	### Setup Admin NF if valid
+	if = {
+		limit = { government_has_mechanic = administrative }
+		give_new_noble_family_title_effect = yes
+	}
+}
+
+ep3_become_landed_ennobled_penalty_effect = {
+	save_temporary_scope_as = ennobled_temp
+	$TITLE$ = {
+		save_temporary_scope_as = title_temp
+		title_province.county = { save_scope_as = capital_temp }
+	}
+	if = {
+		limit = {
+			calc_true_if = {
+				amount = 3
+				prestige_level <= 3
+				scope:capital_temp.culture ?= {
+					NOR = {
+						scope:ennobled_temp.culture ?= this
+						scope:ennobled_temp.primary_spouse.culture ?= this
+						scope:ennobled_temp.primary_heir.culture ?= this
 					}
 				}
-				hidden_effect = {
-					every_held_title = {
-						limit = {
-							tier = tier_county
-							title_province = { has_holding_type = herder_holding }
-						}
-						title_province = { set_holding_type = nomad_holding }
-					}
-				}
-				change_government = nomad_government
-			}
-			## Soryo.
-			else_if = {
-				limit = {
-					OR = {
-						scope:new_liege ?= { government_has_flag = government_is_japan_feudal }
-						scope:old_government ?= flag:japan_feudal
-					}
-				}
-				change_government = japan_feudal_government
-			}
-			## Administrative.
-			else_if = {
-				limit = {
-					OR = {
-						scope:old_government ?= flag:admin
-						scope:old_government ?= flag:celestial
-						scope:old_government ?= flag:steppe_admin
-						scope:old_government ?= flag:meritocratic
-						scope:old_government ?= flag:japan_administrative
-						scope:new_liege ?= { government_has_mechanic = administrative }
-					}
-				}
-				change_to_administrative_effect = yes
-			}
-			## Clan.
-			else_if = {
-				limit = {
-					OR = {
-						scope:new_liege ?= { government_has_flag = government_is_clan }
-						scope:old_government ?= flag:clan
-						AND = {
-							ep3_is_clan_inclined_trigger = yes
-							top_liege = this
-						}
-					}
-				}
-				change_government = clan_government
-			}
-			## Republic.
-			else_if = {
-				limit = {
-					scope:new_liege ?= { government_has_flag = government_is_republic }
-				}
-				if = {
-					limit = {
-						scope:new_liege ?= { ep3_is_clan_inclined_trigger = yes }
-					}
-					change_government = clan_government
-				}
-				else = { change_government = feudal_government }
-			}
-			## Tribal.
-			else_if = {
-				limit = {
-					OR = {
-						scope:new_liege ?= { government_has_flag = government_is_tribal }
-						scope:old_government ?= flag:tribal
-					}
-				}
-				change_government = tribal_government
-			}
-			## Wanua.
-			else_if = {
-				limit = {
-					OR = {
-						scope:new_liege ?= { government_has_flag = government_is_wanua }
-						scope:old_government ?= flag:wanua
-					}
-				}
-				change_government = wanua_government
-			}
-			## Mandala.
-			else_if = {
-				limit = {
-					OR = {
-						scope:new_liege ?= { government_has_flag = government_is_mandala }
-						#scope:old_government ?= flag:mandala
-						scope:target.holder = { government_has_flag = government_is_mandala }
-					}
-					rite = { rite_has_doctrine = doctrine_polytheist }
-				}
-				change_government = mandala_government
-				#Sort out the House shenanigans
-				hidden_effect = {
-					if = {
-						limit = { is_house_head = no }
-						house = {
-							if = {
-								limit = {
-									house_head = {
-										is_landed = no
-										is_courtier_of = $TITLE_RECEIVER$
-									}
-								}
-								set_house_head = $TITLE_RECEIVER$
-							}
-						}
-					}
-					else = {
-						house ?= {
-							set_house_aspiration = { type = no_aspect }
-						}
-					}
-				}
-			}
-			## Else feudal.
-			else = {
-				change_government = feudal_government
+				scope:capital_temp.faith != faith
 			}
 		}
-		# Ennobled adventurer penalties
 		if = {
-			limit = { $ENNOBLED_ADVENTURER$ = flag:yes }
-			if = {
-				limit = {
-					calc_true_if = {
-						amount = 3
-						prestige_level <= 3
-						scope:new_capital.culture ?= {
-							NOR = {
-								$TITLE_RECEIVER$.culture ?= this
-								$TITLE_RECEIVER$.primary_spouse.culture ?= this
-								$TITLE_RECEIVER$.primary_heir.culture ?= this
-							}
-						}
-						scope:new_capital.faith != faith
-					}
+			limit = { government_has_flag = government_is_merchant }
+			custom_tooltip = {
+				text = gdp_ennobled_merchant_modifier_tt_3
+				add_character_modifier = {
+					modifier = gdp_ennobled_merchant_modifier_3
+					years = 30
 				}
-				custom_tooltip = ep3_ennobled_adventurer_modifier_reason_3
+			}
+		}
+		else = {
+			custom_tooltip = {
+				text = ep3_ennobled_adventurer_modifier_tt_3
 				add_character_modifier = {
 					modifier = ep3_ennobled_adventurer_modifier_3
 					years = 30
 				}
-				custom_tooltip = ep3_ennobled_adventurer_modifier_rules
 			}
-			else_if = {
-				limit = {
-					calc_true_if = {
-						amount = 2
-						prestige_level <= 3
-						scope:new_capital.culture ?= {
-							NOR = {
-								$TITLE_RECEIVER$.culture ?= this
-								$TITLE_RECEIVER$.primary_spouse.culture ?= this
-								$TITLE_RECEIVER$.primary_heir.culture ?= this
-							}
-						}
-						scope:new_capital.faith != faith
+		}
+	}
+	else_if = {
+		limit = {
+			calc_true_if = {
+				amount = 2
+				prestige_level <= 3
+				scope:capital_temp.culture ?= {
+					NOR = {
+						scope:ennobled_temp.culture ?= this
+						scope:ennobled_temp.primary_spouse.culture ?= this
+						scope:ennobled_temp.primary_heir.culture ?= this
 					}
 				}
-				custom_tooltip = ep3_ennobled_adventurer_modifier_reason_2
+				scope:capital_temp.faith != faith
+			}
+		}
+		if = {
+			limit = { government_has_flag = government_is_merchant }
+			custom_tooltip = {
+				text = gdp_ennobled_merchant_modifier_tt_2
+				add_character_modifier = {
+					modifier = gdp_ennobled_merchant_modifier_2
+					years = 20
+				}
+			}
+		}
+		else = {
+			custom_tooltip = {
+				text = ep3_ennobled_adventurer_modifier_tt_2
 				add_character_modifier = {
 					modifier = ep3_ennobled_adventurer_modifier_2
 					years = 20
 				}
-				custom_tooltip = ep3_ennobled_adventurer_modifier_rules
 			}
-			else_if = {
-				limit = {
-					calc_true_if = {
-						amount = 1
-						prestige_level <= 3
-						scope:new_capital.culture ?= {
-							NOR = {
-								$TITLE_RECEIVER$.culture ?= this
-								$TITLE_RECEIVER$.primary_spouse.culture ?= this
-								$TITLE_RECEIVER$.primary_heir.culture ?= this
-							}
-						}
-						scope:new_capital.faith != faith
+		}
+	}
+	else_if = {
+		limit = {
+			calc_true_if = {
+				amount = 1
+				prestige_level <= 3
+				scope:title_temp.title_province.county.culture ?= {
+					NOR = {
+						scope:ennobled_temp.culture ?= this
+						scope:ennobled_temp.primary_spouse.culture ?= this
+						scope:ennobled_temp.primary_heir.culture ?= this
 					}
 				}
-				custom_tooltip = ep3_ennobled_adventurer_modifier_reason_1
+				scope:capital_temp.faith != faith
+			}
+		}
+		if = {
+			limit = { government_has_flag = government_is_merchant }
+			custom_tooltip = {
+				text = gdp_ennobled_merchant_modifier_tt_1
+				add_character_modifier = {
+					modifier = gdp_ennobled_merchant_modifier_1
+					years = 10
+				}
+			}
+		}
+		else = {
+			custom_tooltip = {
+				text = ep3_ennobled_adventurer_modifier_tt_1
 				add_character_modifier = {
 					modifier = ep3_ennobled_adventurer_modifier_1
 					years = 10
 				}
-				custom_tooltip = ep3_ennobled_adventurer_modifier_rules
 			}
 		}
 	}
-	destroy_laamp_effect = { ADVENTURER = $TITLE_RECEIVER$ }
+	if = {
+		limit = { government_has_flag = government_is_merchant }
+		destroy_merchant_effect = { MERCHANT = $TITLE_RECEIVER$ }
+	}
+	else = {
+		destroy_laamp_effect = { ADVENTURER = $TITLE_RECEIVER$ }
+	}
 	# Setup NF if valid
 	if = {
-		limit = { government_allows = noble_families }
+		limit = {
+			government_has_mechanic = administrative
+			government_allows = noble_families
+		}
 		give_new_noble_family_title_effect = yes
 	}
 }
@@ -1471,83 +1333,124 @@ ep3_become_landed_warning_effect = {
 }
 
 purchase_land_interaction_effect = {
-	# scope:actor = adventurer
-	# scope:recipient = seller
+	# scope:purchaser = adventurer/merchant
+	# scope:seller = seller
 	# purchased_titles = titles
+	$TITLE_RECEIVER$ = { save_scope_as = purchaser }
+	$TITLE_GIVER$ = { save_scope_as = seller }
 
-	hidden_effect = {
-		scope:actor = {
-			if = {
-				limit = { character:90028 ?= this }
-				add_character_flag = hereward_settled_flag
-			}
-			if = {
-				limit = {
-					NOT = { has_trait = adventurer }
-				}
-				add_trait = adventurer
-			}
-			every_courtier = {
-				set_variable = {
-					name = former_camp_leader
-					value = scope:actor
-				}
-				add_trait = adventurer_follower
-			}
+	# Determine post-sale hierarchy
+	if = {
+		limit = { scope:independent = yes }
+		ep3_become_landed_save_liege_effect = {
+			TITLE_GIVER = scope:seller
+			ALWAYS_INDEPENDENT = yes
+			TITLE_LIST = purchased_titles
 		}
 	}
-
-	# Determine hierarchy
-	ep3_become_landed_save_liege_effect = {
-		TITLE_GIVER = scope:recipient
-		ALWAYS_INDEPENDENT = no
-		TITLE_LIST = purchased_titles
+	else = {
+		ep3_become_landed_save_liege_effect = {
+			TITLE_GIVER = scope:seller
+			ALWAYS_INDEPENDENT = no
+			TITLE_LIST = purchased_titles
+		}
+		# Republics are at least duchy tier, so a count or duke seller passes them to the nearest kingdom+ tier liege
+		if = {
+			limit = {
+				scope:republic ?= yes
+				scope:seller.highest_held_title_tier < tier_kingdom
+			}
+			scope:seller = {
+				ordered_liege_or_above = {
+					limit = { highest_held_title_tier >= tier_kingdom }
+					order_by = {
+						value = highest_held_title_tier
+						multiply = -1
+					}
+					save_scope_as = new_liege
+				}
+			}
+		}
 	}
 	# Purchase land specific
-	scope:actor = {
-		show_as_tooltip = {
-			pay_short_term_gold = {
-				gold = scope:purchase_land_cost
-				target = scope:recipient
+	scope:purchaser = {
+		if = {
+			limit = { scope:purchase_land_cost != 0 }
+			show_as_tooltip = {
+				pay_short_term_gold = {
+					gold = scope:purchase_land_cost
+					target = scope:seller
+				}
 			}
 		}
+	}
+	# Forgive Loan
+	if = {
+		limit = { scope:forgive_loan = yes }
+		scope:seller = {
+			ordered_owned_story = {
+				limit = {
+					story_type = story_cycle_loan
+					var:lender = scope:purchaser
+				}
+				order_by = var:years_since
+				forgive_loan_effect = yes
+			}
+		}
+	}
+	if = {
+		limit = {
+			scope:purchaser = { government_has_flag = government_is_merchant }
+		}
+		gdp_merchant_feudalize_purchased_tribal_land_effect = yes
 	}
 	# Resolve title, liege, government changes
 	ep3_become_landed_transfer_effect = {
-		TITLE_RECEIVER = scope:actor
+		TITLE_RECEIVER = scope:purchaser
 		TITLE_LIST = purchased_titles
 		TYPE = granted
 		REASON = flag:purchased
-		ENNOBLED_ADVENTURER = flag:yes
+		NEVER_ENNOBLED = flag:no
 	}
 	# Extra purchase land specific
-	scope:actor = {
-		stress_impact = {
-			greedy = minor_stress_impact_gain
-			lazy = minor_stress_impact_loss
+	if = {
+		limit = {
+			NOT = { scope:republic ?= yes }
+		}
+		scope:purchaser = {
+			stress_and_fulfillment_impact = {
+				greedy = minor_stress_impact_gain
+				lazy = minor_stress_impact_loss
+			}
 		}
 	}
 	# Effects on land giver
-	scope:recipient = { add_legitimacy = scope:purchase_land_legitimacy_cost }
+	scope:seller = { add_legitimacy = scope:purchase_land_legitimacy_cost }
 	# Messages for nearby players
 	create_landed_ruler_message_effect = {
-		LANDED = scope:actor
-		FLAVOR_CHAR = scope:recipient
+		LANDED = scope:purchaser
+		FLAVOR_CHAR = scope:seller
 		FLAVOR_TITLE = scope:target
 		REASON = flag:purchased
 	}
 	# Hook
 	if = {
 		limit = { scope:offer_hook = yes }
-		scope:recipient = {
+		scope:seller = {
 			add_hook = {
 				type = obligation_hook
-				target = scope:actor
+				target = scope:purchaser
 			}
 		}
 	}
 	#Handle the government types
 	if = {
+		limit = { scope:republic = yes }
+		scope:purchaser = {
+			gdp_found_a_republic_effect = yes
+		}
+	}
+	else_if = {
 		limit = {
 			scope:recipient = { government_has_flag = government_is_mandala }
 			#... we're lenient
@@ -1581,127 +1484,253 @@ purchase_land_interaction_effect = {
 			}
 		}
 	}
+	hidden_effect = {
+		scope:purchaser = { return_home = yes }
+	}
 }
 
+purchase_land_interaction_save_scopes_effect = {
+	scope:actor = { save_scope_as = purchaser }
+	scope:target = {
+		save_scope_as = purchase_land_target
+		add_to_list = purchased_titles
+		if = {
+			limit = { tier = tier_duchy }
+			every_de_jure_county = {
+				limit = {
+					holder ?= {
+						OR = {
+							this = scope:recipient
+							target_is_liege_or_above = scope:recipient
+						}
+					}
+				}
+				if = {
+					limit = { holder = scope:recipient }
+					add_to_list = purchased_titles
+				}
+				else_if = {
+					limit = {
+						holder ?= {
+							highest_held_title_tier < scope:purchase_land_target.tier
+							NOT = { government_has_flag = government_is_administrative }
+							target_is_liege_or_above = scope:recipient
+						}
+					}
+					holder = {
+						if = {
+							limit = {
+								NOT = { is_in_list = purchase_land_vassals_taken }
+							}
+							add_to_list = purchase_land_vassals_taken
+						}
+					}
+				}
+				else = {
+					add_to_list = purchased_titles
+				}
+			}
+		
+		}
+	}
+	ordered_in_list = {
+		list = purchased_titles
+		order_by = tier
+		save_scope_as = new_primary_title
+	}
+	save_scope_value_as = {
+		name = purchase_land_cost
+		value = {
+			# Must match the gold the merchant interaction's cost block charges
+			if = {
+				limit = { scope:actor = { government_has_flag = government_is_merchant } }
+				add = merchant_purchase_land_total_cost_value
+			}
+			else = {
+				every_in_list = {
+					list = purchased_titles
+					if = {
+						limit = { tier = tier_county }
+						add = purchase_land_county_cost_value
+					}
+					else_if = {
+						limit = { tier = tier_duchy }
+						add = purchase_land_duchy_cost_value
+					}
+				}
+				if = {
+					limit = {
+						scope:actor = { has_variable = ep3_grace_to_the_family_var }
+					}
+					multiply = 0.5
+				}
+				if = {
+					limit = { scope:forgive_loan = yes }
+					scope:recipient = {
+						ordered_owned_story = {
+							limit = {
+								story_type = story_cycle_loan
+								var:lender = scope:actor
+							}
+							order_by = var:years_since
+							add = {
+								value = var:amount_owed
+								multiply = -1
+							}
+						}
+					}
+				}
+				if = {
+					limit = { scope:offer_gold = yes }
+					multiply = 2
+				}
+			}
+			min = 0
+		}
+	}
+	save_scope_value_as = {
+		name = purchase_land_legitimacy_cost
+		value = {
+			value = 0
+			if = {
+				limit = { scope:target.holder != scope:recipient }
+				every_in_list = {
+					list = purchased_titles
+					if = {
+						limit = { tier = tier_county }
+						add = minor_legitimacy_loss
+					}
+					else = { add = medium_legitimacy_loss }
+				}
+			}
+		}
+	}
+}
+
+# not used. note check consistency with purchase_land_interaction etc to make sure actor do lose gold ONCE
 purchase_land_interaction_shortened_effect = {
-	scope:actor = {
+	$TITLE_RECEIVER$ = { save_scope_as = purchaser }
+	$TITLE_GIVER$ = { save_scope_as = seller }
+	scope:purchaser = {
 		if = {
 			limit = { character:90028 ?= this }
 			custom_tooltip = ep3_story_cycle_harrying.3053.b.tt
-			add_character_flag = hereward_settled_flag
 		}
 		show_as_tooltip = {
-			pay_short_term_gold = {
-				gold = scope:purchase_land_cost
-				target = scope:recipient
+			if = {
+				limit = { scope:purchase_land_cost != 0 }
+				show_as_tooltip = {
+					pay_short_term_gold = {
+						gold = scope:purchase_land_cost
+						target = scope:seller
+					}
+				}
+			}
+		}
+		# Forgive Loan
+		if = {
+			limit = { scope:forgive_loan = yes }
+			scope:seller = {
+				ordered_owned_story = {
+					limit = {
+						story_type = story_cycle_loan
+						var:lender = scope:purchaser
+					}
+					order_by = var:years_since
+					forgive_loan_effect = yes
+				}
 			}
 		}
 		hidden_effect = {
-			scope:recipient = { add_gold = scope:purchase_land_cost }
-		}
-	}
-	scope:actor = {
-		stress_impact = {
-			humble = minor_stress_impact_gain
-			lazy = minor_stress_impact_loss
+			if = {
+				limit = { scope:purchase_land_cost != 0 }
+				scope:seller = { add_gold = scope:purchase_land_cost }
+			}
 		}
 		if = {
-			limit = {
-				scope:target.tier = tier_duchy
-			}
+			limit = { scope:target.tier = tier_duchy }
 			custom_tooltip = purchase_land_interaction_shortened_effect_duchy_desc
 		}
-		else = {
-			custom_tooltip = purchase_land_interaction_shortened_effect_county_desc
-		}
+		else = { custom_tooltip = purchase_land_interaction_shortened_effect_county_desc }
 		if = {
 			limit = {
-				scope:target.tier = tier_duchy
+				NOT = { scope:republic ?= yes }
 			}
-			scope:target.title_capital_county = {
-				save_scope_as = new_primary_title
-			}
-		}
-		else = {
-			scope:target = {
-				save_scope_as = new_primary_title
+			stress_and_fulfillment_impact = {
+				humble = minor_stress_impact_gain
+				lazy = minor_stress_impact_loss
 			}
 		}
+	}
+	# Hook
+	if = {
+		limit = { scope:offer_hook = yes }
+		scope:seller = {
+			add_hook = {
+				type = obligation_hook
+				target = scope:purchaser
+			}
+		}
+	}
+	scope:target = {
 		if = {
-			limit = {
-				calc_true_if = {
-					amount = 3
-					prestige_level <= 3
-					OR = {
-						scope:new_primary_title.culture != culture
-						primary_spouse ?= {
-							culture != scope:new_primary_title.culture
+			limit = { tier = tier_duchy }
+			title_capital_county = { save_scope_as = new_primary_title }
+		}
+		else = { save_scope_as = new_primary_title }
+	}
+	# ENNOBLED PENALTIES
+	if = {
+		limit = { scope:republic ?= no }
+		scope:purchaser = {
+			# TODO_GDP_CD: Should TITLE_RECEIVER be needed here?
+			ep3_become_landed_ennobled_penalty_effect = {
+				TITLE = scope:new_primary_title
+				TITLE_RECEIVER = scope:purchaser
+			}
+		}
+	}
+	# Vassal
+	if = {
+		limit = {
+			NOT = { scope:independent ?= yes }
+		}
+		create_title_and_vassal_change = {
+			type = granted
+			save_scope_as = change
+		}
+		scope:purchaser = {
+			if = {
+				limit = {
+					scope:republic ?= yes
+					scope:seller.highest_held_title_tier < tier_kingdom
+				}
+				scope:seller = {
+					ordered_liege_or_above = {
+						limit = { highest_held_title_tier >= tier_kingdom }
+						order_by = {
+							value = highest_held_title_tier
+							multiply = -1
 						}
-						primary_heir ?= {
-							culture != scope:new_primary_title.culture
-						}
+						save_temporary_scope_as = republic_liege_temp
 					}
-					scope:new_primary_title.faith != faith
+				}
+				if = {
+					limit = { exists = scope:republic_liege_temp }
+					change_liege = {
+						liege = scope:republic_liege_temp
+						change = scope:change
+					}
 				}
 			}
-			custom_tooltip = ep3_ennobled_adventurer_modifier_reason_3
-			add_character_modifier = {
-				modifier = ep3_ennobled_adventurer_modifier_3
-				years = 30
-			}
-			custom_tooltip = ep3_ennobled_adventurer_modifier_rules
-		}
-		else_if = {
-			limit = {
-				calc_true_if = {
-					amount = 2
-					prestige_level <= 3
-					OR = {
-						scope:new_primary_title.culture != culture
-						primary_spouse ?= {
-							culture != scope:new_primary_title.culture
-						}
-						primary_heir ?= {
-							culture != scope:new_primary_title.culture
-						}
-					}
-					scope:new_primary_title.faith != faith
-
+			else = {
+				change_liege = {
+					liege = scope:seller
+					change = scope:change
 				}
 			}
-			custom_tooltip = ep3_ennobled_adventurer_modifier_reason_2
-			add_character_modifier = {
-				modifier = ep3_ennobled_adventurer_modifier_2
-				years = 20
-			}
-			custom_tooltip = ep3_ennobled_adventurer_modifier_rules
 		}
-		else_if = {
-			limit = {
-				calc_true_if = {
-					amount = 1
-					prestige_level <= 3
-					OR = {
-						scope:new_primary_title.culture != culture
-						primary_spouse ?= {
-							culture != scope:new_primary_title.culture
-						}
-						primary_heir ?= {
-							culture != scope:new_primary_title.culture
-						}
-					}
-					scope:new_primary_title.faith != faith
-
-				}
-			}
-			custom_tooltip = ep3_ennobled_adventurer_modifier_reason_1
-			add_character_modifier = {
-				modifier = ep3_ennobled_adventurer_modifier_1
-				years = 10
-			}
-			custom_tooltip = ep3_ennobled_adventurer_modifier_rules
-		}
-
+		resolve_title_and_vassal_change = scope:change
 	}
 }
 
@@ -1711,6 +1740,7 @@ procure_estate_interaction_effect = {
 		if = {
 			limit = { faith != scope:recipient.faith }
 			set_character_faith = scope:recipient.faith
+			set_character_rite = scope:recipient.rite
 			add_character_flag = {
 				flag = procure_estate_conversion
 				months = 1
@@ -1755,10 +1785,6 @@ procure_estate_interaction_effect = {
 	scope:recipient = { change_influence = medium_influence_loss }
 	#Scope:actor becomes ladmin
 	scope:actor = {
-		hidden_effect = {
-			# Liquidate camp
-			laamp_clear_domicile_buildings_liquidator_effect = yes
-		}
 		if = {
 			limit = {
 				scope:actor.house ?= {
@@ -1775,15 +1801,24 @@ procure_estate_interaction_effect = {
 		}
 		# Note our courtiers so that they don't escape.
 		every_courtier = { add_to_list = courtiers_list }
-		# Change liege
-		destroy_laamp_effect = { ADVENTURER = scope:actor }
-		hidden_effect  = {
-			scope:recipient.top_liege = {
-				add_courtier = scope:actor
-				return_to_court = yes
+		# Change liege, joining the realm with the noble family title before the camp goes, so we are never without titles
+		show_as_tooltip = {
+			create_title_and_vassal_change = {
+				type = swear_fealty
+				add_claim_on_loss = no
+				save_scope_as = title_change
 			}
+			change_liege = {
+				liege = scope:recipient.top_liege
+				change = scope:title_change
+			}
+			resolve_title_and_vassal_change = scope:title_change
 		}
-		create_noble_family_effect = { GOVERNMENT_GIVER = scope:recipient }
+		create_noble_family_with_liege_effect = {
+			GOVERNMENT_GIVER = scope:recipient
+			LIEGE = scope:recipient.top_liege
+		}
+		destroy_laamp_effect = { ADVENTURER = scope:actor }
 		hidden_effect = {
 			# Return any escaped courtiers.
 			every_in_list = {
@@ -1807,16 +1842,10 @@ procure_estate_interaction_effect = {
 				silent_disappearance_effect = yes
 			}
 		}
-		create_title_and_vassal_change = {
-			type = swear_fealty
-			add_claim_on_loss = no
-			save_scope_as = title_change
+		add_character_modifier = {
+			modifier = ep3_administrative_outsider_modifier
+			years = 15
 		}
-		change_liege = {
-			liege = scope:recipient.top_liege
-			change = scope:title_change
-		}
-		resolve_title_and_vassal_change = scope:title_change
 		hidden_effect = {
 			domicile ?= {
 				if = {
@@ -1826,10 +1855,6 @@ procure_estate_interaction_effect = {
 					move_domicile = scope:recipient.capital_province
 				}
 			}
-		}
-		add_character_modifier = {
-			modifier = ep3_administrative_outsider_modifier
-			years = 15
 		}
 	}
 	scope:recipient.top_liege = {
@@ -1921,18 +1946,40 @@ negotiate_settlement_interaction_effect = {
 			remove_participant = scope:recipient
 		}
 	}
-	# Resolve title, liege, government changes
-	ep3_become_landed_transfer_effect = {
-		TITLE_RECEIVER = scope:recipient
-		TITLE_LIST = offered_titles
-		TYPE = granted
-		REASON = flag:negotiated
-		ENNOBLED_ADVENTURER = flag:yes
+	root = {
+		# Resolve title, liege, government changes
+		ep3_become_landed_transfer_effect = {
+			TITLE_RECEIVER = scope:recipient
+			TITLE_LIST = offered_titles
+			TYPE = granted
+			REASON = flag:negotiated
+			NEVER_ENNOBLED = flag:no
+		}
 	}
 	# Effects on land giver
 	scope:actor = {
-		add_legitimacy = scope:negotiate_settlement_legitimacy_cost
-		stress_impact = {
+		if = {
+			limit = {
+				NOT = { exists = scope:negotiate_settlement_legitimacy_cost }
+			}
+			save_scope_value_as = {
+				name = negotiate_settlement_legitimacy_cost
+				value = {
+					value = 0
+					every_in_list = {
+						list = offered_titles
+						if = {
+							limit = { tier = tier_county }
+							add = -25
+						}
+						else = { add = -50 }
+					}
+					multiply = scope:actor.highest_held_title_tier
+				}
+			}
+		}
+		add_legitimacy_effect = { LEGITIMACY = scope:negotiate_settlement_legitimacy_cost }
+		stress_and_fulfillment_impact = {
 			greedy = minor_stress_impact_gain
 			vengeful = minor_stress_impact_gain
 		}
@@ -2056,7 +2103,7 @@ ep3_laamp_supporter_invalidated_effect = {
 			send_interface_message = {
 				type = event_landless_adventurer_neutral
 				title = ep3_laamp_sponsor_invalidated_title
-				left_icon = scope:attacker
+				left_icon = scope:adventurer
 				right_icon = scope:war_target
 				remove_variable = adventurer_invasion_supportee
 				remove_variable = adventurer_invasion_target
@@ -2065,7 +2112,7 @@ ep3_laamp_supporter_invalidated_effect = {
 					limit = { exists = var:adventurer_invasion_join_war }
 					set_variable = {
 						name = adventurer_invasion_join_war
-						value = scope:actor
+						value = scope:adventurer
 						years = 5
 					}
 				}
@@ -2073,7 +2120,7 @@ ep3_laamp_supporter_invalidated_effect = {
 					limit = { exists = var:adventurer_invasion_request_soldiers }
 					set_variable = {
 						name = adventurer_invasion_request_soldiers
-						value = scope:actor
+						value = scope:adventurer
 						years = 5
 					}
 				}
@@ -2163,7 +2210,7 @@ seize_realm_scheme_success_effect = {
 		TITLE_LIST = seized_titles
 		TYPE = usurped
 		REASON = flag:seize_realm
-		ENNOBLED_ADVENTURER = flag:yes
+		NEVER_ENNOBLED = flag:no
 	}
 	# Old ruler's fate
 	if = {
@@ -2180,7 +2227,7 @@ seize_realm_scheme_success_effect = {
 			IMPRISONER = scope:owner
 		}
 	}
-	add_clan_unity_interaction_effect = {
+	add_house_unity_interaction_effect = {
 		CHARACTER = scope:owner
 		TARGET = scope:target
 		VALUE = medium_unity_loss
@@ -2310,7 +2357,7 @@ seize_realm_scheme_failure_effect = {
 		PLOTTER = scope:owner
 	}
 	# If we're a clan this affects unity
-	add_clan_unity_interaction_effect = {
+	add_house_unity_interaction_effect = {
 		CHARACTER = scope:owner
 		TARGET = scope:target
 		VALUE = medium_unity_loss
@@ -2346,9 +2393,9 @@ successful_seize_realm_opinion_effect = {
 				target = $PLOTTER$
 				modifier = seized_my_realm_crime
 			}
-			set_relation_rival = {
-				target = scope:owner
-				reason = rival_seized_realm_reason
+			set_relation_rival_effect = {
+				TARGET = scope:owner
+				REASON = rival_seized_realm_reason
 			}
 		}
 		every_spouse = {
@@ -2495,7 +2542,7 @@ adventurer_realm_destabilisation_list_effect = {
 					}
 					modifier = { # Theocatic Vassals of different faith more likely
 						factor = 2
-						has_government = theocracy_government
+						government_has_flag = government_is_theocracy
 						faith != scope:adventurer.faith
 					}
 					### DISTANCE
@@ -3002,6 +3049,8 @@ points_of_interest_tracker_effect = {
 				OR = {
 					# Building flags
 					has_any_point_of_interest_flag = yes
+					# Holy sites with an enshrined artifact but no religious POI building
+					has_travel_point_of_interest = poi_standalone_holy_site
 					# Capitals
 					AND = {
 						province_owner.top_liege.capital_province ?= this
@@ -3222,13 +3271,13 @@ bandit_king_maa_spawn_effect = {
 					}
 					spawn_army = {
 						men_at_arms = {
-							type = maa_thieves
+							type = maa_marauders
 							stacks = var:maa_number
 						}
 						inheritable = no
 						uses_supply = yes
 						location = scope:bandit_king.location
-						name = ep3_bandits_army
+						name = ep3_poachers_army
 					}
 				}
 				1 = {
@@ -3578,6 +3627,128 @@ create_noble_family_effect = {
 	}
 }
 
+# Like create_noble_family_effect, but even a ruler joins LIEGE when that realm outranks the new title
+create_noble_family_with_liege_effect = {
+	$LIEGE$ = { save_scope_as = noble_family_suggested_liege }
+	create_noble_family_effect = { GOVERNMENT_GIVER = $GOVERNMENT_GIVER$ }
+}
+
+give_noble_family_title_effect = {
+	$GOVERNMENT_GIVER$ = {
+		switch = {
+			trigger = has_government
+			japan_administrative_government = { # Japan has count level NFs
+				prev = {
+					give_noble_family_title = {
+						name = noble_family_name
+						tier = county
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						government = japan_administrative_government
+						liege = $LIEGE$
+						save_scope_as = new_title
+					}
+				}
+			}
+			japan_feudal_government = { # Japan has count level NFs
+				prev = {
+					give_noble_family_title = {
+						name = noble_family_name
+						tier = county
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						government = japan_feudal_government
+						liege = $LIEGE$
+						save_scope_as = new_title
+					}
+				}
+			}
+			celestial_government = { # China has different government
+				prev = {
+					give_noble_family_title = {
+						name = noble_family_name
+						tier = county
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						government = celestial_government
+						liege = $LIEGE$
+						save_scope_as = new_title
+					}
+					trigger_event = {
+						id = tgp_china_career.0001
+						days = { 2 5 }
+					}
+				}
+			}
+			meritocratic_government = { # Meritocratic has different government
+				prev = {
+					give_noble_family_title = {
+						name = noble_family_name
+						tier = county
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						government = meritocratic_government
+						liege = $LIEGE$
+						save_scope_as = new_title
+					}
+				}
+			}
+			steppe_admin_government = { # Steppe Admin has different government
+				prev = {
+					give_noble_family_title = {
+						name = noble_family_name
+						tier = county
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						government = steppe_admin_government
+						liege = $LIEGE$
+						save_scope_as = new_title
+					}
+				}
+			}
+			republic_government = { # Republic Government also uses county NFs
+				prev = {
+					save_scope_as = republican_founder
+					if = {
+						limit = { NOT = { has_government = republic_government } }
+						change_government = republic_government
+					}
+					if = {
+						limit = { is_lowborn = no }
+						house = { save_temporary_scope_as = patrician_title_house }
+						every_close_family_member = {
+							limit = {
+								is_alive = yes
+								NOT = { exists = house }
+							}
+							set_house = scope:patrician_title_house
+						}
+					}
+					create_dynamic_title = {
+						name = NEW_PATRICIAN_TITLE_NAME
+						tier = county
+						type = title_type_merchant_family
+						holder = scope:republican_founder
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						save_scope_as = new_title
+					}
+					scope:new_title ?= {
+						add_title_law = noble_family_succession_law
+					}
+				}
+			}
+			fallback = {
+				prev = {
+					give_noble_family_title = {
+						name = noble_family_name
+						tier = county
+						article = DEFAULT_TITLE_NAME_ARTICLE
+						government = administrative_government
+						liege = $LIEGE$
+						save_scope_as = new_title
+					}
+				}
+			}
+		}
+	}
+	scope:new_title ?= { set_coa = prev.house }
+}
+
 increase_governance_effect = {
 	# VALUE - The amount of XP added to the Governor trait/increased chance to gain the Governor trait
 	save_scope_value_as = {
@@ -3836,21 +4007,21 @@ remove_other_eparch_modifiers_effect = {
 				limit = {
 					any_realm_county = {
 						any_county_province = {
-							has_province_modifier = ep3_eparch_county_opinion_modifier
+							has_province_modifier = ep3_eparch_popular_opinion_modifier
 						}
 					}
 				}
 				every_realm_county = {
 					limit = {
 						any_county_province = {
-							has_province_modifier = ep3_eparch_county_opinion_modifier
+							has_province_modifier = ep3_eparch_popular_opinion_modifier
 						}
 					}
 					every_county_province = {
 						limit = {
-							has_province_modifier = ep3_eparch_county_opinion_modifier
+							has_province_modifier = ep3_eparch_popular_opinion_modifier
 						}
-						remove_province_modifier = ep3_eparch_county_opinion_modifier
+						remove_province_modifier = ep3_eparch_popular_opinion_modifier
 					}
 				}
 			}
@@ -3910,28 +4081,28 @@ remove_other_eparch_modifiers_effect = {
 			}
 		}
 
-		# And finally, the development modifier
+		# And finally, the prosperity modifier
 		scope:liege ?= {
 			# We check and scope to all counties to make sure we remove any stray modifiers in case the capital is moved, etc.
 			if = {
 				limit = {
 					any_realm_county = {
 						any_county_province = {
-							has_province_modifier = ep3_eparch_development_modifier
+							has_province_modifier = ep3_eparch_prosperity_modifier
 						}
 					}
 				}
 				every_realm_county = {
 					limit = {
 						any_county_province = {
-							has_province_modifier = ep3_eparch_development_modifier
+							has_province_modifier = ep3_eparch_prosperity_modifier
 						}
 					}
 					every_county_province = {
 						limit = {
-							has_province_modifier = ep3_eparch_development_modifier
+							has_province_modifier = ep3_eparch_prosperity_modifier
 						}
-						remove_province_modifier = ep3_eparch_development_modifier
+						remove_province_modifier = ep3_eparch_prosperity_modifier
 					}
 				}
 			}
@@ -4206,7 +4377,7 @@ ep3_dynasty_legacy_add_legitimacy_effect = {
 				}
 				if = {
 					limit = {
-						primary_title.tier = tier_empire
+						primary_title.tier >= tier_empire
 					}
 					send_interface_toast = {
 						type = event_toast_effect_good
@@ -4239,75 +4410,75 @@ ep3_dynasty_legacy_add_legitimacy_effect = {
 # Byzantium
 ##################################################
 
-remove_a_criminal_trait_in_faith_effect = {
+remove_a_criminal_trait_in_rite_effect = {
 	$CHARACTER$ = {
 		if = {
 			limit = {
 				has_trait = adulterer
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:adulterer RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:adulterer RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = adulterer
 		}
 		else_if = {
 			limit = {
 				has_trait = fornicator
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:fornicator RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:fornicator RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = fornicator
 		}
 		else_if = {
 			limit = {
 				has_trait = sodomite
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:sodomite RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:sodomite RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = sodomite
 		}
 		else_if = {
 			limit = {
 				has_trait = deviant
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:deviant RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:deviant RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = deviant
 		}
 		else_if = {
 			limit = {
 				has_trait = kinslayer_3
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:kinslayer_3 RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:kinslayer_3 RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = kinslayer_3
 		}
 		else_if = {
 			limit = {
 				has_trait = kinslayer_2
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:kinslayer_2 RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:kinslayer_2 RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = kinslayer_2
 		}
 		else_if = {
 			limit = {
 				has_trait = kinslayer_1
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:kinslayer_1 RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:kinslayer_1 RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = kinslayer_1
 		}
 		else_if = {
 			limit = {
 				has_trait = witch
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:witch RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:witch RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = witch
 		}
 		else_if = {
 			limit = {
 				has_trait = cannibal
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:cannibal RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:cannibal RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = cannibal
 		}
 		else_if = {
 			limit = {
 				has_trait = incestuous
-				trait_is_criminal_in_rite_trigger = { TRAIT = trait:incestuous RITE = $FAITH$ GENDER_CHARACTER = $CHARACTER$ }
+				trait_is_criminal_in_rite_trigger = { TRAIT = trait:incestuous RITE = $RITE$ GENDER_CHARACTER = $CHARACTER$ }
 			}
 			remove_trait = incestuous
 		}
@@ -5618,36 +5789,36 @@ disburse_chariot_race_activity_host_rewards = {
 					if = {
 						limit = {
 							scope:host.capital_county = {
-								county_opinion > 0
+								popular_opinion > 0
 							}
 						}
 						add_legitimacy = miniscule_legitimacy_gain
 						if = {
 							limit = { has_activity_intent = reduce_stress_intent }
-							stress_impact = {
+							stress_and_fulfillment_impact = {
 								base = major_stress_loss
 								athletic = miniscule_stress_loss
 								gregarious = miniscule_stress_loss
 							}
 						}
-						custom_tooltip = chariot_race_reward_high_county_opinion_tt
+						custom_tooltip = chariot_race_reward_high_popular_opinion_tt
 					}
 					else_if = {
 						limit = {
 							scope:host.capital_county = {
-								county_opinion <= -50
+								popular_opinion <= -50
 							}
 						}
 						add_legitimacy = 5
 						if = {
 							limit = { has_activity_intent = reduce_stress_intent }
-							stress_impact = {
+							stress_and_fulfillment_impact = {
 								base = medium_stress_loss
 								athletic = miniscule_stress_loss
 								gregarious = miniscule_stress_loss
 							}
 						}
-						custom_tooltip = chariot_race_reward_low_county_opinion_tt
+						custom_tooltip = chariot_race_reward_low_popular_opinion_tt
 					}
 					else = {
 						add_legitimacy = 10
@@ -5665,13 +5836,13 @@ disburse_chariot_race_activity_host_rewards = {
 					if = {
 						limit = {
 							scope:host.capital_county = {
-								county_opinion > 0
+								popular_opinion > 0
 							}
 						}
 						add_legitimacy = minor_legitimacy_gain
 						if = {
 							limit = { has_activity_intent = reduce_stress_intent }
-							stress_impact = {
+							stress_and_fulfillment_impact = {
 								base = massive_stress_loss
 								athletic = miniscule_stress_loss
 								gregarious = miniscule_stress_loss
@@ -5681,24 +5852,24 @@ disburse_chariot_race_activity_host_rewards = {
 							change_county_control = miniscule_county_control_gain
 						}
 
-						custom_tooltip = chariot_race_reward_high_county_opinion_tt
+						custom_tooltip = chariot_race_reward_high_popular_opinion_tt
 					}
 					else_if = {
 						limit = {
 							scope:host.capital_county = {
-								county_opinion <= -50
+								popular_opinion <= -50
 							}
 						}
 						add_legitimacy = 10
 						if = {
 							limit = { has_activity_intent = reduce_stress_intent }
-							stress_impact = {
+							stress_and_fulfillment_impact = {
 								base = major_stress_loss
 								athletic = miniscule_stress_loss
 								gregarious = miniscule_stress_loss
 							}
 						}
-						custom_tooltip = chariot_race_reward_low_county_opinion_tt
+						custom_tooltip = chariot_race_reward_low_popular_opinion_tt
 					}
 					else = {
 						add_legitimacy = miniscule_legitimacy_gain
@@ -5722,13 +5893,13 @@ disburse_chariot_race_activity_host_rewards = {
 					if = {
 						limit = {
 							scope:host.capital_county = {
-								county_opinion > 0
+								popular_opinion > 0
 							}
 						}
 						add_legitimacy = medium_legitimacy_gain
 						if = {
 							limit = { has_activity_intent = reduce_stress_intent }
-							stress_impact = {
+							stress_and_fulfillment_impact = {
 								base = monumental_stress_loss
 								athletic = miniscule_stress_loss
 								gregarious = miniscule_stress_loss
@@ -5737,24 +5908,24 @@ disburse_chariot_race_activity_host_rewards = {
 						capital_county = {
 							change_county_control = minor_county_control_gain
 						}
-						custom_tooltip = chariot_race_reward_high_county_opinion_tt
+						custom_tooltip = chariot_race_reward_high_popular_opinion_tt
 					}
 					else_if = {
 						limit = {
 							scope:host.capital_county = {
-								county_opinion <= -50
+								popular_opinion <= -50
 							}
 						}
 						add_legitimacy = miniscule_legitimacy_gain
 						if = {
 							limit = { has_activity_intent = reduce_stress_intent }
-							stress_impact = {
+							stress_and_fulfillment_impact = {
 								base = miniscule_stress_loss
 								athletic = massive_stress_loss
 								gregarious = miniscule_stress_loss
 							}
 						}
-						custom_tooltip = chariot_race_reward_low_county_opinion_tt
+						custom_tooltip = chariot_race_reward_low_popular_opinion_tt
 					}
 					else = {
 						add_legitimacy = minor_legitimacy_gain
@@ -5769,6 +5940,7 @@ disburse_chariot_race_activity_host_rewards = {
 			}
 		}
 	}
+	pam_vows_of_poverty_host_completion_piety_effect = yes
 }
 
 disburse_chariot_race_activity_spectator_rewards = {
@@ -5804,7 +5976,7 @@ disburse_chariot_race_activity_spectator_rewards = {
 		change_influence = monumental_influence_gain
 		if = {
 			limit = { has_activity_intent = reduce_stress_intent }
-			stress_impact = {
+			stress_and_fulfillment_impact = {
 				base = monumental_stress_loss
 				athletic = miniscule_stress_loss
 				gregarious = miniscule_stress_loss
@@ -5821,7 +5993,7 @@ disburse_chariot_race_activity_spectator_rewards = {
 		change_influence = massive_influence_gain
 		if = {
 			limit = { has_activity_intent = reduce_stress_intent }
-			stress_impact = {
+			stress_and_fulfillment_impact = {
 				base = massive_stress_loss
 				athletic = miniscule_stress_loss
 				gregarious = miniscule_stress_loss
@@ -5838,7 +6010,7 @@ disburse_chariot_race_activity_spectator_rewards = {
 		change_influence = major_influence_gain
 		if = {
 			limit = { has_activity_intent = reduce_stress_intent }
-			stress_impact = {
+			stress_and_fulfillment_impact = {
 				base = massive_stress_loss
 				athletic = miniscule_stress_loss
 				gregarious = miniscule_stress_loss
@@ -5847,7 +6019,7 @@ disburse_chariot_race_activity_spectator_rewards = {
 	}
 	else_if = {
 		limit = { has_activity_intent = reduce_stress_intent }
-		stress_impact = {
+		stress_and_fulfillment_impact = {
 			base = miniscule_stress_loss
 			athletic = major_stress_loss
 			gregarious = miniscule_stress_loss
@@ -7261,7 +7433,7 @@ ep3_child_castration_effect = {
 	if = {
 		limit = {
 			scope:actor = {
-				is_landed_or_landless_administrative = yes
+				government_has_mechanic = administrative
 			}
 		}
 		custom_tooltip = castration_governor_efficiency
@@ -7338,7 +7510,7 @@ ep3_youth_castration_effect = {
 	if = {
 		limit = {
 			scope:actor = {
-				is_landed_or_landless_administrative = yes
+				government_has_mechanic = administrative
 			}
 		}
 		custom_tooltip = castration_governor_efficiency
@@ -7404,7 +7576,7 @@ ep3_youth_castration_effect = {
 }
 
 ep3_greek_fire_success_effect = {
-	scope:invading_commander = {
+	scope:invading_commander ?= {
 		add_character_modifier = {
 			modifier = ravaged_by_greek_fire_modifier
 			years = 1
@@ -7414,7 +7586,7 @@ ep3_greek_fire_success_effect = {
 	scope:army = {
 		deplete_army_by_percentage = 0.9
 	}
-	scope:invading_commander = {
+	scope:invader ?= {
 		custom_tooltip = two_knights_killed_tooltip
 		hidden_effect = {
 			scope:knight_1 ?= {
@@ -7443,11 +7615,10 @@ ep3_greek_fire_success_effect = {
 			}
 		}
 	}
-
 }
 
 ep3_greek_fire_fail_effect = {
-	scope:invading_commander = {
+	scope:invading_commander ?= {
 		add_character_modifier = {
 			modifier = assaulted_by_greek_fire_modifier
 			years = 1
@@ -7463,7 +7634,7 @@ ep3_greek_fire_fail_effect = {
 	scope:army = {
 		deplete_army_by_percentage = 0.4
 	}
-	scope:invading_commander = {
+	scope:invader ?= {
 		custom_tooltip = two_knights_wounded_tooltip
 		hidden_effect = {
 			scope:knight_2 ?= {
@@ -7477,7 +7648,7 @@ ep3_greek_fire_fail_effect = {
 }
 
 ep3_greek_fire_crit_fail_effect = {
-	scope:invading_commander = {
+	scope:invading_commander ?= {
 		add_character_modifier = {
 			modifier = assaulted_by_greek_fire_modifier
 			years = 1
@@ -7486,7 +7657,7 @@ ep3_greek_fire_crit_fail_effect = {
 	scope:army = {
 		deplete_army_by_percentage = 0.1
 	}
-	scope:invading_commander = {
+	scope:invader ?= {
 		custom_tooltip = two_knights_wounded_tooltip
 		hidden_effect = {
 			scope:knight_1 ?= {
@@ -7680,6 +7851,7 @@ ep3_story_cycle_admin_eunuch_matching_modifier_effect = {
 }
 
 ep3_story_cycle_admin_eunuch_downgrade_modifier_effect = {
+	top_liege = { save_scope_as = top_liege }
 	save_scope_value_as = {
 		name = modifier_type
 		value = flag:$TYPE$
@@ -7691,7 +7863,7 @@ ep3_story_cycle_admin_eunuch_downgrade_modifier_effect = {
 				limit = { scope:modifier_type = flag:eunuch }
 				progress_towards_rival_effect = {
 					REASON = rival_admin_eunuch
-					CHARACTER = top_liege
+					CHARACTER = scope:top_liege
 					OPINION = default_rival_opinion
 				}
 			}
@@ -9759,6 +9931,29 @@ hasan_sabbah_ignite_decision_effect = {
 		target = root.location.county.holder.top_liege
 		target_title = root.location.county.holder.top_liege.primary_title
 	}
+	if = {
+		limit = {
+			has_character_flag = founded_assassins_already
+		}
+		faith = {
+			every_faith_holy_order = {
+				limit = {
+					leader = {
+						is_allied_to = root
+					}
+				}
+				leader = {
+					save_scope_as = holy_order_leader
+				}
+			}
+		}
+		every_character_war = {
+			limit = {
+				using_cb = ep3_hasan_assassin_war
+			}
+			add_attacker = scope:holy_order_leader
+		}
+	}
 }
 hasan_sabbah_end_war = {
 	# Offer Hasan the opportunity to become landed
@@ -9823,6 +10018,10 @@ hasan_sabbah_end_war = {
 					type = story_hasan
 					var:preferred_caliph = { save_scope_as = caliph }
 				}
+			}
+			random_owned_story = {
+				type = story_hasan
+				var:assassins ?= { save_scope_as = assassins }
 			}
 			trigger_event = {
 				id = hasan_sabbah.1050
@@ -9891,7 +10090,7 @@ hasan_sabbah_end_war = {
 	$SELJUK$ = {
 		if = {
 			limit = {
-				government_has_flag = government_is_administrative
+				government_has_mechanic = administrative
 			}
 			admin_government_reset_effect = yes
 		}
@@ -9919,7 +10118,10 @@ hasan_sabbah_end_war = {
 reinforce_soldiers_regiment_effect = {
 	save_scope_as = laamp_temp
 	# For the value.
-	save_temporary_scope_as = actor
+	if = {
+		limit = { NOT = { exists = scope:actor } }
+		save_temporary_scope_as = actor
+	}
 	custom_tooltip = {
 		text = reinforce_soldiers_effect_tt
 		every_maa_regiment = {
@@ -9971,30 +10173,33 @@ refill_maa_with_provisions_effect = {
 
 refill_maa_with_gold_effect = {
 	save_scope_as = laamp_temp
-	while = {
-		limit = {
-			scope:actor.gold > 0
-			any_maa_regiment = {
-				maa_regiments_valid_to_refill_trigger = yes
-			}
-		}
-		random_maa_regiment = {
+	hidden_effect = {
+		while = {
+			count = 100 # Hard bound; the limit below is what normally ends the loop
 			limit = {
-				maa_regiments_valid_to_refill_trigger = yes
-			}
-			save_scope_as = maa_scope
-			save_scope_value_as = {
-				name = current_gold_max_value_scope
-				value = scope:actor.gold
-			}
-			scope:actor = {
-				remove_short_term_gold = {
-					add = scope:maa_scope.replenishable_troops_value
-					divide = gold_refill_value
-					max = scope:current_gold_max_value_scope
+				scope:actor.gold > 0
+				any_maa_regiment = {
+					maa_regiments_valid_to_refill_trigger = yes
 				}
 			}
-			change_maa_troops_count = replenishable_troops_with_gold_value
+			random_maa_regiment = {
+				limit = {
+					maa_regiments_valid_to_refill_trigger = yes
+				}
+				save_scope_as = maa_scope
+				save_scope_value_as = {
+					name = current_gold_max_value_scope
+					value = scope:actor.gold
+				}
+				scope:actor = {
+					remove_short_term_gold = {
+						add = scope:maa_scope.replenishable_troops_value
+						divide = gold_refill_value
+						max = scope:current_gold_max_value_scope
+					}
+				}
+				change_maa_troops_count = replenishable_troops_with_gold_value
+			}
 		}
 	}
 }
@@ -10036,26 +10241,11 @@ admin_government_reset_effect = {
 					}
 				}
 			}
-			change_government = tribal_government
+			assign_tribal_governments_effect = yes
 		}
-		### CLAN - are you a Muslim or from a Clan culture?
-		else_if = {
-			limit = {
-				OR = {
-					faith = { religion_tag = islam_religion }
-					culture = {
-						OR = {
-							has_cultural_pillar = heritage_arabic
-							has_cultural_pillar = heritage_iranian
-							has_cultural_pillar = heritage_turkic
-						}
-					}
-				}
-			}
-			change_government = clan_government
+		else = {
+			assign_feudal_governments_effect = yes
 		}
-		### FEUDAL - fallback playable case
-		else = { change_government = feudal_government }
 	}
 }
 
@@ -10078,7 +10268,7 @@ fire_governor_long_war_response_events = {
 	if = {
 		limit = {
 			scope:defender = {
-				government_has_flag = government_is_administrative
+				government_has_mechanic = administrative
 				top_liege = this
 				any_vassal = {
 					is_governor = yes
@@ -10204,7 +10394,7 @@ fire_governor_long_war_response_events = {
 	if = {
 		limit = {
 			scope:attacker = {
-				government_has_flag = government_is_administrative
+				government_has_mechanic = administrative
 				top_liege = this
 				any_vassal = {
 					is_governor = yes
@@ -10391,13 +10581,13 @@ ep3_admin_war_aftermath_effect = {
 			limit = {
 				any_war_participant = {
 					is_landed = yes
-					government_has_flag = government_is_administrative
+					government_has_mechanic = administrative
 				}
 			}
 			every_war_participant = {
 				limit = {
 					is_landed = yes
-					government_has_flag = government_is_administrative
+					government_has_mechanic = administrative
 				}
 				primary_title = {
 					set_variable = {
@@ -10441,7 +10631,7 @@ ep3_war_loss_adventurer_tt_effect = {
 	save_scope_as = war_loser
 	if = {
 		limit = {
-			has_ep3_dlc_trigger = yes
+			has_playable_adventurer_dlc_trigger = yes
 			NOT = {
 				any_held_title = {
 					OR = {
@@ -10573,7 +10763,7 @@ random_rain_snow_chance_effect = {
 			}
 			modifier = {
 				factor = 1.02
-				location.county = { is_riverside_county = yes }
+				location.county ?= { is_riverside_county = yes }
 			}
 			modifier = {
 				factor = 0.05
@@ -10597,6 +10787,26 @@ governor_resignation_title_transfer_effect = {
 	save_scope_as = resigner
 	top_liege = { save_scope_as = emperor }
 	force_step_down_landed_titles = yes
+}
+
+refresh_estate_household_clerks_house_modifier_effect = {
+	if = {
+		limit = {
+			house_head ?= {
+				domicile ?= { has_domicile_parameter = estate_governor_efficiency_bonus_for_house_members }
+			}
+		}
+		if = {
+			limit = {
+				NOT = { has_house_modifier = ep3_estate_household_clerks_house_modifier }
+			}
+			add_house_modifier = ep3_estate_household_clerks_house_modifier
+		}
+	}
+	else_if = {
+		limit = { has_house_modifier = ep3_estate_household_clerks_house_modifier }
+		remove_house_modifier = ep3_estate_household_clerks_house_modifier
+	}
 }
 
 boost_governor_efficiency_success_effect = {
@@ -10626,9 +10836,11 @@ boost_governor_efficiency_success_effect = {
 						}
 					}
 					else = {
-						add_character_modifier = {
-							modifier = ep3_boost_efficiency_modifier
-							years = 10
+						show_as_tooltip = {
+							add_character_modifier = {
+								modifier = ep3_boost_efficiency_modifier
+								years = 10
+							}
 						}
 						if = {
 							limit = { has_variable = ep3_governor_efficiency_stack }
@@ -10647,6 +10859,16 @@ boost_governor_efficiency_success_effect = {
 								name = ep3_governor_efficiency_stack
 								value = 1
 								years = 10
+							}
+						}
+						hidden_effect = {
+							remove_all_character_modifier_instances = ep3_boost_efficiency_modifier
+							while = {
+								count = var:ep3_governor_efficiency_stack
+								add_character_modifier = {
+									modifier = ep3_boost_efficiency_modifier
+									years = 10
+								}
 							}
 						}
 					}
@@ -10745,9 +10967,11 @@ damage_governor_efficiency_success_effect = {
 				}
 			}
 			else = {
-				add_character_modifier = {
-					modifier = ep3_damage_efficiency_modifier
-					years = 10
+				show_as_tooltip = {
+					add_character_modifier = {
+						modifier = ep3_damage_efficiency_modifier
+						years = 10
+					}
 				}
 				if = {
 					limit = { has_variable = ep3_governor_efficiency_stack }
@@ -10766,6 +10990,16 @@ damage_governor_efficiency_success_effect = {
 						name = ep3_governor_efficiency_stack
 						value = 1
 						years = 10
+					}
+				}
+				hidden_effect = {
+					remove_all_character_modifier_instances = ep3_damage_efficiency_modifier
+					while = {
+						count = var:ep3_governor_efficiency_stack
+						add_character_modifier = {
+							modifier = ep3_damage_efficiency_modifier
+							years = 10
+						}
 					}
 				}
 			}
@@ -10835,7 +11069,13 @@ noble_family_adoption_effect = {
 							NOT = {
 								any_parent = {
 									is_alive = yes
-									can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = liege }
+									trigger_if = { # Pool characters have no liege, while an independent ruler is their own
+										limit = { exists = liege }
+										can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = liege }
+									}
+									trigger_else = {
+										can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = this }
+									}
 								}
 							}
 						}
@@ -10912,7 +11152,13 @@ noble_family_adoption_effect = {
 							NOT = {
 								any_parent = {
 									is_alive = yes
-									can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = liege }
+									trigger_if = {
+										limit = { exists = liege }
+										can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = liege }
+									}
+									trigger_else = {
+										can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = this }
+									}
 								}
 							}
 						}
@@ -10999,6 +11245,7 @@ create_artifact_court_icon_large_effect = {
 	# Get the character the artifact is being made for.
 	$OWNER$ = { save_scope_as = owner }
 	$PAINTER$ = { save_scope_as = painter }
+	save_adventurer_location_effect = yes
 
 	hidden_effect_new_object = {
 		# Get artifact quality, wealth, and materials
@@ -11082,6 +11329,7 @@ create_artifact_court_icon_small_effect = {
 	# Get the character the artifact is being made for.
 	$OWNER$ = { save_scope_as = owner }
 	$PAINTER$ = { save_scope_as = painter }
+	save_adventurer_location_effect = yes
 
 	hidden_effect_new_object = {
 		# Get artifact quality, wealth, and materials
@@ -11165,6 +11413,7 @@ create_artifact_trinket_icon_effect = {
 	# Get the character the artifact is being made for.
 	$OWNER$ = { save_scope_as = owner }
 	$PAINTER$ = { save_scope_as = painter }
+	save_adventurer_location_effect = yes
 
 	hidden_effect_new_object = {
 		# Get artifact quality, wealth, and materials
@@ -11389,6 +11638,7 @@ war_task_contracts_completion_effect = {
 					}
 					if = {
 						limit = {
+							exists = scope:winner
 							task_contract_taker = scope:winner
 						}
 						complete_task_contract = success_standard
@@ -11682,6 +11932,7 @@ camp_party_completed_log_entry_effect = {
 			}
 		}
 	}
+	pam_vows_of_poverty_host_completion_piety_effect = yes
 }
 
 disburse_camp_party_reward_effect = {
@@ -12055,6 +12306,45 @@ disburse_camp_party_reward_effect = {
 										}
 									}
 								}
+								1 = {
+									trigger = {
+										has_domicile_building_or_higher = mess_tent_01
+										NOT = { has_domicile_building = mess_tent_06 }
+									}
+									switch = {
+										trigger = has_domicile_building
+										mess_tent_01 = {
+											save_scope_value_as = {
+												name = domicile_building
+												value = flag:mess_tent_01
+											}
+										}
+										mess_tent_02 = {
+											save_scope_value_as = {
+												name = domicile_building
+												value = flag:mess_tent_02
+											}
+										}
+										mess_tent_03 = {
+											save_scope_value_as = {
+												name = domicile_building
+												value = flag:mess_tent_03
+											}
+										}
+										mess_tent_04 = {
+											save_scope_value_as = {
+												name = domicile_building
+												value = flag:mess_tent_04
+											}
+										}
+										mess_tent_05 = {
+											save_scope_value_as = {
+												name = domicile_building
+												value = flag:mess_tent_05
+											}
+										}
+									}
+								}
 							}
 						}
 					}
@@ -12095,6 +12385,11 @@ disburse_camp_party_reward_effect = {
 						flag:camp_perimeter_03 = { add_domicile_building = camp_perimeter_04 }
 						flag:camp_perimeter_04 = { add_domicile_building = camp_perimeter_05 }
 						flag:camp_perimeter_05 = { add_domicile_building = camp_perimeter_06 }
+						flag:mess_tent_01 = { add_domicile_building = mess_tent_02 }
+						flag:mess_tent_02 = { add_domicile_building = mess_tent_03 }
+						flag:mess_tent_03 = { add_domicile_building = mess_tent_04 }
+						flag:mess_tent_04 = { add_domicile_building = mess_tent_05 }
+						flag:mess_tent_05 = { add_domicile_building = mess_tent_06 }
 					}
 				}
 
@@ -12289,17 +12584,20 @@ ep3_the_fens_list_effect = {
 #Used for setting up the Harrying of the North widget for events
 #Requires use of ep3_harrying_widget_clear_effect in the 'after' as well
 ep3_harrying_widget_setup_effect = {
-	global_var:harrying_of_the_north = { save_scope_as = story }
 	## First, identify our widget character.
 	save_scope_as = scope_character
 	## Then transfer over some suitable variables for the UI.
-	set_variable = {
-		name = pacification_gui
-		value = scope:story.var:pacification
-	}
-	set_variable = {
-		name = resistance_gui
-		value = scope:story.var:resistance
+	if = {
+		limit = { exists = global_var:harrying_of_the_north }
+		global_var:harrying_of_the_north = { save_scope_as = story }
+		set_variable = {
+			name = pacification_gui
+			value = scope:story.var:pacification
+		}
+		set_variable = {
+			name = resistance_gui
+			value = scope:story.var:resistance
+		}
 	}
 }
 
@@ -12695,7 +12993,7 @@ ep3_decrease_pacification_effect = {
 ep3_decrease_resistance_effect = {
 	save_scope_as = origin_char
 	if = {
-		limit = { scope:story.var:pacification != 0 }
+		limit = { scope:story.var:resistance != 0 }
 		scope:story = {
 			change_variable = {
 				name = resistance
@@ -13058,7 +13356,7 @@ ep3_landless_invasion_titles_taken_effect = {
 			TITLE_LIST = $TITLE_LIST$
 			TYPE = conquest_claim
 			REASON = flag:conquest_claim
-			ENNOBLED_ADVENTURER = flag:yes
+			NEVER_ENNOBLED = flag:no
 		}
 	}
 	else = {
@@ -13067,7 +13365,7 @@ ep3_landless_invasion_titles_taken_effect = {
 			TITLE_LIST = $TITLE_LIST$
 			TYPE = conquest
 			REASON = flag:conquest
-			ENNOBLED_ADVENTURER = flag:yes
+			NEVER_ENNOBLED = flag:no
 		}
 	}
 	# Vassals break away
@@ -13531,7 +13829,7 @@ demand_pastureland_adventurer_interaction_effect = {
 		TITLE_LIST = seized_pastureland
 		TYPE = granted
 		REASON = flag:seized_pastureland
-		ENNOBLED_ADVENTURER = flag:yes
+		NEVER_ENNOBLED = flag:no
 	}
 	# Messages for nearby players
 	create_landed_ruler_message_effect = {
@@ -13539,6 +13837,84 @@ demand_pastureland_adventurer_interaction_effect = {
 		FLAVOR_CHAR = scope:recipient
 		FLAVOR_TITLE = scope:target
 		REASON = flag:seized_pastureland
+	}
+}
+
+ep3_adventurer_sponsorship_invasion_effect = {
+	scope:attacker.var:adventurer_invasion_supporter ?= { save_scope_as = supporter }
+	if = {
+		limit = { ep3_adventurer_sponsorship_valid_trigger = yes }
+		scope:attacker = {
+			# Save scopes and cleanup variables
+			set_variable = {
+				name = adventurer_invasion_supporter
+				value = scope:attacker.var:adventurer_invasion_supporter
+			}
+			scope:war ?= {
+				set_variable = {
+					name = adventurer_invasion_supporter
+					value = scope:attacker.var:adventurer_invasion_supporter
+				}
+			}
+			scope:attacker.var:adventurer_invasion_supporter ?= {
+				set_variable = {
+					name = adventurer_invasion_supportee
+					value = scope:attacker
+				}
+			}
+			# Opinion loss
+			reverse_add_opinion = {
+				target = scope:defender
+				modifier = sponsored_laamp_invasion_against_me_opinion
+			}
+			# Support
+			send_interface_toast = {
+				type = msg_troops_gained
+				title = ep3_laamp_sponsor_troops_tt
+				left_icon = scope:supporter
+				right_icon = scope:defender
+				if = {
+					limit = { exists = scope:supporter.var:adventurer_invasion_request_soldiers }
+					capital_barony = { save_scope_as = capital_barony }
+					spawn_army = {
+						men_at_arms = {
+							type = armored_footmen
+							stacks = 3
+						}
+						men_at_arms = {
+							type = accolade_maa_archers
+							stacks = 4
+						}
+						men_at_arms = {
+							type = armored_horsemen
+							stacks = 2
+						}
+						levies = 100
+						inheritable = yes
+						location = scope:attacker.capital_province
+						war = scope:war
+						war_keep_on_attacker_victory = yes
+						save_scope_as = new_army
+						name = ep3_laamp_invasion_event_army
+					}
+					scope:supporter = { remove_variable = adventurer_invasion_request_soldiers }
+				}
+				if = {
+					limit = { exists = scope:supporter.var:adventurer_invasion_join_war }
+					scope:war ?= { add_attacker = scope:supporter }
+					scope:supporter = { remove_variable = adventurer_invasion_join_war }
+				}
+			}
+		}
+	}
+	else_if = {
+		limit = {
+			OR = {
+				scope:supporter ?= scope:defender
+				scope:supporter.top_liege ?= scope:defender.top_liege
+			}
+		}
+		scope:attacker = { ep3_laamp_supporter_invalidated_effect = yes }
 	}
 }
 

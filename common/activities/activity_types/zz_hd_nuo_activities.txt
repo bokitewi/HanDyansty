@@ -1,0 +1,706 @@
+﻿# 2026-11-25 大傩（宫廷）/ 傩仪（地方）。设计依据：桌面「傩戏」策划包 v1.1（副本 tools/hd_nuo/data）。
+# 大傩：中华传承、独立、最高头衔帝国或霸权；五阶段 准备15 → 诵辞12 → 起舞15 → 送疫12 → 辟邪10 日。
+# 傩仪：中华传承、公国/王国（不限独立）或非独立帝国；四阶段 准备15 → 诵辞12 → 起舞15 → 送疫12 日。
+# 只能十二月发起，两种活动共用五年冷却（on_start 写入主办者旗标 hd_nuo_shared_cooldown）。
+# 随机事件：每阶段从 on_action 事件池抽取，前置事件第 4 日、核心第 9 日；双事件阶段第 3、8 日。
+# 核心检定与结算：events/zz_hd_nuo_core_events.txt；效果：common/scripted_effects/zz_hd_nuo_effects.txt
+# 图标（借原版图标的副本）在 HanJIn_Clothes：gfx/interface/icons/activities/activity_hd_nuo_*、activity_phases/hd_nuo_*
+
+activity_hd_nuo_imperial = {
+	is_shown = {
+		hd_nuo_heritage_trigger = yes
+		hd_nuo_imperial_rank_trigger = yes
+	}
+
+	can_start_showing_failures_only = {
+		NOT = { is_activity_type_on_cooldown = activity_hd_nuo_imperial }
+		NOT = { is_activity_type_on_cooldown = activity_hd_nuo_local }
+		is_available_adult = yes
+		is_landed = yes
+		exists = capital_province
+		hd_nuo_december_trigger = yes
+		hd_nuo_shared_cooldown_trigger = yes
+	}
+
+	can_always_plan = no
+
+	is_valid = {
+		scope:host = {
+			is_alive = yes
+			is_imprisoned = no
+			is_landed = yes
+		}
+	}
+
+	on_invalidated = {
+		hd_nuo_cleanup_effect = yes
+		scope:activity = {
+			activity_type = { save_scope_as = activity_type }
+			activity_location = { save_scope_as = location }
+		}
+		if = {
+			limit = { has_attending_activity_guests = no }
+			scope:host = { trigger_event = activity_system.0100 }
+		}
+		if = {
+			limit = { scope:host = { is_incapable = yes } }
+			scope:host = { trigger_event = activity_system.0330 }
+			every_attending_character = {
+				limit = { this != scope:host }
+				trigger_event = activity_system.0331
+			}
+		}
+	}
+
+	on_host_death = {
+		hd_nuo_cleanup_effect = yes
+		every_attending_character = {
+			limit = { this != scope:host }
+			trigger_event = activity_system.0320
+		}
+	}
+
+	on_start = {
+		set_variable = { name = hd_nuo_success value = 0 }
+		activity_setup_special_type_progression_effect = yes
+		scope:host = {
+			add_character_flag = { flag = hd_nuo_shared_cooldown years = 5 }
+		}
+	}
+
+	on_complete = {
+		if = {
+			limit = { this = scope:host }
+			trigger_event = hd_nuo.0190
+		}
+	}
+
+	###################
+	# PARAMETERS
+	###################
+
+	is_single_location = yes
+	province_filter = capital
+	ai_province_filter = capital
+
+	is_location_valid = {
+		this = scope:host.capital_province
+	}
+
+	province_description = {
+		desc = activity_hd_nuo_imperial_province_desc
+	}
+
+	# 原生冷却只防同一冬天重复；真正的五年冷却是共享旗标
+	cooldown = { months = 6 }
+
+	cost = {
+		gold = {
+			if = {
+				limit = { has_treasury = no }
+				add = hd_nuo_imperial_base_cost
+			}
+		}
+		treasury = {
+			if = {
+				limit = { has_treasury = yes }
+				add = hd_nuo_imperial_base_cost
+			}
+		}
+	}
+
+	# AI：每月检查一次（只有十二月能发起），每个十二月一成机会
+	ai_will_do = {
+		value = 10
+	}
+
+	ai_check_interval_by_tier = {
+		barony = 0
+		county = 0
+		duchy = 0
+		kingdom = 0
+		empire = 1
+		hegemony = 1
+	}
+
+	###################
+	# GUEST HANDLING
+	###################
+
+	max_guests = 40
+
+	guest_invite_rules = {
+		defaults = {
+			1 = activity_invite_rule_vassals
+			1 = activity_invite_rule_tributaries
+			2 = activity_invite_rule_courtiers
+		}
+	}
+
+	can_be_activity_guest = {
+		is_adult = yes
+		in_diplomatic_range = scope:host
+	}
+
+	host_intents = {
+		intents = { legitimacy_intent reduce_stress_intent }
+		default = legitimacy_intent
+	}
+
+	guest_intents = {
+		intents = { reduce_stress_intent befriend_attendee_intent }
+		default = reduce_stress_intent
+	}
+
+	guest_join_chance = {
+		base = 30
+		base_activity_modifier = yes
+		activity_guest_shared_ai_accept_modifier = yes
+	}
+
+	open_invite = no
+	max_guest_arrival_delay_time = { days = 10 }
+
+	###################
+	# PHASES
+	###################
+
+	phases = {
+		# 准备：固定领唱、生成方相氏；两次随机事件（第 3、8 日），核心第 9 日 +5
+		hd_nuo_imperial_prepare = {
+			order = 1
+			is_predefined = yes
+
+			on_phase_active_activity = {
+				hd_nuo_select_leader_effect = yes
+				hd_nuo_create_fangxiang_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_imperial_prepare_pool days = 3 }
+					trigger_event = { on_action = hd_nuo_imperial_prepare_pool days = 8 }
+					trigger_event = { id = hd_nuo.0101 days = 9 }
+				}
+				progress_activity_phase_after = { days = 15 }
+			}
+		}
+
+		# 诵辞：领唱检定
+		hd_nuo_imperial_chant = {
+			order = 2
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				hd_nuo_refresh_leader_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_imperial_chant_pool days = 4 }
+					trigger_event = { id = hd_nuo.0102 days = 9 }
+				}
+				progress_activity_phase_after = { days = 12 }
+			}
+		}
+
+		# 起舞：方相氏检定
+		hd_nuo_imperial_dance = {
+			order = 3
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				hd_nuo_ensure_fangxiang_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_imperial_dance_pool days = 4 }
+					trigger_event = { id = hd_nuo.0103 days = 9 }
+				}
+				progress_activity_phase_after = { days = 15 }
+			}
+		}
+
+		# 送疫：持炬出宫、投火于水
+		hd_nuo_imperial_expel = {
+			order = 4
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				hd_nuo_ensure_fangxiang_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_imperial_expel_pool days = 4 }
+					trigger_event = { id = hd_nuo.0104 days = 9 }
+				}
+				progress_activity_phase_after = { days = 12 }
+			}
+		}
+
+		# 辟邪：入口选普赐方案（预付），第 4 日随机事件，第 9 日统一交付
+		hd_nuo_imperial_gifts = {
+			order = 5
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				scope:host = {
+					trigger_event = hd_nuo.0150
+					trigger_event = { on_action = hd_nuo_imperial_gifts_pool days = 4 }
+					trigger_event = { id = hd_nuo.0105 days = 9 }
+				}
+				progress_activity_phase_after = { days = 10 }
+			}
+		}
+	}
+
+	###################
+	# WINDOW CHARACTERS
+	###################
+
+	window_characters = {
+		host = {
+			camera = camera_body
+
+			effect = {
+				if = {
+					limit = { scope:host.location = scope:activity.activity_location }
+					scope:host = { add_to_list = characters }
+				}
+			}
+
+			scripted_animation = {
+				triggered_animation = {
+					trigger = { always = yes }
+					animation = { personality_honorable throne_room_conversation_4 }
+				}
+			}
+		}
+
+		# 方相氏：起舞开始后居中
+		hd_nuo_fangxiang = {
+			camera = camera_body
+
+			effect = {
+				if = {
+					limit = {
+						exists = scope:activity.var:hd_nuo_fangxiang
+						scope:activity = {
+							OR = {
+								has_current_phase = hd_nuo_imperial_dance
+								has_current_phase = hd_nuo_imperial_expel
+								has_current_phase = hd_nuo_imperial_gifts
+							}
+						}
+						scope:activity.var:hd_nuo_fangxiang = { is_alive = yes }
+					}
+					scope:activity.var:hd_nuo_fangxiang = { add_to_list = characters }
+				}
+			}
+
+			scripted_animation = {
+				triggered_animation = {
+					trigger = { always = yes }
+					animation = dancing
+				}
+			}
+		}
+
+		guest = {
+			camera = camera_body_left
+
+			effect = {
+				every_attending_character = {
+					limit = {
+						location = scope:activity.activity_location
+						this != scope:host
+						NOT = { has_character_flag = hd_nuo_temporary_fangxiang }
+					}
+					add_to_list = characters
+				}
+			}
+
+			scripted_animation = {
+				triggered_animation = {
+					trigger = { always = yes }
+					animation = { admiration happiness }
+				}
+			}
+		}
+	}
+
+	# 窗口底部隆重度进度条（仿原版加冕礼）
+	activity_window_widgets = {
+		hd_nuo_special_type_progression = "activity_plugin_widgets_summary"
+	}
+
+	###################
+	# GRAPHICS
+	###################
+
+	header_background = "gfx/interface/illustrations/activity_header_backgrounds/activity_festival.dds"
+
+	background = {
+		texture = "gfx/interface/illustrations/event_scenes/tgp_asia_throne_room.dds"
+		environment = "environment_tgp_frontend_celestial_main"
+		ambience = "event:/DLC/EP4/SFX/Events/Event_Backgrounds/tgp_study_asia"
+	}
+}
+
+activity_hd_nuo_local = {
+	is_shown = {
+		hd_nuo_heritage_trigger = yes
+		hd_nuo_local_rank_trigger = yes
+	}
+
+	can_start_showing_failures_only = {
+		NOT = { is_activity_type_on_cooldown = activity_hd_nuo_imperial }
+		NOT = { is_activity_type_on_cooldown = activity_hd_nuo_local }
+		is_available_adult = yes
+		is_landed = yes
+		exists = capital_province
+		hd_nuo_december_trigger = yes
+		hd_nuo_shared_cooldown_trigger = yes
+	}
+
+	can_always_plan = no
+
+	is_valid = {
+		scope:host = {
+			is_alive = yes
+			is_imprisoned = no
+			is_landed = yes
+		}
+	}
+
+	on_invalidated = {
+		hd_nuo_cleanup_effect = yes
+		scope:activity = {
+			activity_type = { save_scope_as = activity_type }
+			activity_location = { save_scope_as = location }
+		}
+		if = {
+			limit = { has_attending_activity_guests = no }
+			scope:host = { trigger_event = activity_system.0100 }
+		}
+		if = {
+			limit = { scope:host = { is_incapable = yes } }
+			scope:host = { trigger_event = activity_system.0330 }
+			every_attending_character = {
+				limit = { this != scope:host }
+				trigger_event = activity_system.0331
+			}
+		}
+	}
+
+	on_host_death = {
+		hd_nuo_cleanup_effect = yes
+		every_attending_character = {
+			limit = { this != scope:host }
+			trigger_event = activity_system.0320
+		}
+	}
+
+	on_start = {
+		set_variable = { name = hd_nuo_success value = 0 }
+		activity_setup_special_type_progression_effect = yes
+		set_variable = { name = hd_nuo_popular value = 0 }
+		scope:host = {
+			add_character_flag = { flag = hd_nuo_shared_cooldown years = 5 }
+		}
+	}
+
+	on_complete = {
+		if = {
+			limit = { this = scope:host }
+			trigger_event = hd_nuo.0190
+		}
+	}
+
+	###################
+	# PARAMETERS
+	###################
+
+	is_single_location = yes
+	province_filter = capital
+	ai_province_filter = capital
+
+	is_location_valid = {
+		this = scope:host.capital_province
+	}
+
+	province_description = {
+		desc = activity_hd_nuo_local_province_desc
+	}
+
+	cooldown = { months = 6 }
+
+	cost = {
+		gold = {
+			if = {
+				limit = { has_treasury = no }
+				add = hd_nuo_local_base_cost
+			}
+		}
+		treasury = {
+			if = {
+				limit = { has_treasury = yes }
+				add = hd_nuo_local_base_cost
+			}
+		}
+	}
+
+	ai_will_do = {
+		value = 10
+	}
+
+	ai_check_interval_by_tier = {
+		barony = 0
+		county = 0
+		duchy = 1
+		kingdom = 1
+		empire = 1
+		hegemony = 0
+	}
+
+	###################
+	# GUEST HANDLING
+	###################
+
+	max_guests = 24
+
+	guest_invite_rules = {
+		defaults = {
+			1 = activity_invite_rule_vassals
+			2 = activity_invite_rule_courtiers
+		}
+	}
+
+	can_be_activity_guest = {
+		is_adult = yes
+		in_diplomatic_range = scope:host
+	}
+
+	host_intents = {
+		intents = { reduce_stress_intent befriend_attendee_intent }
+		default = reduce_stress_intent
+	}
+
+	guest_intents = {
+		intents = { reduce_stress_intent befriend_attendee_intent }
+		default = reduce_stress_intent
+	}
+
+	guest_join_chance = {
+		base = 30
+		base_activity_modifier = yes
+		activity_guest_shared_ai_accept_modifier = yes
+	}
+
+	open_invite = no
+	max_guest_arrival_delay_time = { days = 10 }
+
+	###################
+	# PHASES
+	###################
+
+	phases = {
+		hd_nuo_local_prepare = {
+			order = 1
+			is_predefined = yes
+
+			on_phase_active_activity = {
+				hd_nuo_select_leader_effect = yes
+				hd_nuo_create_fangxiang_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_local_prepare_pool days = 3 }
+					trigger_event = { on_action = hd_nuo_local_prepare_pool days = 8 }
+					trigger_event = { id = hd_nuo.0101 days = 9 }
+				}
+				progress_activity_phase_after = { days = 15 }
+			}
+		}
+
+		hd_nuo_local_chant = {
+			order = 2
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				hd_nuo_refresh_leader_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_local_chant_pool days = 4 }
+					trigger_event = { id = hd_nuo.0102 days = 9 }
+				}
+				progress_activity_phase_after = { days = 12 }
+			}
+		}
+
+		# 起舞：傩仪两次随机事件
+		hd_nuo_local_dance = {
+			order = 3
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				hd_nuo_ensure_fangxiang_effect = yes
+				scope:host = {
+					trigger_event = { on_action = hd_nuo_local_dance_pool days = 3 }
+					trigger_event = { on_action = hd_nuo_local_dance_pool days = 8 }
+					trigger_event = { id = hd_nuo.0103 days = 9 }
+				}
+				progress_activity_phase_after = { days = 15 }
+			}
+		}
+
+		# 送疫：五条候选中 4005「散场之前」在核心之后（核心第 4 日、事件第 8 日），其余在核心之前
+		hd_nuo_local_expel = {
+			order = 4
+			is_predefined = yes
+
+			on_enter_phase = {
+				if = {
+					limit = { this = scope:host }
+					scope:activity = { progress_activity_phase_after = { days = 1 } }
+				}
+			}
+
+			on_phase_active_activity = {
+				hd_nuo_ensure_fangxiang_effect = yes
+				scope:host = {
+					random_list = {
+						4 = {
+							trigger_event = { on_action = hd_nuo_local_expel_pool days = 4 }
+							trigger_event = { id = hd_nuo.0104 days = 9 }
+						}
+						1 = {
+							trigger_event = { id = hd_nuo.0104 days = 4 }
+							trigger_event = { id = hd_nuo_local.4005 days = 8 }
+						}
+					}
+				}
+				progress_activity_phase_after = { days = 12 }
+			}
+		}
+	}
+
+	###################
+	# WINDOW CHARACTERS
+	###################
+
+	window_characters = {
+		host = {
+			camera = camera_body
+
+			effect = {
+				if = {
+					limit = { scope:host.location = scope:activity.activity_location }
+					scope:host = { add_to_list = characters }
+				}
+			}
+
+			scripted_animation = {
+				triggered_animation = {
+					trigger = { always = yes }
+					animation = { personality_honorable throne_room_conversation_4 }
+				}
+			}
+		}
+
+		hd_nuo_fangxiang = {
+			camera = camera_body
+
+			effect = {
+				if = {
+					limit = {
+						exists = scope:activity.var:hd_nuo_fangxiang
+						scope:activity = {
+							OR = {
+								has_current_phase = hd_nuo_local_dance
+								has_current_phase = hd_nuo_local_expel
+							}
+						}
+						scope:activity.var:hd_nuo_fangxiang = { is_alive = yes }
+					}
+					scope:activity.var:hd_nuo_fangxiang = { add_to_list = characters }
+				}
+			}
+
+			scripted_animation = {
+				triggered_animation = {
+					trigger = { always = yes }
+					animation = dancing
+				}
+			}
+		}
+
+		guest = {
+			camera = camera_body_left
+
+			effect = {
+				every_attending_character = {
+					limit = {
+						location = scope:activity.activity_location
+						this != scope:host
+						NOT = { has_character_flag = hd_nuo_temporary_fangxiang }
+					}
+					add_to_list = characters
+				}
+			}
+
+			scripted_animation = {
+				triggered_animation = {
+					trigger = { always = yes }
+					animation = { admiration happiness }
+				}
+			}
+		}
+	}
+
+	# 窗口底部隆重度进度条（仿原版加冕礼）
+	activity_window_widgets = {
+		hd_nuo_special_type_progression = "activity_plugin_widgets_summary"
+	}
+
+	###################
+	# GRAPHICS
+	###################
+
+	header_background = "gfx/interface/illustrations/activity_header_backgrounds/activity_festival.dds"
+
+	background = {
+		texture = "gfx/interface/illustrations/event_scenes/tgp_chinese_city.dds"
+		environment = "environment_tgp_chinese_city"
+		ambience = "event:/DLC/EP4/SFX/Events/Event_Backgrounds/tgp_chinese_city"
+	}
+}
