@@ -254,7 +254,13 @@ KING_CAPITAL = {
     'jiao_he': 'c_uuii_p_5041',   # 平原（焦和主块在平原、乐陵、高鱼一带，照旧）
     'tao_qian': 'c_uuii_p_270',   # 2026-10-24：郯，徐州法理首府（在臧霸的东海郡里）；原直辖状武随城阳郡逐县独立
     'liu_biao': 'c_uuii_p_1813',  # 2026-10-24：江陵，南郡首府（襄阳整郡归张虎）
+    'liu_yan_5': 'c_uuii_p_4282', # 2026-11-26 boki：刘焉直辖成都（益州法理首府同步改成都）
 }
+# 2026-11-26 boki：州牧底板里直辖、190 不该再持有的县 -> 交给所在郡的持有人（刘焉只持成都）
+KING_RELEASE = {'c_uuii_p_2166': 'd_hanzhong'}   # 赤坂 -> 汉中苏固
+# 飞地判定的主块锚点县（覆盖首都县）。_adj_cache 里成都所在陆块与汉中不连，首都改成都后刘焉主块会缩到蜀郡 6 县、
+# 朱提/邛都不再独立；仍按原首都赤坂取主块，保持 10-23 以来的飞地结果。
+ENCLAVE_MAIN_COUNTY = {'liu_yan_5': 'c_uuii_p_2166'}
 # 飞地判定按「最大块」取主块的真实首领（同虚构刺史的规则）：焦和接手的是 184 虚构刺史的青州，主块照旧
 ENCLAVE_LARGEST_BLOCK = set()   # 2026-10-23 boki：乐陵/高鱼逐县后焦和缩到首府平原郡，主块改按首都县（原为 {'jiao_he'}）
 # 2026-10-23：这 15 个头衔在 184 底板（00_uuii_184_start.txt）里写的 liege，游戏 10-22 加载后再由编辑器存出时消失了
@@ -613,6 +619,10 @@ for t in EMPEROR_TITLES:
 # 3.4c 州牧在州内没有县的，补首都县（县原持有人若是郡守则郡守另有别县，4c 会保证郡守至少一县）
 for kh, c in KING_CAPITAL.items():
     setf(c, holder=kh, liege=king_of[kh], gov=CEL)
+for c, d in KING_RELEASE.items():
+    dh = cur(d, 'holder')
+    assert dh and dh != '0' and alive(dh), (c, d, dh)
+    setf(c, holder=dh, liege=d, gov=cur(c, 'gov') or CEL)
 
 # 3.5 离开领地的首领：在别的势力领内仍持有的县，改给该郡持有人
 for t in sorted(tier):
@@ -872,7 +882,7 @@ def detect_enclaves():
             continue
         direct = {c for c in cs_all if cur(c, 'holder') == top_}
         pt = primary_(top_)
-        cap = KING_CAPITAL.get(top_) or (capital.get(pt) if pt else None)
+        cap = ENCLAVE_MAIN_COUNTY.get(top_) or KING_CAPITAL.get(top_) or (capital.get(pt) if pt else None)
         cp_nc = [z for z in cp if nc(z)]
         if not cp_nc:
             continue
