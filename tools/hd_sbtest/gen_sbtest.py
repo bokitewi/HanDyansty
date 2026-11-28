@@ -137,28 +137,48 @@ for where, dkey in entries:
     top = chain[-1]
     label = where.replace('province:', '').replace('title:', '').replace('.title_province', '')
     t = '\t\t\t'
+    steps = len(chain) - 1
+    # 原地区逐级升级：引擎自己判建造条件（can_building_be_upgraded），不满足就不动、不报错
+    up_real = (f'{t}\tif = {{ limit = {{ province_has_district = {dkey} }} while = {{ count = {steps} special_district = {{ '
+               f'random_district_building = {{ limit = {{ is_primary_building = yes can_building_be_upgraded = yes }} upgrade_this_building = yes }} }} }} }}\n'
+               if steps else '')
     body = [
-        f'{t}if = {{ limit = {{ has_holding = no }} set_holding_type = city_holding }}\n',
         f'{t}if = {{ limit = {{ has_special_district_slot = no }} add_special_district_slot = {dkey} }}\n',
-        f'{t}set_variable = {{ name = hd_sbtest_try value = 0 }}\n',
-        f'{t}while = {{\t# 失败重试，最多 {MAX_TRY} 次\n',
-        f'{t}\tlimit = {{ NOT = {{ has_building = {top} }} var:hd_sbtest_try < {MAX_TRY} }}\n',
-        f'{t}\tchange_variable = {{ name = hd_sbtest_try add = 1 }}\n',
+        # 第一步：原地按正常条件建成并逐级升级
+        f'{t}# 1 原地正常建造\n',
+        f'{t}if = {{ limit = {{ has_special_district = no }} add_special_district = {dkey} }}\n',
+        up_real[1:] if up_real else '',
+        # 第二步：没到最高级 → 转换地产（无据点/部落/游牧改城市，据点主建筑升满）后再建
+        f'{t}if = {{\t# 2 不满足建成条件：转换地产后再建\n',
+        f'{t}\tlimit = {{ NOT = {{ has_building = {top} }} }}\n',
+        f'{t}\tif = {{\n',
+        f'{t}\t\tlimit = {{ OR = {{ has_holding = no has_holding_type = tribal_holding has_holding_type = herder_holding has_holding_type = nomad_holding }} }}\n',
+        f'{t}\t\tset_holding_type = city_holding\n',
+        f'{t}\t}}\n',
+        f'{t}\twhile = {{ count = 8 holding_district ?= {{ random_district_building = {{ limit = {{ is_primary_building = yes can_building_be_upgraded = yes }} upgrade_this_building = yes }} }} }}\n',
+        f'{t}\tif = {{ limit = {{ has_special_district = no }} add_special_district = {dkey} }}\n',
+        up_real,
+        f'{t}\tif = {{ limit = {{ has_building = {top} }} change_global_variable = {{ name = hd_sbtest_conv add = 1 }} }}\n',
+        f'{t}}}\n',
+        f'{t}if = {{ limit = {{ has_building = {top} }} change_global_variable = {{ name = hd_sbtest_real add = 1 }} }}\n',
     ]
-    if top == prim:
-        body += [
-            f'{t}\tif = {{ limit = {{ has_special_district = no }} add_special_district = {dkey} }}\n',
-        ]
-    else:
+    if top != prim:
+        # 第三步：转换地产后仍不满足（创新/时代/信仰/文化等）→ 换测试用地区，失败重试
         tkey = f'hd_sbtest_{top}_district'
         test_districts[tkey] = (dkey, top)
         body += [
+            f'{t}set_variable = {{ name = hd_sbtest_try value = 0 }}\n',
+            f'{t}while = {{\t# 3 仍不满足：换测试用地区，失败重试，最多 {MAX_TRY} 次\n',
+            f'{t}\tlimit = {{ NOT = {{ has_building = {top} }} var:hd_sbtest_try < {MAX_TRY} }}\n',
+            f'{t}\tchange_variable = {{ name = hd_sbtest_try add = 1 }}\n',
             f'{t}\tif = {{ limit = {{ province_has_district = {dkey} }} remove_district_type = {dkey} }}\n',
             f'{t}\tif = {{ limit = {{ province_has_district = {tkey} }} remove_district_type = {tkey} }}\n',
             f'{t}\tif = {{ limit = {{ has_special_district = no }} add_special_district = {tkey} }}\n',
+            f'{t}\tif = {{ limit = {{ has_building = {top} }} change_global_variable = {{ name = hd_sbtest_alt add = 1 }} }}\n',
+            f'{t}}}\n',
+            f'{t}remove_variable = hd_sbtest_try\n',
         ]
     body += [
-        f'{t}}}\n',
         f'{t}if = {{\n',
         f'{t}\tlimit = {{ has_building = {top} }}\n',
         f'{t}\tchange_global_variable = {{ name = hd_sbtest_count add = 1 }}\n',
@@ -167,16 +187,18 @@ for where, dkey in entries:
         f'{t}\tchange_global_variable = {{ name = hd_sbtest_fail add = 1 }}\n',
         f'{t}\tdebug_log = "hd_sbtest FAIL {label} {top}"\n',
         f'{t}}}\n',
-        f'{t}remove_variable = hd_sbtest_try\n',
     ]
+    body = [b for b in body if b]
     lines.append(f'\t\t{where} ?= {{\t# {len(chain)} 级 {prim} > {top}\n' + ''.join(body) + '\t\t}\n')
 
 BOM = '﻿'
 text = BOM + f'''# 测试脚本（自动生成，勿手改）：tools/hd_sbtest/gen_sbtest.py
 # 控制台：event hd_sbtest.1
-# 把全部 {len(lines)} 个特殊建筑槽位建成并直接到最高级；无据点的地块先设为城市。
-# 多级链换成测试用地区（common/districts/zz_hd_sbtest_districts.txt，主建筑即最高级），不受建造条件限制。
-# 每处最多重试 {MAX_TRY} 次；仍失败的地块写进 game.log（搜 "hd_sbtest FAIL"）。
+# 把全部 {len(lines)} 个特殊建筑槽位建成并到最高级，每处三步：
+#   1 原地按正常建造条件建原地区、逐级升级（引擎判条件，不满足不报错）；
+#   2 没到最高级 → 转换地产：无据点/部落/游牧据点改城市，据点主建筑升满，再建再升；
+#   3 仍不满足（文化创新、时代、信仰、文化等）→ 换测试用地区（主建筑即最高级），失败重试 {MAX_TRY} 次。
+# 测试用地区在 common/districts/zz_hd_sbtest_districts.txt；仍失败的写进 game.log（搜 "hd_sbtest FAIL"）。
 # 已有别的（非本槽位）特殊地区的地块无法通用拆除，会记为失败。
 
 namespace = hd_sbtest
@@ -187,6 +209,9 @@ hd_sbtest.1 = {{
 	immediate = {{
 		set_global_variable = {{ name = hd_sbtest_count value = 0 }}
 		set_global_variable = {{ name = hd_sbtest_fail value = 0 }}
+		set_global_variable = {{ name = hd_sbtest_real value = 0 }}
+		set_global_variable = {{ name = hd_sbtest_conv value = 0 }}
+		set_global_variable = {{ name = hd_sbtest_alt value = 0 }}
 {''.join(lines)}		debug_log = "hd_sbtest done"
 		send_interface_toast = {{
 			title = hd_sbtest_done_toast
@@ -208,13 +233,14 @@ for tkey, (dkey, top) in sorted(test_districts.items()):
 with open(TEST_DIST_OUT, 'w', encoding='utf-8', newline='\n') as f:
     f.write(''.join(dparts))
 
-CNT = "[GetGlobalVariable('hd_sbtest_count').GetValue|0]"
-FAIL = "[GetGlobalVariable('hd_sbtest_fail').GetValue|0]"
+def gv(n): return "[GetGlobalVariable('hd_sbtest_" + n + "').GetValue|0]"
 for lang, t, d, dn in (
         ('simp_chinese', '特殊建筑测试：已建成',
-         f'已建成并到最高级 {CNT} / {len(lines)} 处，失败 {FAIL} 处（见 game.log「hd_sbtest FAIL」）。', '（测试）'),
+         f'已建成并到最高级 {gv("count")} / {len(lines)} 处：原地正常建成 {gv("real")}（其中转换地产后建成 {gv("conv")}），'
+         f'换测试用地区 {gv("alt")}；失败 {gv("fail")} 处（见 game.log「hd_sbtest FAIL」）。', '（测试）'),
         ('english', 'Special building test: built',
-         f'Built at max level: {CNT} / {len(lines)}, failed: {FAIL} (see game.log "hd_sbtest FAIL").', ' (test)')):
+         f'Built at max level: {gv("count")} / {len(lines)} — normal {gv("real")} (after holding conversion {gv("conv")}), '
+         f'test district {gv("alt")}; failed {gv("fail")} (see game.log "hd_sbtest FAIL").', ' (test)')):
     p = os.path.join(MOD, 'localization', lang, f'zz_hd_sbtest_l_{lang}.yml')
     out = [f'l_{lang}:\n hd_sbtest_done_toast:0 "{t}"\n hd_sbtest_done_toast_desc:0 "{d}"\n']
     for tkey, (dkey, top) in sorted(test_districts.items()):
