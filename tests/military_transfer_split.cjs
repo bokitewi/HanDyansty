@@ -284,17 +284,39 @@ console.log('PASS: full actual title-army source directory without extra receivi
  click('WJ_mt_ui_picker_close');assert(!op.vars.wj_mt_picker_open);assert.deepEqual(op.lists.wj_mt_picker_candidates,[]);
 }
 {
- const {op,emperor,other,s}=realm();dasima(other,emperor,true);
- Object.assign(other.vars,{wj_mt_realm:emperor,wj_ca_central_head:op,wj_ca_external_head:op});
- const district=character(4);district.local=true;district.top_liege=emperor;district['title:h_china']=emperor.primary_title;
- other.vars.wj_dd_officers_view=district;
- const click=id=>engine.execute(one(guis[id],'effect').children,other,{root:other});
- click('WJ_mt_ui_entry_central');click('WJ_mt_ui_picker_a');assert(!other.vars.wj_mt_picker_open);
- click('WJ_mt_ui_entry_external');click('WJ_mt_ui_picker_a');assert(!other.vars.wj_mt_picker_open,'Dasima does not gain the current Zhongwai main page');
- click('WJ_mt_ui_entry_district');click('WJ_mt_ui_picker_a');assert(other.vars.wj_mt_picker_open,'existing district-view route supports parallel Dasima command');
- assert(!other.lists.wj_mt_picker_candidates.includes(emperor));assert(!other.lists.wj_mt_picker_candidates.includes(op));
- click('WJ_mt_ui_picker_close');delete other.vars.wj_dd_officers_view;other.vars.wj_mt_subordinate_head=district;
- click('WJ_mt_ui_entry_district');click('WJ_mt_ui_picker_a');assert(other.vars.wj_mt_picker_open,'both current district-window routes use the same permission guard');
+ const {op,emperor,other}=realm();dasima(other,emperor,true);
+ const district=character(4),member=character(3),outsider=character(3);
+ for(const person of [district,member,outsider]){
+  person.military=true;person.top_liege=emperor;person['title:h_china']=emperor.primary_title;
+  emperor.descendants.push(person);
+ }
+ district.local=true;district['vassal_contract_obligation_level:WJ_sanjie']=0;member.district=district.primary_title;
+ const click=(actor,id,person)=>engine.execute(one(guis[id],'effect').children,actor,{root:actor,person});
+ for(const context of ['wj_dd_officers_view','wj_mt_subordinate_head']){
+  for(const actor of [op,district,other]){
+   actor.vars[context]=district;
+   const allowed=actor!==other;
+   assert.equal(engine.check(one(guis.WJ_mt_ui_district_picker_a,'is_valid').children,actor,{root:actor}),allowed);
+   click(actor,'WJ_mt_ui_district_picker_a');
+   assert.equal(!!actor.vars.wj_mt_picker_open,allowed);
+   if(allowed){
+    assert.deepEqual(new Set(actor.lists.wj_mt_picker_candidates),new Set([district,member]));
+    click(actor,'WJ_mt_ui_picker_choose',district);
+    click(actor,'WJ_mt_ui_district_picker_b');
+    click(actor,'WJ_mt_ui_picker_choose',member);
+    click(actor,'WJ_mt_ui_district_open_pair');
+    assert(actor.vars.wj_mt_open);
+    assert.equal(actor.vars.wj_mt_draft_district,district.primary_title);
+    assert(check('WJ_mt_pair_valid',actor,{root:actor}));
+    member.district=outsider.primary_title;
+    assert(!check('WJ_mt_pair_valid',actor,{root:actor}),'member leaving the district invalidates an open draft');
+    member.district=district.primary_title;
+    click(actor,'WJ_mt_ui_close');
+    assert(!actor.vars.wj_mt_draft_district);
+   }
+   delete actor.vars[context];
+  }
+ }
 }
 console.log('PASS: unified pair chooser, real role-filtered pool, ordinary civil exclusion, both saved district views, Dasima/Zhongwai page guards, same-party block, paired legacy marks, stale office rejection and non-mutating native-window entry. Native picker input/rendering NOT_RUN.');
 
@@ -364,15 +386,20 @@ console.log('PASS: one native select/cancel row, fill A/B, third-person replacem
 // A real click is one command: it must be valid BEFORE a page/context-setting command runs.
 for(const page of ['any','central','external','district'])for(const side of ['a','b']){
  const r=realm(),{op,emperor,other}=r;other.local=true;
+ const district=page==='district',member=character(3);
+ Object.assign(member,{top_liege:emperor,military:true,district:other.primary_title});
+ emperor.descendants.push(member);
+ const first=district?member:emperor;
  Object.assign(op.vars,{wj_mt_realm:emperor,wj_ca_central_head:op,wj_ca_external_head:op,wj_dd_officers_view:other});
  assert(!op.vars.wj_mt_entry_context);
  const id=`WJ_mt_ui_${page}_picker_${side}`;assert(valid(r,id),'first click cannot require context from another command');
  act(r,id);assert(op.vars.wj_mt_picker_open);assert.equal(op.vars.wj_mt_picker_side,side==='a'?1:2);
  assert.equal(op.vars.wj_mt_entry_context,['any','central','external','district'].indexOf(page));
- assert(op.lists.wj_mt_picker_candidates.includes(emperor));assert(op.lists.wj_mt_picker_candidates.includes(other));
+ assert.equal(op.lists.wj_mt_picker_candidates.includes(emperor),!district);
+ assert(op.lists.wj_mt_picker_candidates.includes(first));assert(op.lists.wj_mt_picker_candidates.includes(other));
  assert.equal(op.treasury,1000);assert(!op.vars.wj_mt_title_source&&!op.vars.wj_mt_title_receiver);
- act(r,'WJ_mt_ui_picker_choose',{person:side==='a'?emperor:other});assert(!op.vars.wj_mt_picker_open&&!Object.hasOwn(op.vars,'wj_mt_entry_context'));
- Object.assign(op.vars,{wj_mt_title_source:emperor,wj_mt_title_receiver:other});
+ act(r,'WJ_mt_ui_picker_choose',{person:side==='a'?first:other});assert(!op.vars.wj_mt_picker_open&&!Object.hasOwn(op.vars,'wj_mt_entry_context'));
+ Object.assign(op.vars,{wj_mt_title_source:first,wj_mt_title_receiver:other});
  assert(valid(r,`WJ_mt_ui_${page}_open_pair`),'chooser close does not require a preparatory command before opening transfer');
  act(r,`WJ_mt_ui_${page}_open_pair`);assert(op.vars.wj_mt_open);
 }

@@ -126,7 +126,7 @@ for(const [file,keys]of [
 const royalGui=read('gui/hd_royal_secondary.gui'),components=read('gui/WJ_baiguan_people.gui');
 for(const key of ['WJ_royal_tab_family','WJ_royal_tab_dynasty','WJ_royal_vacancy','FeiChu_taizi_interaction','SanGong_divorce_character_interaction'])assert(royalGui.includes(key));
 for(const action of [1,3])assert(components.includes("GetScriptedGui('WJ_ty_royal_ui_"+action+"').Execute"),'candidate buttons prepare the matching Han deliberation through the shared route');
-assert(components.includes("ToggleFilteredCharacterInteractionMenu(Character.Self, 'wj_palace_management')"));
+assert(components.includes("ToggleFilteredCharacterInteractionMenu(Character.Self, WJBaiguanPersonMenuFilter)"));
 assert(!components.includes('type WJ_royal_peer_actions'),'no duplicate grant/revoke footer');
 assert(!components.includes('WJ_peer_finish')&&!components.includes('WJ_royal_install_prince_effect'),'UI does not bypass source settlement');
 console.log('PASS: Han page controls prepare deliberation; independent court source interactions remain available; no direct page grants/fees. Native engine NOT_RUN.');
@@ -179,3 +179,66 @@ console.log('PASS: royal close-family/dynasty lists keep both sexes and stable t
  }
  for(const action of [1,2,3,4])assert.equal(one(defs['WJ_ty_royal_ui_'+action],'saved_scopes').children[0].key,'candidate');
 }
+// Palace actions use the real household and revalidate when settled.
+{
+ const actions=defs('common/character_interactions/WJ_baiguan_card_interactions.txt');
+ const palaceTriggers=defs('common/scripted_triggers/WJ_harem_triggers.txt');
+ const emperor={vars:{},traits:[],flags:[],is_alive:true,is_adult:true,is_imprisoned:false};
+ const realmTitle={holder:emperor};emperor.primary_title=realmTitle;emperor['title:h_china']=realmTitle;
+ const consort={['title:h_china']:realmTitle,vars:{wj_harem_realm:realmTitle},traits:['WJ_harem_guiren'],flags:[],is_alive:true,is_female:true,is_adult:true,
+  age:25,is_imprisoned:false,is_travelling:false,is_at_war:false,is_ruler:false,top_liege:emperor,employer:emperor,consortOf:emperor};
+ const actor={...emperor,age:39,top_liege:emperor,hook:true,usable:true,is_travelling:false,is_at_war:false};
+ const palaceScopes={root:emperor,actor:emperor,recipient:consort};
+ let prisonRuns=0,tyranny=0,hooks=0;
+ const runtime=runner({triggers:palaceTriggers,effects:{},values:{},primitives:{
+  WJ_inner_emperor_trigger:(c,s,n)=>(c===emperor)===(n.value==='yes'),
+  is_consort_of:(c,s,n,p)=>c.consortOf===runtime.resolve(n.value,c,s,p),
+  is_courtier_of:(c,s,n,p)=>c.employer===runtime.resolve(n.value,c,s,p),
+  has_imprisonment_reason:c=>Boolean(c.reason),
+  has_trait:(c,s,n)=>c.traits.includes(n.value),
+  is_imprisoned_by:(c,s,n,p)=>c.imprisoner===runtime.resolve(n.value,c,s,p),
+  is_in_prison_type:(c,s,n)=>c.prisonType===n.value,
+  has_strong_hook:c=>c.hook,has_usable_hook:c=>c.usable,
+  is_close_family_of:c=>Boolean(c.close),
+ },onEffect(n,c,s){
+  if(n.key==='imprison'){prisonRuns++;consort.imprisoner=c;consort.is_imprisoned=true;consort.prisonType=one(n,'type').value;return true;}
+  if(n.key==='release_from_prison'){consort.is_imprisoned=false;delete consort.imprisoner;delete consort.prisonType;return true;}
+  if(n.key==='add_character_flag'){c.flags.push(n.value||one(n,'flag').value);return true;}
+  if(n.key==='add_tyranny'){tyranny+=Number(n.value);return true;}
+  if(n.key==='WJ_harem_assign_effect'){consort.traits=[one(n,'RANK').value];return true;}
+  if(n.key==='use_hook'){hooks++;return true;}
+  return ['had_sex_with_effect','add_stress'].includes(n.key);
+ }});
+ const shown=(name,s=palaceScopes)=>runtime.check(one(actions['WJ_harem_'+name+'_interaction'],'is_shown').children,s.actor,s);
+ const use=(name,s=palaceScopes)=>runtime.execute(one(actions['WJ_harem_'+name+'_interaction'],'on_accept').children,s.actor,s);
+ assert(shown('demote'));use('demote');assert.deepEqual(consort.traits,['WJ_harem_meiren']);
+ use('demote');assert.deepEqual(consort.traits,['WJ_harem_gongren']);assert(shown('promote_meiren'));
+ use('promote_meiren');assert.deepEqual(consort.traits,['WJ_harem_meiren']);
+ assert(shown('cold_palace'));use('cold_palace');use('cold_palace');
+ assert.equal(prisonRuns,1);assert.equal(tyranny,10);assert.equal(consort.employer,emperor);assert(consort.flags.includes('wj_harem_cold_palace'));
+ assert(!shown('demote'));assert(shown('end_cold_palace'));use('end_cold_palace');assert(!consort.is_imprisoned);
+ consort.flags=[];consort.traits=['SanGong_GongWei_1'];
+ const pressureScopes={...palaceScopes,root:actor,actor};
+ assert(!shown('pressure',pressureScopes));
+ emperor.puppeteer=actor;assert(shown('pressure',pressureScopes));
+ actor.usable=false;assert(!shown('pressure',pressureScopes));
+ actor.usable=true;consort.age=17;assert(!shown('pressure',pressureScopes));
+ consort.age=25;consort.close=true;assert(!shown('pressure',pressureScopes));
+ consort.close=false;use('pressure',pressureScopes);assert.equal(hooks,1);
+ assert(!shown('pressure',pressureScopes));use('pressure',pressureScopes);assert.equal(hooks,1);
+ const filters=read('data_binding/WJ_baiguan_menu_filters.txt');
+ for(const [id,tag] of Object.entries({
+  WJ_royal_card_install_heir:'wj_clan_card',WJ_royal_card_depose_heir:'wj_clan_card',
+  WJ_royal_card_crown_empress:'wj_harem_card',WJ_royal_card_depose_empress:'wj_harem_card',
+  WJ_royal_card_military_merit:'wj_nobles_card'
+ })){
+  assert(one(actions[id],'filter_tags').children.some(n=>n.key===tag));assert(filters.includes(id));
+ }
+ const hud=read('gui/hd_baiguan_dragon_window.gui');
+ assert(hud.includes('WJ_royal_waiqi_button'));
+ const waiqi=royalGui.slice(royalGui.indexOf('name = "WJ_royal_waiqi_window"'));
+ assert(waiqi.includes(".Var('wj_royal_waiqi_woman').Char.GetHouse"));
+ assert(waiqi.includes('[DynastyHouse.GetAliveMembers]'));
+ assert(!waiqi.includes('GetDynasty.'),'cadet houses are outside the roster');
+}
+console.log('PASS: palace promotions, custody and in-court release, unauthorized/stale pressure rejection, role-specific menu tags and own-house roster binding. Native execution and input NOT_RUN.');

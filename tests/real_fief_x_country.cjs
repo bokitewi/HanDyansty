@@ -315,14 +315,21 @@ for(const miaoFirst of [false,true])for(const [kind,office,independent,rule,same
   is_alive:true,is_landed:true,is_independent_ruler:independent,is_ai:false,is_councillor:office,seat:office?'councillor_chancellor':null,
   governmentFlags:['government_is_celestial'],highest_held_title_tier:Math.max(territorial.tier,office?5:0),
   dynasty:family,primary_heir:heir,laws:[],traits:[],miaoRule:rule,sub_realm_size:100,age:50,prestige_level:0};
+ minister['title:e_WJ_minister_cheng_xiang']=minister;
+ territorial['title:e_WJ_minister_cheng_xiang']=minister;
+ c['title:e_WJ_minister_cheng_xiang']=minister;
  const lord={governmentFlags:['government_is_celestial'],accessMinistry:true};c.liege_or_court_owner=lord;c.top_liege=independent?c:lord;territorial.holder=c;
  if(['crowned','advanced-duke'].includes(kind))c.vars.wj_cr_independent_king=true;
  if(['duke','king','advanced-duke'].includes(kind)){
   life.run('WJ_rf_refresh_holder',c,{root:c});
   assert(life.check(nameTriggers.WJ_name_ui_enabled_trigger.children,c));
   assert.equal(choose(nativeStem,c),kind==='king'&&independent?'WJ_name_empty':kind==='advanced-duke'?'WJ_cr_native_king_stem':'WJ_rf_native_stem');
-  assert.equal(choose(uiNames.WJ_NameDesignation,c),kind==='king'&&independent?'WJ_name_emperor_prefix':'WJ_name_basic_prefix');
-  assert.equal(choose(uiNames.WJ_NameCompactOffice,c),kind==='king'&&independent?'WJ_name_compact_designation':'WJ_name_basic_prefix');
+  assert.equal(choose(uiNames.WJ_NameDesignation,c),office?'WJ_rf_held_name_prefix':kind==='king'&&independent?'WJ_name_emperor_prefix':'WJ_name_basic_prefix');
+  assert.equal(choose(uiNames.WJ_NameCompactOffice,c),office?'WJ_name_chancellor_with_fief':kind==='king'&&independent?'WJ_name_compact_designation':'WJ_name_basic_prefix');
+  if(office){
+   assert.equal(choose(nativeNames.WJ_NativeKingRank,c),'WJ_name_empty');
+   assert.equal(choose(uiNames.WJ_NameChancellor,c),'WJ_name_chancellor');
+  }
   if(kind==='king'&&independent){
    assert.equal(choose(names.WJ_rf_held_name,c),'WJ_name_empty','the independent emperor must not append an obsolete king peerage');
    for(const node of [nativeNames.WJ_NativeKingRank,nativeNames.WJ_NativeOfficeRank])assert.equal(choose(node,c),'WJ_native_emperor_rank');

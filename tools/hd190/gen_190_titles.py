@@ -647,9 +647,6 @@ for who, lg in FAMILY_LIEGE.items():
         report.append(f'世族改挂 {t}({zh(t)}) {who} -> {lg}')
     if not fams:
         report.append(f'警告: {who} 没有世族头衔，FAMILY_LIEGE 未生效')
-# 3.5a3 陈王刘宠持陈郡：政体须为郡国制（王号由开局封爵提供，见上方诸侯王注释）
-setf('d_chenguo', gov=CEL)
-
 # 3.5b 朝官不得再持有有地头衔（黄琬 184 底板还持两个县）：县改给所在郡现持有人，没有就补占位人物；郡改占位人物
 court_people = {hh for hh in COURT.values() if hh != '0'}
 court_fix = []
@@ -1166,6 +1163,39 @@ for d in sorted(new):
 for x in REPAIR_LOG:
     print(x)
 
+# 190 历史定案：骆俊为陈国相，刘宠仅领阳夏，二人其余县位都按陈国疆界收束。
+# 分配其余群雄时仍沿用上方的势力底表，在所有拆分、移治和补县完成后写入正式持有人。
+setf('d_chenguo', holder='luo_jun', liege='0', gov=CEL)
+for c in counties_of('d_chenguo'):
+    setf(c, holder='liu_chong_4' if c == 'c_uuii_p_2345' else 'luo_jun', liege='d_chenguo', gov=CEL)
+
+# 190 世族复位，复用现有家族地籍及继承法。
+FAMILY_ESTATES_190 = {
+    'c_hd_nf_famous_h_house_111010004025013': ('li_jue', 'h_china'),
+    'c_hd_nf_famous_h_house_111010005002013': ('zhou_zhong', 'h_china'),
+    'c_hd_nf_famous_h_house_111010008005013': ('wang_yun', 'h_china'),
+    'c_hd_nf_famous_h_house_111010010006013': ('chen_gui', 'h_china'),
+    'c_hd_nf_famous_h_house_111010010016013': ('chen_ji_2', 'h_china'),
+    'c_hd_nf_famous_h_house_111010013004013': ('jiang_xing', 'h_china'),
+    'c_hd_nf_famous_h_house_111010016007013': ('yang_biao', 'h_china'),
+    'c_hd_nf_famous_h_house_111010020006013': ('xu_ding', 'h_china'),
+    'c_hd_nf_famous_h_house_111010024023013': ('zhang_miao', 'd_chenliu_yuzhou'),
+    'c_hd_nf_famous_h_house_111010024024013': ('zhang_xi', 'h_china'),
+    'c_hd_nf_famous_h_house_111010024042013': ('zhang_su', 'h_china'),
+    'c_hd_nf_famous_h_house_111010052004013': ('ma_ri_di', 'h_china'),
+    'c_hd_nf_famous_h_house_111010250025063': ('liu_pan', 'k_uuii_jingzhou'),
+    'c_hd_nf_famous_h_house_111010377001013': ('xin_ping', 'h_china'),
+    'c_hd_nf_famous_h_house_111010412001013': ('fa_yan', 'h_china'),
+    'c_hd_nf_famous_h_house_111010474001013': ('fei_ren', 'h_china'),
+    'c_hd_nf_famous_h_house_111010575001013': ('gong_sun_yue', 'd_liaoxi'),
+    'c_hd_nf_langya_zhuge': ('zhu_ge_xuan', 'h_china'),
+    'c_hd_nf_pengcheng_liu': ('liu_xie', 'h_china'),
+    'c_hd184_nf_jiuquan_huang': ('huang_juan', 'd_wuwei'),
+}
+for t, (person, liege) in FAMILY_ESTATES_190.items():
+    assert alive(person), (t, person)
+    setf(t, holder=person, liege=liege, gov=CEL)
+
 ############################################################
 # 5. 核对：分配后仍由死人/未出生者持有的头衔
 ############################################################
@@ -1344,6 +1374,8 @@ def fmt_entry(t, date, e):
     g = e.get('gov')
     if g:
         parts.append(f'government = {g}')
+    if date == DATE and t in FAMILY_ESTATES_190:
+        parts.append(f'effect = {{ destroy_landless_title_no_tgp_dlc_effect = {{ DATE = {DATE} }} }}')
     return f'{t} = {{ {date} = {{ {" ".join(parts)} }} }}'
 
 
@@ -1362,7 +1394,7 @@ for t in sorted(new, key=lambda x: (order[tier[x]], x)):
     for fld in ('holder', 'liege', 'gov'):
         if fld in e:
             bv = base_val(t, {'holder': 'holder', 'liege': 'liege', 'gov': 'government'}[fld])
-            if e[fld] != bv or (fld == 'liege' and t in FORCE_LIEGE):
+            if e[fld] != bv or t in FAMILY_ESTATES_190 or (fld == 'liege' and t in FORCE_LIEGE):
                 e2[fld] = e[fld]
     if not e2:
         continue

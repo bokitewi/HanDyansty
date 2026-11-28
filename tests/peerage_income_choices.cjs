@@ -27,7 +27,7 @@ function setup({ai=false,personal=false,barony=false,official=true,fallback=true
  const emperor={vars:{}};
  emperor.top_liege=emperor;local.top_liege=outside?{}:emperor;
  if(fallback)emperor['cp:councillor_steward']=minister;
- const county={tier:2,development_level:20,provinces:[{combined_building_level:5}],modifiers:{}};county.title_province={combined_building_level:5,county};
+ const county={tier:2,prosperity_level:20,provinces:[{combined_building_level:5}],modifiers:{}};county.title_province={combined_building_level:5,county};
  const food=barony?{tier:1,title_province:{combined_building_level:5,county},county}:county;
  const family={vars:{wj_peer_last_paid:190}};
  const c={is_alive:true,is_ai:ai,validGrant:true,gold:100,prestige:0,dynasty:{renown:0},toasts:0,vars:{wj_peer_rank:barony?1:2,wj_peer_food:food,wj_peer_realm:{holder:emperor},wj_peer_last_paid:190}};

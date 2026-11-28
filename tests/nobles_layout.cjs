@@ -23,7 +23,7 @@ const header=type(civil,'WJ_people_header'),menu=type(civil,'WJ_people_menu_butt
 assert(one(header,'text_multi').children.some(n=>n.value?.includes('WJ_GetCompactUIName')));
 assert.deepEqual(one(one(header,'text_multi'),'size').children.map(n=>n.key),['125','100%'],'the same header fits both the 28-high general and 36-high focus card');
 assert(125+52+25+4*6<=229.55,'name, health, action and both outer spacers fit the narrowest header');
-assert(one(menu,'onclick').value.includes("ToggleFilteredCharacterInteractionMenu(Character.Self, 'wj_palace_management')"));
+assert(one(menu,'onclick').value.includes("ToggleFilteredCharacterInteractionMenu(Character.Self, WJBaiguanPersonMenuFilter)"));
 assert(!civilSource.includes('DefaultOnCharacterRightClick'),'normal right-click stays on native portraits, never this dedicated button');
 assert(!walk(over(tileBody,'officer_footer_content')).some(n=>n.key==='WJ_mt_military_strength'||n.value?.includes('WJMRName')));
 assert(one(over(tileBody,'officer_portrait'),'WJ_people_small_person'));
@@ -171,10 +171,20 @@ for(const id of ['WJ_royal_family_roster','WJ_royal_clan_roster']){
   const title=section.children.find(n=>n.key==='text_single');assert(title&&inside(title,section));
   assert(pair(title,'position')[1]+pair(title,'size')[1]<=pair(scroll,'position')[1],'fixed gender heading stays outside its list');
   const content=over(scroll,'scrollbox_content');assert.equal(content.children.length,1);
-  const grid=one(content,'dynamicgridbox');assert.equal(one(grid,'datamodel_wrap').value,'3');
+  const isClan=id==='WJ_royal_clan_roster';
+  const grid=one(content,isClan?'fixedgridbox':'dynamicgridbox');assert.equal(one(grid,'datamodel_wrap').value,'3');
+  if(isClan){
+   assert(!grid.children.some(n=>['position','parentanchor','widgetanchor'].includes(n.key)),'the native scroll layout determines grid position');
+   const row=Number(one(grid,'addrow').value), column=Number(one(grid,'addcolumn').value);
+   const [width,height]=pair(scroll,'size');
+   assert(3*column+12+8+4<=width,'the three columns reserve room for the native scrollbar');
+   assert(2*row+20<=height&&3*row+20>height,'the third row expands the native scroll range');
+  }
   assert(one(grid,'datamodel').value.includes("GetList('wj_roster_"+lists[i]+"')"));
   const card=one(one(grid,'item'),'WJ_royal_member_tile');assert.equal(one(card,'datacontext').value,'"[Scope.GetCharacter]"');
-  assert.equal(one(card,'margin_left').value,'1');assert.equal(one(card,'margin_right').value,'1');
+  if(!isClan){
+   assert.equal(one(card,'margin_left').value,'1');assert.equal(one(card,'margin_right').value,'1');
+  }
   assert(3*172+12+8<=pair(scroll,'size')[0],'three unchanged cards, native 12px scrollbar and margins all fit');
  });
  const pageX=pair(page,'position')[0],lineX=pair(divider,'position')[0];

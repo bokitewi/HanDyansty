@@ -73,6 +73,88 @@ function setup(){
  for(const x of [emperor,c,han,title])Object.assign(x,{'title:h_china':han,'title:e_WJ_minister_cheng_xiang':title,'title:e_minister_chancellor':{}});
  return {c,emperor,han,title,s:{root:c,current_date:1}};
 }
+// The decision spells out the same requirements used when a petition settles.
+{
+ const decision=defs('common/decisions/WJ_chengxiang_decision.txt').WJ_cx_hereditary_decision;
+ const valid=one(decision,'is_valid');
+ for(const key of ['has_title','has_council_position','is_councillor_of','is_diarch_of_target','any_held_title']){
+  assert(one(valid,key),key+' must be a separate native requirement');
+ }
+ const player=one(valid,'trigger_if');
+ assert.equal(one(player,'prestige_level').value,'4');
+ assert.equal(one(player,'OR').children.length,3);
+ for(const gate of [valid,player,one(valid,'trigger_else')]){
+  assert(!gate.children.some(n=>['WJ_cx_hereditary_requirements','WJ_pr_can_petition','custom_tooltip'].includes(n.key)));
+ }
+ const inherited=defs('common/scripted_triggers/WJ_chancellor_triggers.txt').WJ_cx_hereditary_requirements;
+ const gatesBefore=one(parse('old = { WJ_cx_hereditary_requirements = yes trigger_if = { limit = { top_liege = { is_ai = no } } WJ_pr_can_petition = { KIND = hereditary } } trigger_else = { exists = top_liege.puppeteer top_liege.puppeteer = this } }'),'old');
+ const rules=runner({effects:{},triggers:{...gates,WJ_cx_hereditary_requirements:inherited},values:{WJ_ep_support_people:c=>c.supporters},primitives:{
+  custom_description:(c,s,n,p)=>rules.check(n.children.filter(x=>x.key!=='text'),c,s,p),
+  has_title_law:(c,s,n)=>c.laws.includes(n.value),
+  has_council_position:(c,s,n)=>c.position===n.value,
+  is_councillor_of:(c,s,n,p)=>c.councilLiege===rules.resolve(n.value,c,s,p),
+  is_diarch_of_target:(c,s,n,p)=>rules.resolve(n.value,c,s,p)?.diarch===c,
+  has_diarchy_type:(c,s,n)=>c.diarchy===n.value,
+  WJ_rf_has_fief:c=>c.titles.some(t=>Object.hasOwn(t.vars,'wj_rf_rank')),
+  WJ_cx_heir_can_serve:c=>c.eligible,
+  WJ_zw_valid:c=>c.qualified,
+ }});
+ const familyLaw='noble_family_succession_law';
+ const scenarios=[
+  ['qualified player',true,()=>{}],
+  ['office title',false,({c})=>c.titles.shift()],
+  ['office seat',false,({c})=>delete c.position],
+  ['emperor\'s council',false,({c})=>c.councilLiege={}],
+  ['acting regent',false,({emperor})=>delete emperor.diarch],
+  ['office law already hereditary',false,({title})=>title.laws=[familyLaw]],
+  ['no fief',false,({c})=>c.titles.pop()],
+  ['no heir',false,({fief})=>delete fief.current_heir],
+  ['no eligible heir',false,({fief})=>fief.current_heir.eligible=false],
+  ['no family law at the qualifying fief',false,({c,fief})=>{
+   fief.laws=[];
+   c.titles.push({vars:{wj_rf_rank:1},laws:[familyLaw],current_heir:{eligible:false}});
+  }],
+  ['applicant alive',false,({c})=>c.is_alive=false],
+  ['applicant government',false,({c})=>c.governmentFlags=[]],
+  ['applicant adult',false,({c})=>c.is_adult=false],
+  ['applicant is imprisoned',false,({c})=>c.is_imprisoned=true],
+  ['applicant is incapable',false,({c})=>c.is_incapable=true],
+  ['emperor alive',false,({emperor})=>emperor.is_alive=false],
+  ['emperor title',false,({emperor})=>emperor.titles=[]],
+  ['recording secretariat',false,({emperor})=>emperor.diarchy='regency'],
+  ['regency power 59',false,({emperor})=>emperor.diarchy_swing=59],
+  ['prestige level 3',false,({c})=>c.prestige_level=3],
+  ['military office',false,({c})=>c.qualified=false],
+  ['one supporter',false,({c})=>c.supporters=1],
+  ['young emperor',true,({c,emperor})=>{c.supporters=0;emperor.is_adult=false;}],
+  ['incapable emperor',true,({c,emperor})=>{c.supporters=0;emperor.is_incapable=true;}],
+  ['applicant has pending petition',false,({c,emperor})=>c.vars.wj_pr_emperor=emperor],
+  ['emperor has pending petition',false,({c,emperor})=>emperor.vars.wj_pr_petitioner=c],
+  ['general cooldown',false,({c,emperor})=>c.vars.wj_pr_recent_emperor=emperor],
+  ['hereditary cooldown',false,({c,emperor})=>c.vars.wj_pr_hereditary_cooldown=emperor],
+  ['cooldown with a different emperor',true,({c})=>{
+   c.vars.wj_pr_recent_emperor={};
+   c.vars.wj_pr_hereditary_cooldown={};
+  }],
+  ['AI emperor controlled',true,({c,emperor})=>{
+   emperor.is_ai=true;emperor.puppeteer=c;c.prestige_level=1;c.qualified=false;
+  }],
+  ['AI emperor uncontrolled',false,({emperor})=>emperor.is_ai=true],
+  ['AI emperor controlled by someone else',false,({emperor})=>{emperor.is_ai=true;emperor.puppeteer={};}],
+ ];
+ for(const [label,expected,mutate] of scenarios){
+  const f=setup();
+  f.emperor.diarchy='grand_secretariat';
+  Object.assign(f.c,{qualified:true,supporters:2});
+  f.fief={vars:{wj_rf_rank:1},laws:[familyLaw],current_heir:{eligible:true}};
+  f.c.titles.push(f.fief);
+  mutate(f);
+  assert.equal(rules.check(gatesBefore.children,f.c,f.s),expected,label+' in the original gate');
+  assert.equal(rules.check(valid.children,f.c,f.s),expected,label+' in the expanded checklist');
+ }
+ console.log('PASS: all '+scenarios.length+' hereditary decision cases agree with the original requirements.');
+}
+
 // The five-hop scope search executes normally but never leaks a "5 times" effect.
 {
  const find=(node,key)=>[...(node.key===key?[node]:[]),...(node.children||[]).flatMap(n=>find(n,key))];

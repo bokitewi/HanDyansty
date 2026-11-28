@@ -44,6 +44,22 @@ engine=runner({effects,triggers,values,primitives:{
 }});
 function context(){const c={is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,is_incapable:false,learning:15,stewardship:15,diplomacy:15,traits:['WJ_yangwang_trait'],gold:1000,flags:[],vars:{},mods:[],opinions:[]};const friend={...c,traits:[],vars:{},flags:[],mods:[],opinions:[],gold:100};const county={mods:[],vars:{}};c.location={county};return {c,friend,county,s:{root:c,wj_yinshi_subject:c,wj_yinshi_friend:friend,wj_yinshi_scene_county:county}};}
 function run(id,i,dice=[],mutate=()=>{}){const x=context(),o=events[id].children.filter(n=>n.key==='option')[i];const t=opt(o,'trait');if(t)x.c.traits.push(t.value);mutate(x);notices=[];plan=dice;cursor=0;engine.execute(o.children.filter(n=>!skip.has(n.key)),x.c,x.s);return {...x,notices:[...notices]};}
+{
+ const resignation=effects.WJ_yinshi_resign_effect.children;
+ const chancellorIndex=resignation.findIndex(n=>n.key==='if'&&n.children.some(c=>c.key==='WJ_cx_abolish'));
+ assert(chancellorIndex>=0&&chancellorIndex<resignation.findIndex(n=>n.key==='every_liege_or_above'));
+ const removal=runner({primitives:{has_title:(c,s,n)=>c.title===n.value},onEffect(n,c){
+  if(n.key==='WJ_cx_abolish'){c.calls++;return true;}
+  return false;
+ }});
+ for(const [title,expected] of [['title:e_WJ_minister_cheng_xiang',1],['title:e_minister_chancellor',0]]){
+  const character={title,calls:0};
+  removal.execute([resignation[chancellorIndex]],character);
+  assert.equal(character.calls,expected);
+ }
+ const entryDecision=defs('common/decisions/WJ_yinshi_decisions.txt').WJ_yinshi_enter_decision;
+ assert(!walk(one(entryDecision,'effect')).some(n=>n.key==='WJ_cx_abolish'),'opening or cancelling the naming event must not vacate office');
+}
 let outcomes=0,stales=0;
 for(const id of ids){const options=events[id].children.filter(n=>n.key==='option'&&one(n,'name').value!=='WJ_yinshi_scene_close');
  for(let i=0;i<options.length;i++){

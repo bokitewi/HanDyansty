@@ -42,8 +42,9 @@ const effects = Object.assign({}, ...[
  'common/scripted_effects/WJ_title_display_effects.txt',
 ].map(defs));
 effects.WJ_dd_ensure_kaifu_effect = defs('common/scripted_effects/WJ_district_effects.txt').WJ_dd_ensure_kaifu_effect;
-const triggers = {...contract, ...defs('common/scripted_triggers/WJ_name_triggers.txt'),
+const triggers = {...contract, ...defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt'), ...defs('common/scripted_triggers/WJ_name_triggers.txt'),
  ...defs('common/scripted_triggers/hd_warlord_triggers.txt'),
+ ...defs('common/scripted_triggers/hd_special_military_contract_triggers.txt'),
  ...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt')};
 const values = defs('common/script_values/WJ_military_rank_values.txt');
 const without = (n, keys) => n.children.filter(e => !keys.includes(e.key));
@@ -114,7 +115,7 @@ engine = runner({effects,triggers,values,primitives:{
  return false;
 }});
 function character() {
- const c={is_alive:true,is_adult:true,is_independent_ruler:false,is_landed:true,isMinister:false,isHead:false,
+ const c={is_alive:true,is_adult:true,is_independent_ruler:false,is_landed:true,is_landless_ruler:false,isMinister:false,isHead:false,
   governmentFlags:['government_is_celestial'],contractFlags:['celestial_province_military'],vars:{},traits:[],xp:{},merit:0,
   obligations:{WJ_kaifu:0,WJ_kaifu_office:0,WJ_huangyue:0},titles:[],descendants:[]};
  for(const group of Object.keys(c.obligations))Object.defineProperty(c,'vassal_contract_obligation_level:'+group,{get:()=>c.obligations[group]});

@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const vm=require('node:vm');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
 const interactions=defs('common/character_interactions/WJ_peerage_interactions.txt');
@@ -69,4 +70,23 @@ const proxy={...outsider,vars:{}};crown.puppeteer=proxy;
 assert.equal(context(revoke,candidate,proxy,crown).secondary_actor,crown);
 assert(check(revoke,'is_valid_showing_failures_only',context(revoke,candidate,proxy,crown)),'existing authorized puppet operator remains valid');
 delete crown.puppeteer;
+
+// Both the category rows and native More Interactions use this shared row rule.
+const menuRow=read('gui/interaction_templates.gui').match(/name = "interaction_widget"[^]*?visible = "\[([^\r\n]+)\]"/)[1];
+const bindings=Object.fromEntries([...read('data_binding/WJ_baiguan_menu_filters.txt').matchAll(/definition = "(WJPeerage\w+)"\s+replace_with = "([^\r\n]+)"/g)].map(([,name,expression])=>[name,expression]));
+const rowPredicate=menuRow.replace('WJPeerageMenuAllowsEntry',bindings.WJPeerageMenuAllowsEntry)
+ .replaceAll('WJPeerageCardMenuOpen',bindings.WJPeerageCardMenuOpen);
+const peerageMenus=['wj_palace_management','wj_clan_card','wj_nobles_card'];
+for(const menu of ['',...peerageMenus,'wj_district_management','wj_harem_card','wj_mufu_management']){
+ const visible=id=>vm.runInNewContext(rowPredicate,{
+  CharacterInteractionMenuWindow:{IsFiltered:!!menu,GetCharacter:candidate},
+  InteractionItem:{IsCharacterInteraction:true,GetCharacterInteraction:id},
+  GetCharacterInteraction:key=>key, WJBaiguanCardOnly:()=>false,
+  IsInteractionMenuOpenForCharacterWithFilter:(character,filter)=>character===candidate&&filter===menu,
+  ObjectsEqual:(a,b)=>a===b, And:(a,b)=>a&&b, Or:(a,b)=>a||b, Or3:(a,b,c)=>a||b||c, Not:a=>!a
+ });
+ for(const [cardId,normalId] of [[grant,'WJ_peer_grant_interaction'],[revoke,'WJ_peer_revoke_interaction']])
+  assert.deepEqual([cardId,normalId].filter(visible),[peerageMenus.includes(menu)?cardId:normalId],menu);
+ assert(visible('gift_interaction'),menu);
+}
 console.log('PASS: redirect -> native role-only context -> royal grant/revoke visibility, validation, original costs and guarded execution; dead/foreign/unauthorized targets fail. CK3 NOT_RUN.');

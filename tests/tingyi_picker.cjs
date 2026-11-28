@@ -172,6 +172,38 @@ assert(one(close,'onclick').value.includes("GetScriptedGui('WJ_ty_gui_cancel_pic
 assert(gui.includes("GetList('wj_ty_picker_candidates')"));
 assert(!gui.includes('Background_Area_Characterlist'),'approved dark panels replace striped native rows');
 const body=named(root,'WJ_ty_picker_body'),flow=named(body,'WJ_ty_picker_controls');
+// The built-in draft and both picker windows share the read-only candidate explanation.
+const locSource=read(files.loc);
+const guides=byName(parse(read('common/customizable_localization/WJ_tingyi_tooltips.txt'))).WJ_ty_target_guide;
+const guidanceRunner=runner({effects:{},triggers:{},values:{},primitives:{}});
+function guidance(topic,tier=0, flags={}) {
+  const viewer={vars:{wj_ty_topic:topic,wj_ty_tier:tier,...flags}};
+  const row=guides.children.find(n=>n.key==='text' && (!member(n,'trigger') ||
+    guidanceRunner.check(one(n,'trigger').children,viewer,{root:viewer})));
+  assert(row, 'Every context has a guide');
+  return one(row,'localization_key').value.replace('WJ_ty_target_guide_','');
+}
+for(const [topic,tier,key,flags] of [
+  [5,0,'parent'], [5,2,'peer_county'], [5,6,'peer_king'],
+  [3,1,'chancellor',{wj_ty_office:1}], [4,0,'removal_local',{wj_ty_dismiss_kind:2}],
+  [4,0,'removal_inner',{wj_ty_dismiss_kind:1,wj_ty_removal_mode:2}],
+  [6,1,'district_create'], [6,1,'district_create_memorial',{wj_ty_memorial:1}],
+  [7,2,'zhongwai_revoke'], [9,1,'restore'], [9,2,'recommend'], [10,1,'charge'],
+  [11,2,'arrest_house'], [14,0,'disbar'], [15,0,'confiscate'], [16,0,'exile'],
+  [17,0,'depose'], [18,0,'abdication'], [20,0,'nine'],
+  [21,1,'pardon_low'], [21,2,'pardon_mid'], [21,3,'pardon_full'], [23,1,'route'], [0,0,'default']
+]) assert.equal(guidance(topic,tier,flags),key);
+assert.match(locSource,/WJ_ty_target_guide_disbar:.*\[wj_ty_fabricated_charge\|E\]/);
+assert.match(locSource,/WJ_ty_target_guide_abdication:.*诸侯王.*六个法理郡/);
+for(const row of guides.children.filter(n=>n.key==='text'))
+  assert(locSource.includes(one(row,'localization_key').value+':0 '),'Guide has localization');
+const object=walk(mainRoot).find(n=>member(n,'name')?.value==='"WJ_ty_fixed_object"');
+const mainGuide=named(object,'WJ_ty_target_guide'), popupGuide=named(root,'WJ_ty_picker_guide');
+assert(vector(mainGuide,'position')[1]+vector(mainGuide,'size')[1]<=vector(named(object,'WJ_ty_fixed_picker'),'position')[1]);
+assert(vector(popupGuide,'position')[1]+vector(popupGuide,'size')[1]<=vector(body,'position')[1]);
+for (const entry of [one(one(mainGuide,'text_multi'),'text').value,one(popupGuide,'text').value,
+  one(walk(parse(guiSource(read('gui/WJ_tingyi_local_picker.gui')))).find(n=>member(n,'name')?.value==='"WJ_ty_local_picker_guide"'),'text').value])
+  assert(entry.includes("GetPlayer.Custom('WJ_ty_target_guide')"));
 const viewport=named(flow,'characters_scroll_area');
 assert.equal(one(viewport,'scissor').value,'yes');
 assert.equal(one(viewport,'layoutpolicy_vertical').value,'expanding');

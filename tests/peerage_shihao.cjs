@@ -29,7 +29,8 @@ function make({tier=6,minister=true,foreign=false,independent=false,familyValid=
  const corpse={is_alive:false,traits:['WJ_peer_memorial_trait'],age:50,martial:8,stewardship:8,learning:8,diplomacy:8,vars:{},dead:legacy?{}:{wj_peer_memorial_parts:1}};
  const family={validFamily:familyValid,holder:heir};
  const s={root:crown,wj_peer_deceased:corpse,wj_peer_death_label:{nickname:'郑'}};
- if(independent)s.wj_peer_shihao_family=family;else s.wj_peer_shihao_realm={holder:crown};
+ if(independent)s.wj_peer_shihao_family=family;
+ else{ s.wj_peer_shihao_realm={holder:crown};s.wj_peer_shihao_successor_title=family; }
  return {title,crown,officer,heir,corpse,family,s};
 }
 function dispatch(f){opened=[];e.run('WJ_peer_dispatch_shihao',f.crown,f.s);return opened[0];}
@@ -39,10 +40,16 @@ for(const [options,who]of[[{},'officer'],[{minister:false},'crown'],[{tier:5},'c
  e.run('WJ_peer_settle_shihao',ev.actor,ev.scopes,{CODE:2});
  assert.equal(f.corpse.dead.wj_peer_shihao,2);assert.equal(f.corpse.dead.wj_peer_shihao_done,1);
  assert.equal(f.crown.dead,undefined);assert.equal(f.officer.dead,undefined);
+ const notices=opened.filter(event=>event.id==='WJ_peer.110');
+ assert.equal(notices.length, options.independent?0:1);
+ if(notices.length){
+  assert.equal(notices[0].actor,f.heir);
+  assert(e.check(one(events['WJ_peer.110'],'trigger').children,f.heir,notices[0].scopes));
+ }
  const toasts=(f.crown.toasts||0)+(f.officer.toasts||0)+(f.heir.toasts||0);
  e.run('WJ_peer_settle_shihao',ev.actor,ev.scopes,{CODE:1});assert.equal(f.corpse.dead.wj_peer_shihao,2);assert.equal((f.crown.toasts||0)+(f.officer.toasts||0)+(f.heir.toasts||0),toasts,'no second notification');
 }
-const none=make(),n=dispatch(none);e.run('WJ_peer_settle_shihao',n.actor,n.scopes,{CODE:0});assert.equal(none.corpse.dead.wj_peer_shihao,undefined);assert.equal(none.corpse.dead.wj_peer_shihao_done,1);
+const none=make(),n=dispatch(none);e.run('WJ_peer_settle_shihao',n.actor,n.scopes,{CODE:0});assert.equal(none.corpse.dead.wj_peer_shihao,undefined);assert.equal(none.corpse.dead.wj_peer_shihao_done,1);assert(!opened.some(event=>event.id==='WJ_peer.110'));
 const lost=make(),old=dispatch(lost);lost.officer.titles=[];lost.title.holder=undefined;
 assert.equal(e.check(triggers.WJ_peer_shihao_valid.children,old.actor,old.scopes),false);
 e.run('WJ_peer_settle_shihao',old.actor,old.scopes,{CODE:2});assert.equal(lost.corpse.dead.wj_peer_shihao_done,undefined);
@@ -93,6 +100,16 @@ for(const [page,count] of [[105,18],[106,6],[107,10]]){
  }
 }
 assert.equal(seen.size,34);
+const reasons=new Set();
+for(const code of seen){
+ const f=make(),ev=dispatch(f);
+ e.run('WJ_peer_settle_shihao',ev.actor,ev.scopes,{CODE:code});
+ const notice=opened.find(event=>event.id==='WJ_peer.110');
+ assert(notice);
+ reasons.add(custom('WJ_PeerShihaoHeirReason',f.corpse,notice.scopes));
+}
+assert.equal(reasons.size,34,'one distinct explanation per name');
+assert.equal(opened.filter(event=>event.id==='WJ_peer.110').length,1);
 for(const id of ['WJ_peer.104','WJ_peer.105','WJ_peer.106','WJ_peer.107'])assert(option(id,'WJ_peer_shihao_none'));
 // Return/revise does not commit a name. Minister replacement between nomination and confirmation cannot commit it either.
 const pending=make(),pv=dispatch(pending);choose(option('WJ_peer.105','WJ_peer_shihao_choose_wu'),pv);
@@ -153,7 +170,7 @@ for(const code of [2,25]){
  const f=make();f.officer.is_ai=false;const ev=dispatch(f);
  e.run('WJ_peer_nominate_shihao',ev.actor,ev.scopes,{CODE:code});
  const confirm=opened.at(-1);choose(option('WJ_peer.108','WJ_peer_shihao_confirm'),confirm);
- const completed=opened.at(-1);assert.equal(completed.id,'WJ_peer.109');assert.equal(completed.actor,f.officer);
+ const completed=opened.find(event=>event.id==='WJ_peer.109');assert(completed);assert.equal(completed.actor,f.officer);
  assert(e.check(one(events['WJ_peer.109'],'trigger').children,completed.actor,completed.scopes));
  assert.equal(f.officer.toasts||0,0);
  assert.equal(f.crown.toasts,1,'a different player emperor still receives the compact result');

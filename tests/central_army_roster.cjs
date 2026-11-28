@@ -129,16 +129,20 @@ for(const ds of [false,true])for(const z of [false,true])for(const shared of [fa
  assert.equal(new Set(main).size,main.length);
  for(const p of [member,lowerMember,civil,contractOnly,emperor,zw,dasima])assert(!main.includes(p),'no civilian, district member, commander or extra emperor in outer roster');
  assert(!viewer.lists.wj_ca_courts.length&&!viewer.lists.wj_ca_sili.length,'retired court-title groups are empty');
- for(const p of [head,member,lowerMember])assert(check('WJ_mt_person_allowed',p,{root:dasima},{OP:dasima}),'actual Dasima retains district command while Zhongwai exists');
+ for(const p of [head,member,lowerMember])assert(!check('WJ_mt_person_allowed',p,{root:dasima},{OP:dasima}),'Dasima never gains district participants through his office');
  for(const p of [emperor,zw,senior])assert(!check('WJ_mt_person_allowed',p,{root:dasima},{OP:dasima}),'other external command follows current takeover order');
- head.contracts=['WJ_shichijie'];
+ head.contracts=[];head['vassal_contract_obligation_level:WJ_sanjie']=0;
  assert(check('WJ_mt_person_allowed',member,{root:head},{OP:head}),'same-tier district member is not required to be a direct vassal');
  assert(check('WJ_mt_person_allowed',lowerMember,{root:head},{OP:head}));
  assert(!check('WJ_mt_person_allowed',general,{root:head},{OP:head}),'local district cannot reach an unrelated officer');
- for(const p of [head,dasima]){
-  p.vars.wj_mt_subordinate_head=head;
-  assert(engine.check(one(guis.WJ_mt_ui_district_commander,'is_shown').children,p,{root:p}));
+ for(const [person,canOpen] of [[head,true],[zw,true],[dasima,false],[emperor,false]]){
+  person.vars.wj_mt_subordinate_head=head;
+  assert.equal(engine.check(one(guis.WJ_mt_ui_district_commander,'is_shown').children,person,{root:person}),canOpen);
  }
+ zw.traits=[];
+ assert(check('WJ_mt_person_allowed',general,{root:dasima},{OP:dasima}),'Dasima covers external forces only after Zhongwai is vacant');
+ assert(!check('WJ_mt_person_allowed',lowerMember,{root:dasima},{OP:dasima}));
+ zw.traits=['WJ_zhongwai'];
  viewer.vars.wj_mt_subordinate_head=head;
  assert(!engine.check(one(guis.WJ_mt_ui_district_commander,'is_shown').children,viewer,{root:viewer}));
  dasima.courtPositions={};assert(!check('WJ_mt_person_allowed',member,{root:dasima},{OP:dasima}),'office loss is checked beyond display cache');
@@ -179,7 +183,7 @@ function selectedText(id,c){const n=names[id].children.filter(n=>n.key==='text')
  assert.equal(selectedText('WJ_ca_left_external_name',zw),'WJ_ca_zhongwai_name','shared office follows Zhongwai priority');
  assert.equal(selectedText('WJ_ca_card_name',emperor),'WJ_ca_emperor_name');
 }
-console.log('PASS: live command priority, single emperor, actual trait/court-office roles, indirect military roster, district-only jurisdiction, generals separate from both junior ranks, parallel district authority, stale/foreign roles and retired three-court grants. Native engine NOT_RUN.');
+console.log('PASS: live command priority, single emperor, actual trait/court-office roles, indirect military roster, district-only jurisdiction, generals separate from both junior ranks, exclusive and local district authority, stale/foreign roles and retired three-court grants. Native engine NOT_RUN.');
 
 // Every real colonel trait reaches its own static UI list, including indirect officers.
 {

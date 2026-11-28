@@ -15,7 +15,16 @@ const ministerRanks=[
 ];
 for(const f of ['common/customizable_localization/WJ_imperial_title_loc.txt','common/customizable_localization/WJ_native_province_pilot.txt','common/flavorization/WJ_celestial_governors.txt','common/flavorization/WJ_native_province_pilot.txt','common/flavorization/WJ_additional_minister_titles.txt'])assert.equal(defs(f).length,0,f+' still active');
 const landRules=defs('common/flavorization/WJ_hanjin_land_titles.txt');
-assert.equal(landRules.length,39);
+assert.equal(landRules.length,40);
+const hanEmperor=landRules.find(n=>n.key==='WJ_native_emperor_rank');
+assert.equal(one(hanEmperor,'type').value,'character');
+assert.equal(one(hanEmperor,'special').value,'holder');
+assert.equal(one(hanEmperor,'tier').value,'hegemony');
+assert.deepEqual(one(hanEmperor,'governments').children.map(n=>n.key),['celestial_government']);
+assert.deepEqual(one(hanEmperor,'titles').children.map(n=>n.key),['h_china']);
+const hanRules=one(hanEmperor,'flavourization_rules');
+assert.equal(one(hanRules,'only_holder').value,'yes');
+assert.equal(one(hanRules,'spouse_takes_title').value,'no');
 // This is a source contract for the native .info fields, NOT a simulation of
 // engine precedence. The screenshot proved dynamic Character expressions in
 // minister_any were not safe; the rank's effective text must be plain.
@@ -42,6 +51,11 @@ const chinaKeys=fs.existsSync(chinaFile)?parse(fs.readFileSync(chinaFile,'utf8')
 for(const lang of locales){
  const dir=path.join(__dirname,'..','localization',lang,'replace'),name=fs.readdirSync(dir).find(n=>n.endsWith('WJ_native_overrides_l_'+lang+'.yml'));
  const text=read('localization/'+lang+'/replace/'+name),rows=keys(text),loc=Object.fromEntries(rows);
+ assert(loc.WJ_native_emperor_rank && !loc.WJ_native_emperor_rank.includes('['));
+ for(const rank of ['xiang_rank','commandery_rank','county_magistrate','county_chief']){
+  assert(loc['WJ_native_'+rank] && !loc['WJ_native_'+rank].includes('['));
+  assert(loc['WJ_native_full_'+rank] && !loc['WJ_native_full_'+rank].includes('['));
+ }
  assert.equal(rows.length,Object.keys(loc).length,'duplicate shared foundation keys');
  assert.equal(keys(read('localization/'+lang+'/replace/zz_uuii_title_tiers_l_'+lang+'.yml')).length,0);
  const names=rows.filter(([k])=>/^WJ_native_vanilla_.*chinese.*govern/.test(k));assert.equal(names.length,32);
@@ -80,13 +94,51 @@ if(chinaKeys)console.log('PASS: '+chinaKeys.length+' inherited China flavour key
 else console.log('NOT RUN: loaded native/Beta flavour overlay (set CK3_GAME_PATH).');
 // Native own-office / consort selectors share the existing true military-county
 // rank. External identity predicates are explicitly supplied as fixture facts.
-const facts=['WJ_name_actual_emperor_trigger','WJ_cr_crowned_king','WJ_name_office_councillor','WJ_name_local_official_display_trigger','WJ_name_baron_trigger','WJ_name_family_head_trigger','WJ_name_ordinary_relative_source_trigger','WJ_name_dead_child_plain','WJ_inner_emperor_trigger','WJ_zhoumu_active','WJ_name_pass_county_trigger','WJ_name_xiang_trigger'];
+const facts=['WJ_name_actual_emperor_trigger','WJ_cr_crowned_king','WJ_name_office_councillor','WJ_name_local_official_display_trigger','WJ_name_baron_trigger','WJ_name_family_head_trigger','WJ_name_ordinary_relative_source_trigger','WJ_name_dead_child_plain','WJ_inner_emperor_trigger','WJ_zhoumu_active','WJ_name_pass_county_trigger','WJ_name_xiang_trigger','WJ_name_peer_is_primary'];
 const primitives=Object.fromEntries(facts.map(k=>[k,(c,s,n)=>!!c.facts?.[k]===(n.value==='yes')]));
-const engine=runner({effects:{},triggers:{},values:{},primitives});
+primitives.has_dead_character_variable=(c,_,n)=>Object.hasOwn(c,'dead_var:'+n.value);
+primitives.WJ_contract_local_official_trigger=()=>false;
+primitives.WJ_name_capital_prefect=()=>false;
+primitives.vassal_contract_has_flag=()=>false;
+const titleNames=Object.fromEntries(defs('common/scripted_triggers/WJ_name_triggers.txt').filter(n=>n.key.startsWith('WJ_name_title_office_')).map(n=>[n.key,n]));
+const engine=runner({effects:{},triggers:titleNames,values:{},primitives});
 function choose(id,c){const n=native.find(n=>n.key===id);const row=n.children.find(n=>n.key==='text'&&(!n.children.some(x=>x.key==='trigger')||engine.check(one(n,'trigger').children,c,{root:c})));return one(row,'localization_key').value;}
 const officer={is_alive:true,is_female:false,governmentFlags:['government_is_celestial'],vars:{},primary_title:{tier:2},facts:{WJ_name_ordinary_relative_source_trigger:true,WJ_name_local_official_display_trigger:true,WJ_name_pass_county_trigger:true}};
 assert.equal(choose('WJ_NativeOfficeRank',officer),'WJ_native_own_county_rank');
 assert.equal(choose('WJ_NativeCountyRank',officer),'WJ_name_pass_office');
+const local={...officer,is_alive:true,vars:{},titles:[],facts:{},primary_title:{tier:2,prosperity_level:10,is_noble_family_title:false,is_landless_type_title:false,vars:{wj_office_full_choice:1}}};
+assert.equal(choose('WJ_NativeCountyRank',local),'WJ_native_full_county_magistrate');
+local.primary_title.prosperity_level=9;
+assert.equal(choose('WJ_NativeCountyRank',local),'WJ_native_full_county_chief');
+local.primary_title.vars.wj_office_full_choice=0;
+assert.equal(choose('WJ_NativeCountyRank',local),'WJ_native_county_chief');
+local.primary_title.prosperity_level=10;
+assert.equal(choose('WJ_NativeCountyRank',local),'WJ_native_county_magistrate');
+local.primary_title.tier=3;
+local.primary_title.vars.wj_office_full_choice=1;
+assert.equal(choose('WJ_NativeCommanderyRank',local),'WJ_native_full_commandery_rank');
+local.facts.WJ_name_xiang_trigger=true;
+assert.equal(choose('WJ_NativeCommanderyRank',local),'WJ_native_full_xiang_rank');
+assert.equal(choose('WJ_NativeCountyRank',local),'WJ_native_full_xiang_rank');
+local.primary_title.vars.wj_office_full_choice=0;
+assert.equal(choose('WJ_NativeCommanderyRank',local),'WJ_native_xiang_rank');
+const dead={...local,is_alive:false,primary_title:undefined,facts:{}};
+assert.equal(choose('WJ_NativeCommanderyRank',dead),'WJ_native_commandery_rank');
+assert.equal(choose('WJ_NativeCountyRank',dead),'WJ_native_county_chief');
+assert.equal(choose('WJ_NativeProvinceRank',dead),'WJ_native_province_inspector');
+dead['dead_var:wj_last_office']='flag:WJ_dead_WJ_peer_xiang_office';
+assert.equal(choose('WJ_NativeCountyRank',dead),'WJ_native_xiang_rank');
+dead['dead_var:wj_last_office']='flag:WJ_dead_WJ_name_duhu_office';
+assert.equal(choose('WJ_NativeProvinceRank',dead),'WJ_native_duhu_rank');
+const unlanded={...officer,primary_title:undefined,facts:{},titles:[]};
+assert.equal(choose('WJ_NativeOfficeRank',unlanded),'WJ_name_empty');
+const crowned=defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt').find(n=>n.key==='WJ_cr_crowned_king');
+const safeKing=runner({effects:{},triggers:{},values:{},primitives:{
+ always:(_,__,node)=>node.value==='yes',
+ has_variable:c=>{assert(c.is_alive,'a deceased parent must never read a live variable');return false;}
+}});
+assert.equal(safeKing.check(crowned.children,dead),false);
+console.log('PASS: scoped native Han rank, live office suffix toggle, unrecorded/recorded dead ranks and dead-parent guards.');
 const wife={is_alive:true,is_female:true,governmentFlags:['government_is_celestial'],vars:{},primary_spouse:officer,facts:{}};
 assert.equal(choose('WJ_NativeConsortRank',wife),'WJ_native_official_wife_rank');
 wife.facts.WJ_name_ordinary_relative_source_trigger=true;assert.equal(choose('WJ_NativeConsortRank',wife),'WJ_native_own_office_rank');
@@ -96,7 +148,7 @@ console.log('PASS: six actual-office native rules with plain rank text, no seat/
 const retired=['WJ_minzhou_','WJ_furen_','WJ_houzhui_','WJ_dasima_e','WJ_dachengxiang_e','WJ_dasikong_e','WJ_hougonghuanghou_e','WJ_quanchen_','WJ_yuzuo_','WJ_dasimafuren_e'];
 function scan(d){for(const p of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,p.name);if(p.isDirectory())scan(f);else if(/\.(txt|yml|gui)$/.test(f)){const active=fs.readFileSync(f,'utf8').split(/\r?\n/).filter(l=>!/^\s*#/.test(l)).join('\n');for(const m of active.matchAll(/Custom\(['"]([^'"]+)['"]\)/g))assert(!retired.some(k=>m[1].startsWith(k)),f+' dangling '+m[1]);}}}
 for(const d of ['common','localization','gui','events'])scan(path.join(__dirname,'..',d));
-console.log('PASS: retired import chain inactive; 39 consolidated rules; four-language native/foreign defaults; actual military-county and own-office-first consort selectors; six employer-based notifications. Native matching/rendering: NOT RUN.');
+console.log('PASS: retired import chain inactive; 40 consolidated rules; four-language native/foreign defaults; actual military-county and own-office-first consort selectors; six employer-based notifications. Native matching/rendering: NOT RUN.');
 
 // Native unlanded estate holders are separate from noble-family title ownership.
 {

@@ -19,7 +19,7 @@ Object.assign(sg,merge('common/scripted_guis/WJ_ty_peerage_guis.txt','common/scr
 const entry=defs('common/character_interactions/WJ_tingyi_interactions.txt').WJ_tingyi_interaction;
 Object.assign(sg,defs('common/scripted_guis/WJ_ty_peerage_guis.txt'));
 Object.assign(sg,defs('common/scripted_guis/WJ_ty_official_matters_guis.txt'));
-Object.assign(sg,defs('common/scripted_guis/WJ_ty_justice_guis.txt'));
+Object.assign(sg,merge('common/scripted_guis/WJ_ty_justice_guis.txt','common/scripted_guis/WJ_ty_war_guis.txt','common/scripted_guis/WJ_ty_route_guis.txt','common/scripted_guis/WJ_tianjia_era_guis.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_justice_triggers.txt'));
@@ -35,28 +35,19 @@ const notificationLoc=Object.fromEntries([...['WJ_tingyi_memorial_l_simp_chinese
 // the real localized branches from saved data; it does not simulate CK3 font/layout
 // or prove that the engine serializes a named list into its message data context.
 const vm=require('node:vm');
-const ministerNameRoute=defs('common/scripted_guis/WJ_merit_road_scripted_guis.txt').WJ_native_minister_name_only;
-sg.WJ_native_minister_name_only=ministerNameRoute;
-const ministerNameRunner=runner({effects:{},triggers:{},values:{},primitives:{
- has_government:(c,s,n)=>c.government===n.value,tgp_is_minister_title:c=>c.isMinister===true
-}});
 function notificationText(key,scopes,item=null,depth=0,scoped=true){
  if(!key)return '';
  assert(depth<50,'cyclic notification localization '+key);
  assert(Object.hasOwn(notificationLoc,key),'missing notification localization '+key);
  const wrap=raw=>({
   get GetShortUIName(){assert(raw,'missing saved character in '+key);return raw.uiName||raw.name;},
-  get GetFullName(){assert(raw,'missing saved character in '+key);return raw.fullName||raw.name;},
-  get GetTitledFirstName(){assert(raw,'missing saved character in '+key);return raw.titledFirstName||raw.name;},
-  get MakeScope(){assert(raw,'missing saved character in '+key);return raw;},
+  Custom:id=>{assert(raw,'missing saved character in '+key);assert.equal(id,'WJ_GetLinkedUIName');return raw.linkedName||raw.uiName||raw.name;},
   get GetPositionName(){assert(raw,'missing saved council task in '+key);return raw.label||raw.position;},
   get GetName(){assert(raw,'missing title in '+key);return raw.name||raw.id;},
   get GetHolder(){assert(raw?.holder,'missing actual successor in '+key);return wrap(raw.holder);},
   CalcTriggeredNameNoTooltip:()=>{assert(raw,'missing court-position type in '+key);return raw.label||raw.name;},
  });
  const env={
-   GuiScope:{SetRoot:root=>({End:root})},
-   GetScriptedGui:id=>{assert.equal(id,'WJ_native_minister_name_only');return {IsShown:root=>ministerNameRunner.check(one(ministerNameRoute,'is_shown').children,root)};},
    Select_CString:(condition,yes,no)=>condition?yes:no,
   TopScope:{GetValue:name=>{assert(Object.hasOwn(scopes,name),key+': missing '+name);return scopes[name];}},
   SCOPE:{GetFlagName:name=>scoped?(scopes[name]||'').slice(5):'',sC:name=>scoped?wrap(scopes[name]):{GetShortUIName:''}},
@@ -117,7 +108,95 @@ assert.throws(()=>assertNativeDescriptionGrammar(parse('triggered_desc = { trigg
 const courtTypeIds=[...new Set([...read('common/scripted_triggers/WJ_tingyi_court_position_triggers.txt').matchAll(/court_position = ([A-Za-z0-9_]+)/g)].map(m=>m[1]))];
 let r;
 const member=(n,k)=>n.children?.find(x=>x.key===k);
+{
+ const nativeRoot='E:/SteamLibrary/steamapps/common/Crusader Kings III/game/';
+ const messages=defs('common/messages/WJ_tingyi_memorial_messages.txt');
+ const nativeMessages=defs(nativeRoot+'common/messages/00_messages.txt');
+ const nativeFilters=defs(nativeRoot+'common/message_filter_types/00_message_filter_types.txt');
+ assert.equal(one(nativeFilters.event_outcome,'display').value,'toast','the shared event filter overrides a feed request');
+ const groupFile='common/message_group_types/WJ_court_affairs.txt';
+ const filterFile='common/message_filter_types/WJ_court_affairs.txt';
+ for(const file of [groupFile,filterFile])assert(read(file).startsWith('\ufeff'));
+ const settingsGui='gui/window_message_settings.gui';
+ for(const file of [settingsGui,'common/message_group_types/00_message_group_types.txt','common/message_filter_types/00_message_filter_types.txt']){
+  assert(read(nativeRoot+file),file+' should be loaded from the base game');
+  assert(!read(file),file+' should not be shadowed by Beta');
+ }
+ assert(!read('descriptor.mod').includes('replace_path="common/message_'));
+ assert(read(nativeRoot+settingsGui).includes('GetMessageGroupItems'));
+ assert(read('gui/hud.gui').includes('[ToggleMessageSettings]'));
+ assert(read(nativeRoot+'gui/hud_notification_templates.gui').includes("ToggleGameViewData('message_settings', FeedMessageItem.GetPlayerMessageItem.GetType)"));
+ const groups=defs(groupFile);
+ const filters=defs('common/message_filter_types/WJ_court_affairs.txt');
+ assert(groups.wj_court_affairs);
+ for(const [key,filter] of [['deliberation_result','deliberation'],['memorial_result','memorial'],['proclamation','proclamation']]){
+  const type=messages['WJ_ty_'+key+'_message'],filterKey='wj_court_'+filter;
+  assert.equal(one(type,'title').value,'event_message_title');
+  assert.equal(one(type,'desc').value,'WJ_ty_notice_message_text');
+  assert.equal(one(type,'message_filter_type').value,filterKey);
+  assert(!member(type,'display'));
+  assert.equal(one(filters[filterKey],'group').value,'wj_court_affairs');
+  assert.equal(one(filters[filterKey],'display').value,'feed');
+  assert.equal(one(filters[filterKey],'auto_pause').value,'no');
+  assert.equal(one(filters[filterKey],'always_show').value,'no');
+ }
+ const hook=messages.WJ_ty_memorial_hook_notice;
+ assert.equal(one(hook,'display').value,'popup');
+ assert.equal(one(hook,'desc').value,'event_message_text');
+ assert(!member(hook,'message_filter_type'));
+ assert.equal(notificationLoc.WJ_ty_notice_message_text,'$DESCRIPTION$\n$EFFECT$','the native effect slot contains only pure metadata, never the original settlement');
+ const payment=one(effects.WJ_ty_mem_payment_toast,'send_interface_toast');
+ const type=nativeMessages[one(payment,'type').value];
+ assert.equal(one(type,'title').value,'event_message_title');
+ assert.equal(one(type,'desc').value,'event_message_text','settled payments carry text, not a second execution/effect block');
+ const filter=member(type,'message_filter_type');
+ assert.equal(filter?one(nativeFilters[filter.value],'display').value:one(type,'display').value,'toast');
+}
+console.log('PASS: message definitions bind dynamic text and preserve feed/toast/popup routing against native filters.');
+// Personnel notices display the shared court name for each saved character.
+{
+ const emperor={name:'刘协',uiName:'汉，刘协',linkedName:'汉天子 刘协'};
+ const chancellor={name:'董卓',uiName:'相国，董卓',linkedName:'相国 董卓'};
+ const minister={name:'杨彪',uiName:'，杨彪',linkedName:'太尉 杨彪'};
+ const local={name:'鲁肃',uiName:'太守，鲁肃',linkedName:'临淮太守 鲁肃'};
+ const scopes={wj_ty_proposer:emperor,wj_ty_target:chancellor,wj_ty_notice_incumbent:minister,wj_ty_notice_office:'flag:WJ_ty_office_8',wj_ty_notice_old_office:'flag:WJ_ty_office_4'};
+ for(const kind of ['fill','replace','swap','chancellor','outer','inner','local','depose']){
+  const key='WJ_ty_notice_request_'+kind,text=notificationText(key,scopes);
+  assert(text.startsWith(emperor.linkedName),key+': the emperor retains the full title');
+  assert(text.includes(chancellor.linkedName),key+': the chancellor is named once');
+  assert(!text.includes('相国相国'),key+': duplicated office rank');
+  const territorial=notificationText(key,{...scopes,wj_ty_target:local});
+  assert(territorial.includes(local.linkedName),key+': the local office is preserved');
+  if (['replace','swap'].includes(kind)) assert(text.includes(minister.linkedName),key+': the outgoing minister retains the office');
+ }
+}
+console.log('PASS: dynamic titles on all eight personnel notice branches. Native rendering NOT_RUN.');
+{
+ const native=read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/localization/simp_chinese/council_tasks_l_simp_chinese.yml');
+ const revised=read('localization/simp_chinese/replace/zz_WJ_conversion_notice_names_l_simp_chinese.yml');
+ const selector="[Select_CString(ObjectsEqual(councillor_liege.Self, GetTitleByKey('h_china').GetHolder.Self), councillor_liege.Custom('WJ_GetLinkedUIName'), councillor_liege.GetShortUINamePossessive)]";
+ const keys=['liege_converting_county_desc','liege_stopped_converting_county_desc','liege_converted_county_desc'];
+ const lines=revised.trim().split(/\r?\n/).slice(1);
+ assert.equal(lines.length,keys.length);
+ for(const [idx,key] of keys.entries()){
+  const original=native.split(/\r?\n/).find(line=>line.trimStart().startsWith(key+':'));
+  assert(lines[idx].includes(selector));
+  assert.equal(lines[idx].replace(selector,'[councillor_liege.GetShortUINamePossessive]'),original);
+ }
+ const emperor={Self:1,GetShortUINamePossessive:'刘协',Custom:id=>id==='WJ_GetLinkedUIName'?'汉天子 刘协':''};
+ const duke={Self:2,GetShortUINamePossessive:'曹操',Custom:()=>''};
+ for(const [ruler,target] of [[emperor,'汉天子 刘协'],[duke,'曹操']]){
+  assert.equal(vm.runInNewContext(selector.slice(1,-1),{
+   councillor_liege:ruler,
+   GetTitleByKey:key=>({GetHolder:key==='h_china'?emperor:undefined}),
+   ObjectsEqual:(a,b)=>a===b,
+   Select_CString:(cond,yes,no)=>cond?yes:no,
+  }),target);
+ }
+}
+console.log('PASS: conversion messages replace the emperor name only and preserve all three vanilla descriptions.');
 const primitive={
+ 'vassal_contract_obligation_level:celestial_provinces':(c,s,n)=>(c.provinceContract ?? 0)===Number(n.value),
  vassal_contract_has_flag:(c,s,n)=>(c.contractFlags||[]).includes(n.value),
  is_military_candidate_trigger:(c,s,n)=>Boolean(c.militaryCandidate)===(n.value==='yes'),
  is_courtier_of:(c,s,n,p)=>(r.resolve(n.value,c,s,p)?.every_courtier||[]).includes(c),
@@ -184,7 +263,7 @@ r=runner({effects,triggers,values,primitives:primitive,onEffect(n,c,s,p){
   const descriptionKeys=nativeNoticeDescription(one(n,'desc'),c,s,p);
   const titleKeys=nativeNoticeDescription(one(n,'title'),c,s,p);
   const heading=titleKeys.map(key=>notificationText(key,s)).join('');
-  const isResult=k==='send_interface_message'&&one(n,'type').value==='WJ_ty_memorial_result_message';
+  const isResult=k==='send_interface_message'&&['WJ_ty_memorial_result_message','WJ_ty_deliberation_result_message'].includes(one(n,'type').value)&&p.RESULT!==undefined;
   const description=isResult?'WJ_ty_mem_'+p.RESULT+'_desc':descriptionKeys.at(-1);
   const title=isResult?'WJ_ty_mem_'+p.RESULT+'_title':titleKeys.at(-1);
   const details=[];
@@ -551,7 +630,7 @@ const courtName=one(courtRow,'text_single');assert(one(courtName,'text').value.i
 for(const child of courtRow.children.filter(n=>['icon','text_single'].includes(n.key)))assert.equal(one(child,'alwaystransparent').value,'yes');
 const dismissPane=walk(guiTree).find(n=>member(n,'name')?.value==='"WJ_ty_dismiss_pane"');
 const preview=walk(dismissPane).find(n=>member(n,'text')?.value.includes("GetScriptedGui('WJ_ty_gui_removal_result').BuildTooltip"));
-assert(!member(preview,'visible'),'central court dismissal must also expose real native effects and costs');
+assert.match(one(preview,'visible').value,/Not\(And\([^\n]+wj_ty_dismiss_kind[^\n]+wj_ty_removal_mode[^\n]+\(CFixedPoint\)0/,'the native effect preview is hidden only while a central dismissal waits for a page');
 const detailNodes=walk(dismissPane);assert(detailNodes.indexOf(courtChoices)<detailNodes.findIndex(n=>member(n,'text')?.value==='WJ_ty_removal_result_heading'),'reviewed jobs appear before the result summary');
 const localResults=walk(dismissPane).find(n=>member(n,'name')?.value==='"WJ_ty_removal_title_results"');
 assert.equal(one(localResults,'datamodel').value,`"[GetPlayer.MakeScope.GetList('wj_ty_removal_official_titles')]"`,'use the actual reviewed titles, not a fixed list of possible losses');
@@ -613,11 +692,12 @@ assert.equal(groups.length,7);
 for(const [i,g]of groups.entries()){
  assert.deepEqual(one(g,'position').children.map(n=>Number(n.key)),[0,groups.slice(0,i).reduce((sum,n)=>sum+dimensions(n)[1]+16,0)]);
  const portfolio=named(g,'WJ_ty_portfolio_'+i), rows=portfolio.children.filter(n=>['button','WJ_ty_button'].includes(n.key));
- assert.equal(dimensions(portfolio)[1],rows.length*44);
- assert.equal(dimensions(g)[1],58+rows.length*44);
+ assert.equal(dimensions(portfolio)[1],Math.ceil(rows.length/3)*48);
+ assert.equal(dimensions(g)[1],58+Math.ceil(rows.length/3)*48);
  for(const [j,row]of rows.entries()){
-  assert.deepEqual(one(row,'position').children.map(n=>Number(n.key)),[0,j*44]);
-  assert.deepEqual(dimensions(row),[1004,40]);
+  assert.deepEqual(one(row,'position').children.map(n=>Number(n.key)),[(j%3)*338,Math.floor(j/3)*48]);
+  assert.deepEqual(dimensions(row),[328,42]);
+  assert.equal(row.key,'WJ_ty_button','all catalogue cells use the shared button art');
  }
 }
 // Evaluate only these GUI expressions with native boolean/variable fixtures.
@@ -836,9 +916,10 @@ for(const fail of [false,true]){
  w=world();for(const c of w.all)c.opinions.set(w.regent,2000); // Strong proposer support sustains the deliberately unjust removal.
  w.emperor.council.push(w.shizhong);w.shizhong.job='councillor_chancellor';w.shizhong.council_task={can_fire_position:true,owner:w.emperor}; // Favored minister really holds a central office.
  const before=resources(w);assert(action('WJ_ty_gui_remove_target',w));assert(action('WJ_ty_gui_dismiss_preview_1',w));
- assert(!action('WJ_ty_gui_confirm',w),'a target must be selected first');
+ assert(!action('WJ_ty_gui_picker',w),'the generic dismissal entry must wait for a page');
+ assert(action('WJ_ty_gui_removal_mode_2',w));assert(!action('WJ_ty_gui_confirm',w),'a target must be selected first');
  w.scopes.candidate=w.shizhong;assert(action('WJ_ty_gui_target',w));
- assert.equal(w.regent.vars.wj_ty_target,w.shizhong);assert(action('WJ_ty_gui_removal_mode_2',w));
+ assert.equal(w.regent.vars.wj_ty_target,w.shizhong);assert.equal(w.regent.vars.wj_ty_removal_mode,2);
  assert.deepEqual(w.regent.lists.wj_ty_selected_court_positions.map(p=>p.name),['favored_minister_court_position']);
  // Acquiring another job invalidates the old reviewed set until an explicit re-entry.
  w.emperor.positions.court_physician_court_position=w.shizhong;assert(!action('WJ_ty_gui_confirm',w));
@@ -860,7 +941,7 @@ for(const fail of [false,true]){
  assert(!action('WJ_ty_gui_execute',w),'completed or refused edict requires a fresh draft');
 }
 for(const role of ['dasima','eunuch']){
- const z=world();assert(action('WJ_ty_gui_remove_target',z));assert(action('WJ_ty_gui_dismiss_preview_1',z));z.scopes.candidate=z[role];assert(action('WJ_ty_gui_target',z));assert.equal(z.regent.vars.wj_ty_removal_mode,2,'palace-only holder defaults to actual inner dismissal');assert.equal(z.regent.lists.wj_ty_selected_court_positions.length,1);assert(action('WJ_ty_gui_confirm',z),'actual palace-only holder needs no post-selection step');
+ const z=world();assert(action('WJ_ty_gui_remove_target',z));assert(action('WJ_ty_gui_dismiss_preview_1',z));assert(action('WJ_ty_gui_removal_mode_1',z));z.scopes.candidate=z[role];assert(action('WJ_ty_gui_target',z));assert.equal(z.regent.vars.wj_ty_removal_mode,2,'the existing special posts still qualify and use the inner dismissal effect');assert.equal(z.regent.lists.wj_ty_selected_court_positions.length,1);assert(action('WJ_ty_gui_confirm',z),'actual palace-only holder needs no post-selection step');
 }
 w=world();assert(action('WJ_ty_gui_remove_target',w));assert(action('WJ_ty_gui_dismiss_preview_2',w));w.scopes.candidate=w.shizhong;
 assert(!action('WJ_ty_gui_target',w),'landless court holder is outside the assessment roster');
@@ -976,6 +1057,7 @@ for(const choose of ['WJ_ty_gui_appointment','WJ_ty_gui_topic_1','WJ_ty_gui_topi
  assert(action(choose,w),'no person must not block choosing '+choose);
  assert(w.regent.vars.wj_ty_topic>0);
  if(choose==='WJ_ty_gui_appointment'){assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_office_8',w));}
+ if(choose==='WJ_ty_gui_dismiss_preview_1'){assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_removal_mode_1',w));}
  if(choose==='WJ_ty_gui_topic_2'){assert(!action('WJ_ty_gui_picker',w));assert(action('WJ_ty_gui_tier_1',w));}
  assert(action('WJ_ty_gui_picker',w),'the selected action unlocks its roster');
  assert(!action('WJ_ty_gui_confirm',w),'empty subject still cannot confirm');
@@ -1260,12 +1342,14 @@ for(const [tier,amount,career]of [[1,2000,200],[2,5000,400],[3,10000,600]]){
  assert(!member(named(main,'WJ_ty_catalog_entry'),'visible'),'overview entry belongs to both identities');
  const rows=groups.flatMap(g=>named(g,'WJ_ty_portfolio_'+groups.indexOf(g)).children.filter(n=>n.key==='button'||n.key==='WJ_ty_button'));
  const getRow=key=>rows.find(n=>walk(n).some(child=>child.key==='text'&&(child.value===key||child.value.includes("'"+key+"'"))));
- const goldRow=getRow('WJ_ty_catalog_TY02'),meritRow=getRow('WJ_ty_catalog_TY03'),localRow=getRow('WJ_ty_catalog_TY18');
+ const goldRow=getRow('WJ_ty_catalog_TY02'),meritRow=getRow('WJ_ty_merit_family'),localRow=getRow('WJ_ty_catalog_TY18');
  assert(guiValue(goldRow,'enabled',d));assert(guiValue(meritRow,'enabled',d));assert(!guiValue(localRow,'enabled',d));
  for(const key of ['WJ_ty_catalog_TY23','WJ_ty_catalog_TY38','WJ_ty_catalog_TY17','WJ_ty_chancellor_remove','WJ_ty_catalog_TY49'])assert(!guiValue(getRow(key),'enabled',d),key+' must not grant public power');
  assert(action('WJ_ty_gui_catalog',d));
  for(const click of meritRow.children.filter(n=>n.key==='onclick'))guiValue({children:[click]},'onclick',d);
- assert.equal(p.author.vars.wj_ty_topic,1);assert(!p.author.vars.wj_ty_catalog,'selecting a public case closes the overview, never reopens it after prepare resets UI flags');
+ assert.equal(p.author.vars.wj_ty_topic,9);assert.equal(p.author.vars.wj_ty_official_family,2);assert.equal(p.author.vars.wj_ty_tier,0);
+ assert(!p.author.vars.wj_ty_catalog,'selecting a public family closes the overview without choosing a child');
+ assert(action('WJ_ty_gui_memorial_merit',d));assert.equal(p.author.vars.wj_ty_topic,1);
  assert(!p.author.vars.wj_ty_confirmed);
 }
 // Public review, unlike filing, neither charges nor starts a cooldown. Native AI stays immediate.
@@ -1360,28 +1444,6 @@ console.log('PASS: AI influence debit, directed one-year favor hooks, player pay
 
 // Dispatch spies alone cannot prove the engine's message text or destination.
 // Check the actual message definitions + current native filter, not just the API name.
-{
- const nativeRoot='E:/SteamLibrary/steamapps/common/Crusader Kings III/game/';
- const messages=defs('common/messages/WJ_tingyi_memorial_messages.txt');
- const nativeMessages=defs(nativeRoot+'common/messages/00_messages.txt');
- const nativeFilters=defs(nativeRoot+'common/message_filter_types/00_message_filter_types.txt');
- assert.equal(one(nativeFilters.event_outcome,'display').value,'toast','the shared event filter overrides a feed request');
- for(const [key,display]of [['WJ_ty_memorial_result_message','feed'],['WJ_ty_memorial_hook_notice','popup']]){
-  const type=messages[key];
-  assert.equal(one(type,'title').value,'event_message_title',key+' must display the supplied title');
-  assert.equal(one(type,'desc').value,key==='WJ_ty_memorial_result_message'?'WJ_ty_notice_message_text':'event_message_text',key+' must display the supplied description');
-  if(key==='WJ_ty_memorial_result_message')assert.equal(notificationLoc.WJ_ty_notice_message_text,'$DESCRIPTION$\n$EFFECT$','the native effect slot contains only pure metadata, never the original settlement');
-  assert.equal(one(type,'display').value,display);
-  assert(!member(type,'message_filter_type'),key+' must not inherit the mandatory event toast filter');
- }
- const payment=one(effects.WJ_ty_mem_payment_toast,'send_interface_toast');
- const type=nativeMessages[one(payment,'type').value];
- assert.equal(one(type,'title').value,'event_message_title');
- assert.equal(one(type,'desc').value,'event_message_text','settled payments carry text, not a second execution/effect block');
- const filter=member(type,'message_filter_type');
- assert.equal(filter?one(nativeFilters[filter.value],'display').value:one(type,'display').value,'toast');
-}
-console.log('PASS: message definitions bind dynamic text and preserve feed/toast/popup routing against native filters.');
 
 // The DLC now supplies the small shield's law/nomad decorations in one native type.
 // Check source contracts only: pixel placement and native loc rendering need the game.
@@ -1606,21 +1668,3 @@ for(let seat=0;seat<7;seat++)for(const kind of ['present','neutral','support'])a
  d.scopes.budget_owner=t.target;const draft={...t.emperor.vars};assert(!action('WJ_ty_gui_budget_page_open',d));assert.deepEqual(t.emperor.vars,draft,'foreign budget owner cannot replace the Han proposal');
 }
 console.log('PASS: all21 expanded supervisor labels and native-budget open / adjust / file preserve the exact three-law draft, with no early enactment or payment.');
-
-// Native FullName contains TITLE and TIER: reuse the already-used diarchy selector.
-{
- const formats=Object.fromEntries([...read('localization/simp_chinese/replace/WJ_character_name_formats_l_simp_chinese.yml').matchAll(/^\s*(CHARACTER_\w+):\d*\s+("(?:\\.|[^"\\])*")/gm)].map(m=>[m[1],JSON.parse(m[2])]));
- const render=(key,tokens)=>formats[key].replace(/\$([A-Z_]+)\$/g,(_,k)=>tokens[k]||'');
- const tokens={TITLE:'相国',TIER:'相国',DYNASTY:'董',NAME:'卓'};
- const minister={name:'董卓',government:'celestial_government',primary_title:{isMinister:true},
-  fullName:render('CHARACTER_FULL_NAME_DYNASTY_ALWAYS_FIRST',tokens),titledFirstName:render('CHARACTER_TITLED_FIRST_NAME_DYNASTY_ALWAYS_FIRST',tokens)};
- assert.equal(minister.fullName,'相国相国，董卓');assert.equal(minister.titledFirstName,'相国，董卓');
- const local={name:'鲁肃',government:'celestial_government',primary_title:{isMinister:false},fullName:'临淮太守，鲁肃',titledFirstName:'太守，鲁肃'};
- const scopes={wj_ty_proposer:minister,wj_ty_target:minister,wj_ty_notice_incumbent:minister,wj_ty_notice_office:'flag:WJ_ty_office_8',wj_ty_notice_old_office:'flag:WJ_ty_office_4'};
- for(const kind of ['fill','replace','swap','chancellor','outer','inner','local','depose']){
-  const key='WJ_ty_notice_request_'+kind,text=notificationText(key,scopes);
-  assert(!text.includes('相国相国'),key+': duplicated office rank');assert(text.includes('相国，董卓'));
-  const territorial=notificationText(key,{...scopes,wj_ty_target:local});assert(territorial.includes(local.fullName),key+': ordinary territorial name must be preserved');
- }
-}
-console.log('PASS: all8 personnel notice branches reuse the native minister-only name route; office rank appears once, territorial names remain. Native rendering NOT RUN.');

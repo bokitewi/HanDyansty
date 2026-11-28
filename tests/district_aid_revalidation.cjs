@@ -137,4 +137,28 @@ const districtGate=one(centralRequest,'is_shown').children[0];
 for(const [member,head,expected]of [[true,false,false],[true,true,true],[false,false,true]]){
  const actor={member,head};assert.equal(range.check([districtGate],actor,{actor}),expected,'central request membership boundary');
 }
+{
+ const militaryOrders=defs('common/character_interactions/WJ_district_command_interactions.txt');
+ assert(!militaryOrders.wj_dd_command_interaction);
+ const combined=defs('common/scripted_effects/WJ_district_order_effects.txt');
+ const expectedEffects={force:'WJ_dd_force_conviction_effect',justice:'WJ_dd_send_to_justice_effect',self:'WJ_dd_self_imprison_effect',execute:'WJ_dd_execute_effect'};
+ for(const [name,effect] of Object.entries(expectedEffects)){
+  const item=militaryOrders['wj_dd_order_'+name+'_interaction'],guard='WJ_dd_order_'+name+'_trigger';
+  assert.equal(one(item,'category').value,'interaction_category_wj_district');
+  assert(!item.children.some(n=>n.key==='send_option'));
+  assert.equal(one(one(item,'needs_confirmation'),'always').value,name==='execute'?'yes':'no');
+  assert.equal(one(one(item,'can_send'),guard).value,'yes');
+  const engine=runner({effects:{WJ_dd_resolve_order_effect:combined.WJ_dd_resolve_order_effect},
+   primitives:{[guard]:(c,s)=>s.recipient.eligible},onEffect(n,c,s){
+    if(n.key===effect){assert.equal(s.wj_dd_commander,s.actor);assert.equal(s.wj_dd_beneficiary,s.actor);assert.equal(s.wj_dd_target,s.recipient);s.outcome='executed';return true;}
+    if(n.key==='send_interface_message'){s.outcome='blocked';return true;}
+    return false;
+   }});
+  for(const eligible of [false,true]){
+   const scopes={actor:{},recipient:{eligible}};
+   engine.execute(one(item,'on_accept').children,{},scopes);
+   assert.equal(scopes.outcome,eligible?'executed':'blocked');
+  }
+ }
+}
 console.log('PASS: reply revalidation, restored internal request, original ministry redirect, Taiwei-only office authority, player/AI crown levels and final native war joining and global district-member filtering. Engine timing remains untested.');

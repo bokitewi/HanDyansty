@@ -10,7 +10,7 @@ const triggers=load('scripted_triggers',['WJ_tingyi_court_position_triggers','WJ
 // explicit fixture boundaries. All removal, title and private-property logic runs.
 // Appointment eligibility is outside this dismissal suite; dismissal runs its real native/tenure triggers.
 for(const k of ['WJ_ty_appointment_can_leave']) delete triggers[k];
-Object.assign(triggers,Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers'])).filter(([k])=>k.startsWith('WJ_ty_pinned_dismiss_')||k==='WJ_ty_topic_selected')));
+Object.assign(triggers,Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers'])).filter(([k])=>k.startsWith('WJ_ty_pinned_dismiss_')||['WJ_ty_topic_selected','WJ_ty_candidate_for_draft'].includes(k))));
 const courtTypeIds=[...read('common/scripted_triggers/WJ_tingyi_court_position_triggers.txt').matchAll(/court_position = ([A-Za-z0-9_]+)/g)].map(m=>m[1]);
 const nativeEffects=byName(parse(read('common/scripted_effects/07_dlc_ep3_scripted_effects.txt')));effects.governor_resignation_title_transfer_effect=nativeEffects.governor_resignation_title_transfer_effect;
 Object.assign(effects,load('scripted_effects',['WJ_tingyi_picker_effects','WJ_tingyi_local_picker_effects']));
@@ -85,6 +85,7 @@ const primitives=Object.fromEntries([
  primitive('is_diarch_of_target',(c,s,e,p)=>engine.resolve(e.value,c,s,p)?.diarch===c),
  primitive('WJ_ty_roster_current',()=>true), // roster and scores are exercised by tingyi_basic.
  primitive('is_vassal_or_below_of',(c,s,e,p)=>{let t=c.liege,expected=engine.resolve(e.value,c,s,p);while(t){if(t===expected)return true;t=t.liege;}return false;}),
+ primitive('vassal_contract_obligation_level:celestial_provinces',(c,s,e,p)=>eq(c.contracts.celestial_provinces||0,e,c,s,p)),
  ...['sanjie','huangyue','kaifu','kaifu_office','zhoumu'].map(k=>primitive(`vassal_contract_obligation_level:WJ_${k}`,(c,s,e,p)=>eq(c.contracts[k]||0,e,c,s,p)))
 ]);
 function executeList(items,e,c,s,p){for(const x of [...items]){const old=s.prev;s.prev=c;try{if(engine.check(e.children.find(n=>n.key==='limit')?.children||[],x,s,p))engine.execute(e.children.filter(n=>!['limit','variable','count'].includes(n.key)),x,s,p);}finally{s.prev=old;}}}

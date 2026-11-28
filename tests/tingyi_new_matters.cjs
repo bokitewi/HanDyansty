@@ -4,6 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p))),merge=(folder,...names)=>Object.assign({},...names.map(n=>defs('common/'+folder+'/'+n+'.txt')));
 const effects=merge('scripted_effects','WJ_ty_law_matters_effects','WJ_ty_military_matters_effects','WJ_ty_new_matters_ai_effects','WJ_district_effects','WJ_zhongwai_effects');
+effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
 Object.assign(effects,...['WJ_ty_peerage_land_effects','WJ_tingyi_appointment_effects','WJ_tingyi_removal_effects'].map(n=>defs('common/scripted_effects/'+n+'.txt')));
 const triggers=merge('scripted_triggers','WJ_ty_law_matters_triggers','WJ_ty_military_matters_triggers','WJ_ty_peerage_land_triggers','WJ_district_triggers','WJ_zhongwai_triggers');
@@ -44,7 +45,7 @@ r=runner({effects,triggers,values,primitives,onEffect(n,c,s,p){
 
  // Native candidate enumeration and support availability are explicit fixture boundaries.
  if(n.key==='random_vassal_or_below'){const target=(c.vassals||[]).find(x=>r.check(one(n,'limit').children,x,{...s,prev:c},p));if(target){const previous=s.prev;s.prev=c;try{r.execute(n.children.filter(x=>x.key!=='limit'),target,s,p);}finally{s.prev=previous;}}return true;}
- if(n.key==='WJ_ty_reward_ai_lobby_seat')return true;
+ if(['WJ_ty_reward_ai_lobby_seat','WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key))return true;
  if(n.key==='WJ_ty_reward_capture_votes'){
   Object.assign(s,{wj_ty_manager_allowed:c.manager?1:0,wj_ty_final_score:c.score,wj_ty_final_threshold:c.threshold});return true;
  }
@@ -213,7 +214,7 @@ for(const [kind,seat] of [[1,0],[2,0],[3,0],[4,4],[5,4],[6,4],[7,3],[8,2],[9,2],
  const source=read('gui/window_change_law.gui'),tree=parse(norm(source)),file=named(tree,'WJ_ty_native_law_file');
  const parent=walk(tree).find(n=>n.children?.includes(file));const h={},other={};assert.equal(p(parent,'ignoreinvisible').value,'yes','hidden native actions must not reserve footer space');
  for(const han of [true,false])for(const vote of [true,false]){
-  const group={GetKey:'grand_secretariat_laws'},env={GetPlayer:{GetTopLiege:{Self:han?h:other}},GetTitleByKey:()=>({GetHolder:{Self:h}}),LawChangeWindow:{GetSelectedLaw:{GetLaw:{GetLawGroup:group}},ChangeWithVotingSession:vote},And:(a,b)=>a&&b,Or:(a,b)=>a||b,Not:a=>!a,ObjectsEqual:(a,b)=>a===b,EqualTo_string:(a,b)=>a===b};
+  const group={GetKey:'grand_secretariat_laws'},env={GetScriptedGui:()=>({IsShown:()=>false}),GuiScope:{SetRoot:()=>({})},GetPlayer:{GetTopLiege:{Self:han?h:other}},GetTitleByKey:()=>({GetHolder:{Self:h}}),LawChangeWindow:{GetSelectedLaw:{GetLaw:{GetLawGroup:group}},ChangeWithVotingSession:vote},And:(a,b)=>a&&b,Or:(a,b)=>a||b,Not:a=>!a,ObjectsEqual:(a,b)=>a===b,EqualTo_string:(a,b)=>a===b};
   const visible=n=>!p(n,'visible')||p(n,'visible').value==='yes'||(p(n,'visible').value!=='no'&&require('node:vm').runInNewContext(JSON.parse(p(n,'visible').value).slice(1,-1),env));
   const buttons=parent.children.filter(n=>['button_primary','button_standard'].includes(n.key)).filter(visible);
   assert.equal(buttons.length,2,'exactly Cancel plus one final action');assert.equal(buttons.includes(file),han);
@@ -241,8 +242,8 @@ for(const [kind,seat] of [[1,0],[2,0],[3,0],[4,4],[5,4],[6,4],[7,3],[8,2],[9,2],
  is_diarch_valid_trigger:c=>c.is_diarch_valid!==false,WJ_ty_session:c=>c.session,WJ_ty_duke_candidate:c=>!!c.duke,WJ_ty_peer_expand_candidate:c=>!!c.expand,WJ_ty_peer_king_candidate:c=>!!c.king,WJ_rf_has_fief:c=>!!c.fief,WJ_peer_valid:c=>!!c.marquis},onEffect(n,c,sc,p){if(n.key==='WJ_ty_peer_prepare'){action=+one(n,'ACTION').value;return true;}}});
  const scopes={root:a},allowed=()=>q.check(one(gui,'is_valid').children,a,scopes),click=()=>q.execute(one(gui,'effect').children,a,scopes);
  assert(!allowed(),'unqualified person sees disabled advancement tab');click();assert.equal(action,null,'a direct disabled callback cannot change the draft');
- for(const [key,wanted] of [['duke',4],['expand',5],['king',6]]){
-  for(const k of ['duke','expand','king'])a[k]=false;a[key]=true;action=null;assert(allowed());click();assert.equal(action,wanted,'open an actually eligible self-proposal');
+ for(const key of ['duke','expand','king']){
+  for(const k of ['duke','expand','king'])a[k]=false;a[key]=true;action=null;assert(allowed());click();assert.equal(action,0,'open the advancement page and leave the specific action unselected');assert.equal(a.vars.wj_ty_peer_tab,2);
  }
  a.duke=a.expand=a.king=false;a.session=false;action=null;click();assert.equal(action,null,'closed session cannot dispatch');
 }
@@ -285,8 +286,26 @@ console.log('PASS: production budget draft/store/cancel, owner binding, zero tas
  const norm=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],prop=(n,k)=>n.children?.find(x=>x.key===k),tree=parse(norm(read('gui/WJ_tingyi.gui')));
  const nav=walk(tree).filter(n=>n.key==='WJ_ty_button'&&['160 49','160 51'].includes(prop(n,'size')?.children.map(n=>n.key).join(' ')));
- assert.equal(nav.length,33,'portfolio navigation merges peerage and official matters; child actions remain in their panes');
+ assert.equal(nav.length,35,'portfolio navigation includes the war permit, route administration and era; child actions remain in their panes');
  for(const n of nav){assert.equal(prop(n,'texture').value,'"gfx/interface/illustrations/WJ_tingyi/matter_button.dds"','matter art is a literal valid texture, not a dynamic path');if(prop(n,'onclick'))assert(prop(n,'down'),'selected artwork follows actual matter state');}
+ const art='"gfx/interface/illustrations/WJ_tingyi/matter_button.dds"';
+ const shared=prop(prop(tree,'types'),'WJ_ty_button');
+ const main=walk(tree).find(n=>prop(n,'name')?.value==='"WJ_tingyi_window"');
+ assert.equal(prop(shared,'texture').value,art);
+ assert.deepEqual(['upframe','downframe','disableframe'].map(k=>prop(shared,k).value),['1','4','7']);
+ const options=walk(main).filter(n=>{
+  if(n.key!=='WJ_ty_button')return false;
+  const text=prop(n,'text')?.value??'';
+  return /^(?:WJ_ty_(?:office_\d+|dismiss_(?:outer|inner)|tier_[123]|peer_(?:tab|option)_\d+|inheritance_tab_\d+|new_[67]_\d+|crime_grade_\d+|arrest_action_\d+|pardon_tier_\d+|royal_action_\d+)|WJ_dd_choose_[a-z]+)$/.test(text)||Boolean(prop(n,'down')&&prop(n,'onclick')&&!text.startsWith('WJ_ty_role_'));
+ });
+ assert(options.length>90,'covers sidebar and nested options including multiline buttons');
+ for(const n of options){
+  const label=prop(n,'text')?.value;
+  assert.equal((prop(n,'texture')??prop(shared,'texture')).value,art,label+' must inherit or use the shared frames');
+  if(prop(n,'onclick'))assert(prop(n,'down')?.value.includes('GetPlayer.MakeScope.Var'),label+' must stay highlighted from the draft state');
+  assert(!/SelectLocalization\('[^']+'\)/.test(prop(n,'tooltip')?.value??''),label+' must use Localize for a single key');
+ }
+ assert(!walk(main).some(n=>n.key==='WJ_ty_button'&&prop(n,'text')?.value==='WJ_ty_confirm'&&prop(n,'down')),'confirm is an action, not an option');
  require('node:child_process').execFileSync('python',['-c',"from pathlib import Path; from PIL import Image; p=Path('gfx/interface/illustrations/WJ_tingyi'); a=Image.open(p/'matter_button.dds').convert('RGBA'); b=Image.open(p/'button.dds').convert('RGBA'); c=Image.open(p/'court_button.dds').convert('RGBA'); assert a.size==(1764,80); assert a.crop((0,0,252,80)).tobytes()==b.crop((0,0,252,80)).tobytes(); assert all(a.crop((i*252,0,(i+1)*252,80)).tobytes()==c.crop((0,0,252,80)).tobytes() for i in (3,4,5)); assert a.crop((1512,0,1764,80)).tobytes()==c.crop((0,480,252,560)).tobytes()"],{encoding:'utf8'});
  const laws=Object.entries(guis).filter(([k,v])=>k.startsWith('WJ_ty_gui_law_')&&JSON.stringify(v).includes('WJ_ty_law_legal_'));
  for(const [key,g]of laws)assert(!JSON.stringify(one(g,'is_valid')).includes('WJ_ty_law_native_ready_tt'),'native failure reasons must not be hidden under a generic wrapper: '+key);
@@ -442,7 +461,9 @@ console.log('PASS: revoke-middle motives, scored refusal, no office removal, no 
  for(const name of Object.keys(guis).filter(k=>k.startsWith('WJ_ty_gui_route_law_'))){const key=name.slice('WJ_ty_gui_route_law_'.length),law=laws[key],group=one(law,'law_group_type').value;groups[group]=(groups[group]||0)+1;
   if(key==='WJ_grand_chengxiang_law'){assert(JSON.stringify(guis[name]).includes('always'));assert.equal(one(guis[name],'effect').children.length,0,'chancellorship cannot be conferred by generic law route');continue;}
   const expected=['potential','can_have','can_pass'].flatMap(k=>law.children.find(x=>x.key===k)?.children||[]),title=law.children.find(n=>n.key==='can_title_have');if(title)expected.push({key:'primary_title',op:'=',children:title.children});
-  assert.deepEqual(clean(triggers['WJ_ty_law_legal_'+key].children),clean(expected),key+' preserves all current adoption conditions');checked++;
+  const conditions=triggers['WJ_ty_law_legal_'+key].children;
+  if(group==='succession_order_laws')assert(conditions.some(n=>n.key==='NOT'&&n.children?.some(c=>c.key==='has_realm_law'&&c.value==='WJ_qin_succession_law')),'fixed imperial law blocks replacement');
+  assert.deepEqual(clean(conditions.filter(n=>!n.children?.some(c=>c.key==='has_realm_law'&&c.value==='WJ_qin_succession_law'))),clean(expected),key+' preserves all current adoption conditions');checked++;
  }
  assert.equal(checked,103);assert.equal(Object.keys(groups).length,13);
  const gui=read('gui/WJ_tingyi.gui');assert.equal((gui.match(/GetEffectDescription/g)||[]).length,9,'nine non-budget panes keep native law consequences');assert(gui.includes('name = "WJ_ty_footer_expense"')&&gui.includes('text = WJ_ty_current_expense'),'the cost display component remains');assert(read('gui/window_treasury_budget_change.gui').includes('GetBudgetEnactEffectDescription'),'budget keeps the real native effect preview');

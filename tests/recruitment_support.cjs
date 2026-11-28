@@ -55,6 +55,28 @@ for(let i=1;i<=5;i++){
  r.run('WJ_mufu_leave',m);assert(!o.vars['wj_mufu_slot_'+i]);assert(!m.vars.wj_mufu_owner);
  assert(![...o.modifiers].some(key=>key.startsWith(`WJ_mufu_${i}_`)),'vacancy clears every effect');near(m.WJ_mufu_member_salary,0);
 }
+{
+ const payer=owner(),memberAndPayer=member(1,payer);
+ member(4,memberAndPayer);
+ const payroll=c=>r.number(values.WJ_mufu_payroll_balance_delta,c);
+ near(payroll(payer),-.3);
+ near(payroll(memberAndPayer),.3-.26);
+ near(payroll(owner()),0);
+ near(r.number(values.WJ_mufu_salary_receipt,memberAndPayer),.3);
+ near(r.number(values.WJ_mufu_salary_receipt,payer),0);
+ assert.equal(one(one(values.WJ_mufu_salary_receipt,'if').children.find(n=>n.key==='add'),'desc').value,'WJ_mufu_salary_source_owner');
+ const hud=read('gui/hud.gui');
+ for(const key of ['WJ_mufu_salary_receipt','WJ_mufu_salary_total']){
+  assert(hud.includes("GuiScope.SetRoot(GetPlayer.MakeScope).GetScriptValueBreakdown('"+key+"')"));
+ }
+ const payrollLoc=read('localization/simp_chinese/gui/WJ_recruit_support_l_simp_chinese.yml');
+ for(const source of ['wj_mufu_owner',...[1,2,3,4,5].map(i=>'wj_mufu_slot_'+i)]){
+  assert(payrollLoc.includes("Var('"+source+"').Char.GetShortUIName"));
+ }
+ assert.equal(hud.match(/Add_CFixedPoint\(InGameTopbar.GetGoldBalance, GetPlayer.MakeScope.ScriptValue\('WJ_mufu_payroll_balance_delta'\)\)/g)?.length,4);
+ assert(hud.includes("Add_CFixedPoint(ValueBreakdown.GetFixedPointValue, GetPlayer.MakeScope.ScriptValue('WJ_mufu_member_salary'))"));
+ assert(hud.includes("Subtract_CFixedPoint(ValueBreakdown.GetFixedPointValue, GetPlayer.MakeScope.ScriptValue('WJ_mufu_salary_total'))"));
+}
 // Changing the actual role chooses the new associated skill, not the owner's ability.
 {
  const o=owner(),a=member(1,o),b=member(2,o);r.run('WJ_mufu_refresh_one',o);

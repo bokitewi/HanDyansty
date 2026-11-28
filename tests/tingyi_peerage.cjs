@@ -7,6 +7,7 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
 const effects={...defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt'),...defs('common/scripted_effects/WJ_peerage_effects.txt'),...defs('common/scripted_effects/WJ_real_fief_effects.txt')};
+effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 Object.assign(effects,defs('common/scripted_effects/WJ_tingyi_appointment_effects.txt'),defs('common/scripted_effects/WJ_tingyi_removal_effects.txt'),defs('common/scripted_effects/WJ_tingyi_native_routes.txt'));
 for(const key of ['WJ_ty_invalidate'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
 effects.WJ_ty_clear_reward_hooks=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_clear_reward_hooks;
@@ -32,6 +33,7 @@ const primitive={
  opinion:(c,s,n,p)=>{const actual=c.opinions?.get(r.resolve(one(n,'target').value,c,s,p))||0,term=one(n,'value'),wanted=r.number(term,c,s,p);return term.op==='<='?actual<=wanted:actual>=wanted},
  is_target_in_global_variable_list:(c,s,n,p)=>(s.globalLists?.[one(n,'name').value]||[]).includes(r.resolve(one(n,'target').value,c,s,p)),
  is_target_in_variable_list:(c,s,n,p)=>(c.lists[one(n,'name').value]||[]).includes(r.resolve(one(n,'target').value,c,s,p)),
+ tgp_is_minister_title:(c,s,n)=>!!c.isMinister===(n.value==='yes'),
  is_noble_family_title:(c,s,n)=>Boolean(c.is_noble_family_title)===(n.value==='yes'),
  custom_description:(c,s,n,p)=>r.check(n.children.filter(x=>x.key!=='text'),c,s,p),
  WJ_ty_session:c=>c.session===true,WJ_ty_roster_current:c=>c.current!==false,
@@ -50,6 +52,7 @@ const primitive={
  always:(c,s,n,p)=>r.resolve(n.value,c,s,p),
 };
 r=runner({effects,triggers,values,primitives:primitive,onEffect(n,c,s,p){
+ if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key))return true;
  if(n.key==='WJ_ty_memorial_open'){c.vars.wj_ty_memorial=1;if(!c.is_ai)c.vars.wj_ty_open=1;return true;}
  if(n.key==='WJ_ty_refresh_seats')return true;
  if(n.key==='remove_character_modifier'){c.modifiers=(c.modifiers||[]).filter(x=>x!==n.value);return true;}
@@ -96,6 +99,14 @@ function fixture({action=1,memorial=false,manager=true,score=2000}={}){
   barony.vars.wj_peer_name_family=barony.vars.wj_peer_food_family=family;
  }
  return {crown,author,target,family,kingdom,county,barony,s,addPeer,check:key=>r.check(triggers[key].children,author,s),run:key=>r.run(key,author,s)};
+}
+{
+ const f=fixture(),candidate=f.target,crownScope={root:candidate,crown:f.crown};
+ const eligible=()=>r.check(triggers.WJ_peer_base_candidate.children,candidate,crownScope,{EMPEROR:f.crown});
+ assert(eligible());
+ const imperial={tier:5,vars:{},is_noble_family_title:false};
+ candidate.titles.push(imperial);assert(!eligible(),'a territorial emperor cannot receive a peerage');
+ imperial.isMinister=true;assert(eligible(),'a ministry seat of imperial tier is not a territorial empire');
 }
 for(const action of [1,2,3]){
  const f=fixture({action});if(action>=3)f.addPeer();
@@ -221,6 +232,10 @@ for(const file of ['common/scripted_effects/WJ_ty_peerage_effects.txt','common/o
  assert(r.check(one(guis.WJ_ty_gui_peer_family,'is_valid').children,f.author,f.s));
  r.execute(one(guis.WJ_ty_gui_peer_family,'effect').children,f.author,f.s);
  assert.equal(f.author.vars.wj_ty_tier,0);assert(!f.author.vars.wj_ty_target);assert(!f.check('WJ_ty_peer_ready'));
+ r.execute(one(guis.WJ_ty_gui_peer_tab_0,'effect').children,f.author,f.s);
+ assert.equal(f.author.vars.wj_ty_peer_tab,1);assert.equal(f.author.vars.wj_ty_tier,0);assert(!f.check('WJ_ty_peer_ready'),'a grant page waits for the player to choose the rank');
+ r.execute(one(guis.WJ_ty_gui_peer_2,'effect').children,f.author,f.s);
+ assert.equal(f.author.vars.wj_ty_tier,2);assert.equal(f.author.vars.wj_ty_peer_tab,undefined);
  f.author.vars.wj_ty_target=f.target;f.addPeer();assert(!r.check(one(guis.WJ_ty_gui_peer_tab_0,'is_valid').children,f.author,f.s));
  const before=f.author.vars.wj_ty_tier;r.execute(one(guis.WJ_ty_gui_peer_tab_0,'effect').children,f.author,f.s);assert.equal(f.author.vars.wj_ty_tier,before);
 }
@@ -245,3 +260,15 @@ console.log('PASS: live marquis/public eligibility with public-only base fees, 4
  assert(f.target.vars.wj_peer_retired_emperor);assert(!c.vars.wj_ab_placement);assert(!c.vars.wj_ty_succ_kind);assert(!f.target.vars.wj_ab_successor);
 }
 console.log('PASS authorized AI successor completes the native retired-emperor personal peerage and cleans the original succession workflow.');
+
+{
+ const f=fixture(),capital={name:'Capital'},second={name:'Second'};
+ Object.assign(f.author.vars,{wj_rf_capital:capital,wj_rf_second:second,wj_ty_peer_third:{name:'Prior third'}});
+ r.run('WJ_ty_peer_fief_show_selection',f.author,f.s);
+ assert.equal(f.author.vars.wj_ty_peer_capital,capital);
+ assert.equal(f.author.vars.wj_ty_peer_second,second);
+ assert.equal(f.author.vars.wj_ty_peer_third,undefined,'a new three-duchy draft must not carry the previous third duchy');
+ delete f.author.vars.wj_rf_second;
+ r.run('WJ_ty_peer_fief_show_selection',f.author,f.s);
+ assert.equal(f.author.vars.wj_ty_peer_second,undefined,'going back removes the withdrawn duchy from the preview');
+}

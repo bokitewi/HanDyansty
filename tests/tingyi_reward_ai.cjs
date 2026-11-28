@@ -15,7 +15,7 @@ assert.equal(one(actions.random_yearly_everyone_pulse, 'on_actions').children[0]
 assert(one(one(yearly, 'effect'), 'random_list').children.some(n => n.children.some(x => x.key === consideration)));
 
 function character(properties = {}) {
-  return { is_ai: true, is_imprisoned: false, is_landed: false, highest_held_title_tier: 0, gold: 400, prestige: 400,
+  return { is_ai: true, is_alive: true, is_imprisoned: false, is_landed: false, highest_held_title_tier: 0, gold: 400, prestige: 400, influence: 0,
     traits: [], vars: {}, friends: [], ...properties };
 }
 
@@ -32,7 +32,12 @@ function play(properties = {}, agenda = {}) {
   const r = runner({
     effects, triggers,
     values: {
-      WJ_ty_threshold: 400, WJ_ty_total: agenda.score ?? 400,
+      WJ_ty_threshold: 400,
+      WJ_ty_total: c => (agenda.score ?? 400) +
+        Object.entries(c.lists || {}).filter(([name])=>name.startsWith('wj_ty_ai_offer_')).reduce((total,[,list])=>total+list.length*(agenda.scoreGain ?? 100),0),
+      WJ_ty_support_gold_available: c => c.gold-(c.vars.wj_ty_memorial?10:0),
+      WJ_ty_support_prestige_reserve: c => c.vars.wj_ty_memorial ? 20:0,
+      WJ_ty_support_influence_reserve: 0,
       WJ_ty_chip_gain_gold: Number(values.WJ_ty_chip_gain_gold.value),
       WJ_ty_chip_gain_prestige: Number(values.WJ_ty_chip_gain_prestige.value),
       WJ_ty_chip_gain_influence: Number(values.WJ_ty_chip_gain_influence.value),
@@ -55,7 +60,9 @@ function play(properties = {}, agenda = {}) {
       WJ_ty_memorial_in_realm: () => !agenda.foreign,
       WJ_ty_memorial_recipient: ctx => ctx !== king && !ctx.foreign,
       WJ_ty_memorial_can_submit: () => !agenda.blocked,
-      WJ_ty_manager_ready: () => !agenda.managerOpposed,
+      WJ_ty_manager_ready: c => !agenda.managerOpposed || Object.values(c.lists || {}).some(list=>list.length),
+      WJ_ty_roster_current: () => true,
+      is_target_in_variable_list: (c, s, n, p) => (c.lists?.[one(n,'name').value] || []).includes(r.resolve(one(n,'target').value,c,s,p)),
       WJ_ty_lobby_hook_valid: () => !!agenda.hook,
       WJ_ty_lobby_gold_valid: c => c.vars.wj_ty_memorial ? c.gold>=310 : c.gold>=300,
       WJ_ty_lobby_prestige_valid: c => c.vars.wj_ty_memorial ? c.prestige>=320 : c.prestige>=300,
@@ -65,6 +72,20 @@ function play(properties = {}, agenda = {}) {
       'var:wj_kaoke_last_date': (ctx, s, n) => ctx.vars.wj_kaoke_last_date >= r.number(n, ctx, s),
     },
     onEffect(n, ctx, s, p) {
+      if (n.key === 'clear_variable_list') { delete (ctx.lists ||= {})[n.value]; return true; }
+      if (n.key === 'add_to_variable_list') {
+        ((ctx.lists ||= {})[one(n,'name').value] ||= []).push(r.resolve(one(n,'target').value,ctx,s,p));
+        return true;
+      }
+      if (n.key === 'switch') {
+        const branch=n.children.find(x=>x.key===r.resolve(one(n,'trigger').value,ctx,s,p));
+        if (branch) r.execute(branch.children,ctx,s,p);
+        return true;
+      }
+      if (n.key === 'every_in_list') {
+        for (const target of ctx.lists?.[one(n,'variable').value] || []) r.execute(n.children.filter(x=>x.key!=='variable'),target,s,p);
+        return true;
+      }
       if (n.key === 'clear_saved_scope') { delete s[n.value]; return true; }
       if (['random_relation', 'random_courtier', 'random_close_family_member', 'random_vassal', 'random_vassal_or_below'].includes(n.key)) {
         const pool = n.key === 'random_relation' ? ctx[one(n, 'type').value] : ctx[n.key];
@@ -77,6 +98,7 @@ function play(properties = {}, agenda = {}) {
         ctx.vars[n.key === 'WJ_ty_memorial_open' ? 'wj_ty_memorial' : 'wj_ty_reward_ai'] = 1;
         for (const [index, person] of Object.entries(seats)) ctx.vars['wj_ty_seat_' + index] = person;
         ctx.vars.wj_ty_emperor = king;
+        ctx.vars.wj_ty_proposer = ctx;
         return true;
       }
       if (n.key === 'WJ_ty_memorial_prepare_merit') {ctx.vars.wj_ty_topic=1;steps.push('prepare merit');return true;}
@@ -118,17 +140,47 @@ s = play({ disciple: [character({ foreign: true }), disciple] }, { seated: true 
 assert.deepEqual(s.steps, ['WJ_ty_reward_ai_open', ['submit', disciple], 'close']);
 s = play(greedy, { managerOpposed: true, hook: true });
 assert.deepEqual(s.steps[1], ['WJ_ty_pay_hook', s.steward]);
-s = play(greedy, { score: 250, puppet: true });
+s = play(greedy, { score: 300, puppet: true });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['WJ_ty_pay_gold', s.regent], ['submit', s.author], 'close']);
 s = play({ ...greedy, gold: 299 }, { managerOpposed: true, manager: 10 });
 assert.deepEqual(s.steps[1], ['WJ_ty_pay_prestige', s.steward]);
 s = play(greedy, { score: 250, royal: -150, regent: -150 });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
 
-// Old saves can contain a landless courtier for whom only court_owner.top_liege reaches Han.
+const planned = play(greedy,{score:200,royal:-50,regent:-50,manager:-50});
+const payments = planned.steps.filter(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_'));
+assert.equal(payments.length,2,'a feasible two-voter plan pays only the selected amount');
+assert.equal(new Set(payments.map(([,person])=>person)).size,2);
+const short = play(greedy,{score:50,puppet:true});
+assert(!short.steps.some(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_')),'a plan short of the threshold pays nothing');
+
+ // Old saves can contain a landless courtier for whom only court_owner.top_liege reaches Han.
 // Execute the actual realm/office gates and the result-recipient filter on this shape.
 const memTriggers = definitions('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt');
 const courtTriggers = definitions('common/scripted_triggers/WJ_tingyi_triggers.txt');
+
+// The native transfer spends only the shortfall and preserves private filing funds.
+const supportEffects = definitions('common/scripted_effects/WJ_tingyi_effects.txt');
+for (const [treasury, privateGold, expectedTreasury, expectedGold, payout] of [
+  [400, 10, 100, 10, 300],
+  [125, 185, 0, 10, 300],
+  [125, 184, 125, 184, 0],
+]) {
+  const sovereign = {treasury}, payer = {gold:privateGold}, observer = {gold:0};
+  const filing = {vars:{wj_ty_memorial:true,wj_ty_topic:24,wj_ty_emperor:sovereign,wj_ty_proposer:payer,wj_ty_lobby:observer}};
+  const r = runner({effects:{WJ_ty_pay_gold:supportEffects.WJ_ty_pay_gold},values,triggers:{},primitives:{
+    WJ_ty_lobby_gold_valid:c=>r.number(values.WJ_ty_support_gold_available,c)>=300,
+    WJ_ty_case_support:(_,__,n)=>n.value==='yes',
+  },onEffect(n,c,s,p){
+    if(n.key==='remove_treasury') c.treasury-=r.number(n,c,s,p);
+    else if(n.key==='remove_short_term_gold') c.gold-=r.number(n,c,s,p);
+    else if(n.key==='add_gold') c.gold+=r.number(n,c,s,p);
+    else if(!['add_to_variable_list','WJ_ty_reward_lobby_notice'].includes(n.key)) return false;
+    return true;
+  }});
+  r.run('WJ_ty_pay_gold',filing,{});
+  assert.deepEqual([sovereign.treasury,payer.gold,observer.gold],[expectedTreasury,expectedGold,payout]);
+}
 const kingdom = { holder: character({is_alive: true, is_ai: false, governmentFlags: ['government_is_celestial'], highest_held_title_tier: 6}) };
 const court = { top_liege: kingdom.holder, governmentFlags: ['government_is_celestial'] };
 const oldCourtier = character({
@@ -153,7 +205,7 @@ assert(!gate('WJ_ty_memorial_can_open', seated));
 assert(gate('WJ_ty_reward_ai_can_open', seated));
 const locals = [{ ...oldCourtier, is_ai: false }, { ...oldCourtier, is_ai: false, is_landed: true, top_liege: kingdom.holder }];
 const foreignPlayer = { ...oldCourtier, is_ai: false, court_owner: { top_liege: {} } };
-const actualBroadcast = definitions('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_reward_broadcast;
+const actualBroadcast = definitions('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_reward_broadcast_message;
 const recipients = one(actualBroadcast, 'every_player');
 assert.equal(recipients.children.filter(n => n.key === 'send_interface_message').length, 1);
 assert.deepEqual([...locals, foreignPlayer].filter(c => realGates.check(one(recipients, 'limit').children, c)), locals);

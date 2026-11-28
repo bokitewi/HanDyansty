@@ -91,7 +91,7 @@ for(const corrupt of [
  assert(!member.vars.wj_mufu_menu_target,'leave action closes menu and opens original confirmation');
 }
 // Approved geometry, native shared portrait types and the user's two final corrections.
-const raw=read('gui/WJ_mufu_window.gui'),shared=read('gui/WJ_military_people.gui');
+const raw=read('gui/WJ_mufu_window.gui'),shared=read('gui/WJ_military_people.gui')+'\n'+read('gui/shared/lists.gui');
 const normalize=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
 const ast=parse(normalize(raw)),walk=n=>[n,...(n.children||[]).flatMap(walk)],nodes=walk(ast);
 const value=(n,key)=>n.children?.find(c=>c.key===key)?.value;
@@ -120,6 +120,14 @@ assert.equal(value(named('WJ_mufu_identity'),'scissor'),'yes');
 assert.equal(value(named('WJ_mufu_personality'),'scissor'),'yes');
 assert.equal(value(named('WJ_mufu_house'),'scissor'),'yes');
 assert.equal(value(named('WJ_mufu_contract'),'scissor'),'yes');
+const nameRow=named('WJ_mufu_native_name'),houseRow=named('WJ_mufu_house'),summary=one(types,'hd_mufu_role_summary');
+const [houseX]=xy(houseRow,'position'),[houseContentsInset]=xy(one(houseRow,'widget'),'position');
+assert.equal(xy(nameRow,'position')[0],houseX+houseContentsInset,'name and house icon share a left inset');
+assert.equal(xy(nameRow,'position')[1],40,'name stays inside its band');
+const [effectsX,effectsY]=xy(summary,'position'),[effectsWidth]=xy(summary,'size');
+assert.equal(effectsX+effectsWidth,512,'benefits align with the right edge of the identity bands');
+assert.equal(effectsY,xy(named('WJ_mufu_direct_liege'),'position')[1],'liege and benefits share a top edge');
+assert.equal(xy(named('WJ_mufu_current_benefits'),'position')[0],xy(one(summary,'divider_light'),'position')[0],'benefits and pay divider share an inset');
 assert(raw.includes("GetScriptValueBreakdown('WJ_mufu_salary_total')"));
 assert(!/WJ_mufu_effects_[1-5].*BuildTooltip/.test(raw),'no grant messages as benefit rows');
 {
@@ -134,7 +142,11 @@ assert(!/WJ_mufu_effects_[1-5].*BuildTooltip/.test(raw),'no grant messages as be
  assert.deepEqual(sources,expected);
  delete owner.vars.wj_mufu_slot_1;
  assert.equal(r.number(values.WJ_mufu_display_tax,owner,{root:owner}),0,'empty seat has no effect');
- near(r.number(values.WJ_mufu_display_maa_cost,owner,{root:owner}),people[3].WJ_mufu_contribution_4*r.number(values.WJ_mufu_maa_cost_per_contribution,owner));
+ for(const [slot,id] of [[3,'scheme_days'],[4,'maa_cost']]){
+  const modifier=r.number(values['WJ_mufu_'+id+'_per_contribution'],owner);
+  assert(modifier<0,'reduces the underlying duration or maintenance');
+  near(r.number(values['WJ_mufu_display_'+id],owner,{root:owner}),-people[slot-1]['WJ_mufu_contribution_'+slot]*modifier);
+ }
 }
 const drawer=named('WJ_mufu_room_drawer');assert(drawer.children.some(n=>n.key==='using'&&n.value==='Window_Background'));
 const states=drawer.children.filter(n=>n.key==='state');assert.equal(value(states.find(n=>value(n,'name')==='_show'),'position_x'),'0');assert.equal(value(states.find(n=>value(n,'name')==='_hide'),'position_x'),'600');
@@ -165,7 +177,21 @@ assert(raw.includes('WJ_mufu_confirmation'),'destructive actions retain confirma
 assert(raw.includes('type hd_mufu_role_summary = widget'));
 assert(raw.includes("GetScriptValueBreakdown('WJ_mufu_member_salary')"));
 // Exercise the actual native interaction path as well as the old GUI path above.
+const menuGui=read('gui/interaction_templates.gui');
+const mufuItemFilter=menuGui.split(/\r?\n/).find(line=>line.includes("GetCharacterInteraction('WJ_mufu_move_1_interaction')"));
+assert(mufuItemFilter.includes("IsInteractionMenuOpenForCharacterWithFilter(CharacterInteractionMenuWindow.GetCharacter, 'wj_mufu_management')"));
+for(const suffix of ['move_1','move_2','move_3','move_4','move_5','dismiss','resign']){
+ assert(mufuItemFilter.includes("GetCharacterInteraction('WJ_mufu_"+suffix+"_interaction')"),'ordinary favorites cannot expose '+suffix);
+}
+const menuCategoryFilter=menuGui.split(/\r?\n/).find(line=>line.includes('InteractionCategoryItem.IsVisible'));
+assert(menuCategoryFilter.includes('Not(IsDataModelEmpty(InteractionCategoryItem.GetInteractions))'));
+assert(menuCategoryFilter.includes('Not(CharacterInteractionMenuWindow.IsFiltered)'));
+assert(!menuGui.includes('interaction_category_wj_mufu_management'),'no synthetic category exposed to engine/debug fallback');
 const interactions=defs('common/character_interactions/WJ_mufu_management_interactions.txt');
+for(const interaction of Object.values(interactions)){
+ assert.equal(value(interaction,'category'),'interaction_category_vassal');
+ assert(one(interaction,'filter_tags').children.some(n=>n.key==='wj_mufu_management'));
+}
 assert.equal(value(named('WJ_mufu_window'),'layer'),'middle','native menu opens above the estate window');
 const mods=defs('common/modifiers/WJ_mufu_modifiers.txt');
 const coefficients=[
@@ -211,6 +237,35 @@ const native=process.env.CK3_NATIVE||'E:/SteamLibrary/steamapps/common/Crusader 
 for(const [,asset]of raw.matchAll(/texture\s*=\s*"([^"\r\n]+)"/g))assert(fs.existsSync(path.resolve(__dirname,'..',asset))||fs.existsSync(path.join(native,asset)),'missing asset '+asset);
 const loc=read('localization/simp_chinese/gui/WJ_recruit_support_l_simp_chinese.yml');
 assert(loc.includes("Character.Custom('WJ_NameBasicOffice')] · [Character.GetFirstNameNoTooltip]"),'reuse actual basic-office name, never military rank or full name');
+{
+ const contractLoc=defs('common/customizable_localization/WJ_mufu_custom_loc.txt').WJ_mufu_contract_kind;
+ const contractRunner=runner({primitives:{
+  tgp_has_minister_title:flag('minister'),
+  vassal_contract_has_flag:(c,s,n)=>c.contracts.includes(n.value),
+  'vassal_contract_obligation_level:celestial_ministry_obligations':(c,s,n)=>c.ministry===Number(n.value),
+  'vassal_contract_obligation_level:celestial_provinces':(c,s,n)=>c.province===Number(n.value),
+  WJ_contract_local_title_trigger:flag('localOfficial'),
+ }});
+ const contractFor=c=>value(contractLoc.children.filter(n=>n.key==='text').find(branch=>{
+  const trigger=branch.children.find(n=>n.key==='trigger');
+  return !trigger||contractRunner.check(trigger.children,c);
+ }),'localization_key');
+ const local={governmentFlags:['government_is_celestial'],is_independent_ruler:false,is_landed:true,titles:[{localOfficial:true}],ministry:0,province:0,contracts:['celestial_minister_obligation']};
+ assert.equal(contractFor(local),'WJ_mufu_contract_province_standard','default ministry flag is not actual ministry');
+ assert.equal(contractFor({...local,ministry:2}),'WJ_mufu_contract_province_standard','stale ministry level on a local official');
+ assert.equal(contractFor({...local,contracts:[...local.contracts,'celestial_province_military']}),'WJ_mufu_contract_province_military');
+ assert.equal(contractFor({...local,contracts:[...local.contracts,'WJ_celestial_province_sili']}),'WJ_mufu_contract_sili');
+ assert.equal(contractFor({...local,minister:true,ministry:1}),'WJ_mufu_contract_minister');
+ assert.equal(contractFor({...local,minister:true,ministry:2}),'WJ_mufu_contract_grand_marshal');
+ assert.equal(contractFor({...local,is_landed:false}),'WJ_mufu_contract_group');
+ assert(loc.includes("GetObligationNameShort('celestial_minister_civil')"));
+ assert(loc.includes("GetObligationNameShort('celestial_minister_military')"));
+ assert(!loc.includes("Concept('vassal_contract'"),'no generic contract concept in labels');
+ for(const kind of ['standard','military']){
+  assert(loc.includes("GetSubjectContractType('celestial_provinces').GetObligationName('celestial_province_"+kind+"')"));
+  assert(!loc.includes('WJ_mufu_contract_province_'+kind+'_tt'),'native obligation links must open in one hover');
+ }
+}
 for(let i=1;i<=5;i++)assert(loc.includes(' WJ_mufu_skill_detail_'+i+':'),'skill tooltip key '+i);
 const registration=read('gui/scripted_widgets/WJ_mufu_widgets.txt');assert.equal(registration.split('= WJ_mufu_window').length-1,1);
 console.log('PASS mufu_window: 50 legacy and 50 native direct-move states, invalid/foreign/stale rejection, native slot/dynamic salary/tenure chain and independent skill/pay summary, approved three-building/two-person mapping and Zhuhu lifecycle, native filtered five-move menu plus dismiss/resign, fixed identity/house/contract columns, per-member direct liege, cleared vacancy route, and exact per-seat payroll breakdown. Engine NOT_RUN.');

@@ -12,7 +12,14 @@ WJ_mr_end_request = {
 }
 # An obsolete reply must never clear a newer request on the same beneficiary.
 WJ_mr_reply_failure = {
- if = { limit = { exists = scope:WJ_mr_serial var:WJ_mr_serial = scope:WJ_mr_serial has_variable = WJ_mr_asker } WJ_mr_failure = yes }
+ if = {
+  limit = { has_variable = WJ_mr_asker exists = scope:WJ_mr_serial var:WJ_mr_serial = scope:WJ_mr_serial }
+  if = {
+   limit = { WJ_mr_pending_valid = yes WJ_mr_choice_valid = yes }
+   WJ_mr_close_failed_request = { REASON = $REASON$ }
+  }
+  else = { WJ_mr_failure = yes }
+ }
 }
 WJ_mr_restore = {
  save_scope_as = WJ_mr_target
@@ -45,12 +52,96 @@ WJ_mr_begin = {
  if = { limit = { scope:actor = { is_ai = yes } } WJ_mr_random_selection = yes WJ_mr_finish_choice = yes }
  else = { scope:actor = { trigger_event = WJ_mr.1 } }
 }
+# Explain the first failed condition while the original request is still available.
 WJ_mr_failure = {
- WJ_mr_restore = yes
- var:WJ_mr_asker ?= { send_interface_toast = { title = WJ_mr_failed left_icon = scope:WJ_mr_target } }
- if = { limit = { this != scope:WJ_mr_asker } send_interface_toast = { title = WJ_mr_failed left_icon = scope:WJ_mr_target } }
- if = { limit = { exists = scope:WJ_mr_reviewer scope:WJ_mr_reviewer != scope:WJ_mr_asker scope:WJ_mr_reviewer != this } scope:WJ_mr_reviewer = { send_interface_toast = { title = WJ_mr_failed left_icon = scope:WJ_mr_target } } }
- WJ_mr_end_request = yes
+ if = {
+  limit = { has_variable = WJ_mr_asker }
+  if = {
+   limit = {
+    OR = { is_alive = no AND = { exists = scope:WJ_mr_deceased this = scope:WJ_mr_deceased } }
+   }
+   WJ_mr_close_failed_request = { REASON = target_died }
+  }
+  else_if = {
+   limit = {
+    exists = var:WJ_mr_reviewer
+    OR = {
+     var:WJ_mr_reviewer = { is_alive = no }
+     AND = { exists = scope:WJ_mr_deceased var:WJ_mr_reviewer = scope:WJ_mr_deceased }
+    }
+   }
+   WJ_mr_close_failed_request = { REASON = reviewer_died }
+  }
+  else_if = {
+   limit = {
+    OR = {
+     var:WJ_mr_asker = { is_alive = no }
+     AND = { exists = scope:WJ_mr_deceased var:WJ_mr_asker = scope:WJ_mr_deceased }
+    }
+   }
+   WJ_mr_close_failed_request = { REASON = proposer_died }
+  }
+  else_if = {
+   limit = { exists = var:WJ_mr_realm NOT = { top_liege.primary_title = var:WJ_mr_realm } }
+   WJ_mr_close_failed_request = { REASON = realm_changed }
+  }
+  else_if = {
+   limit = { WJ_mr_eligible = no }
+   WJ_mr_close_failed_request = { REASON = target_ineligible }
+  }
+  else_if = {
+   limit = { WJ_mr_reviewer_valid = no }
+   WJ_mr_close_failed_request = { REASON = reviewer_replaced }
+  }
+  else_if = {
+   limit = { exists = var:WJ_mr_realm WJ_mr_pending_valid = no }
+   WJ_mr_close_failed_request = { REASON = proposer_ineligible }
+  }
+  else_if = {
+   limit = { NOT = { exists = var:WJ_mr_realm } }
+   WJ_mr_close_failed_request = { REASON = unresolved }
+  }
+  else_if = {
+   limit = { exists = var:WJ_mr_choice WJ_mr_choice_valid = no }
+   WJ_mr_close_failed_request = { REASON = rank_unavailable }
+  }
+  else_if = {
+   limit = { NOT = { exists = var:WJ_mr_choice } }
+   WJ_mr_close_failed_request = { REASON = rank_unselected }
+  }
+  else = {
+   WJ_mr_close_failed_request = { REASON = unresolved }
+  }
+ }
+}
+
+WJ_mr_close_failed_request = {
+ if = {
+  limit = { has_variable = WJ_mr_asker }
+  save_scope_as = WJ_mr_target
+  var:WJ_mr_asker ?= {
+   if = { limit = { is_alive = yes is_ai = no } WJ_mr_failure_toast = { REASON = $REASON$ } }
+  }
+  if = {
+   limit = { is_alive = yes is_ai = no this != var:WJ_mr_asker }
+   WJ_mr_failure_toast = { REASON = $REASON$ }
+  }
+  var:WJ_mr_reviewer ?= {
+   if = {
+    limit = { is_alive = yes is_ai = no this != scope:WJ_mr_target this != scope:WJ_mr_target.var:WJ_mr_asker }
+    WJ_mr_failure_toast = { REASON = $REASON$ }
+   }
+  }
+  WJ_mr_end_request = yes
+ }
+}
+
+WJ_mr_failure_toast = {
+ send_interface_toast = {
+  title = WJ_mr_failure_$REASON$
+  left_icon = scope:WJ_mr_target
+  custom_tooltip = WJ_mr_failure_$REASON$_desc
+ }
 }
 WJ_mr_finish_choice = {
  if = { limit = { WJ_mr_pending_valid = yes WJ_mr_choice_valid = yes }

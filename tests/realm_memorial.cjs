@@ -27,6 +27,7 @@ e=runner({effects:fx,triggers,values:{},primitives:{
  always:(c,s,n,p)=>e.resolve(n.value,c,s,p)===true,
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
  has_dead_character_variable:(c,s,n)=>Object.hasOwn(c.dead||{},n.value),
+ WJ_has_miaoshi_trigger:(c,s,n)=>!!c.namedPosthumously===(n.value==='yes'),
  WJ_rf_has_fief:(c,s,n)=>!!c.kind?.startsWith('fief')===(n.value==='yes'),
  WJ_name_actual_emperor_trigger:(c,s,n)=>(c.kind==='emperor')===(n.value==='yes'),
  WJ_cr_crowned_king:(c,s,n)=>(!!c.is_alive&&!!c.is_independent_ruler&&c.highest_held_title_tier===5&&!!c.vars.wj_cr_independent_king)===(n.value==='yes'),
@@ -54,6 +55,17 @@ e=runner({effects:fx,triggers,values:{},primitives:{
  if(n.key==='change_influence'){c.influence=(c.influence||0)+e.number(n,c,s,p);return true;}
  if(n.key==='WJ_title_style_reconcile'||n.key==='WJ_miaoshi_initialize_effect')return true;
 }});
+function renderedFief(c, office){
+ const prefix=names.WJ_rf_dead_name_prefix.children.find(n=>n.key==='text'&&(!n.children.some(x=>x.key==='trigger')||e.check(one(n,'trigger').children,c,{root:c})));
+ const designation=nickLoc[one(prefix,'localization_key').value]
+  .replace("[ROOT.Char.Custom('WJ_rf_dead_realm')]",realmText(c))
+  .replace('[ROOT.Char.GetNicknameNoTooltip]',c.nickname||'');
+ return nickLoc.WJ_rf_dead_full_name
+  .replace("[ROOT.Char.Custom('WJ_rf_dead_name_prefix')]",designation)
+  .replace("[ROOT.Char.Custom('WJ_LastOffice')]",office+' ')
+  .replace('[ROOT.Char.GetDynasty.GetBaseNameNoTooltip]',c.dynasty.name)
+  .replace('[ROOT.Char.GetOriginalFirstName]',c.firstName);
+}
 function fixture(kind,heir=true){
  const rank=kind==='fief_duke'?1:2,title={name:'旧国',tier:kind==='fief_duke'?4:5,vars:{}};
  if(kind.startsWith('fief'))title.vars.wj_rf_rank=rank;
@@ -72,12 +84,21 @@ for(const kind of ['fief_duke','fief_king','king','emperor']){
  const inheritedScopes={root:successor,title};
  if(e.check(one(cr,'trigger').children,successor,inheritedScopes))e.execute(one(cr,'effect').children,successor,inheritedScopes);
  for(const q of queue.filter(q=>q.id==='WJ_realm_memorial.1'))e.execute(one(events[q.id],'immediate').children,q.host,q.scopes);
+ if(kind.startsWith('fief')){
+  const office=kind==='fief_duke'?'相国':'大将军';
+  assert.equal(renderedFief(dead,office),'旧国'+(kind==='fief_duke'?'公':'王')+' '+office+' 刘甲');
+ }
  assert.equal(realmText(dead),'旧国');assert.equal(dead.writes,kind==='emperor'?1:2,'second delivery must be idempotent');
  assert.equal(dead.dead.wj_rf_miaoshi_rank,kind==='emperor'?undefined:kind==='fief_duke'?1:2,'heir emperor title must not rewrite predecessor rank');
  e.run('SanGong_HuangDi_GuoHao_effect',successor,{root:successor,XianDi:dead});assert.equal(dead.nickname,'旧国');
  e.run(kind==='emperor'?'Tianzi_ShiHao_Han_effect':'WJ_rf_shihao_first_effect',dead,{root:successor,XianDi:dead},{ShiHao:'nick_SanGong_Shihao_han_pin_2_01'});
  const expected='旧国文'+(kind==='emperor'?'皇帝':kind==='fief_duke'?'公':'王');
  assert.equal(dead.nickname,expected,'actual production posthumous loc must keep predecessor realm and rank');
+ if(kind.startsWith('fief')){
+  dead.namedPosthumously=true;
+  const office=kind==='fief_duke'?'相国':'大将军';
+  assert.equal(renderedFief(dead,office),expected+' '+office+' 刘甲');
+ }
  const final=nickLoc.WJ_name_historical_miaoshi.replace('[ROOT.Char.GetNicknameNoTooltip]',dead.nickname).replace('[ROOT.Char.GetDynasty.GetBaseNameNoTooltip]',dead.dynasty.name).replace('[ROOT.Char.GetOriginalFirstName]',dead.firstName);
  assert.equal(final,expected+' 刘甲','final displayed text, not merely variable/key presence');
  if(kind==='king'){

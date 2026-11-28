@@ -9,6 +9,7 @@ const triggers={...crown,...defs('common/scripted_triggers/WJ_inner_court_trigge
  ...defs('common/scripted_triggers/WJ_tianjia_era_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_name_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_contract_privilege_triggers.txt'),
+ ...defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_zhongwai_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_military_rank_workflow.txt'),
  WJ_mr_eligible:defs('common/scripted_triggers/WJ_military_rank_names.txt').WJ_mr_eligible,

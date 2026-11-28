@@ -196,6 +196,11 @@ politics=runner({effects:{},triggers:defs('common/scripted_triggers/WJ_emperor_p
  WJ_dasima_retention_trigger:c=>!!c.dasima,
  has_relation_disciple:(c,s)=>!!s.prev?.disciple,
  has_strong_hook:(c,s)=>!!s.prev?.hook,
+ has_pam_dlc_trigger:c=>c.hasPuppetDlc!==false,
+ WJ_inner_emperor_trigger:c=>c.is_alive&&c.top_liege===c&&c.highest_held_title_tier>=5&&c.governmentFlags.includes('government_is_celestial')&&!c.kingOnly,
+ is_parent_of:(c,s,n,p)=>(politics.resolve(n.value,c,s,p)?.parents||[]).includes(c),
+ is_child_of:(c,s,n,p)=>(c.parents||[]).includes(politics.resolve(n.value,c,s,p)),
+ is_sibling_of:(c,s,n,p)=>(c.siblings||[]).includes(politics.resolve(n.value,c,s,p)),
  WJ_zw_valid:c=>!!c.zhongwai,
  is_diarch_of_target:(c,s,n)=>politics.resolve(n.value,c,s)?.diarch===c,
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value)
@@ -209,24 +214,37 @@ emperor.vars.wj_dasima_holder=marshal;marshal.dasima=true;emperor['court_positio
 assert.equal(politics.resolve('WJ_ep_support_people',applicant,{}),1,'one person holding four seats is not two supporters');
 emperor['court_position:chief_eunuch_court_position']=supporter();
 assert.equal(politics.resolve('WJ_ep_support_people',applicant,{}),2);
-const eligible=()=>politics.check(politics.triggers.WJ_emperor_puppet_qualification.children,applicant,{});
-assert(eligible());
-emperor.diarchy_swing=59;assert(!eligible());emperor.diarchy_swing=60;
-applicant.prestige_level=3;assert(!eligible());applicant.prestige_level=4;
-applicant.zhongwai=false;assert(!eligible());applicant.zhongwai=true;
-emperor.is_ai=false;assert(!eligible());emperor.is_ai=true;
-emperor['court_position:chief_eunuch_court_position']=marshal;
-assert(!eligible());emperor.is_adult=false;assert(eligible());emperor.is_adult=true;
-emperor.traits=['incapable'];assert(eligible());emperor.traits=[];
-emperor.diarch={};assert(!eligible());emperor.diarch=applicant;
-assert(walk(one(puppetDecision,'is_valid')).some(x=>x.key==='WJ_emperor_puppet_qualification'));
+const mother={parents:[],siblings:[]},grandparent={},child={parents:[mother]},sibling={};
+mother.parents=[grandparent];mother.siblings=[sibling];
+emperor.age=14;emperor.mother=mother;emperor.governmentFlags=['government_is_celestial'];
+const court={top_liege:emperor};
+const eligible=(who=applicant)=>politics.check(one(puppetDecision,'is_valid').children,who,{root:who});
+for(const who of [mother,grandparent,child,sibling]){
+ Object.assign(who,{is_alive:true,is_ai:false,traits:['diplomat'],liege_or_court_owner:court});
+ assert(eligible(who));
+ assert(politics.check(one(puppetDecision,'is_shown').children,who,{root:who}));
+}
+Object.assign(applicant,{traits:['schemer'],liege_or_court_owner:court});
+assert(!eligible(),'the political qualifications alone are no longer enough');
+const outsider={is_alive:true,is_ai:false,traits:['schemer'],liege_or_court_owner:court,parents:[sibling]};
+assert(!eligible(outsider),'a child of the mother’s sibling is too far removed');
+sibling.traits=['schemer'];assert(eligible(sibling));
+sibling.traits=[];assert(!eligible(sibling));sibling.traits=['schemer'];
+sibling.hasPuppetDlc=false;assert(!eligible(sibling));delete sibling.hasPuppetDlc;
+sibling['puppet:external_ruler_puppet']={};assert(!eligible(sibling));delete sibling['puppet:external_ruler_puppet'];
+emperor.age=15;assert(!eligible(sibling));emperor.age=14;
+emperor.highest_held_title_tier=5;assert(eligible(sibling));
+emperor.kingOnly=true;assert(!eligible(sibling));delete emperor.kingOnly;
+emperor.highest_held_title_tier=4;assert(!eligible(sibling));emperor.highest_held_title_tier=6;
+emperor.governmentFlags=[];assert(!eligible(sibling));emperor.governmentFlags=['government_is_celestial'];
+emperor.is_ai=false;assert(!eligible(sibling));emperor.is_ai=true;
+emperor.puppeteer={};assert(!eligible(sibling));delete emperor.puppeteer;
+sibling['title:e_WJ_minister_cheng_xiang']={holder:child};assert(!eligible(sibling));delete sibling['title:e_WJ_minister_cheng_xiang'];
+emperor.mother=null;assert(!eligible(sibling));emperor.mother=mother;
+assert(eligible(sibling));
 assert(walk(one(puppetDecision,'effect')).some(x=>x.key==='WJ_emperor_puppet_qualification'));
-// Presentation wrappers must expose each requirement without weakening the shared gate.
 const qualification=politics.triggers.WJ_emperor_puppet_qualification;
-assert(!qualification.children.some(n=>n.key==='custom_description'),'do not collapse all political requirements into one line');
-assert.equal(qualification.children.filter(n=>n.key==='custom_tooltip').length,6);
-assert.equal(one(qualification,'OR').children.length,2,'supporters OR minor/incapable emperor, not AND');
-for(const n of [...walk(qualification),...walk(one(puppetDecision,'is_valid'))].filter(n=>n.key==='custom_tooltip')){
+for(const n of walk(qualification).filter(n=>n.key==='custom_tooltip')){
  const key=one(n,'text').value;assert(personLoc.includes(' '+key+':0 "'),key+' missing readable explanation');
 }
 const zhongwaiDecision=defs('common/decisions/WJ_zhongwai_decisions.txt').WJ_zw_acquire_decision;

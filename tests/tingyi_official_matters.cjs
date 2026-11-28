@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
 const effects={...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt')};
+effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 for(const [file,names]of [
  ['WJ_tingyi_effects',['WJ_ty_commit','WJ_ty_leave_law']],
  ['WJ_tingyi_memorial_effects',['WJ_ty_memorial_submit','WJ_ty_reward_capture_votes']],
@@ -40,7 +41,7 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='WJ_ty_new_ai_lobby'){c.lobbyAttempts=(c.lobbyAttempts||0)+1;return true;}
  if(n.key==='clear_variable_list'){delete c.lists[n.value];return true;}
  if(n.key==='every_player'){for(const x of s.wj_ty_emperor.players)if(r.check(one(n,'limit').children,x,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),x,s,p);return true;}
- if(n.key==='send_interface_message'){(c.messages||=[]).push({result:p.RESULT,form:s.wj_ty_official_form,action:s.wj_ty_official_action,author:s.wj_ty_proposer,target:s.wj_ty_target,censureTier:s.wj_ty_censure_tier,meritLost:s.wj_ty_censure_lost});return true;}
+ if(n.key==='send_interface_message'){(c.messages||=[]).push({result:p.RESULT,form:s.wj_ty_official_form,type:one(n,'type').value,action:s.wj_ty_official_action,author:s.wj_ty_proposer,target:s.wj_ty_target,censureTier:s.wj_ty_censure_tier,meritLost:s.wj_ty_censure_lost});return true;}
  if(n.key==='change_merit'){if(!c.failMerit)c.merit=Math.max(c.meritFloor??-Infinity,c.merit+r.number(n,c,s,p));return true;}
  if(n.key==='WJ_ty_mem_payment_toast'){c.toasts=(c.toasts||0)+1;return true;}
  if(n.key==='add_character_modifier'){const id=one(n,'modifier').value;if(!c.modifiers.includes(id))c.modifiers.push(id);return true;}
@@ -97,14 +98,14 @@ for(const mod of ['WJ_maocai_modifier','WJ_bizhao_modifier','mod_yongbuluyong_1'
 {const w=world();r.execute(one(guis.WJ_ty_gui_official,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_tier,0);assert(!check('WJ_ty_draft_valid',w));assert.equal(w.author.vars.wj_ty_target,w.target);assert.equal(w.author.gold,100);}
 {const w=world();w.author.vars.wj_ty_topic=8;w.author.vars.wj_ty_target=w.emperor;r.execute(one(guis.WJ_ty_gui_official_2,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,9);assert(!w.author.vars.wj_ty_target);}
 // Explicit AI dispatch supports both public self applications and seated proposals, without another queue.
-for(const publicCase of [false,true]){const w=world({action:2,publicCase});w.author.is_ai=true;w.author.portfolio=5;w.author.pickSecond=true;run('WJ_ty_official_ai_consider',w);assert(w.author.modifiers.includes('WJ_maocai_modifier'));assert.equal(w.observer.messages[0].form,publicCase?1:0);assert(w.author.lobbyAttempts>0);assert(!w.author.hooks);}
+for(const publicCase of [false,true]){const w=world({action:2,publicCase});w.author.is_ai=true;w.author.portfolio=5;w.author.pickSecond=true;run('WJ_ty_official_ai_consider',w);assert(w.author.modifiers.includes('WJ_maocai_modifier'));assert.equal(w.observer.messages[0].form,publicCase?1:0);assert.equal(w.observer.messages[0].type,publicCase?'WJ_ty_memorial_result_message':'WJ_ty_deliberation_result_message');assert(w.author.lobbyAttempts>0);assert(!w.author.hooks);}
 {const w=world({action:2});w.author.is_ai=true;w.author.portfolio=3;run('WJ_ty_official_ai_consider',w);assert(!w.author.modifiers.includes('WJ_maocai_modifier'));assert(!w.observer.messages);}
 // Notification references use the established explicit SCOPE context and minister-name route.
 {const w=world({publicCase:true});w.author.vars.wj_ty_lobby=w.observer;
  w.author.gold=300;assert(!check('WJ_ty_lobby_gold_valid',w));w.author.gold=310;assert(check('WJ_ty_lobby_gold_valid',w));
  w.author.prestige=300;assert(!check('WJ_ty_lobby_prestige_valid',w));w.author.prestige=320;assert(check('WJ_ty_lobby_prestige_valid',w));
 }
-const loc=read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml');assert(loc.startsWith('\ufeffl_simp_chinese:'));assert(!loc.startsWith('\ufeff\ufeff'));assert(loc.includes("SCOPE.sC('wj_ty_target')"));assert(loc.includes('WJ_native_minister_name_only'));
+const loc=read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml');assert(loc.startsWith('\ufeffl_simp_chinese:'));assert(!loc.startsWith('\ufeff\ufeff'));assert(loc.includes("SCOPE.sC('wj_ty_target')"));assert(loc.includes('WJ_GetLinkedUIName'));
 assert(!read('common/scripted_effects/WJ_ty_official_matters_effects.txt').includes('WJ_maocai_interaction_accept_effect'));
 console.log('PASS: official restoration/recommendation production entry, qualifications, native road grant, filing fees/CD, proxy/self rewards, refusal, revalidation, notices and explicit AI dispatch. Engine rendering and natural AI timing NOT_RUN.');
 

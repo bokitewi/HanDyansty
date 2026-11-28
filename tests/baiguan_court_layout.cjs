@@ -36,7 +36,40 @@ for(const qualify of [false,true]){
 const original=gui(read('gui/window_council.gui'));
 const actualNative=walk(original).find(n=>n.children?.some(x=>x.key==='onclick'&&x.value.includes('ToggleFilteredCharacterInteractionMenu')));
 const moved=type('hd_dragon_ministry_interactions');
-for(const key of ['visible','onclick','tooltip','tooltip_visible'])assert.equal(one(moved,key).value,one(actualNative,key).value,key+' must be native');
+for(const key of ['onclick','tooltip','tooltip_visible'])assert.equal(one(moved,key).value,one(actualNative,key).value,key+' must be native');
+const template=(file,name)=>walk(gui(read(file))).find(n=>n.key===name);
+const mufu=walk(gui(read('gui/WJ_mufu_window.gui'))).find(n=>n.children?.some(x=>x.key==='name'&&x.value==='"WJ_mufu_role_menu_button"'));
+const filterBinding=one(parse(read('data_binding/WJ_baiguan_menu_filters.txt')).children
+ .find(n=>n.children?.some(v=>v.key==='definition'&&v.value==='"WJBaiguanPersonMenuFilter"')),'replace_with').value.slice(1,-1);
+const menus=[
+ [moved,['celestial_ministry']],
+ [template('gui/WJ_baiguan_people.gui','WJ_people_menu_button'),['wj_harem_card','wj_clan_card','wj_nobles_card','wj_harem_card','wj_clan_card']],
+ [template('gui/WJ_military_transfer.gui','WJ_mt_menu_button'),['wj_district_management','wj_military_transfer']],
+ [mufu,['wj_mufu_management']],
+];
+for(const [menu,filters] of menus)for(const [i,expectedFilter] of filters.entries())for(const permitted of [false,true])for(const count of [0,1,12]){
+ const character={},topLiege=i===1?character:{};
+ const page=['harem','clan','nobles'][i];
+ const context={
+  GetVariableSystem:{HasValue:(key,value)=>key==='hd_secondary_royal_page'&&page===value},
+  CouncilWindow:{GetCharacter:{MakeScope:{Var:key=>({Char:(key==='wj_baiguan_empress'&&i===3)||(key==='wj_baiguan_crown_prince'&&i===4)?character:{}})}}},
+  Or:(a,b)=>a||b,
+  Character:{Self:character,GetLiege:{},IsValid:permitted,MakeScope:{}},GetPlayer:{GetTopLiege:topLiege,MakeScope:{}},
+  HasAccessToMinistry:()=>permitted,GetScriptedGui:()=>({IsValid:()=>permitted}),
+  GuiScope:{SetRoot:()=>({AddScope:()=>({End:{}})})},ObjectsEqual:(a,b)=>a===b,
+  Select_CString:(test,a,b)=>test?a:b,And:(a,b)=>a&&b,GreaterThan_int32:(a,b)=>a>Number(b.replace('(int32)','')),
+  GetNumberOfValidInteractionsWithFilter:(target,filter)=>{assert.equal(target,character);assert.equal(filter,expectedFilter);return count;},
+ };
+ const counter=one(menu,'text_single');context.WJBaiguanPersonMenuFilter=vm.runInNewContext(filterBinding,context);
+ assert.equal(vm.runInNewContext(one(menu,'visible').value.slice(2,-2),context),permitted&&count>0);
+ assert.equal(vm.runInNewContext(one(counter,'text').value.slice(2,-2),context),count);
+ assert.equal(one(counter,'alwaystransparent').value,'yes');
+}
+for(const file of ['gui/WJ_central_army.gui','gui/hd_baiguan_window.gui','gui/hd_central_army_secondary.gui','gui/WJ_military_people.gui','gui/WJ_district_widgets.gui']){
+ for(const button of walk(gui(read(file))).filter(n=>n.key==='WJ_mt_menu_button')){
+  assert(!button.children.some(n=>n.key==='visible'),file+' must inherit the common count condition');
+ }
+}
 for(const key of ['texture','text'])assert.deepEqual(walk(moved).filter(n=>n.key===key).map(n=>n.value),walk(actualNative).filter(n=>n.key===key).map(n=>n.value));
 const [mx,my]=pair(moved,'position'),[mw,mh]=pair(moved,'size');assert.equal(mx+mw/2,36+85);assert.equal(my+mh/2,90);assert.equal(((36+85-mx)*(90-my))/(mw*mh),.25,'interaction extends diagonally, one quarter inside the portrait');
 assert(!source.includes('hd_dragon_public_row'),'public cards cannot inherit unsized flow geometry');

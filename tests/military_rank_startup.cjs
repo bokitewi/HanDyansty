@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p))),walk=n=>[n,...(n.children||[]).flatMap(walk)];
-const triggers={...defs('common/scripted_triggers/WJ_contract_privilege_triggers.txt'),...defs('common/scripted_triggers/WJ_military_rank_names.txt'),...defs('common/scripted_triggers/WJ_military_rank_starting.txt'),...defs('common/scripted_triggers/WJ_military_rank_workflow.txt')};
+const triggers={...defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt'),...defs('common/scripted_triggers/WJ_contract_privilege_triggers.txt'),...defs('common/scripted_triggers/WJ_military_rank_names.txt'),...defs('common/scripted_triggers/WJ_military_rank_starting.txt'),...defs('common/scripted_triggers/WJ_military_rank_workflow.txt')};
 const effects={...defs('common/scripted_effects/WJ_military_rank_names.txt'),...defs('common/scripted_effects/WJ_military_rank_workflow.txt')};
 const actions=defs('common/on_action/WJ_military_rank_on_actions.txt');
 const values=defs('common/script_values/WJ_military_rank_values.txt');
@@ -52,7 +52,7 @@ function realm(members,{celestial=true,han=true}={}){
  r.counties=members.flatMap(c=>c.titles);for(const c of members)c.top_liege=r;return r;
 }
 const eligible=person(),civilian=person(2,{military:false}),foreign=person(2,{han:false}),wrongGovernment=person(2,{celestial:false});
-const specialContract=person();specialContract.contracts=['hd_military_colony'];
+const specialContract=person();specialContract.contracts=['celestial_province_industrial','celestial_civil_appointment'];
 const already=person();already.traits=['WJ_mr_zhonglang_bei'];
 const pending=person();pending.vars.WJ_mr_asker={id:'request'};
 const dead=person();dead.is_alive=false;

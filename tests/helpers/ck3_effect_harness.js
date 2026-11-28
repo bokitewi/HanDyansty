@@ -141,7 +141,7 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
         return check(triggers[k].children, ctx, scopes, args) === (e.children ? true : resolve(e.value, ctx, scopes, params));
       }
       if (Object.hasOwn(primitives, k)) return primitives[k](ctx, scopes, e, params);
-      if (k === 'custom_tooltip') return check(e.children.filter(n => n.key !== 'text'), ctx, scopes, params);
+      if (k === 'custom_tooltip' || k === 'hidden_trigger') return check(e.children.filter(n => n.key !== 'text'), ctx, scopes, params);
       if (k === 'has_variable') return Object.hasOwn(ctx.vars || {}, e.value);
       if (k === 'exists') return resolve(e.value, ctx, scopes, params) != null;
       if (k === 'has_title') return ctx.titles.includes(resolve(e.value, ctx, scopes, params));

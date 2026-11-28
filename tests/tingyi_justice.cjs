@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
 const effects={...defs('common/scripted_effects/WJ_ty_justice_effects.txt')};
+effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 effects.consume_all_criminal_reasons_effect=defs('common/scripted_effects/00_prison_effects.txt').consume_all_criminal_reasons_effect;
 for(const [file,names] of [
  ['WJ_tingyi_effects',['WJ_ty_commit','WJ_ty_leave_law']],
@@ -334,8 +335,8 @@ for(const tier of [1,2,3]){
 {
  const text=read('gui/WJ_tingyi.gui');
  const ruler=text.slice(text.indexOf('text = WJ_ty_role_0 autoresize = no'),text.indexOf('text = WJ_ty_role_1 autoresize = no'));
- assert.match(ruler,/\} \} \}\r?\nWJ_ty_button = .*position = \{ 0 294 \} size = \{ 160 51 \} text = WJ_ty_amnesty/);
- assert(518+294+51<868,'amnesty fits above the catalogue button');
+ assert.match(ruler,/scrollbox = \{ position = \{ 0 34 \} size = \{ 185 310 \}[\s\S]+?position = \{ 0 282 \} size = \{ 160 51 \} text = WJ_ty_amnesty[^\n]+\n[^\n]*text = WJ_ty_era_title[^\n]+\n\} \} \}/);
+ assert(282+51<=334,'amnesty is fully reachable within the imperial portfolio content');
  const routes=defs('common/character_interactions/WJ_tingyi_interactions.txt');
  const legacy=defs('common/character_interactions/00_vassal_interactions.txt');
  Object.assign(legacy,defs('common/character_interactions/zzzz_WJ_district_acceptance_00_vassal_interactions.txt'));
