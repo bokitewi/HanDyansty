@@ -391,7 +391,8 @@ assert.equal(merchantExclusions,5,'Five ordinary positions are inapplicable to m
 const newMerchants=parse(read(path.join(mod,'common/landed_titles/WJ_190_merchant_families.txt')));
 const newHistory=parse(read(path.join(mod,'history/titles/zz_hd_190_merchant_titles.txt')));
 const historical=[['mi_zhu','c_merchant_hd_donghai_mi','c_hd_nf_donghai_mi','history/characters/00_xuzhou.txt'],['su_shuang','c_merchant_hd_su_shuang','c_hd_nf_famous_h_house_111010042002013','history/characters/00_youzhou.txt'],['zhang_shi_ping','c_merchant_hd_zhang_shi_ping','c_hd_nf_famous_h_uuii_book_house_71074e5c82a2','history/characters/east_asian_han_180_200.txt']];
-assert.equal(newMerchants.children.length,3,'Only three confirmed historical companies have been seeded');
+// 2026-11-27: 糜/苏/张 + 琅邪刘圭 + 甄俨(190)、樊宏(22)、武士彟(617)；各州虚构商户在 zz_hd_190_merchant_families_generated.txt。
+assert.equal(newMerchants.children.length,7,'Seven hand-written historical companies');
 for(const[person,title,old,f]of historical){
  const merchant=child(newMerchants,title),oldTitle=countyDefinitions.get(old)||effectiveDefinitions('common/landed_titles').get(old);
  assert(oldTitle,'Existing family title '+old);
