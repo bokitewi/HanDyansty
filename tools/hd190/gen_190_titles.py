@@ -22,6 +22,8 @@ import pdx
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else r'E:/documents/Paradox Interactive/Crusader Kings III/mod/HanDyansty'
 CHECK_ONLY = '--check' in sys.argv
+# 2026-11-27：环境变量 HD190_OUT 指定输出目录（做 base→new 差量合并用），不写进 mod
+OUT = os.environ.get('HD190_OUT')
 CUT = (190, 1, 1)
 DATE = '190.1.1'
 CEL = 'celestial_government'
@@ -390,6 +392,20 @@ DUCHY_UNIT_INDEP = {
     'd_uuii_p_4337': '0', 'd_changguang': '0', 'd_chemou': '0',             # 东莱、长广、车牟
     'd_gaoliang': 'k_uuii_jiaozhou',                                        # 高凉 -> 交州
 }
+# 2026-11-27 boki：第二批整郡独立（郡守规则同上）。太原/武乡/阳阿原属并州解体逐县区；鄄城各县原挂乔瑁东郡；
+#   历阳含张超直辖的江都（boki 选划进历阳）；酂 = d_longkang；西河已是于夫罗整郡独立不动；乐平仍归张燕（boki 选）。
+DUCHY_UNIT_INDEP_1127 = [
+    'd_taiyuan', 'd_shangdang_sili', 'd_linhuan', 'd_qiaojun', 'd_longkang', 'd_dunqiu',
+    'd_liyang', 'd_wuxiang', 'd_fanyang', 'd_chengyang', 'd_pingchang',
+]
+for _d in DUCHY_UNIT_INDEP_1127:
+    DUCHY_UNIT_INDEP[_d] = '0'
+    if _d not in CIRCLED and _d not in SPLIT_1023:
+        CIRCLED.append(_d)
+# 2026-11-27 boki：武都全郡逐县独立（原为刘焉下的虚构郡守）
+CIRCLED.append('d_wudou')
+# 2026-11-27 boki：单县独立（原县令独立；他另持别的头衔则补占位人物）。符节、江阳、南平(巴郡)、璧山、枳、临邛、江原
+COUNTY_INDEP_1127 = ['c_uuii_p_3218', 'c_uuii_p_3222', 'c_uuii_p_7006', 'c_uuii_p_2824', 'c_uuii_p_3701', 'c_uuii_p_3269', 'c_uuii_p_3277']
 # 2026-11-26 boki：魏兴郡六县归汉中苏固（d_weixing 已移出 SPLIT_1023；西城底板宗主是上庸，这里显式改）
 WEIXING_TO_HANZHONG = ['c_uuii_p_2168', 'c_uuii_p_3105', 'c_uuii_p_3106', 'c_uuii_p_3117', 'c_uuii_p_3635', 'c_uuii_p_4732']
 
@@ -699,7 +715,7 @@ for d in realm_duchies(LIANGZHOU_K):
         continue
     setf(d, liege='0')
 for d in realm_duchies(BINGZHOU_K):
-    if d in assigned_duchies or d in BINGZHOU_KEEP_DUCHY:
+    if d in assigned_duchies or d in BINGZHOU_KEEP_DUCHY or d in CIRCLED:   # 2026-11-27：已进红圈名单的（整郡独立）交红圈流程
         continue
     h = cur(d, 'holder')
     han_side = cur(d, 'gov') in (None, CEL)   # 游牧政体（nomad_government）的郡不清空，只设独立
@@ -923,6 +939,11 @@ for d in CIRCLED:
         setf(c, liege='0')
         fill_requests.append((c, d, 'county_split'))
 
+for c in COUNTY_INDEP_1127:
+    assert tier.get(c) == 'c', c
+    setf(c, liege='0')
+    fill_requests.append((c, None, 'county_split'))
+
 for t_, why_ in court_fix:
     fill_requests.append((t_, None, why_))
 
@@ -932,10 +953,39 @@ def want_fix(t):
     return bool(h) and h != '0' and not alive(h)
 
 
+# 2026-11-27：184 持有人已死的名门家族头衔（=家族庄园）传给在世继承人，不再一律清空。
+# 选人规则：有地或有公卿官职的家族成员优先 → 否则死者成年长子 → 否则最年长成年男丁；扶风马氏给马日磾（马腾已持西凉马氏）。
+# 宗主沿用底板（h_china），与 190 其他群雄家族头衔一致。表中没有的（无人可传）仍清空。
+NF_HEIRS_190 = {
+    'c_hd_nf_pengcheng_liu': 'liu_xie',                          # 南阳刘氏 刘协
+    'c_hd_nf_famous_h_house_111010250025063': 'liu_biao',       # 山阳刘氏 刘表
+    'c_hd_nf_famous_h_house_111010016007013': 'yang_biao',      # 弘农杨氏 杨彪
+    'c_hd_nf_famous_h_house_111010008005013': 'wang_yun',       # 太原王氏 王允
+    'c_hd_nf_famous_h_house_111010005002013': 'zhou_zhong',     # 庐江周氏 周忠
+    'c_hd_nf_famous_h_house_111010052004013': 'ma_ri_di',       # 扶风马氏 马日磾（马腾已持西凉马氏 c_hd_nf_xiliang_ma）
+    'c_hd_nf_famous_h_house_111010024023013': 'zhang_miao',     # 陈留张氏 张邈
+    'c_hd_nf_famous_h_house_111010575001013': 'gong_sun_du',    # 辽西公孙氏 公孙度
+    'c_hd_nf_famous_h_house_111010010016013': 'chen_ji_2',      # 颍川陈氏 陈纪
+    'c_hd_nf_famous_h_house_111010010006013': 'chen_gui',       # 下邳陈氏 陈圭
+    'c_hd_nf_langya_zhuge': 'zhu_ge_xuan',                      # 琅琊诸葛氏 诸葛玄（长子诸葛瑾 190 年未满 16）
+    'c_hd_nf_famous_h_house_111010377001013': 'xin_ping',       # 颍川辛氏 辛评
+    'c_hd_nf_famous_h_house_111010412001013': 'fa_yan',         # 扶风法氏 法衍
+    'c_hd_nf_famous_h_house_111010474001013': 'fei_ren',        # 江夏费氏 费伯仁（长子费观才 2 岁）
+    'c_hd_nf_famous_h_house_111010020006013': 'xu_ding',        # 沛国许氏 许定
+    'c_hd_nf_famous_h_house_111010024042013': 'zhang_su',       # 蜀郡张氏 张肃
+    'c_hd_nf_famous_h_house_111010024024013': 'xiyang_zhang_007',  # 弘农张氏 长子
+    'c_hd_nf_famous_h_house_111010004025013': 'li_ying',        # 陇西李氏 李应
+    'c_hd_nf_famous_h_house_111010013004013': 'jiang_xing',     # 零陵蒋氏 蒋兴
+}
+
 for t in sorted(tier):
     if want_fix(t) and t not in COURT:
         if tier[t] == 'c' and t.startswith(('c_hd_nf_', 'c_hd184_nf_')):
-            setf(t, holder='0')            # 名门家族头衔无地，holder=0 有效
+            heir = NF_HEIRS_190.get(t)
+            if heir and alive(heir):
+                setf(t, holder=heir)       # 家族头衔传给在世继承人（宗主沿用底板）
+            else:
+                setf(t, holder='0')        # 名门家族头衔无地，holder=0 有效
         elif tier[t] == 'e' or (tier[t] == 'd' and t.startswith('d_hd_')):
             setf(t, holder='0')            # 帝国级、黄巾/冒险者营：holder=0 有效（218 同法）
         elif tier[t] in 'kd':
@@ -1118,7 +1168,9 @@ for d, dlg in DUCHY_UNIT_INDEP.items():
     cap_ = capital.get(d) if capital.get(d) in mem else mem[0]
     h = cur(cap_, 'holder')
     outside = [x for x in _held_u.get(h, ()) if x not in mem and x != d]
-    if not alive(h) or h in court_people or h in protected_ids or outside:
+    # 2026-11-27：第二批整郡里首府县令是本次拆县补的占位人物时直接升郡守（否则旧占位人物落空）
+    _ok = alive(h) or (d in DUCHY_UNIT_INDEP_1127 and h in filler_chars)
+    if not _ok or h in court_people or h in protected_ids or outside:
         h = make_filler(d, culture_near(d))
         setf(cap_, holder=h, gov=cur(cap_, 'gov') or CEL)
     setf(d, holder=h, liege=dlg, gov=CEL)
@@ -1285,7 +1337,7 @@ if os.path.exists(adj_path):
             conn_report.append(f'飞地? {lid} 直辖县 {len(cs)}，分 {len(cp)} 块：' + ' | '.join(f"{len(x)}县[{','.join(zh(c) for c in sorted(x)[:4])}]" for x in sorted(cp, key=len, reverse=True)))
     for x in conn_report:
         print(x)
-    with open(ROOT + '/docs/190讨董剧本_落位核对表.csv', 'w', encoding='utf-8-sig', newline='') as fo:
+    with open((OUT or ROOT + '/docs') + '/190讨董剧本_落位核对表.csv', 'w', encoding='utf-8-sig', newline='') as fo:
         fo.write('人物ID,持有州,持有郡,郡数,直辖县,领内县(含封臣县),相连块数(>1=有飞地或隔水)\n')
         for r in table_rows:
             fo.write(','.join('"%s"' % c for c in r) + '\n')
@@ -1334,7 +1386,11 @@ for t in sorted(new):
             else:
                 leak['无法还原'].append(f'{t}.{fld}')
         else:
-            b[fld] = bv
+            _c218 = chars.get(bv) if fld == 'holder' else None
+            if _c218 is not None and _c218.get('death') and _c218['death'] <= dk('218.1.1') and tier[t] in 'ekd':
+                b[fld] = '0'   # 2026-11-27：底板持有人 218 前已死（如塞外整郡独立的补洞郡守），郡以上头衔还原为空缺
+            else:
+                b[fld] = bv
     if b:
         undo[t] = b
         leak['218.1.1'].append(t)
@@ -1414,12 +1470,12 @@ for r in unland_log:
 print('218 还原:', ' '.join(sorted(undo)))
 # 状态快照（分析用）：每个头衔最终 holder / liege
 _state = {t: {'h': cur(t, 'holder'), 'l': cur(t, 'liege')} for t in tier if tier[t] in 'ekdc'}
-with open(HERE + '/_state190.json', 'w', encoding='utf-8') as _fo:
+with open((OUT or HERE) + '/_state190.json', 'w', encoding='utf-8') as _fo:
     json.dump({'state': _state, 'parent': parent, 'tier': tier, 'names': names_zh}, _fo, ensure_ascii=False)
 if CHECK_ONLY:
     sys.exit(0)
-with open(ROOT + '/history/titles/zz_hd_190_titles.txt', 'w', encoding='utf-8', newline='\n') as fo:
+with open((OUT or ROOT + '/history/titles') + '/zz_hd_190_titles.txt', 'w', encoding='utf-8', newline='\n') as fo:
     fo.write(titles_out)
-with open(ROOT + '/history/characters/zz_hd_190_fill_characters.txt', 'w', encoding='utf-8', newline='\n') as fo:
+with open((OUT or ROOT + '/history/characters') + '/zz_hd_190_fill_characters.txt', 'w', encoding='utf-8', newline='\n') as fo:
     fo.write(chars_out)
 print('written')

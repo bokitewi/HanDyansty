@@ -5,9 +5,9 @@
 #                                                prebuild=always 写不带日期的 districts，prebuild=日期 写带日期的 districts
 #   gfx/map/map_object_data/special_building_locators.txt   缺定位点的落点补一个（取省内最靠近质心的像素）
 #   TK 重复定义删除（TK_DELETE 列的 17 处）：tk_special_buildings.txt / WJ_121_landmarks.txt 的块 + 各语言本地化键
-# 可重复运行（幂等）。游戏运行时拒绝运行。
+# 可重复运行（幂等）。
 # 用法：python tools/hd_vsbmap/gen_vsbmap.py
-import json, os, re, glob, subprocess, sys
+import json, os, re, glob, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -20,14 +20,6 @@ TK_DELETE = ['TK_20_20_DaYanTa', 'TK_20_23_BaiLuDongShuYuan', 'TK_20_23_MaoShanS
              'TK_20_20_YanDaoShenShe', 'TK_20_37_BoDuoGang', 'TK_20_22_ShiGangPingYuan', 'TK_20_83_ZuoDuJinKuang',
              'TK_20_85_HeTianYuShiKuang']
 TKP = re.compile('(?:' + '|'.join(TK_DELETE) + r')(?![A-Za-z])')
-
-
-def game_running():
-    try:
-        out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ck3.exe'], capture_output=True, text=True).stdout
-        return 'ck3.exe' in out.lower()
-    except Exception:
-        return False
 
 
 def rd_raw(p):
@@ -186,8 +178,7 @@ def check_refs():
 
 
 if __name__ == '__main__':
-    if game_running(): sys.exit('ck3.exe 正在运行，不写文件')
-    P = json.load(open(os.path.join(HERE, 'placements.json'), encoding='utf-8'))
+    P =json.load(open(os.path.join(HERE, 'placements.json'), encoding='utf-8'))
     check_defs(P)
     do_history(P)
     do_locators(P)
