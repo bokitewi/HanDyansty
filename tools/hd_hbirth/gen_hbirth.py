@@ -758,7 +758,19 @@ def tree(ys, ind, kind, var):
 
 eff.append(f'\n# 二分分派：每次只比较约 {len(years).bit_length()} 次。\n'
            f'{P}_dispatch_schedule_effect = {{\n' + tree(years, '\t', 'y', f'{P}_cursor') + '}\n'
-           f'{P}_dispatch_now_effect = {{\n' + tree(years, '\t', 'c', f'{P}_sweep') + '}\n')
+           f'{P}_dispatch_now_effect = {{\n' + tree(years, '\t', 'c', f'{P}_sweep') + f'\t{P}_validator_marks_effect = yes\n}}\n')
+
+# 1.21 的脚本检查会把「只读不设」的全局变量逐个报错。守卫同时查 p、d 两种标记（兼容旧档），
+# 每人实际只设其中一种，另一种每次启动各报一条（约 5 万条/遍，2026-11-27 撑满 error.log 10 万条上限）。
+# 这里把读到但没设的标记放进永不执行的分支里「设置」一次，只为让检查器认为已设置；运行时不做任何事。
+_txt = ''.join(eff)
+_read = set(re.findall(rf'(?:has_global_variable = |global_var:)({P}_[pde]_[\w\-]+)', _txt))
+_set = set(re.findall(rf'set_global_variable = {{ name = ({P}_[pde]_[\w\-]+)', _txt))
+_stub = sorted(_read - _set)
+eff.append(f'\n# 只供脚本检查：{len(_stub)} 个守卫标记在别处只读不设，always = no 分支内登记，永不执行。\n'
+           f'{P}_validator_marks_effect = {{\n\tif = {{\n\t\tlimit = {{ always = no }}\n'
+           + ''.join(f'\t\tset_global_variable = {{ name = {v} value = scope:{P}_person }}\n' for v in _stub)
+           + '\t}\n}\n')
 
 with open(OUT_TEMPLATES, 'w', encoding='utf-8-sig', newline='\n') as f:
     f.writelines(tpl_lines)

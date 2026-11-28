@@ -1,0 +1,198 @@
+﻿# 普通吞并（绑定人物）—— 2026-11-27 boki
+# 旧吞并 CB（hd_dc_tunbing_cb）的普通分支绑的是占位头衔（守方主头衔或首府县），配合
+# transfer_behavior = transfer：占位头衔一旦易主（被第三方打下、封臣篡夺等），整场战争就转给新持有人，
+# 变成和另一个人打；盟友也会接手战争。现拆成本 CB：target_titles = none，战争只认守方本人，
+# 守方死后由其主继承人接战，不再随头衔转移，盟友不接手。
+# 旧 CB 只留给带史实情境 hd_tb_kind 的脚本战争（官渡/徐州/曹操扩张/史实战争/史实灭国等），
+# 其普通分支只保留给存档里已在进行的旧普通吞并打完。
+# 和约：普通战争，可索守方全境、索地 ×0.7，不提供完整战争目标（hd_peace_ordinary_annex_war_trigger）。
+# 四个结果块按议和包装规范保留原普通吞并结算（仅当战争被标成专用时才执行）。
+
+hd_dc_tunbing_ren_cb = {
+	icon = celestial
+	group = conquest
+	combine_into_one = no
+	should_show_war_goal_subview = no
+	ai_only_against_neighbors = yes
+	ai_score_mult = { value = 1 }
+
+	target_titles = none
+
+	max_attacker_score_from_battles = 100
+	max_defender_score_from_battles = 50
+	max_attacker_score_from_occupation = 150
+	max_defender_score_from_occupation = 150
+	attacker_capital_gives_war_score = yes
+	imprisonment_by_attacker_give_war_score = yes
+	landless_attacker_needs_armies = no
+	ignore_effect = change_title_holder
+
+	allowed_for_character = {
+		hd_cycle_phase_is_struggle_trigger = yes
+		hd_court_independent_or_regent_trigger = yes	# 乱世霸权（D28）：权臣视同独立君主
+		# 佣兵团/冒险者/骑士团不可用
+		is_landed = yes
+		NOT = { government_has_flag = cannot_be_vassal_or_liege }
+		hd_dc_in_china_trigger = yes
+	}
+
+	allowed_against_character = {
+		scope:defender = {
+			is_independent_ruler = yes
+			is_landed = yes
+			hd_dc_in_china_trigger = yes
+		}
+		NOT = { scope:attacker = scope:defender }
+		scope:attacker = { top_liege != scope:defender.top_liege }
+		hd_court_ai_respects_emperor_trigger = yes	# 乱世霸权（D4）：AI 尊汉者不攻天子
+		trigger_if = {	# AI 已由 ai_only_against_neighbors 预筛；接壤判定开销大，只对玩家检查
+			limit = { scope:attacker = { is_ai = no } }
+			scope:attacker = {
+				any_neighboring_top_liege_realm_owner = { this = scope:defender }
+			}
+		}
+	}
+
+	valid_to_start = {
+		scope:defender = { is_landed = yes }
+	}
+
+	should_invalidate = {
+		OR = {
+			hd_cycle_phase_is_struggle_trigger = no
+			scope:defender = {
+				OR = {
+					is_independent_ruler = no
+					is_landed = no
+				}
+			}
+			scope:attacker = {
+				OR = {
+					is_landed = no
+					government_has_flag = cannot_be_vassal_or_liege
+				}
+			}
+		}
+	}
+	on_invalidated_desc = msg_invalidate_war_title
+	on_invalidated = {
+		# HD peace: the old payload belongs only to an authorized scripted war.
+		if = {
+			limit = { exists = root.war root.war = { hd_peace_is_scripted_war_trigger = yes } }
+		}
+		else = { hd_peace_cb_invalidated_effect = yes }
+	}
+
+	cost = {
+		prestige = {
+			value = hd_dc_tunbing_cost_value
+		}
+	}
+
+	on_declaration = {
+		on_declared_war = yes
+	}
+
+	on_victory_desc = hd_peace_cb_result_desc
+	on_victory = {
+		# HD peace: the old payload belongs only to an authorized scripted war.
+		if = {
+			limit = { exists = root.war root.war = { hd_peace_is_scripted_war_trigger = yes } }
+
+			scope:attacker = { show_pow_release_message_effect = yes }
+			add_legitimacy_attacker_victory_effect = yes
+			create_title_and_vassal_change = {
+				type = conquest
+				save_scope_as = change
+				add_claim_on_loss = yes
+			}
+			# 乱世霸权（D29）：防守方为被挟持的天子时，以权臣为结算对象
+			hd_court_save_settle_target_effect = yes
+			scope:hd_court_settle = {
+				every_held_title = {
+					limit = {
+						tier >= tier_county
+						tier < tier_hegemony
+						is_landless_type_title = no
+					}
+					# 僭号帝国不归胜者，结算后销毁
+					if = {
+						limit = { hd_tb_pseudo_empire_trigger = { DEF = scope:hd_court_settle } }
+						add_to_temporary_list = hd_dc_tunbing_pseudo_empires
+					}
+					else = { add_to_temporary_list = hd_dc_tunbing_titles }
+				}
+			}
+			every_in_list = {
+				list = hd_dc_tunbing_titles
+				change_title_holder = {
+					holder = scope:attacker
+					change = scope:change
+					take_baronies = yes
+				}
+			}
+			scope:hd_court_settle = {
+				every_vassal = {
+					limit = {
+						this != scope:attacker
+						is_landed = yes
+						NOT = { government_has_flag = cannot_be_vassal_or_liege }
+					}
+					add_to_temporary_list = hd_dc_tunbing_vassals
+				}
+			}
+			every_in_list = {
+				list = hd_dc_tunbing_vassals
+				change_liege = {
+					liege = scope:attacker
+					change = scope:change
+				}
+			}
+			resolve_title_and_vassal_change = scope:change
+			every_in_list = {
+				list = hd_dc_tunbing_pseudo_empires
+				save_temporary_scope_as = hd_dc_tunbing_pseudo_empire
+				scope:attacker = { destroy_title = scope:hd_dc_tunbing_pseudo_empire }
+			}
+			scope:attacker = { add_prestige_experience = medium_prestige_value }
+			add_truce_attacker_victory_effect = yes
+		}
+		else = { hd_peace_cb_result_effect = yes }
+	}
+
+	on_white_peace_desc = hd_peace_cb_result_desc
+	on_white_peace = {
+		# HD peace: the old payload belongs only to an authorized scripted war.
+		if = {
+			limit = { exists = root.war root.war = { hd_peace_is_scripted_war_trigger = yes } }
+
+			scope:attacker = { show_pow_release_message_effect = yes }
+			add_truce_white_peace_effect = yes
+		}
+		else = { hd_peace_cb_result_effect = yes }
+	}
+
+	on_defeat_desc = hd_peace_cb_result_desc
+	on_defeat = {
+		# HD peace: the old payload belongs only to an authorized scripted war.
+		if = {
+			limit = { exists = root.war root.war = { hd_peace_is_scripted_war_trigger = yes } }
+
+			scope:attacker = { show_pow_release_message_effect = yes }
+			scope:attacker = { pay_short_term_gold_reparations_effect = { GOLD_VALUE = 3 } }
+			add_truce_attacker_defeat_effect = yes
+		}
+		else = { hd_peace_cb_result_effect = yes }
+	}
+
+	# 绑定人物：无目标头衔，不随头衔转移；守方/攻方死后由其主继承人接战，盟友不接手
+	transfer_behavior = invalidate
+	on_primary_attacker_death = inherit
+	on_primary_defender_death = inherit
+	attacker_allies_inherit = no
+	defender_allies_inherit = no
+
+	war_name = hd_dc_tunbing_cb_war_name
+	cb_name = hd_dc_tunbing_ren_cb
+	interface_priority = 90
+}

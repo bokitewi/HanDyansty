@@ -1,0 +1,190 @@
+﻿# 乱世霸权·衣带诏阴谋（2026-11-27，玩家反馈第5项：旧「衣带诏」互动改为阴谋）
+# 发起：被权臣挟持的天子（hd_court_secret_edict_interaction 发起）；目标：天下内的郡国制独立军阀（不含权臣）。
+# 谋略为本的基础隐秘阴谋，单阶段约半年。暴露不走原版察觉（原版由目标的密探察觉，这里要防的是权臣）：
+#   - 进行中每月按权臣谋略掷截获（hd_court_yidai_intercept_chance_value）；
+#   - 到期掷成功率：成功则目标奉诏（玩家目标弹事件自选）；失败则一半说服不了（无事）、一半被目标告发。
+# 结算时先 end_scheme 再发事件，避免玩家拖着不点时再次截获或重复结算。效果见 hd_court_yidai_effects.txt。
+
+hd_court_yidai_edict = {
+	skill = intrigue
+	desc = hd_court_yidai_edict_desc_general
+	success_desc = "HD_COURT_YIDAI_SUCCESS_DESC"
+	discovery_desc = "HD_COURT_YIDAI_DISCOVERY_DESC"
+	icon = icon_scheme_claim_throne
+	illustration = "gfx/interface/illustrations/event_scenes/corridor.dds"
+	target_type = character
+	category = political
+	is_secret = yes
+	is_basic = yes
+	maximum_breaches = 5
+	cooldown = { years = 3 }
+
+	speed_per_skill_point = -5
+	spymaster_speed_per_skill_point = 0
+	uses_resistance = no
+	base_progress_goal = 240
+	base_maximum_success = 90
+	minimum_success = 5
+
+	freeze_scheme_when_traveling = yes
+	freeze_scheme_when_traveling_target = no
+
+	allow = {
+		is_imprisoned = no
+		hd_court_privileges_active_trigger = yes
+		hd_court_defender_is_held_emperor_trigger = yes
+		NOT = { has_character_modifier = hd_court_closely_watched_modifier }
+		scope:target = {
+			hd_court_warlord_trigger = yes
+		}
+	}
+
+	valid = {
+		is_alive = yes
+		is_imprisoned = no
+		hd_court_privileges_active_trigger = yes
+		hd_court_defender_is_held_emperor_trigger = yes
+		NOT = { has_character_modifier = hd_court_closely_watched_modifier }
+		scope:target = {
+			is_alive = yes
+			hd_court_warlord_trigger = yes
+		}
+	}
+
+	odds_prediction = {
+		add = base_odds_prediction_target_is_char_value
+		add = odds_skill_contribution_intrigue_value
+		min = 0
+	}
+
+	# 沿用旧互动的接受度因素折算：尊王 +30、谋逆 -30、权臣宿敌 +20、对天子好感 ×0.25、对权臣好感 ×-0.25、天子谋略 ×2
+	base_success_chance = {
+		base = 20
+		compare_modifier = {
+			desc = "SCHEME_YOUR_INTRIGUE"
+			value = scope:owner.intrigue
+			multiplier = 2
+		}
+		modifier = {
+			desc = hd_court_reason_zunhan
+			add = 30
+			scope:target = { hd_court_stance_zunhan_trigger = yes }
+		}
+		modifier = {
+			desc = hd_court_reason_moni
+			add = -30
+			scope:target = { hd_court_stance_moni_trigger = yes }
+		}
+		modifier = {
+			desc = hd_court_reason_rival_of_regent
+			add = 20
+			exists = title:h_china.var:hd_court_regent
+			scope:target = {
+				OR = {
+					has_relation_rival = title:h_china.var:hd_court_regent
+					has_relation_nemesis = title:h_china.var:hd_court_regent
+				}
+			}
+		}
+		opinion_modifier = {
+			desc = hd_court_yidai_reason_opinion_emperor
+			who = scope:target
+			opinion_target = scope:owner
+			multiplier = 0.25
+			min = -25
+			max = 25
+		}
+		opinion_modifier = {
+			trigger = { exists = title:h_china.var:hd_court_regent }
+			desc = hd_court_yidai_reason_opinion_regent
+			who = scope:target
+			opinion_target = title:h_china.var:hd_court_regent
+			multiplier = -0.25
+			min = -25
+			max = 25
+		}
+	}
+
+	base_secrecy = {
+		add = secrecy_base_value
+	}
+
+	on_phase_completed = {
+		save_scope_as = scheme
+		scheme_target_character = { save_scope_as = target }
+		scheme_owner = { save_scope_as = owner }
+		title:h_china.var:hd_court_regent ?= { save_scope_as = hd_court_yidai_regent }
+		random = {
+			chance = scope:scheme.scheme_success_chance
+			save_scope_value_as = {
+				name = hd_court_yidai_ok
+				value = 1
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_court_yidai_ok }
+			hd_court_yidai_success_effect = yes
+		}
+		else = {
+			random_list = {
+				50 = {
+					# 说服不了：对方不肯奉诏，但也未声张
+					scope:owner = {
+						if = {
+							limit = { is_ai = no }
+							trigger_event = { id = hd_court_yidai.0003 days = 1 }
+						}
+					}
+				}
+				50 = {
+					# 被目标告发：权臣得知，告发者得权臣好感
+					save_scope_value_as = { name = hd_court_yidai_reported value = 1 }
+					hd_court_yidai_expose_effect = yes
+					hd_court_yidai_informer_reward_effect = yes
+				}
+			}
+		}
+		scope:scheme = { end_scheme = yes }
+	}
+
+	on_monthly = {
+		save_scope_as = scheme
+		scheme_target_character = { save_scope_as = target }
+		scheme_owner = { save_scope_as = owner }
+		title:h_china.var:hd_court_regent ?= { save_scope_as = hd_court_yidai_regent }
+		if = {
+			limit = { exists = scope:hd_court_yidai_regent }
+			random = {
+				chance = hd_court_yidai_intercept_chance_value
+				# 送诏之人被权臣截获：天子暴露，目标也被权臣记恨
+				hd_court_yidai_expose_effect = yes
+				scope:hd_court_yidai_regent = {
+					if = {
+						limit = { is_alive = yes }
+						add_opinion = { target = scope:target modifier = hd_court_plotted_against_opinion }
+					}
+				}
+				scope:scheme = { end_scheme = yes }
+			}
+		}
+	}
+
+	on_invalidated = {
+		scheme_owner = { save_scope_as = owner }
+		scheme_target_character = { save_scope_as = target }
+		scope:owner = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = no
+				}
+				send_interface_toast = {
+					type = event_toast_effect_neutral
+					title = hd_court_yidai_invalidated_title
+					left_icon = scope:target
+					custom_tooltip = hd_court_yidai_invalidated_tt
+				}
+			}
+		}
+	}
+}

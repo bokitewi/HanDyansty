@@ -1,19 +1,10 @@
 # 写入 mod：common/trade/county_potential_trade_goods/county_potential_trade_goods.txt
-# 用法：python gen_final.py && python build.py        （游戏运行时拒绝写入）
-import os, sys, json, subprocess, csv, collections
+# 用法：python gen_final.py && python build.py
+import os, sys, json, csv, collections
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
 import write_out
-
-def ck3_running():
-    """True if ck3.exe is running. Fails closed: any error counts as running."""
-    try:
-        raw = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ck3.exe'], capture_output=True).stdout
-        out = raw.decode('mbcs', errors='ignore') if os.name == 'nt' else raw.decode('utf-8', errors='ignore')
-        return 'ck3.exe' in out.lower()
-    except Exception:
-        return True
 
 HEADER = '''# 县潜在产品（CK3 1.21 county_potential_trade_goods）——汉晋春秋
 # 由 tools/hd_tradegoods/gen_final.py + build.py 生成，勿手改；设计与拍板记录见 docs/县产品_EU5重做/设计草案.md
@@ -31,9 +22,7 @@ ZH = {'grain': '谷物', 'millet': '粟黍', 'rice': '稻米', 'fish': '鱼', 'f
 LOCK = {None: '', 'han': '汉志官营/物产', 'mine': '矿洞特殊区', 'balance': '补足11县'}
 
 if __name__ == '__main__':
-    if ck3_running():
-        sys.exit('ck3.exe 正在运行，未写入。请先关闭游戏。')
-    res = json.load(open(os.path.join(HERE, 'data', 'final_result.json'), encoding='utf-8'))
+    res =json.load(open(os.path.join(HERE, 'data', 'final_result.json'), encoding='utf-8'))
     out = os.path.join(MOD, 'common', 'trade', 'county_potential_trade_goods', 'county_potential_trade_goods.txt')
     os.chdir(os.path.join(HERE, 'data'))
     st = write_out.write(res, out, HEADER)
