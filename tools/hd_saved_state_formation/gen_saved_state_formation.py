@@ -12,7 +12,8 @@
   common/script_values/hd_saved_state_formation_values.txt
   common/scripted_effects/hd_saved_state_formation_effects.txt
   localization/<lang>/hd_saved_state_formation_list_l_<lang>.yml
-决议标题/描述/确认文字等旧键仍在 hd_saved_state_formation_l_* 与 zz_tr_* 里，不动。
+2026-11-28 起合为一个决议 hd_form_saved_state_decision（子选项=各州，照原版招募宫廷职位）。
+各州标题/描述等旧键仍在 hd_saved_state_formation_l_* 与 zz_tr_* 里，不动。
 """
 import os
 
@@ -34,6 +35,8 @@ STATES = [
     ('k_uuii_jiaozhou', 3109, 5, ['d_jiuzhen', 'd_dianbian', 'd_jiaozhi', 'd_hepu_jiaozhou', 'd_wuping', 'd_hepu'], []),
     ('k_yingzhou', 3110, 7, ['d_anlu', 'd_jingling', 'd_qichun', 'd_xinye', 'd_nanyang', 'd_yiyang', 'd_anfeng', 'd_nanjun'], []),
     ('k_pingzhou', 3111, 7, ['d_daifangjun', 'd_liaodong', 'd_yuwen', 'd_xuantu', 'd_changli', 'd_dongwuhuan', 'd_lelang', 'd_daifang'], []),
+    # 2026-11-28 新增：k_uuii_guangzhou 无法理郡，取交州法理下除交州决议六郡外的其余十一郡
+    ('k_uuii_guangzhou', 3112, 10, ['d_nanhai', 'd_cangwu', 'd_yulin', 'd_guilin', 'd_gaoliang', 'd_shian', 'd_guiyang_guangzhou', 'd_cangwu_xiangzhou', 'd_dongguanjun', 'd_zhuya', 'd_xinggu_guangzhou'], []),
 ]
 
 CN_NUM = {1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '七', 8: '八', 9: '九',
@@ -57,45 +60,66 @@ def calc_block(th, duchies, ind):
     return lines
 
 
+ITEM_ICON = 'gfx/interface/icons/message_feed/titles.dds'
+DEC = 'hd_form_saved_state_decision'
+
+# 总决议自身的本地化（各州的标题/描述旧键仍复用）
+NEW_LOC = {
+    'simp_chinese': {
+        DEC: '设立州府',
+        DEC + '_desc': '天下州郡，旧名犹在，统属却已散乱。凡我已据有其大半诸郡之州，皆可召集属吏，重定州府，使政令复有所归。',
+        DEC + '_tooltip': '统合旧辖诸郡，设立一州',
+        DEC + '_confirm': '立州定制。',
+        DEC + '_next_step': '选择州名',
+        DEC + '_effect': '你执掌所选之州，其旧辖诸郡改归该州的[de_jure|E]统属',
+        DEC + '_any_ready_tt': '至少有一州已满足设立条件',
+    },
+    'english': {
+        DEC: 'Establish a Province',
+        DEC + '_desc': 'The old provinces still have their names, but their commanderies have long been scattered. Wherever I already hold most of a province, I can summon officials and restore its seat of government.',
+        DEC + '_tooltip': 'Unite the old commanderies and establish a province',
+        DEC + '_confirm': 'Establish it.',
+        DEC + '_next_step': 'Choose Province',
+        DEC + '_effect': 'You become holder of the chosen province, and its old commanderies become [de_jure|E] part of it',
+        DEC + '_any_ready_tt': 'At least one province meets the requirements',
+    },
+}
+
+
 def gen():
-    dec, trg, val, eff = [], [HEADER], [HEADER], [HEADER]
+    trg, val, eff = [HEADER], [HEADER], [HEADER]
+    items, shown_or, valid_or, effect_if = [], [], [], []
     loc = {'simp_chinese': [], 'english': [], 'japanese': [], 'korean': []}
     for k, sort, th, req, extra in STATES:
         assert 0 < th <= len(req), k
         alld = req + extra
-        # ---- decision
-        dec += [
-            'hd_form_saved_%s_decision = {' % k,
-            I + 'picture = { reference = "gfx/interface/illustrations/decisions/decision_knight_kneeling.dds" }',
-            I + 'title = hd_form_saved_%s_decision' % k,
-            I + 'desc = hd_form_saved_%s_decision_desc' % k,
-            I + 'selection_tooltip = hd_form_saved_%s_decision_tooltip' % k,
-            I + 'confirm_text = hd_form_saved_%s_decision_confirm' % k,
-            I + 'decision_group_type = major',
-            I + 'sort_order = %d' % sort,
-            I + 'is_shown = {',
-            I * 2 + 'is_landed = yes',
-            I * 2 + 'is_independent_ruler = yes',
-            I * 2 + 'title:%s = { NOT = { exists = holder } }' % k,
-            I * 2 + 'hd_cycle_title_creation_allowed_trigger = { TITLE = title:%s }' % k,
-            I * 2 + 'hd_saved_%s_controlled_duchies_value >= 1' % k,
-            I + '}',
-            I + 'is_valid = {',
+        opt = 'hd_saved_%s_option' % k
+        # ---- 子选项
+        items += [
+            I * 2 + 'item = {',
+            I * 3 + 'value = %s' % opt,
+            I * 3 + 'is_shown = { hd_saved_%s_shown_trigger = yes }' % k,
+            I * 3 + 'is_valid = {',
         ]
-        dec += calc_block(th, req, I * 2)
-        dec += [
-            I + '}',
-            I + 'effect = {',
-            I * 2 + 'custom_tooltip = hd_form_saved_%s_decision_effect_list' % k,
-            I * 2 + 'hidden_effect = { hd_saved_%s_form_effect = yes }' % k,
-            I + '}',
-            I + 'ai_check_interval = 0',
-            I + 'ai_potential = { always = no }',
-            I + 'ai_will_do = { base = 0 }',
-            '}',
-            '',
+        items += calc_block(th, req, I * 4)
+        items += [
+            I * 3 + '}',
+            I * 3 + 'current_description = hd_form_saved_%s_decision_option_desc' % k,
+            I * 3 + 'localization = hd_form_saved_%s_decision' % k,
+            I * 3 + 'icon = "%s"' % ITEM_ICON,
+            I * 3 + 'ai_chance = { value = 0 }',
+            I * 2 + '}',
         ]
-        # ---- trigger（效果守卫与决议同一判定）
+        shown_or.append(I * 3 + 'hd_saved_%s_shown_trigger = yes' % k)
+        valid_or.append(I * 4 + 'hd_saved_%s_can_form_trigger = yes' % k)
+        effect_if.append(I * 3 + '%s = { limit = { scope:%s = yes } hd_saved_%s_form_effect = yes }'
+                         % ('if' if not effect_if else 'else_if', opt, k))
+        # ---- trigger
+        trg += ['hd_saved_%s_shown_trigger = {' % k,
+                I + 'title:%s = { NOT = { exists = holder } }' % k,
+                I + 'hd_cycle_title_creation_allowed_trigger = { TITLE = title:%s }' % k,
+                I + 'hd_saved_%s_controlled_duchies_value >= 1' % k,
+                '}', '']
         trg += ['hd_saved_%s_can_form_trigger = {' % k,
                 I + 'is_landed = yes',
                 I + 'is_independent_ruler = yes',
@@ -116,7 +140,7 @@ def gen():
                 I * 2 + '}']
         eff += [I * 2 + 'title:%s = { set_de_jure_liege_title = title:%s }' % (d, k) for d in alld]
         eff += [I + '}', '}', '']
-        # ---- loc
+        # ---- loc：效果清单 + 子选项说明（原描述 + 空行 + 效果清单）
         kn = "[GetTitleByKey('%s').GetNameNoTierNoTooltip]" % k
         names = ["[GetTitleByKey('%s').GetNameNoTierNoTooltip]" % d for d in alld]
         n = len(alld)
@@ -124,11 +148,61 @@ def gen():
             k, kn, CN_NUM[n], kn, '、'.join(names))
         en = ' hd_form_saved_%s_decision_effect_list:0 "You become holder of %s, and these %d commanderies become [de_jure|E] part of it: %s"' % (
             k, kn, n, ', '.join(names))
-        loc['simp_chinese'].append(zh)
+        od = ' hd_form_saved_%s_decision_option_desc:0 "$hd_form_saved_%s_decision_desc$\\n\\n$hd_form_saved_%s_decision_effect_list$"' % (k, k, k)
+        loc['simp_chinese'] += [zh, od]
         for lang in ('english', 'japanese', 'korean'):
-            loc[lang].append(en)
+            loc[lang] += [en, od]
 
-    write('common/decisions/hd_saved_state_formation_decisions.txt', HEADER + '\n'.join(dec))
+    dec = [
+        HEADER.rstrip('\n'),
+        '# 原 12 个 hd_form_saved_k_*_decision 合为一个决议，照原版 recruit_court_position_decision 的子选项写法。',
+        DEC + ' = {',
+        I + 'picture = { reference = "gfx/interface/illustrations/decisions/decision_knight_kneeling.dds" }',
+        I + 'title = ' + DEC,
+        I + 'desc = %s_desc' % DEC,
+        I + 'selection_tooltip = %s_tooltip' % DEC,
+        I + 'confirm_text = %s_confirm' % DEC,
+        I + 'decision_group_type = major',
+        I + 'sort_order = %d' % STATES[0][1],
+        I + 'is_shown = {',
+        I * 2 + 'is_landed = yes',
+        I * 2 + 'is_independent_ruler = yes',
+        I * 2 + 'OR = {',
+    ] + shown_or + [
+        I * 2 + '}',
+        I + '}',
+        I + 'is_valid = {',
+        I * 2 + 'custom_tooltip = {',
+        I * 3 + 'text = %s_any_ready_tt' % DEC,
+        I * 3 + 'OR = {',
+    ] + valid_or + [
+        I * 3 + '}',
+        I * 2 + '}',
+        I + '}',
+        I + 'widget = {',
+        I * 2 + 'gui = "decision_view_widget_option_list_generic"',
+        I * 2 + 'controller = decision_option_list_controller',
+        I * 2 + 'decision_to_second_step_button = "%s_next_step"' % DEC,
+        I * 2 + 'show_from_start = yes',
+    ] + items + [
+        I + '}',
+        I + 'effect = {',
+        I * 2 + 'custom_tooltip = %s_effect' % DEC,
+        I * 2 + 'hidden_effect = {',
+    ] + effect_if + [
+        I * 2 + '}',
+        I + '}',
+        I + 'ai_check_interval = 0',
+        I + 'ai_potential = { always = no }',
+        I + 'ai_will_do = { base = 0 }',
+        '}',
+        '',
+    ]
+    for lang in loc:
+        src = NEW_LOC.get(lang, NEW_LOC['english'])
+        loc[lang] += [' %s:0 "%s"' % (key, txt) for key, txt in src.items()]
+
+    write('common/decisions/hd_saved_state_formation_decisions.txt', '\n'.join(dec))
     write('common/scripted_triggers/hd_saved_state_formation_triggers.txt', '\n'.join(trg))
     write('common/script_values/hd_saved_state_formation_values.txt', '\n'.join(val))
     write('common/scripted_effects/hd_saved_state_formation_effects.txt', '\n'.join(eff))

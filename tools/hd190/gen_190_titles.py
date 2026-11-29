@@ -67,7 +67,9 @@ for c, p in parent.items():
 hist = collections.defaultdict(lambda: collections.defaultdict(list))
 for f in sorted(glob.glob(ROOT + '/history/titles/*.txt')):
     base = os.path.basename(f)
-    if base == 'zz_hd_190_titles.txt':
+    # 2026-11-28：开局县上限 5 的条目只在各剧本开局日生效、次日撤销，对 190 底板无影响；
+    # 不读它，免得其 218.1.1 条目被当成「218 已覆盖」而漏写 218 还原（tools/hd_county5）
+    if base in ('zz_hd_190_titles.txt', 'zzzzz_hd_county5_titles.txt'):
         continue
     for k, o, v in pdx.load(f):
         if not (k and isinstance(v, list)):
@@ -167,6 +169,7 @@ KINGS = {
     'k_uuii_qingzhou': ('jiao_he', '0'),       # 2026-10-23 R9：青州刺史焦和（底板黄琬 190 做太尉）；起兵讨董，与其他非联盟州牧一样独立并朝贡
     'k_uuii_liangzhou': ('0', None),           # 凉州：州牧空缺，各郡独立
     'k_uuii_bingzhou': ('0', None),            # 并州：解体
+    'k_uuii_guangzhou': ('0', None),           # 2026-11-28 boki：广州（190 年尚未设州）销毁，不给持有者；所属各郡已在下文另行归属
 }
 
 # 首领与所领郡：(人物, [郡], 宗主头衔或 '0' 独立)
