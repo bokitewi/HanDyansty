@@ -402,6 +402,8 @@ for _d in DUCHY_UNIT_INDEP_1127:
     DUCHY_UNIT_INDEP[_d] = '0'
     if _d not in CIRCLED and _d not in SPLIT_1023:
         CIRCLED.append(_d)
+# 2026-11-28 boki：九真（虞歆）、奠边脱离交州独立，持有人不动
+DUCHY_LIEGE_ONLY_INDEP = ['d_jiuzhen', 'd_dianbian']
 # 2026-11-27 boki：武都全郡逐县独立（原为刘焉下的虚构郡守）
 CIRCLED.append('d_wudou')
 # 2026-11-27 boki：单县独立（原县令独立；他另持别的头衔则补占位人物）。符节、江阳、南平(巴郡)、璧山、枳、临邛、江原
@@ -1176,6 +1178,9 @@ for d, dlg in DUCHY_UNIT_INDEP.items():
     UNIT_LOG.append(f'  整郡 {d}({zh(d)}) 郡守={h} 首府={cap_}({zh(cap_)}) {len(mem)}县 liege={dlg}')
 for c in WEIXING_TO_HANZHONG:
     setf(c, liege='d_hanzhong')
+# 2026-11-28 boki：九真、奠边整郡独立，郡守与各县沿用底板，只改宗主
+for d in DUCHY_LIEGE_ONLY_INDEP:
+    setf(d, liege='0')
 print('[以郡为单位独立]')
 for x in UNIT_LOG:
     print(x)
