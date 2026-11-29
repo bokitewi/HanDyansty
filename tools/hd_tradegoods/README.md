@@ -19,7 +19,9 @@ python build.py       # 写入 mod 文件与 docs 逐县表；ck3.exe 运行时�
 - 副产补位；
 - 补足 11 县；
 - 矿洞特殊区锁主产：只有 `special_mine` 标记、没有产品的 TK 矿按建筑名认产品（`MINE_NAME`，锡→铜、朱砂→染料）；认不出会报错停下。一县多矿时其余矿产强制排在副产最前；
-- 非矿特殊区放大的原料产品加为副产。
+- 非矿特殊区放大的原料产品加为副产；
+- 地形修正（`terrain_banned`，2026-11-28）：木材/马/牛/石料/谷物按过半男爵领地形删，淮北删稻、淮南删马，不挨海/大河/湖的县删鱼；只删不补，删空的县按地形补一种；
+- 四川新县 `EXTRA`（新津、安岳、平川、灵关）不在 data/ 里，产品手工写在生成器。
 
 改了地形（`common/province_terrain/00_province_terrain.txt`）以后，只需要重跑 `gen_final.py` 和 `build.py`，不用重建 data/。
 
@@ -33,6 +35,7 @@ python build.py       # 写入 mod 文件与 docs 逐县表；ck3.exe 运行时�
 
 | 什么变了 | 重跑哪些脚本（按顺序） |
 |---|---|
+| 改了 `provinces.png`、`definition.csv` 或 `default.map` 的海/河/湖 | `water.py` → `gen_final.py` → `build.py` |
 | 新增或放置了矿洞特殊区、其它特殊区 | `mines.py` → `gen_final.py` → `build.py` |
 | 头衔改了：县、男爵归属或改名 | `titles.py` → `county_feat.py` → `records.py` |
 | 地图改了：`provinces.png` | `prep.py` → `align.py` → `vote.py` → `county_feat.py` → `vote_van.py` |

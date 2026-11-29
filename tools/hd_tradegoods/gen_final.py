@@ -339,8 +339,90 @@ for ck in sorted(HORSE):
 print('horse records:', len(HORSE), 'counties; added as secondary:', len(horse_added), '; blocked by jungle:', len(horse_jungle))
 json.dump(dict(added=horse_added, jungle=horse_jungle), open('horse_added.json', 'w', encoding='utf-8'), ensure_ascii=False)
 
+# ---- 四川新县（2026-11-28 纳入生成器）：meckt 新建、不在 data/mod_counties.json 里，产品沿用 11-28 手工分配 ----
+EXTRA = {'c_xinjing': ('rice', ['cattle', 'hemp', 'iron']), 'c_anyue': ('rice', ['salt', 'wood']),
+         'c_pingchuan': ('rice', ['salt', 'tea']), 'c_lingguan': ('gold', ['stone', 'wood'])}
+for ck, (m, sec) in EXTRA.items():
+    if ck in res: continue
+    res[ck] = dict(main=m, sec=list(sec), src='manual', lock=None, score={}, extra=True)
+    SOUTH.add(ck)                                   # 四县在益州蜀、江阳、梓潼、汉嘉四郡，属淮南
+
+# ---- 地形修正（2026-11-28 拍板）：只删不补，县地形按「过半男爵领」判定（与丛林规则同口径） ----
+#   木材：过半男爵领是丛林/森林/针叶林才出；马：过半是平原/草原/旱地才出，且淮南一律不出；
+#   牛：过半是山地/丛林/沙漠/沙漠山地/沼泽则不出；石料：过半是平原/沙漠/森林/农田/洪泛平原/绿洲则不出；
+#   谷物（麦）：过半是山地/沙漠/旱地则不出；稻：淮北不出（朝鲜、日本保留）；
+#   鱼：县内没有一个男爵领挨着海域、可通航大河或湖泊（water.py → data/province_water.json）则不出。
+CP = {}
+for _f in sorted(os.listdir(os.path.join(_MOD, 'common', 'landed_titles'))):
+    if not _f.endswith('.txt'): continue
+    _cur = None; _depth = 0; _cd = 0
+    for _ln in open(os.path.join(_MOD, 'common', 'landed_titles', _f), encoding='utf-8-sig', errors='ignore'):
+        _s = _ln.split('#')[0]
+        _m = _re.match(r'\s*(c_\w+)\s*=\s*\{', _s)
+        if _m: _cur = _m.group(1); _cd = _depth; CP.setdefault(_cur, [])
+        _m = _re.match(r'\s*province\s*=\s*(\d+)', _s)
+        if _m and _cur: CP[_cur].append(int(_m.group(1)))
+        _depth += _s.count('{') - _s.count('}')
+        if _cur and _depth <= _cd: _cur = None
+WATER = {int(k): v for k, v in json.load(open('province_water.json', encoding='utf-8')).items()}
+T_FOREST = {'jungle', 'forest', 'taiga'}
+T_HORSE = {'plains', 'steppe', 'drylands'}
+T_NO_CATTLE = {'mountains', 'jungle', 'desert', 'desert_mountains', 'wetlands'}
+T_NO_STONE = {'plains', 'desert', 'forest', 'farmlands', 'floodplains', 'oasis'}
+T_NO_GRAIN = {'mountains', 'desert', 'drylands'}
+RICE_KEEP_REG = {'korea_region', 'japan_region'}
+
+def provs(ck):
+    return CP.get(ck) or [pid for _, pid in C[ck]['baronies']]
+
+def most(ck, S):
+    ts = [_TERR.get(p, 'plains') for p in provs(ck)]      # 地形文件没列的省份按 default_land=plains
+    return 2 * sum(t in S for t in ts) > len(ts)
+
+def terrain_banned(g, ck):
+    if g == 'wood': return not most(ck, T_FOREST)
+    if g == 'horses': return ck in SOUTH or not most(ck, T_HORSE)
+    if g == 'cattle': return most(ck, T_NO_CATTLE)
+    if g == 'stone': return most(ck, T_NO_STONE)
+    if g == 'grain': return most(ck, T_NO_GRAIN)
+    if g == 'rice': return ck not in SOUTH and not (ck in F and F[ck]['region'] in RICE_KEEP_REG)
+    if g == 'fish': return not any(p in WATER for p in provs(ck))
+    return False
+
+terr_removed = collections.defaultdict(list); terr_locked = []; terr_empty = []
+for ck, r in res.items():
+    goods = [r['main']] + r['sec']
+    drop = [g for g in goods if terrain_banned(g, ck)]
+    if not drop: continue
+    for g in drop: terr_removed[g].append(ck)
+    if r['main'] in drop and r['lock'] in ('han', 'mine'): terr_locked.append((ck, r['main'], r['lock']))
+    keep = [g for g in goods if g not in drop]
+    r['main'] = keep[0] if keep else None; r['sec'] = keep[1:]
+    if not keep: terr_empty.append(ck)
+
+# 删空的县按地形补一种（2026-11-28 拍板）：取县内男爵领最多的地形对应产品，不合规则再依次试生成器的地形补位
+T_FILL = {'mountains': 'stone', 'hills': 'stone', 'desert_mountains': 'stone', 'terraced_hills': 'stone',
+          'desert': 'wool', 'drylands': 'wool', 'steppe': 'wool', 'oasis': 'fruit',
+          'forest': 'wood', 'jungle': 'wood', 'taiga': 'wood', 'wetlands': 'fish',
+          'plains': 'grain', 'farmlands': 'grain', 'floodplains': 'grain'}
+terr_filled = []
+for ck in terr_empty:
+    ts = collections.Counter(_TERR.get(p, 'plains') for p in provs(ck))
+    cand = [T_FILL.get(t) for t, _ in ts.most_common()]
+    cand = ['rice' if (g == 'grain' and ck in SOUTH) else g for g in cand]
+    if ck in F: cand += terrain_fill(F[ck], ck)
+    cand += ['wool', 'medicaments', 'millet']
+    g = next(g for g in cand if g in RAW35 and not terrain_banned(g, ck))
+    res[ck]['main'] = g; terr_filled.append((ck, g))
+print('terrain fix removed:', {g: len(v) for g, v in sorted(terr_removed.items())})
+print('terrain fix hit han/mine-locked mains:', terr_locked)
+print('terrain fix emptied then refilled:', terr_filled)
+json.dump(dict(removed=terr_removed, locked=terr_locked, empty=terr_empty, filled=terr_filled),
+          open('terrain_fix_log.json', 'w', encoding='utf-8'), ensure_ascii=False)
+
 for ck, r in res.items():
     goods = {r['main'], *r['sec']}
+    assert not any(terrain_banned(g, ck) for g in goods if g), ('地形修正后仍有禁产', ck)
     assert not (ck in SOUTH and goods & NO_GM), ('淮南仍有麦粟', ck)
     assert not (ck in JUNGLE and goods & LIVESTOCK), ('丛林仍有牲畜', ck)
 print('south(淮南只种稻):', len(SOUTH), ' jungle(丛林无牲畜):', len(JUNGLE))

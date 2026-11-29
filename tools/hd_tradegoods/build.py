@@ -12,6 +12,9 @@ HEADER = '''# 县潜在产品（CK3 1.21 county_potential_trade_goods）——�
 #       朝鲜、日本以原版 CK3 分配为主；35 种原产各至少 11 个县为主产；9 种加工品不挂县（本次跳过）。
 #       淮河、秦岭以南（南阳盆地除外）不出谷物/粟黍，一律为稻；过半男爵领为丛林的县不出牛/马/羊毛。
 #       东汉至唐初有马场/产马地记载的县加马为副产（tools/hd_tradegoods/horse_match.py）。
+#       地形修正（2026-11-28，只删不补，县地形按过半男爵领）：木材只出于丛林/森林/针叶林；马只出于平原/草原/旱地且淮南不出；
+#       山地/丛林/沙漠/沙漠山地/沼泽不出牛；平原/沙漠/森林/农田/洪泛平原/绿洲不出石料；山地/沙漠/旱地不出谷物（麦）；
+#       淮北不出稻（朝鲜、日本保留）；不挨海、可通航大河、湖泊的县不出鱼。
 '''
 
 ZH = {'grain': '谷物', 'millet': '粟黍', 'rice': '稻米', 'fish': '鱼', 'fruit': '水果', 'oil': '油', 'honey': '蜂蜜', 'tea': '茶',
@@ -29,6 +32,11 @@ if __name__ == '__main__':
     print('written', out); print(st)
     # review table
     C = json.load(open('mod_counties.json', encoding='utf-8'))
+    EXTRA_NAME = {'c_xinjing': ('新津', ['蜀']), 'c_anyue': ('安岳', ['江阳']), 'c_pingchuan': ('平川', ['梓潼']), 'c_lingguan': ('灵关', ['汉嘉'])}
+    for ck in res:
+        if ck not in C:
+            n, cn = EXTRA_NAME.get(ck, (ck, []))
+            C[ck] = dict(name=n, chain_names=['巴蜀', '益州'] + cn)
     horse = collections.defaultdict(list)
     if os.path.exists('horse_matched.json'):
         for h in json.load(open('horse_matched.json', encoding='utf-8')):
@@ -39,7 +47,7 @@ if __name__ == '__main__':
         w.writerow(['县key', '县名', '郡', '州', '主产', '副产', '来源', '主产依据', '马场/产马地记载'])
         for ck in sorted(res, key=lambda k: (C[k]['chain_names'], C[k]['name'])):
             r = res[ck]; cn = C[ck]['chain_names']
-            w.writerow([ck, C[ck]['name'], cn[-1] if cn else '', cn[1] if len(cn) > 1 else '', ZH[r['main']],
-                        '、'.join(ZH[g] for g in r['sec']), {'eu5': 'EU5', 'vanilla': '原版CK3'}[r['src']], LOCK[r['lock']],
+            w.writerow([ck, C[ck]['name'], cn[-1] if cn else '', cn[1] if len(cn) > 1 else '', ZH.get(r['main'], ''),
+                        '、'.join(ZH[g] for g in r['sec']), {'eu5': 'EU5', 'vanilla': '原版CK3', 'manual': '手工(新县)'}[r['src']], LOCK[r['lock']],
                         '；'.join(dict.fromkeys(horse.get(ck, [])))])
     print('review table', doc)
