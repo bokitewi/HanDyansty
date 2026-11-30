@@ -603,6 +603,13 @@ def tgt(x):
 
 dropped = Counter()
 NEED_DYN, NEED_HOUSE, NEED_LOC, NEED_NICK = set(), set(), set(), set()
+# 本地化键哈希冲突改名（2026-11-29，见 tools/hd_loc_hash/check_loc_hash.py）
+LOC_KEY_RENAME = {'Mingdegui_name': 'Mingdegui_oe_name'}
+# 名为「某」者按词库补名、不加 historical_character（2026-11-29 用户裁决；对照表由 tools/hd_mou_rename/rename_mou.py 生成）
+MOU_RENAME = {}
+_mou_csv = os.path.join(MOD, 'tools/hd_mou_rename/mou_renames.csv')
+if os.path.exists(_mou_csv):
+    MOU_RENAME = {r['id']: r['new_name'] for r in csv.DictReader(open(_mou_csv, encoding='utf-8-sig'))}
 
 # 被跳过的同人：其 add_spouse 转给导入的一方
 extra_spouse = defaultdict(list)
@@ -629,8 +636,11 @@ def emit_char(c):
         head += ' # ' + ' | '.join(notes).replace('{', '（').replace('}', '）')
     L = [head]
     if c.get('name'):
-        L.append(f'\tname = "{c["name"]}"')
-        NEED_LOC.add(c['name'])
+        if nid in MOU_RENAME:
+            L.append(f'\tname = "{MOU_RENAME[nid]}" # 原名「某」，2026-11-29 按词库补名')
+        else:
+            L.append(f'\tname = "{LOC_KEY_RENAME.get(c["name"], c["name"])}"')
+            NEED_LOC.add(c['name'])
     else:
         dropped['无名字键'] += 1
     if c.get('female') == 'yes':
@@ -677,7 +687,9 @@ def emit_char(c):
         else:
             dropped['dna'] += 1
     seen = set()
-    for t in c['traits'] + ['historical_character']:
+    for t in c['traits'] + ([] if nid in MOU_RENAME else ['historical_character']):
+        if t == 'historical_character' and nid in MOU_RENAME:
+            continue
         if t in seen:
             continue
         seen.add(t)
@@ -914,7 +926,7 @@ for k in used_new:
 def yml(lang, d):
     out = [f'l_{lang}:', f' # 整合自 {SRC}（{TAG}）']
     for k in sorted(d):
-        out.append(f' {k}: "{d[k]}"')
+        out.append(f' {LOC_KEY_RENAME.get(k, k)}: "{d[k]}"')
     return out
 
 

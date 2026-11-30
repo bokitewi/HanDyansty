@@ -21,9 +21,8 @@
 # 静态参数（占领分上限、战斗分、死亡继承、目标层级）全部共用，取历史战争的取值。
 # 目标头衔：target_titles = all / tier all，脚本战争照旧传 target_title；普通吞并的目标只是占位，
 # 胜利时仍夺取守方全部头衔。
-# 2026-11-27 boki：普通吞并拆到 hd_dc_tunbing_ren_cb（target_titles = none，绑定守方本人），
-# 因为本 CB 绑占位头衔 + transfer_behavior = transfer，占位头衔易主时战争会转给新持有人。
-# 本 CB 只在攻方带 hd_tb_kind 时可用；无 kind 的分支仅供旧存档里已开打的普通吞并打完。
+# 2026-11-29 boki：11-27 拆出的绑人物吞并（hd_dc_tunbing_ren_cb）已删除，普通吞并恢复由本 CB 绑占位头衔开战
+# （无头衔 CB 引擎不给头衔分，AI 几乎不再自己发起吞并）。
 
 hd_dc_tunbing_cb = {
 	icon = celestial
@@ -145,9 +144,12 @@ hd_dc_tunbing_cb = {
 			}
 		}
 		trigger_else = {
-			# 2026-11-27 boki：普通吞并改用绑定人物的 hd_dc_tunbing_ren_cb（hd_dc_kit_cha_tunbing_ren_cb.txt）；
-			# 本 CB 不再开新的普通吞并，下面 should_invalidate / 结果块的普通分支只给存档里已开打的旧战争用。
-			always = no
+			hd_cycle_phase_is_struggle_trigger = yes
+			hd_court_independent_or_regent_trigger = yes	# 2026-10-10 乱世霸权（D28）：权臣视同独立君主
+			# 2026-10-09：佣兵团/冒险者/骑士团不可用
+			is_landed = yes
+			NOT = { government_has_flag = cannot_be_vassal_or_liege }
+			hd_dc_in_china_trigger = yes
 		}
 	}
 
@@ -562,6 +564,14 @@ hd_dc_tunbing_cb = {
 
 	on_victory_desc = {
 		first_valid = {
+			triggered_desc = {
+				trigger = { root.war ?= { var:hd_world_war_kind ?= flag:lb_jing_civil } }
+				desc = hd_lbxz_jing_civil_victory_desc
+			}
+			triggered_desc = {
+				trigger = { root.war ?= { hd_lbxz_shu_war_trigger = yes } }
+				desc = hd_lbxz_shu_war_victory_desc
+			}
 			triggered_desc = { trigger = { hd_tb_war_kind_trigger = { K = historical } } desc = hd_historical_war_victory_desc }
 			triggered_desc = { trigger = { hd_tb_war_kind_trigger = { K = cao } } desc = hd_cao_expansion_cb_victory_desc }
 			triggered_desc = { trigger = { hd_tb_war_kind_trigger = { K = yuan } } desc = hd_yuan_expansion_cb_victory_desc }
@@ -583,9 +593,21 @@ hd_dc_tunbing_cb = {
 	on_victory = {
 		# HD peace: the old payload belongs only to an authorized scripted war.
 		if = {
-			limit = { exists = root.war root.war = { hd_peace_is_scripted_war_trigger = yes } }
+			limit = { exists = root.war root.war = { OR = { hd_peace_is_scripted_war_trigger = yes has_variable = hd_peace_vanilla_surrender } } }
 
 		if = {
+			limit = { root.war = { var:hd_world_war_kind ?= flag:lb_jing_civil } }
+			# 只按刘表遗领清单结算，勿并走刘备原有领地。
+			hd_occupation_clear_effect = yes
+		}
+		else_if = {
+			limit = { root.war = { hd_lbxz_shu_war_trigger = yes } }
+			# 先交王号、成都；原主剩余领土由出降事件处理。
+			hd_lbxz_shu_take_kingdom_effect = yes
+			hd_occupation_clear_effect = yes
+			add_truce_attacker_victory_effect = yes
+		}
+		else_if = {
 			limit = { hd_tb_war_kind_trigger = { K = historical } }
 			create_title_and_vassal_change = { type = conquest save_scope_as = hd_world_conquest_change add_claim_on_loss = no }
 			every_in_list = {
@@ -857,7 +879,7 @@ hd_dc_tunbing_cb = {
 	on_defeat = {
 		# HD peace: the old payload belongs only to an authorized scripted war.
 		if = {
-			limit = { exists = root.war root.war = { hd_peace_is_scripted_war_trigger = yes } }
+			limit = { exists = root.war root.war = { OR = { hd_peace_is_scripted_war_trigger = yes has_variable = hd_peace_vanilla_surrender } } }
 
 		if = {
 			limit = { hd_tb_war_kind_trigger = { K = historical } }

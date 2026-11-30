@@ -108,6 +108,87 @@ hd_resolve_invalid_historical_world_chains_effect = {
 		remove_global_variable = hd_chibi_world_open
 		hd_clear_chibi_risks_effect = yes
 	}
+	# 2026-11-29：赤壁链要求曹操官渡得胜。官渡已结算而曹操没赢 → 赤壁不再发生，
+	# 直接记为已结算，免得等赤壁的系统（孙家荆南阶段等）永远卡住。
+	if = {
+		limit = {
+			exists = global_var:hd_guandu_world_resolved
+			NOT = { exists = global_var:hd_guandu_world_active }
+			NOT = { exists = global_var:hd_chibi_world_resolved }
+			NOT = { exists = global_var:hd_chibi_world_open }
+			NOT = { exists = global_var:hd_chibi_world_active }
+			hd_guandu_cao_won_trigger = no
+		}
+		set_global_variable = hd_chibi_world_resolved
+		set_global_variable = hd_chibi_skipped_no_guandu_victory
+		debug_log = "HD_CHIBI SKIPPED_NO_GUANDU_VICTORY"
+	}
+	# 2026-11-29：保底——到 220 年赤壁仍未开启，记为赤壁未发生
+	if = {
+		limit = {
+			current_date >= 220.1.1
+			exists = global_var:hd_guandu_world_resolved
+			NOT = { exists = global_var:hd_chibi_world_resolved }
+			NOT = { exists = global_var:hd_chibi_world_open }
+			NOT = { exists = global_var:hd_chibi_world_active }
+		}
+		set_global_variable = hd_chibi_world_resolved
+		set_global_variable = hd_chibi_skipped_deadline
+		debug_log = "HD_CHIBI SKIPPED_DEADLINE_220"
+	}
+}
+
+# 2026-11-29：赤壁门槛用的北方五州（兖豫徐冀青）实控比例，写进全局变量 hd_cao_north5_own / hd_cao_north5_tot。
+# 只在官渡得胜、赤壁未开时每月量一次。Scope：任意。
+hd_cao_north5_measure_effect = {
+	set_global_variable = { name = hd_cao_north5_tot value = 0 }
+	set_global_variable = { name = hd_cao_north5_own value = 0 }
+	if = {
+		limit = { character:cao_cao ?= { is_alive = yes is_landed = yes } }
+		character:cao_cao = { save_temporary_scope_as = hd_cn5_cao }
+		hd_cao_north5_count_kingdom_effect = { K = k_uuii_yanzhou }
+		hd_cao_north5_count_kingdom_effect = { K = k_uuii_yuzhou }
+		hd_cao_north5_count_kingdom_effect = { K = k_uuii_xuzhou }
+		hd_cao_north5_count_kingdom_effect = { K = k_uuii_jizhou }
+		hd_cao_north5_count_kingdom_effect = { K = k_uuii_qingzhou }
+		# 南阳郡实控县数（与「持有南阳郡头衔」二选一）
+		set_global_variable = { name = hd_cao_nanyang_tot value = 0 }
+		set_global_variable = { name = hd_cao_nanyang_own value = 0 }
+		title:d_nanyang = {
+			every_de_jure_county = {
+				change_global_variable = { name = hd_cao_nanyang_tot add = 1 }
+				if = {
+					limit = {
+						holder ?= {
+							OR = {
+								this = scope:hd_cn5_cao
+								is_vassal_or_below_of = scope:hd_cn5_cao
+							}
+						}
+					}
+					change_global_variable = { name = hd_cao_nanyang_own add = 1 }
+				}
+			}
+		}
+	}
+}
+hd_cao_north5_count_kingdom_effect = {
+	title:$K$ = {
+		every_de_jure_county = {
+			change_global_variable = { name = hd_cao_north5_tot add = 1 }
+			if = {
+				limit = {
+					holder ?= {
+						OR = {
+							this = scope:hd_cn5_cao
+							is_vassal_or_below_of = scope:hd_cn5_cao
+						}
+					}
+				}
+				change_global_variable = { name = hd_cao_north5_own add = 1 }
+			}
+		}
+	}
 }
 
 # One Liu Bei updater: unchanged Peach Garden dispatch before the Yellow
@@ -250,6 +331,18 @@ hd_open_chibi_world_opportunity_effect = {
 		remove_global_variable = hd_chibi_risk_jingzhou_loyalty
 		character:cao_cao = { trigger_event = hd_historical_world.0200 }
 	}
+	else_if = {
+		limit = {
+			title:k_uuii_jingzhou.holder ?= {
+				OR = {
+					this = character:liu_bei
+					puppeteer ?= character:liu_bei
+				}
+			}
+		}
+		set_global_variable = hd_chibi_jingzhou_resisted
+		character:cao_cao = { trigger_event = hd_historical_world.0200 }
+	}
 	else = {
 		if = {
 			limit = { title:k_uuii_jingzhou.holder ?= { is_alive = yes } }
@@ -271,6 +364,11 @@ hd_historical_world_war_victory_effect = {
 		set_global_variable = hd_guandu_world_resolved
 		set_global_variable = hd_chain_terminal_nonhistorical
 		remove_global_variable = hd_guandu_world_active
+		if = {	# 2026-11-29：赤壁门槛用
+			limit = { scope:attacker ?= character:cao_cao }
+			set_global_variable = hd_guandu_cao_victory
+		}
+		else = { set_global_variable = hd_guandu_cao_defeat }
 		scope:attacker = { trigger_event = hd_historical_world.0191 }
 	}
 	else_if = {
@@ -298,6 +396,11 @@ hd_historical_world_war_defeat_effect = {
 		set_global_variable = hd_guandu_world_resolved
 		set_global_variable = hd_chain_terminal_historical
 		remove_global_variable = hd_guandu_world_active
+		if = {	# 2026-11-29：赤壁门槛用（曹操为守方且守住）
+			limit = { scope:defender ?= character:cao_cao }
+			set_global_variable = hd_guandu_cao_victory
+		}
+		else = { set_global_variable = hd_guandu_cao_defeat }
 		scope:defender = { trigger_event = hd_historical_world.0190 }
 	}
 	else_if = {

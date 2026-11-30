@@ -464,7 +464,7 @@ test('all ten managed council positions disable native auto-fill; managed govern
   const enabled=field.children?field.children.length>0&&r.check(field.children,w.emp,w.s):field.value==='yes';
   assert.equal(enabled,false,name+' may not silently auto-fill in the managed court');
  }
- for(const file of ['common/governments/00_government_types.txt','common/governments/zz_WJ_celestial_government.txt']){
+ for(const file of ['common/governments/00_government_types.txt']){
   const government=Object.values(defs(file)).find(def=>def.children?.some(n=>n.key==='ai_can_reassign_council_positions'));
   assert(government,file);const gate=one(government,'ai_can_reassign_council_positions').children.find(n=>n.key==='WJ_ty_managed_appointment_employer');
   assert(gate);assert.equal(gate.value,'no');assert(!r.check([gate],w.emp,w.s));assert(r.check([gate],w.foreign,w.s));

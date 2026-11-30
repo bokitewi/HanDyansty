@@ -158,7 +158,7 @@ const registeredGovernments=child(child(parse(read(path.join(mod,'common/defines
 const nativeGovernmentTypes=child(child(parse(read(path.join(game,'common/defines/00_defines.txt'))),'NGovernment'),'GOVERNMENT_TYPES').children.map(n=>n.key);
 for(const id of nativeGovernmentTypes)assert(registeredGovernments.includes(id),'Government not preregistered '+id);
 assert(registeredGovernments.includes('"hd_yeren_government"'),'Custom government preregistration was lost');
-for(const relative of ['common/governments/00_government_types.txt','common/governments/zz_WJ_celestial_government.txt']) {
+for(const relative of ['common/governments/00_government_types.txt']) {
  const current=parse(read(path.join(mod,relative)));
  assert(!/administrative_title_maa_setup|affected_by_development/.test(read(path.join(mod,relative))),'Retired government field '+relative);
  const native=parse(read(path.join(game,'common/governments/00_government_types.txt')));

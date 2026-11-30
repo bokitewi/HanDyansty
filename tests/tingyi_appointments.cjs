@@ -992,7 +992,7 @@ test('reciprocal confirmation checks the former incumbent against the actual sou
  const z=nativeWorld();z.old.refuses=true;review(z);assert(!valid(z));commit(z);assert.equal(z.s.pairWrites,undefined);
 });
 test('the AI-hegemon rule cannot block an approved reciprocal pair or broaden ordinary position permissions',()=>{
- const gov=read('common/governments/zz_WJ_celestial_government.txt');assert.match(gov,/ai_can_reassign_council_positions\s*=\s*\{\s*primary_title != title:h_china\s*WJ_ty_managed_appointment_employer = no/);
+ const gov=read('common/governments/00_government_types.txt');assert.match(gov,/ai_can_reassign_council_positions\s*=\s*\{\s*primary_title != title:h_china\s*WJ_ty_managed_appointment_employer = no/);
  const foreign=nativeWorld();foreign.emp.primary_title={holder:foreign.emp};foreign.target.council_task.can_fire_position=false;foreign.old.council_task.can_fire_position=false;assert(!valid(foreign),'the exception requires the exact AI primary-title ban');
  const w=nativeWorld();w.target.council_task.can_fire_position=false;w.old.council_task.can_fire_position=false;
  assert(valid(w));commit(w);assert(w.s.wj_ty_appointment_success);assert.equal(w.target.council_task.position,positions[2]);assert.equal(w.old.council_task.position,positions[13]);

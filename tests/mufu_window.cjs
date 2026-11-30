@@ -99,26 +99,27 @@ const named=name=>{const found=nodes.filter(n=>value(n,'name')===`"${name}"`);as
 const xy=(n,key)=>one(n,key).children.map(c=>+c.key);
 assert.deepEqual(xy(named('hd_mufu_canvas'),'size'),[1540,940]);
 assert(raw.includes('mufu_courtyard.png'));assert(!raw.includes('wj_military_people_frame_v1.png'));assert.equal(nodes.filter(n=>n.key==='scrollbox').length,1,'only benefit rows use the scrollbox');
-const rooms={1:2,2:1,3:3,4:3,5:2},positions={1:[28,85],2:[28,401],3:[28,85],4:[28,401],5:[28,401]};
+// Rubbing courtyard: owner in the hall, slot 2 (Zhangshi) beside it, 3/4 west column, 1/5 east column.
+const seats={1:[887,312],2:[887,150],3:[406,312],4:[406,474],5:[887,474]};
 for(let i=1;i<=5;i++){
- const card=named('WJ_mufu_card_'+i);assert.deepEqual(xy(card,'position'),positions[i]);assert(value(card,'datacontext').includes('wj_mufu_slot_'+i));
- const liege=one(card,'blockoverride_liege_actor');
- assert(value(liege,'datacontext').includes("Var('wj_mufu_slot_"+i+"').Char.GetLiege]"));
- assert(value(card,'visible').includes("'(CFixedPoint)"+rooms[i]+"'"),'actual building mapping');
+ const seat=named('WJ_mufu_seat_'+i);assert.deepEqual(xy(seat,'position'),seats[i]);assert(value(seat,'datacontext').includes('wj_mufu_slot_'+i));
+ assert(value(one(seat,'blockoverride_seat_pick'),'onclick').includes("WJ_mufu_pick_"+i+"'"),'seat selects its own slot');
+ assert(value(one(seat,'blockoverride_seat_selected'),'visible').includes("'(CFixedPoint)"+i+"'"));
+ const card=named('WJ_mufu_card_'+i);assert(value(card,'datacontext').includes('wj_mufu_slot_'+i));
+ assert(value(card,'visible').includes("'(CFixedPoint)"+i+"'"),'centre card follows the selected seat');
 }
-const owner=named('WJ_mufu_owner');assert.deepEqual(xy(owner,'position'),[28,85]);assert(value(owner,'visible').includes("'(CFixedPoint)1'"));
-const types=ast.children.find(n=>n.key==='types'),ownerType=one(types,'hd_mufu_owner_card');
-assert.equal(one(ownerType,'blockoverride_staff_menu').children.length,0,'owner has no interaction control');
-assert.deepEqual(xy(one(types,'hd_mufu_person_row'),'size'),[522,300],'two wide rows, not two portrait columns');
-assert(!raw.includes('WJ_mufu_nav_'),'building clicks are the only room selection');
+const owner=named('WJ_mufu_owner');assert(value(owner,'visible').includes("'(CFixedPoint)0'")&&value(owner,'visible').includes('IsSet'),'owner card is the default');
+assert.deepEqual(xy(named('WJ_mufu_owner_seat'),'position'),[619,125]);
+assert(!raw.slice(raw.indexOf('WJ_mufu_owner_seat'),raw.indexOf('WJ_mufu_owner_plaque')).includes('ToggleFiltered'),'owner seat opens no management menu');
+const types=ast.children.find(n=>n.key==='types');
+assert.deepEqual(xy(one(types,'hd_mufu_person_detail'),'size'),[308,330],'vertical centre card fits between the columns');
+assert.deepEqual(xy(named('WJ_mufu_detail_panel'),'position'),[569,302]);
 assert(raw.includes('Character.GetFullNameNoTooltip'),'use native ledger character name');
-assert(raw.includes('Trait.IsPersonality')&&!raw.includes('LedgerCharacterItem.'),'arbitrary character personality adapter, no foreign controller');
-assert(value(named('WJ_mufu_direct_liege'),'name'));
+assert(!raw.includes('Trait.IsPersonality')&&!raw.includes('WJ_mufu_house')&&!raw.includes('LedgerCharacterItem.'),'personality and house rows removed by request');
+assert(value(named('WJ_mufu_direct_liege'),'name'));assert(raw.includes('portrait_button_template_onrightclick')&&raw.includes('DefaultOnCharacterClick(Character.GetID)'),'right click opens the character');
 assert(!raw.includes('Character.GetTopLiege'),'only direct lieges');
 assert(!raw.includes('WJ_mufu_courtyard_picker')&&!raw.includes('WJ_inner_vacant')&&!raw.includes('/plus.dds'));
 assert.equal(value(named('WJ_mufu_identity'),'scissor'),'yes');
-assert.equal(value(named('WJ_mufu_personality'),'scissor'),'yes');
-assert.equal(value(named('WJ_mufu_house'),'scissor'),'yes');
 assert.equal(value(named('WJ_mufu_contract'),'scissor'),'yes');
 assert(raw.includes("GetScriptValueBreakdown('WJ_mufu_salary_total')"));
 assert(!/WJ_mufu_effects_[1-5].*BuildTooltip/.test(raw),'no grant messages as benefit rows');
@@ -136,17 +137,13 @@ assert(!/WJ_mufu_effects_[1-5].*BuildTooltip/.test(raw),'no grant messages as be
  assert.equal(r.number(values.WJ_mufu_display_tax,owner,{root:owner}),0,'empty seat has no effect');
  near(r.number(values.WJ_mufu_display_maa_cost,owner,{root:owner}),people[3].WJ_mufu_contribution_4*r.number(values.WJ_mufu_maa_cost_per_contribution,owner));
 }
-const drawer=named('WJ_mufu_room_drawer');assert(drawer.children.some(n=>n.key==='using'&&n.value==='Window_Background'));
-const states=drawer.children.filter(n=>n.key==='state');assert.equal(value(states.find(n=>value(n,'name')==='_show'),'position_x'),'0');assert.equal(value(states.find(n=>value(n,'name')==='_hide'),'position_x'),'600');
-assert.equal(value(named('WJ_mufu_room_anchor'),'scissor'),'yes');
-assert(raw.includes('tgp_asia_estate.dds')&&raw.includes('mask_fade_vertical.dds'));
-assert(raw.includes('mufu_zhuhu_mask.png')&&raw.includes('blend_mode = alphamultiply'));
-for(const k of ['main','east','west','gate'])assert(named('WJ_mufu_building_'+k));
-for(const [key,i]of [['main',1],['east',2],['west',3],['gate',4]]){
- const w=fixture();invoke('WJ_mufu_room_'+key,w.owner);assert.equal(w.owner.vars.wj_mufu_room,i);
- invoke('WJ_mufu_room_close',w.owner);assert(!w.owner.vars.wj_mufu_room);assert.equal(w.owner.vars.wj_mufu_view,w.owner);
- const observer={vars:{wj_mufu_view:w.owner}};invoke('WJ_mufu_room_'+key,observer);assert.equal(observer.vars.wj_mufu_room,i,'observer may inspect');
- invoke('WJ_mufu_close',observer);assert(!observer.vars.wj_mufu_room&&!observer.vars.wj_mufu_view);
+assert(!raw.includes('WJ_mufu_room_drawer')&&!raw.includes('WJ_mufu_building_')&&!raw.includes('wj_mufu_room'),'rooms removed');
+assert(raw.includes('mufu_zhuhu.png')&&!raw.includes('mufu_zhuhu_mask.png'),'zhuhu swaps the whole sheet');
+assert(!guis.WJ_mufu_room_main&&!guis.WJ_mufu_room_close);
+for(let i=0;i<=5;i++){
+ const w=fixture();invoke('WJ_mufu_pick_'+i,w.owner);assert.equal(w.owner.vars.wj_mufu_pick,i);
+ const observer={vars:{wj_mufu_view:w.owner}};invoke('WJ_mufu_pick_'+i,observer);assert.equal(observer.vars.wj_mufu_pick,i,'observer may inspect');
+ invoke('WJ_mufu_close',observer);assert(!('wj_mufu_pick' in observer.vars)&&!observer.vars.wj_mufu_view);
 }
 {
  const w=fixture();w.owner.gold=200;
@@ -206,11 +203,11 @@ assert(!/WJ_mufu_passive_|WJ_mufu_card_bonus_|staff_vacant_salary|staff_vacant_b
 const vacancy=named('WJ_mufu_vacant');assert(!walk(vacancy).some(n=>(value(n,'text')||'').includes('salary')));
 for(let i=1;i<=5;i++)assert(!new RegExp("GetScriptedGui\\('WJ_mufu_effects_"+i+"'\\)\\.Execute").test(raw+read('gui/WJ_mufu_recruit_ui.gui')),'effect providers are tooltip-only');
 const blocks=new Set([...shared.matchAll(/\bblock\s+"([^"\r\n]+)"/g),...raw.matchAll(/\bblock\s+"([^"\r\n]+)"/g)].map(m=>m[1]));
-for(const [,block]of raw.matchAll(/\bblockoverride\s+"([^"\r\n]+)"/g))assert(blocks.has(block)||['header_text','button_close','bg_margins','scrollbox_content','scrollbox_margins','wj_mt_age_value_style','icon_size','dread_logic','opinion_text','ott_heading_text','ott_opinion_value_text','ott_opinion_breakdown_text'].includes(block),'unknown override '+block);
+for(const [,block]of raw.matchAll(/\bblockoverride\s+"([^"\r\n]+)"/g))assert(blocks.has(block)||['header_text','button_close','bg_margins','scrollbox_content','scrollbox_margins','scrollbox_background','scrollbox_background_fade','portrait_button_template_onclick','portrait_button_template_onrightclick','wj_mt_age_value_style','icon_size','dread_logic','opinion_text','ott_heading_text','ott_opinion_value_text','ott_opinion_breakdown_text'].includes(block),'unknown override '+block);
 const native=process.env.CK3_NATIVE||'E:/SteamLibrary/steamapps/common/Crusader Kings III/game';
 for(const [,asset]of raw.matchAll(/texture\s*=\s*"([^"\r\n]+)"/g))assert(fs.existsSync(path.resolve(__dirname,'..',asset))||fs.existsSync(path.join(native,asset)),'missing asset '+asset);
 const loc=read('localization/simp_chinese/gui/WJ_recruit_support_l_simp_chinese.yml');
 assert(loc.includes("Character.Custom('WJ_NameBasicOffice')] · [Character.GetFirstNameNoTooltip]"),'reuse actual basic-office name, never military rank or full name');
 for(let i=1;i<=5;i++)assert(loc.includes(' WJ_mufu_skill_detail_'+i+':'),'skill tooltip key '+i);
 const registration=read('gui/scripted_widgets/WJ_mufu_widgets.txt');assert.equal(registration.split('= WJ_mufu_window').length-1,1);
-console.log('PASS mufu_window: 50 legacy and 50 native direct-move states, invalid/foreign/stale rejection, native slot/dynamic salary/tenure chain and independent skill/pay summary, approved three-building/two-person mapping and Zhuhu lifecycle, native filtered five-move menu plus dismiss/resign, fixed identity/house/contract columns, per-member direct liege, cleared vacancy route, and exact per-seat payroll breakdown. Engine NOT_RUN.');
+console.log('PASS mufu_window: 50 legacy and 50 native direct-move states, invalid/foreign/stale rejection, native slot/dynamic salary/tenure chain and independent skill/pay summary, six-seat rubbing courtyard with centre detail selection, whole-sheet Zhuhu swap and lifecycle, native filtered five-move menu plus dismiss/resign, fixed identity/house/contract columns, per-member direct liege, cleared vacancy route, and exact per-seat payroll breakdown. Engine NOT_RUN.');
