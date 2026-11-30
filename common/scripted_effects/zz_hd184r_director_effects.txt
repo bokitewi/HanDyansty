@@ -119,6 +119,9 @@ hd184r_director_tick_effect = {
 			hd184r_director_actor_ready_trigger = yes
 		}
 		save_scope_as = hd184r_actor
+		# 2026-11-29：欠账（空转跳过的郡）——旧档补建一次，之后每季度划掉已实控 70% 的郡
+		hd184r_backlog_migrate_effect = yes
+		hd184r_backlog_prune_effect = yes
 		hd184r_director_build_stage_effect = yes
 		# 一、阶段完成检查（受剧情门槛挡住的阶段不检查、不计空转）
 		if = {
@@ -136,9 +139,13 @@ hd184r_director_tick_effect = {
 			hd184r_director_collect_candidates_effect = yes
 			if = {
 				limit = { NOT = { has_variable_list = hd184r_scand } }
-				# 目标州内没有可打的接壤目标：空转 +1（门槛挡住时不计）
+				# 目标州内没有可打的接壤目标：空转 +1（门槛挡住时不计；
+				# 2026-11-29：接壤守方只是正在交战或停战期时也不计）
 				if = {
-					limit = { NOT = { has_character_flag = hd184r_stage_gated } }
+					limit = {
+						NOT = { has_character_flag = hd184r_stage_gated }
+						NOT = { has_character_flag = hd184r_stage_blocked }
+					}
 					change_variable = { name = hd184r_idle add = 1 }
 				}
 				debug_log = "HD184R P4 NO_STAGE_TARGET"
@@ -147,11 +154,120 @@ hd184r_director_tick_effect = {
 			else = { set_variable = { name = hd184r_idle value = 0 } }
 			hd184r_director_declare_one_effect = yes
 			hd184r_director_declare_one_effect = yes
+			# 2026-11-29 boki：本季度两次都没开出战争（无阶段目标或目标失效）→ 交给战略 AI 通用逻辑打接壤邻国。
+			# 守成型只在导演阶段走完后才兜底（见下方 else_if），这里只给进取型
+			if = {
+				limit = {
+					has_character_flag = hd184r_type_jinqu
+					NOT = { has_character_flag = hd184r_declared_this_tick }
+				}
+				hd_strat_director_fallback_effect = yes
+			}
+			remove_character_flag = hd184r_declared_this_tick
 		}
 		clear_variable_list = hd184r_targets
 		clear_variable_list = hd184r_front
 		clear_variable_list = hd184r_scand
 		clear_variable_list = hd184r_ocand
+		clear_variable_list = hd184r_bcand
+		remove_character_flag = hd184r_stage_blocked
+	}
+	# 2026-11-29 boki：导演阶段已走完（hd184r_done）的名单人物仍算导演层托管、领不到战略 AI story，
+	# 原先就此再无脚本开战；改为每季度走战略 AI 兜底（进取型、守成型都走）
+	else_if = {
+		limit = {
+			has_character_flag = hd184r_director_member
+			has_character_flag = hd184r_done
+			NOT = { has_character_flag = hd190_cao_relay_active }
+			hd184r_director_actor_ready_trigger = yes
+		}
+		save_scope_as = hd184r_actor
+		hd_strat_director_fallback_effect = yes
+	}
+}
+
+# 2026-11-29：欠账 hd184r_backlog（角色变量列表，郡）。本阶段空转跳过时，把本阶段目标郡记进来；
+# 之后每季度先打欠账里接壤的郡，再打本阶段，最后州外。某郡实控满 70% 即划掉。Scope：名单人物（scope:hd184r_actor）。
+hd184r_backlog_add_targets_effect = {
+	every_in_list = {
+		variable = hd184r_targets
+		save_temporary_scope_as = hd184r_bl_duchy
+		scope:hd184r_actor = {
+			if = {
+				limit = { NOT = { is_target_in_variable_list = { name = hd184r_backlog target = scope:hd184r_bl_duchy } } }
+				add_to_variable_list = { name = hd184r_backlog target = scope:hd184r_bl_duchy }
+			}
+		}
+	}
+}
+
+hd184r_backlog_prune_effect = {
+	if = {
+		limit = { has_variable_list = hd184r_backlog }
+		clear_variable_list = hd184r_bl_drop
+		every_in_list = {
+			variable = hd184r_backlog
+			save_temporary_scope_as = hd184r_bl_duchy
+			scope:hd184r_actor = {
+				set_variable = { name = hd184r_bl_tot value = 0 }
+				set_variable = { name = hd184r_bl_own value = 0 }
+			}
+			every_de_jure_county = {
+				scope:hd184r_actor = { change_variable = { name = hd184r_bl_tot add = 1 } }
+				if = {
+					limit = {
+						holder ?= {
+							OR = {
+								this = scope:hd184r_actor
+								is_vassal_or_below_of = scope:hd184r_actor
+							}
+						}
+					}
+					scope:hd184r_actor = { change_variable = { name = hd184r_bl_own add = 1 } }
+				}
+			}
+			scope:hd184r_actor = {
+				change_variable = { name = hd184r_bl_tot multiply = 0.7 }
+				if = {
+					limit = { var:hd184r_bl_own >= var:hd184r_bl_tot }
+					add_to_variable_list = { name = hd184r_bl_drop target = scope:hd184r_bl_duchy }
+				}
+			}
+		}
+		every_in_list = {
+			variable = hd184r_bl_drop
+			save_temporary_scope_as = hd184r_bl_duchy
+			scope:hd184r_actor = { remove_list_variable = { name = hd184r_backlog target = scope:hd184r_bl_duchy } }
+		}
+		clear_variable_list = hd184r_bl_drop
+		remove_variable = hd184r_bl_tot
+		remove_variable = hd184r_bl_own
+	}
+}
+
+# 旧档：已经走过的阶段（1 ~ 当前阶段-1）的目标郡一次性补进欠账，未实控的由 prune 留下。
+hd184r_backlog_migrate_effect = {
+	if = {
+		limit = { NOT = { has_character_flag = hd184r_backlog_v1 } }
+		add_character_flag = hd184r_backlog_v1
+		if = {
+			limit = { var:hd184r_stage > 1 }
+			set_variable = { name = hd184r_bl_real_stage value = var:hd184r_stage }
+			set_variable = { name = hd184r_stage value = 1 }
+			while = {
+				limit = { var:hd184r_stage < var:hd184r_bl_real_stage }
+				hd184r_director_build_stage_effect = yes
+				hd184r_backlog_add_targets_effect = yes
+				change_variable = { name = hd184r_stage add = 1 }
+			}
+			set_variable = { name = hd184r_stage value = var:hd184r_bl_real_stage }
+			remove_variable = hd184r_bl_real_stage
+			clear_variable_list = hd184r_targets
+			remove_character_flag = hd184r_stage_gated
+			remove_character_flag = hd184r_open_mode
+			debug_log = "HD184R P4 BACKLOG_MIGRATED"
+			debug_log_scopes = yes
+		}
 	}
 }
 
@@ -159,6 +275,7 @@ hd184r_director_tick_effect = {
 # 阶段超过最后一阶时：进取型进入「开放」（无目标州，只打州外接壤），守成型标 hd184r_done。
 hd184r_director_build_stage_effect = {
 	clear_variable_list = hd184r_targets
+	remove_variable = hd184r_stage_war_title	# 2026-11-29：本阶段改以该王国头衔宣战（袁术豫州），各阶段按需重设
 	remove_character_flag = hd184r_stage_gated
 	remove_character_flag = hd184r_open_mode
 	if = { limit = { this = character:cao_cao }
@@ -182,12 +299,13 @@ hd184r_director_build_stage_effect = {
 		else = { hd184r_stage_end_effect = yes }
 	}
 	else_if = { limit = { this = character:yuan_shu }
+		# 2026-11-29 boki：开局已据南阳，删去南阳一阶；联军解散、导演层启动后直接打豫州，且以豫州王国头衔宣战
+		#（一家一仗，打赢即取守方在豫州的全部领地，守方持有豫州头衔则一并夺取）
 		if = { limit = { var:hd184r_stage = 1 }
-			hd184r_dd = { D = d_nanyang } hd184r_dd = { D = d_xinye } hd184r_dd = { D = d_nanxiang }
-			hd184r_dd = { D = d_anlu } hd184r_dd = { D = d_jingling } hd184r_dd = { D = d_yingchuan_jingzhou }
+			hd184r_dk = { K = k_uuii_yuzhou }
+			set_variable = { name = hd184r_stage_war_title value = title:k_uuii_yuzhou }
 		}
-		else_if = { limit = { var:hd184r_stage = 2 } hd184r_dk = { K = k_uuii_yuzhou } }
-		else_if = { limit = { var:hd184r_stage = 3 }
+		else_if = { limit = { var:hd184r_stage = 2 }
 			hd184r_dd = { D = d_guangling_yangzhou } hd184r_dd = { D = d_huainan } hd184r_dd = { D = d_lujiang }
 			hd184r_dd = { D = d_luan } hd184r_dd = { D = d_zhongli } hd184r_dd = { D = d_liyang } hd184r_dd = { D = d_anfeng }
 		}
@@ -292,7 +410,7 @@ hd184r_stage_end_effect = {
 	else = { add_character_flag = hd184r_open_mode }
 }
 
-# Scope：名单人物（scope:hd184r_actor）。实控 70% 或空转满 4 次即完成本阶段。
+# Scope：名单人物（scope:hd184r_actor）。实控 70% 或空转满 8 次即完成本阶段（2026-11-29 由 4 改 8；空转完成的进欠账）。
 hd184r_director_check_stage_effect = {
 	if = {
 		limit = { NOT = { has_character_flag = hd184r_open_mode } NOT = { has_character_flag = hd184r_done } }
@@ -322,12 +440,14 @@ hd184r_director_check_stage_effect = {
 				OR = {
 					var:hd184r_tot <= 0
 					var:hd184r_own >= var:hd184r_need
-					var:hd184r_idle >= 4
+					var:hd184r_idle >= 8	# 2026-11-29：4 → 8
 				}
 			}
 			if = {
-				limit = { var:hd184r_idle >= 4 }
+				limit = { var:hd184r_idle >= 8 }
 				debug_log = "HD184R P4 STAGE_DONE_IDLE"
+				# 2026-11-29：没打下来的本阶段目标郡记入欠账，以后优先补打
+				hd184r_backlog_add_targets_effect = yes
 			}
 			else = { debug_log = "HD184R P4 STAGE_DONE_CONTROL" }
 			debug_log_scopes = yes
@@ -347,6 +467,8 @@ hd184r_director_collect_candidates_effect = {
 	clear_variable_list = hd184r_front
 	clear_variable_list = hd184r_scand
 	clear_variable_list = hd184r_ocand
+	clear_variable_list = hd184r_bcand
+	remove_character_flag = hd184r_stage_blocked
 	# 用 sub_realm：挟天子的权臣是天子的封臣，只算他自己的辖区
 	every_sub_realm_county = {
 		every_neighboring_county = {
@@ -372,11 +494,44 @@ hd184r_director_collect_candidates_effect = {
 			}
 		}
 	}
+	# 2026-11-29：本阶段目标郡有接壤县，只是守方正在交战或停战期 → 本季度不算空转
+	every_in_list = {
+		variable = hd184r_front
+		limit = {
+			scope:hd184r_actor = { is_target_in_variable_list = { name = hd184r_targets target = prev } }
+			any_de_jure_county = { hd184r_county_front_blocked_trigger = yes }
+		}
+		scope:hd184r_actor = {
+			if = {
+				limit = { NOT = { has_character_flag = hd184r_stage_blocked } }
+				add_character_flag = hd184r_stage_blocked
+			}
+		}
+	}
 	every_in_list = {
 		variable = hd184r_front
 		limit = { hd184r_duchy_has_valid_defender_trigger = yes }
 		save_temporary_scope_as = hd184r_cand_duchy
+		# 2026-11-29：欠账里的郡最优先
 		if = {
+			limit = {
+				scope:hd184r_actor = {
+					is_target_in_variable_list = { name = hd184r_backlog target = scope:hd184r_cand_duchy }
+				}
+			}
+			scope:hd184r_actor = {
+				add_to_variable_list = { name = hd184r_bcand target = scope:hd184r_cand_duchy }
+				# 同时也是本阶段目标时照样算本阶段候选，免得误记空转
+				if = {
+					limit = {
+						NOT = { has_character_flag = hd184r_stage_gated }
+						is_target_in_variable_list = { name = hd184r_targets target = scope:hd184r_cand_duchy }
+					}
+					add_to_variable_list = { name = hd184r_scand target = scope:hd184r_cand_duchy }
+				}
+			}
+		}
+		else_if = {
 			limit = {
 				scope:hd184r_actor = {
 					NOT = { has_character_flag = hd184r_stage_gated }
@@ -400,30 +555,48 @@ hd184r_director_collect_candidates_effect = {
 }
 
 # Scope：名单人物（scope:hd184r_actor）。有进攻名额时，先目标州、后州外，挑一个郡开战。
+# 2026-11-29：上一季的 scope:hd184r_target_duchy / hd184r_defender 会随脉冲的 trigger_event 带进来，clear_saved_scope 清不掉
+#（190 观察局两次都是同一个「东官」）；原先「NOT exists」判定因此失效，欠账为空时本阶段、州外候选从不被尝试，
+# 每季只剩 STALE_TARGET_SKIPPED。改用本次选中标记 hd184r_pick_duchy / hd184r_pick_def 判定，不再看 exists。
 hd184r_director_declare_one_effect = {
 	if = {
 		limit = { hd184r_director_war_slot_trigger = yes }
 		clear_saved_scope = hd184r_target_duchy
 		clear_saved_scope = hd184r_defender
+		remove_character_flag = hd184r_pick_duchy
+		remove_character_flag = hd184r_pick_def
+		# 2026-11-29：先欠账、再本阶段、最后州外
 		random_in_list = {
-			variable = hd184r_scand
+			variable = hd184r_bcand
 			limit = { hd184r_duchy_has_valid_defender_trigger = yes }
 			save_scope_as = hd184r_target_duchy
+			scope:hd184r_actor = { add_character_flag = { flag = hd184r_pick_duchy days = 1 } }
 		}
 		if = {
-			limit = { NOT = { exists = scope:hd184r_target_duchy } }
+			limit = { NOT = { has_character_flag = hd184r_pick_duchy } }
+			random_in_list = {
+				variable = hd184r_scand
+				limit = { hd184r_duchy_has_valid_defender_trigger = yes }
+				save_scope_as = hd184r_target_duchy
+				scope:hd184r_actor = { add_character_flag = { flag = hd184r_pick_duchy days = 1 } }
+			}
+		}
+		if = {
+			limit = { NOT = { has_character_flag = hd184r_pick_duchy } }
 			random_in_list = {
 				variable = hd184r_ocand
 				limit = { hd184r_duchy_has_valid_defender_trigger = yes }
 				save_scope_as = hd184r_target_duchy
+				scope:hd184r_actor = { add_character_flag = { flag = hd184r_pick_duchy days = 1 } }
 			}
 		}
 		if = {
-			limit = { exists = scope:hd184r_target_duchy }
+			limit = { has_character_flag = hd184r_pick_duchy }
 			scope:hd184r_target_duchy = {
 				random_de_jure_county = {
 					limit = { hd184r_county_valid_front_trigger = yes }
 					holder = { top_liege = { save_scope_as = hd184r_defender } }
+					scope:hd184r_actor = { add_character_flag = { flag = hd184r_pick_def days = 1 } }
 				}
 			}
 		}
@@ -431,9 +604,10 @@ hd184r_director_declare_one_effect = {
 		# 曾让别人的目标（辽东、武都等）漏给本人。只认本人本季候选里、仍合法的郡与守方。
 		if = {
 			limit = {
-				exists = scope:hd184r_target_duchy
-				exists = scope:hd184r_defender
+				has_character_flag = hd184r_pick_duchy
+				has_character_flag = hd184r_pick_def
 				OR = {
+					is_target_in_variable_list = { name = hd184r_bcand target = scope:hd184r_target_duchy }
 					is_target_in_variable_list = { name = hd184r_scand target = scope:hd184r_target_duchy }
 					is_target_in_variable_list = { name = hd184r_ocand target = scope:hd184r_target_duchy }
 				}
@@ -451,10 +625,24 @@ hd184r_director_declare_one_effect = {
 				add_character_flag = { flag = hd184r_restore_sworn_peace days = 1 }
 			}
 			hd_tb_arm_effect = { KIND = historical }
-			start_war = {
-				cb = hd_dc_tunbing_cb
-				target = scope:hd184r_defender
-				target_title = scope:hd184r_target_duchy
+			# 2026-11-29：本阶段指定了王国头衔（袁术豫州）且选中的郡在其法理下时，以王国头衔宣战，否则照旧以郡宣战
+			if = {
+				limit = {
+					exists = var:hd184r_stage_war_title
+					scope:hd184r_target_duchy = { de_jure_liege ?= scope:hd184r_actor.var:hd184r_stage_war_title }
+				}
+				start_war = {
+					cb = hd_dc_tunbing_cb
+					target = scope:hd184r_defender
+					target_title = var:hd184r_stage_war_title
+				}
+			}
+			else = {
+				start_war = {
+					cb = hd_dc_tunbing_cb
+					target = scope:hd184r_defender
+					target_title = scope:hd184r_target_duchy
+				}
 			}
 			if = {
 				limit = { has_character_flag = hd184r_restore_sworn_peace }
@@ -470,6 +658,7 @@ hd184r_director_declare_one_effect = {
 				}
 				debug_log = "HD184R P4 WAR_DECLARED"
 				debug_log_scopes = yes
+				add_character_flag = { flag = hd184r_declared_this_tick days = 1 }	# 2026-11-29：本季度开出了战争，不走战略 AI 兜底
 			}
 			else = {
 				debug_log = "HD184R P4 WAR_START_FAILED"
@@ -477,8 +666,11 @@ hd184r_director_declare_one_effect = {
 			}
 		}
 		else_if = {
-			limit = { exists = scope:hd184r_target_duchy }
+			limit = { has_character_flag = hd184r_pick_duchy }
 			debug_log = "HD184R P4 STALE_TARGET_SKIPPED"
+			debug_log_scopes = yes
 		}
+		remove_character_flag = hd184r_pick_duchy
+		remove_character_flag = hd184r_pick_def
 	}
 }

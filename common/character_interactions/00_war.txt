@@ -265,15 +265,494 @@ declare_war_interaction = {
 	auto_accept = yes
 }
 
+# HD peace (hd 2026-11-29): vanilla 1.21 surrender restored (user request). Source: game/common/character_interactions/00_war.txt,
+# plus the WJ district acceptance line. Only the surrendering side may send it; the enforce-demands AI branch is removed.
 end_war_attacker_victory_interaction = {
 	special_interaction = end_war_attacker_victory_interaction
 	hidden = yes
-	is_shown = { always = no }
-	is_valid = { always = no }
-	can_send = { always = no }
-	ai_potential = { always = no }
-	ai_frequency = 0
-	on_accept = {}
+	use_diplomatic_range = no
+	secondary_scopes_optional = yes
+
+	ai_targets = {
+		ai_recipients = primary_war_enemies
+	}
+
+	ai_frequency_by_tier = {
+		barony = 0
+		county = 1
+		duchy = 1
+		kingdom = 1
+		empire = 1
+		hegemony = 1
+	}
+
+	# Depending on who was the attacker, we need to send a different notification message to the recipient.
+	notification_text = {
+		first_valid = {
+			triggered_desc = {
+				trigger = {
+					scope:recipient = {
+						any_character_war = {
+							casus_belli = {
+								primary_attacker = scope:actor
+							}
+						}
+					}
+				}
+				desc = end_war_attacker_victory_attacker_desc
+			}
+			desc = end_war_attacker_victory_defender_desc
+		}
+	}
+
+	populate_actor_list = {
+		scope:actor = {
+			every_close_family_member = {
+				limit = {
+					# Unlanded, at sender's court, child/sibling/nibling/grandchild
+					bp2_valid_to_offer_as_hostage_trigger = { SENDER = scope:actor }
+				}
+				add_to_list = characters
+			}
+		}
+	}
+
+	populate_recipient_list = {
+		scope:recipient = {
+			every_close_family_member = {
+				limit = {
+					# Unlanded, at sender's court, child/sibling/nibling/grandchild
+					bp2_valid_to_offer_as_hostage_trigger = { SENDER = scope:recipient }
+				}
+				add_to_list = characters
+			}
+		}
+	}
+
+	can_be_picked = {
+		scope:war ?= {
+			custom_tooltip = {
+				text = hostage_exchange_invalid_for_crusade_tt
+				NOR = {
+					using_cb = undirected_great_holy_war
+					using_cb = directed_great_holy_war
+				}
+			}
+			custom_tooltip = {
+				text = hostage_exchange_invalid_for_cb_tt
+				bp2_hostage_exchange_invalid_cb_trigger = no
+			}
+		}
+	}
+
+	redirect = {
+		# secondary recipient is always set, so we need to clear it
+		# if can_send condition depends on the scope being empty
+		clear_saved_scope = secondary_recipient
+	}
+
+	on_accept = {
+		scope:war ?= {
+			casus_belli = {
+				primary_attacker = {
+					save_scope_as = attacker_winner
+					set_signature_weapon_effect = yes
+				}
+				primary_defender = {
+					save_scope_as = defender_loser
+				}
+			}
+			if = {
+				limit = {
+					NOT = { using_cb = fp3_free_house_member_cb }
+				}
+				release_prisoners_of_war_effect = yes
+			}
+		}
+
+
+		# Hostages
+		# Save scopes for clarity
+		if = {
+			limit = {
+				scope:war ?= {
+					NOR = {
+						using_cb = undirected_great_holy_war
+						using_cb = directed_great_holy_war
+					}
+					bp2_hostage_exchange_invalid_cb_trigger = no
+				}
+			}
+			if = {
+				limit = {
+					exists = scope:secondary_actor
+					scope:recipient = { is_landed_or_landless_administrative_or_theocratic = yes }
+				}
+				hostage_depart_effect = {
+					HOSTAGE = scope:secondary_actor
+					WARDEN = scope:recipient
+					HOME_COURT = scope:actor
+				}
+			}
+			if = {
+				limit = {
+					exists = scope:secondary_recipient
+					scope:actor = { is_landed_or_landless_administrative_or_theocratic = yes }
+				}
+				hostage_depart_effect = {
+					HOSTAGE = scope:secondary_recipient
+					WARDEN = scope:actor
+					HOME_COURT = scope:recipient
+				}
+			}
+		}
+
+		#Send notification to vassals
+		hidden_effect = {
+			scope:attacker_winner = {
+				if = {
+					limit = {
+						any_vassal = {
+							this != scope:defender_loser
+						}
+					}
+					every_vassal = {
+						limit = { this != scope:defender_loser }
+						send_interface_toast = {
+							type = msg_liege_war_ended_attacker_win
+							title = war_event.notification_liege_win.t
+							left_icon = scope:attacker_winner
+							right_icon = scope:defender_loser
+							custom_tooltip = war_event.1901
+						}
+					}
+				}
+			}
+			scope:defender_loser = {
+				if = {
+					limit = {
+						any_vassal = { this != scope:attacker_winner }
+					}
+					every_vassal = {
+						limit = {
+							this != scope:attacker_winner
+						}
+						send_interface_toast = {
+							type = msg_liege_war_ended_attacker_win
+							title = war_event.notification_liege_loss.t
+							left_icon = scope:defender_loser
+							right_icon = scope:attacker_winner
+							custom_tooltip = war_event.1902
+						}
+					}
+				}
+			}
+		}
+
+		#Special bookmark event for Aella of Northumbria
+		bookmark_867_northmen_aellas_capture_war_imprisonment_effect = yes
+
+		scope:war ?= {
+			# hd 11-29: lets ordinary-war CB result blocks run their vanilla payload for a surrender.
+			set_variable = { name = hd_peace_vanilla_surrender value = 1 }
+			end_war = attacker
+		}
+	}
+
+	on_decline = {
+	}
+
+	ai_will_do = {
+		base = 0
+
+		# hd 11-29: attacker enforce-demands branch removed; demands go through the HD treaty tab.
+		modifier = {
+			scope:war = {
+				primary_defender = scope:actor
+				attacker_war_score >= 100
+				days_since_max_war_score >= 180
+			}
+			add = 100
+		}
+	}
+
+	ai_accept = {
+		WJ_dd_jie_acceptance_modifier = yes
+		base = -99
+
+		compare_modifier = {
+			target = scope:war
+			value = attacker_war_score
+			desc = "WARSCORE_MODIFIER"
+		}
+		modifier = {
+			scope:war.casus_belli = {
+				primary_attacker = {
+					has_perk = peacemaker_perk
+					this != scope:recipient
+				}
+			}
+
+			add = peacemaker_value
+
+			desc = "PEACEMAKER_PERK_MODIFIER"
+		}
+		modifier = {
+			scope:war.casus_belli = {
+				primary_attacker = {
+					dynasty ?= { has_dynasty_perk = mpo_nomad_legacy_3 }
+					NOT = { this = scope:recipient }
+				}
+			}
+
+			add = 10
+
+			desc = "NOMAD_LEGACY_PERK_MODIFIER"
+		}
+		modifier = {
+			scope:war.casus_belli = {
+				primary_defender = {
+					save_temporary_scope_as = defender
+				}
+				primary_attacker = {
+					has_variable = peace_acceptance_head_scare
+					var:peace_acceptance_head_scare = {
+						this = scope:defender
+					}
+				}
+				primary_defender = {
+					is_ai = yes
+				}
+			}
+			add = 30
+			desc = "COWED_BY_SEVERED_HEAD_MODIFIER"
+		}
+
+		# Hostages
+		modifier = {
+			exists = scope:secondary_actor
+			add = war_actor_hostage_value
+			desc = WAR_OVERVIEW_HOSTAGE_OFFER_VALUE
+		}
+		modifier = {
+			exists = scope:secondary_recipient
+			add = war_recipient_hostage_value
+			desc = WAR_OVERVIEW_HOSTAGE_DEMAND_VALUE
+		}
+		# The AI cannot accept the outcome, if they will lose all their land and you try to take a hostage from them
+		modifier = {
+			scope:war = {
+				OR = {
+					exists = scope:secondary_actor
+					exists = scope:secondary_recipient
+				}
+				casus_belli = {
+					any_target_title = {
+						count >= 1
+						add_to_temporary_list = target_titles
+					}
+				}
+				NOT = {
+					scope:recipient = {
+						any_held_title = {
+							tier = tier_county
+							NOT = {
+								any_this_title_or_de_jure_above = { is_in_list = target_titles }
+							}
+						}
+					}
+				}
+			}
+			add = -10000
+			desc = WAR_OVERVIEW_HOSTAGE_DEMAND_BLOCKED
+		}
+		# This is a bit of a hidden modifier, only used to make sure we get the right icon when you force it through at 100 war score, and the opponent has more realm left
+		modifier = {
+			scope:war = {
+				attacker_war_score >= 100
+				OR = {
+					exists = scope:secondary_actor
+					exists = scope:secondary_recipient
+				}
+				casus_belli = {
+					any_target_title = {
+						count >= 1
+						add_to_temporary_list = target_titles
+					}
+				}
+				scope:recipient = {
+					any_held_title = {
+						tier = tier_county
+						NOT = {
+							any_this_title_or_de_jure_above = { is_in_list = target_titles }
+						}
+					}
+				}
+			}
+			add = 1000
+			desc = "WARSCORE_MODIFIER"
+		}
+	}
+
+	auto_accept = {
+		trigger_if = {
+			limit = {
+				OR = {
+					scope:war = {
+						attacker_war_score >= 100
+					}
+					AND = {
+						scope:recipient = { is_ai = yes }
+						scope:war.casus_belli.primary_attacker ?= scope:recipient
+					}
+					scope:war.casus_belli = { # Conquerors know when to fold
+						primary_attacker = {
+							is_ai = yes
+							current_military_strength >= scope:recipient.fifty_percent_more_of_current_military_strength
+						}
+						primary_defender = {
+							is_ai = yes
+							has_variable = conqueror
+							this = scope:recipient
+						}
+					}
+				}
+			}
+			always = yes
+		}
+		trigger_else = {
+			always = no
+		}
+		# The auto accept kind of messes up the hostage interaction a bit, so we block the auto accept if they try to grab a hostage and all the opponent's land at the same time
+		scope:war = {
+			trigger_if = {
+				limit = {
+					OR = {
+						exists = scope:secondary_actor
+						exists = scope:secondary_recipient
+					}
+					casus_belli = {
+						any_target_title = {
+							count >= 1
+							add_to_temporary_list = target_titles
+						}
+					}
+					NOT = {
+						scope:recipient = {
+							any_held_title = {
+								tier = tier_county
+								NOT = {
+									any_this_title_or_de_jure_above = { is_in_list = target_titles }
+								}
+							}
+						}
+					}
+				}
+				always = no
+			}
+		}
+	}
+
+	is_available = {
+		trigger_if = {
+			limit = { is_ai = yes }
+			is_at_war = yes
+			any_character_war = {
+				is_war_leader = root
+				OR = {
+					primary_defender ?= {
+						is_ai = yes
+						has_variable = conqueror
+					}
+					attacker_war_score >= 100
+					AND = {
+						primary_defender ?= {
+							is_ai = yes
+						}
+						root = {
+							has_perk = peacemaker_perk
+						}
+						OR = {
+							attacker_war_score >= 90
+							AND = {
+								root = {
+									dynasty ?= { has_dynasty_perk = mpo_nomad_legacy_3 }
+								}
+								attacker_war_score >= 80
+							}
+						}
+					}
+					AND = {
+						primary_defender ?= {
+							is_ai = yes
+						}
+						root = {
+							dynasty ?= { has_dynasty_perk = mpo_nomad_legacy_3 }
+						}
+						OR = {
+							attacker_war_score >= 90
+							AND = {
+								root = {
+									has_perk = peacemaker_perk
+								}
+								attacker_war_score >= 80
+							}
+						}
+					}
+					#SENT A SCARY SEVERED HEAD AAAAHHH
+					AND = {
+						primary_defender ?= {
+							save_temporary_scope_as = defender
+							is_ai = yes
+						}
+						root = {
+							has_variable = peace_acceptance_head_scare
+							var:peace_acceptance_head_scare ?= {
+								this = scope:defender
+							}
+						}
+						attacker_war_score >= 70
+					}
+				}
+			}
+		}
+	}
+
+	is_valid_showing_failures_only = {
+		scope:war = {
+			has_valid_casus_belli = yes
+			# hd 11-29: surrender only; the attacker enforces demands through the HD treaty tab.
+			custom_tooltip = {
+				text = hd_surrender_only_loser_tt
+				primary_defender = scope:actor
+			}
+			trigger_if = { # Cannot exchange hostages with soon to be landless
+				limit = {
+					OR = {
+						exists = scope:secondary_actor
+						exists = scope:secondary_recipient
+					}
+					casus_belli = {
+						any_target_title = {
+							count >= 1
+							add_to_temporary_list = target_titles
+						}
+					}
+				}
+				custom_tooltip = {
+					text = hostage_no_land_after_war_tt
+					scope:recipient = {
+						any_held_title = {
+							title_tier = county
+							NOT = {
+								any_this_title_or_de_jure_above = { is_in_list = target_titles }
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 # HD peace (boki 2026-10-31): vanilla 1.20 white peace restored for every war (ordinary and scripted).
@@ -1202,15 +1681,382 @@ end_war_attacker_white_peace_interaction = {
 	}
 }
 
+# HD peace (hd 2026-11-29): vanilla 1.21 surrender restored (user request). Source: game/common/character_interactions/00_war.txt,
+# plus the WJ district acceptance line. Only the surrendering side may send it; the enforce-demands AI branch is removed.
 end_war_attacker_defeat_interaction = {
 	special_interaction = end_war_attacker_defeat_interaction
 	hidden = yes
-	is_shown = { always = no }
-	is_valid = { always = no }
-	can_send = { always = no }
-	ai_potential = { always = no }
-	ai_frequency = 0
-	on_accept = {}
+	use_diplomatic_range = no
+	secondary_scopes_optional = yes
+
+	ai_targets = {
+		ai_recipients = primary_war_enemies
+	}
+
+	ai_frequency_by_tier = {
+		barony = 0
+		county = 1
+		duchy = 1
+		kingdom = 1
+		empire = 1
+		hegemony = 1
+	}
+
+	# Depending on who was the attacker, we need to send a different notification message to the recipient.
+	notification_text = {
+		first_valid = {
+			triggered_desc = {
+				trigger = {
+					scope:recipient = {
+						any_character_war = {
+							casus_belli = {
+								primary_attacker = scope:actor
+							}
+						}
+					}
+				}
+				desc = end_war_attacker_defeat_attacker_desc
+			}
+			desc = end_war_attacker_defeat_defender_desc
+		}
+	}
+
+	populate_actor_list = {
+		scope:actor = {
+			every_close_family_member = {
+				limit = {
+					# Unlanded, at sender's court, child/sibling/nibling/grandchild
+					bp2_valid_to_offer_as_hostage_trigger = { SENDER = scope:actor }
+				}
+				add_to_list = characters
+			}
+		}
+	}
+
+	populate_recipient_list = {
+		scope:recipient = {
+			every_close_family_member = {
+				limit = {
+					# Unlanded, at sender's court, child/sibling/nibling/grandchild
+					bp2_valid_to_offer_as_hostage_trigger = { SENDER = scope:recipient }
+				}
+				add_to_list = characters
+			}
+		}
+	}
+
+	can_be_picked = {
+		scope:war ?= {
+			custom_tooltip = {
+				text = hostage_exchange_invalid_for_crusade_tt
+				NOR = {
+					using_cb = undirected_great_holy_war
+					using_cb = directed_great_holy_war
+				}
+			}
+			custom_tooltip = {
+				text = hostage_exchange_invalid_for_cb_tt
+				bp2_hostage_exchange_invalid_cb_trigger = no
+			}
+		}
+	}
+
+	redirect = {
+		# secondary recipient is always set, so we need to clear it
+		# if can_send condition depends on the scope being empty
+		clear_saved_scope = secondary_recipient
+	}
+
+	on_accept = {
+		scope:war ?= {
+			casus_belli = {
+				primary_attacker = {
+					save_scope_as = attacker_loser
+				}
+				primary_defender = {
+					save_scope_as = defender_winner
+					set_signature_weapon_effect = yes
+				}
+			}
+			if = {
+				limit = {
+					NOT = { using_cb = fp3_free_house_member_cb }
+				}
+				release_prisoners_of_war_effect = yes
+			}
+		}
+
+		# Hostages
+		# Save scopes for clarity
+		if = {
+			limit = {
+				scope:war ?= {
+					NOR = {
+						using_cb = undirected_great_holy_war
+						using_cb = directed_great_holy_war
+					}
+					bp2_hostage_exchange_invalid_cb_trigger = no
+				}
+			}
+			if = {
+				limit = {
+					exists = scope:secondary_actor
+					scope:recipient = { is_landed = yes }
+				}
+				hostage_depart_effect = {
+					HOSTAGE = scope:secondary_actor
+					WARDEN = scope:recipient
+					HOME_COURT = scope:actor
+				}
+			}
+			if = {
+				limit = {
+					exists = scope:secondary_recipient
+					scope:actor = { is_landed = yes }
+				}
+				hostage_depart_effect = {
+					HOSTAGE = scope:secondary_recipient
+					WARDEN = scope:actor
+					HOME_COURT = scope:recipient
+				}
+			}
+		}
+
+		#Send notification to vassals
+		hidden_effect = {
+			scope:attacker_loser = {
+				if = {
+					limit = {
+						any_vassal = {
+							this != scope:defender_winner
+						}
+					}
+					every_vassal = {
+						limit = {
+							this != scope:defender_winner
+						}
+						send_interface_toast = {
+							type = msg_liege_war_ended_defender_win
+							title = war_event.notification_liege_loss.t
+							left_icon = scope:attacker_loser
+							right_icon = scope:defender_winner
+							custom_tooltip = war_event.1905
+						}
+					}
+				}
+			}
+			scope:defender_winner = {
+				if = {
+					limit = {
+						any_vassal = { this != scope:attacker_loser }
+					}
+					every_vassal = {
+						limit = {
+							this != scope:attacker_loser
+						}
+						send_interface_toast = {
+							type = msg_liege_war_ended_defender_win
+							title = war_event.notification_liege_win.t
+							left_icon = scope:defender_winner
+							right_icon = scope:attacker_loser
+							custom_tooltip = war_event.1906
+						}
+					}
+				}
+			}
+		}
+
+		scope:war ?= {
+			# hd 11-29: lets ordinary-war CB result blocks run their vanilla payload for a surrender.
+			set_variable = { name = hd_peace_vanilla_surrender value = 1 }
+			end_war = defender
+		}
+	}
+
+	on_decline = {
+
+	}
+
+	ai_will_do = {
+		base = 0
+
+		# hd 11-29: defender enforce-demands branch removed; demands go through the HD treaty tab.
+		modifier = {
+			scope:war = {
+				primary_attacker = scope:actor
+				defender_war_score >= 100
+				days_since_max_war_score >= 180
+			}
+			add = 100
+		}
+	}
+
+	ai_accept = {
+		WJ_dd_jie_acceptance_modifier = yes
+		base = -99
+
+		compare_modifier = {
+			target = scope:war
+			value = defender_war_score
+			desc = "WARSCORE_MODIFIER"
+		}
+		modifier = {
+			add = 1000
+			scope:war.casus_belli = {
+				primary_defender = scope:recipient
+			}
+			desc = "WOULD_WIN_MODIFIER"
+		}
+		modifier = {
+			scope:war.casus_belli = {
+				primary_defender = {
+					has_perk = peacemaker_perk
+					this != scope:recipient
+				}
+			}
+
+			add = peacemaker_value
+
+			desc = "PEACEMAKER_PERK_MODIFIER"
+		}
+		modifier = {
+			scope:war.casus_belli = {
+				primary_defender = {
+					dynasty ?= { has_dynasty_perk = mpo_nomad_legacy_3 }
+					NOT = { this = scope:recipient }
+				}
+			}
+
+			add = 10
+
+			desc = "NOMAD_LEGACY_PERK_MODIFIER"
+		}
+
+		modifier = {
+			scope:war.casus_belli = {
+				primary_attacker = {
+					is_ai = yes
+					save_temporary_scope_as = attacker
+				}
+				primary_defender = {
+					has_variable = peace_acceptance_head_scare
+					var:peace_acceptance_head_scare = {
+						this = scope:attacker
+					}
+				}
+			}
+			add = 30
+			desc = "COWED_BY_SEVERED_HEAD_MODIFIER"
+		}
+		modifier = {
+			scope:war.casus_belli = {
+				primary_defender = {
+					culture = {
+						has_cultural_parameter = can_end_defensive_wars_earlier
+					}
+					this != scope:recipient
+				}
+			}
+
+			add = 10
+
+			desc = "TRADITION_BONUS_DEFENSIVE_WARS"
+		}
+		# Hostages
+		modifier = {
+			exists = scope:secondary_actor
+			add = war_actor_hostage_value
+			desc = WAR_OVERVIEW_HOSTAGE_OFFER_VALUE
+		}
+		modifier = {
+			exists = scope:secondary_recipient
+			add = war_recipient_hostage_value
+			desc = WAR_OVERVIEW_HOSTAGE_DEMAND_VALUE
+		}
+	}
+
+	auto_accept = {
+		OR = {
+			scope:war ?= {
+				defender_war_score >= 100
+			}
+			AND = {
+				scope:recipient = { is_ai = yes }
+				scope:war.casus_belli.primary_defender ?= scope:recipient
+			}
+		}
+	}
+
+	is_available = {
+		trigger_if = {
+			limit = { is_ai = yes }
+			is_at_war = yes
+			any_character_war = {
+				is_war_leader = root
+				OR = {
+					defender_war_score >= 100
+					AND = {
+						primary_defender ?= {
+							is_ai = yes
+						}
+						root = {
+							has_perk = peacemaker_perk
+						}
+						OR = {
+							attacker_war_score >= 90
+							AND = {
+								root = {
+									dynasty ?= { has_dynasty_perk = mpo_nomad_legacy_3 }
+								}
+								attacker_war_score >= 80
+							}
+						}
+					}
+					AND = {
+						primary_defender ?= {
+							is_ai = yes
+						}
+						root = {
+							dynasty ?= { has_dynasty_perk = mpo_nomad_legacy_3 }
+						}
+						OR = {
+							attacker_war_score >= 90
+							AND = {
+								root = {
+									has_perk = peacemaker_perk
+								}
+								attacker_war_score >= 80
+							}
+						}
+					}
+					AND = {
+						primary_attacker ?= {
+							save_temporary_scope_as = attacker
+							is_ai = yes
+						}
+						root = {
+							has_variable = peace_acceptance_head_scare
+							var:peace_acceptance_head_scare ?= {
+								this = scope:attacker
+							}
+						}
+						defender_war_score >= 70
+					}
+				}
+			}
+		}
+	}
+
+	is_valid_showing_failures_only = {
+		scope:war ?= {
+			has_valid_casus_belli = yes
+			# hd 11-29: surrender only; the defender enforces demands through the HD treaty tab.
+			custom_tooltip = {
+				text = hd_surrender_only_loser_tt
+				primary_attacker = scope:actor
+			}
+		}
+	}
 }
 
 view_war_interaction = {

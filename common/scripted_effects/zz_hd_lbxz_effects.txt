@@ -90,9 +90,13 @@ hd_lbxz_tick_effect = {
 			}
 			hd_lbxz_open_jing_effect = yes
 		}
-		# 第二段：依附刘表后三顾茅庐、隆中对、入蜀。
+		# 第二段：依附刘表后三顾茅庐、隆中对。
 		hd_lbxz_zgl_tick_effect = yes
-		hd_lbxz_shu_tick_effect = yes
+		if = {
+			limit = { hd_history_events_enabled_trigger = yes }
+			hd_lbxz_jing_succ_tick_effect = yes
+			hd_lbxz_shu_tick_effect = yes
+		}
 	}
 }
 
@@ -1040,6 +1044,7 @@ hd_lbxz_join_liu_biao_effect = {
 			# 已授郡，无论后续成败都结束节点，不重复授郡。
 			set_global_variable = hd_lbxz_jing_resolved
 			set_global_variable = hd_lbxz_jing_done
+			character:liu_bei = { hd_lbxz_mark_jing_date_effect = yes }
 		}
 		else = {
 			# 刘表境内一个可给的郡也没有：营地移到刘表都城，与刘表结盟。
@@ -1477,170 +1482,42 @@ hd_lbxz_shu_landed_fix_effect = {
 	}
 }
 
-# 节点 6、7 的每月入口。Scope：刘备。
+# 两条入蜀路线共用既有月检；212 年只解锁决议。
 hd_lbxz_shu_tick_effect = {
-	# 战后判定：入蜀之战已不在刘备的战争中（胜、负、白和、作废都算结束）。
 	if = {
 		limit = {
-			exists = global_var:hd_lbxz_shu_war_started
-			NOT = { any_character_war = { var:hd_world_war_kind ?= flag:lb_yizhou } }
-		}
-		remove_global_variable = hd_lbxz_shu_war_started
-		hd_lbxz_shu_landed_fix_effect = yes
-		if = {
-			limit = {
-				title:c_uuii_p_4282.holder ?= {
-					OR = {
-						this = character:liu_bei
-						target_is_liege_or_above = character:liu_bei
-					}
-				}
+			current_date >= 212.1.1
+			NOR = {
+				has_global_variable = hd_lbxz_shu_done
+				has_global_variable = hd_lbxz_shu_war_started
+				has_global_variable = hd_lbxz_shu_b_pending
+				has_global_variable = hd_lbxz_shu_b_guest
+				has_global_variable = hd_lbxz_rushu_a_unlocked
 			}
-			debug_log = "HD_LBXZ SHU_CHENGDU_TAKEN"
-			set_global_variable = hd_hev_184_lbxz_chengdu
-			hd_lbxz_shu_after_win_effect = yes
 		}
-		else_if = {
-			limit = { global_var:hd_lbxz_shu_tries >= 2 }
-			set_global_variable = hd_lbxz_shu_done
-			debug_log = "HD_LBXZ SHU_GAVE_UP"
-		}
-		else = {
-			add_character_flag = { flag = hd_lbxz_shu_cooldown years = 3 }
-			debug_log = "HD_LBXZ SHU_WAR_LOST"
-		}
+		set_global_variable = hd_lbxz_rushu_a_unlocked
+		debug_log = "HD_LBXZ2 RUSHU_A FALLBACK"
 	}
-	if = {
-		limit = {
-			NOT = { exists = global_var:hd_lbxz_shu_pending }
-			hd_lbxz_shu_ready_trigger = yes
-		}
-		hd_lbxz_open_shu_effect = yes
-	}
+	global_var:hd_lbxz_shu_war ?= { hd_lbxz_shu_war_tick_effect = yes }
 }
 
-hd_lbxz_open_shu_effect = {
-	set_global_variable = { name = hd_lbxz_shu_pending value = yes days = 60 }
-	# 玩家刘备在 0500 允过一次后，开战失败的重试不再弹事件。
-	if = {
-		limit = {
-			character:liu_bei = { is_ai = no }
-			NOT = { exists = global_var:hd_lbxz_shu_liu_agreed }
-		}
-		character:liu_bei = { trigger_event = hd_lbxz.0500 }
-	}
-	else = { hd_lbxz_shu_start_effect = yes }
-}
-
-hd_lbxz_shu_declined_effect = {
-	if = {
-		limit = { NOT = { exists = global_var:hd_lbxz_shu_done } }
-		set_global_variable = hd_lbxz_shu_done
-		debug_log = "HD_LBXZ SHU_DECLINED"
-	}
-	remove_global_variable = hd_lbxz_shu_pending
-}
-
-# 刘备若仍是封臣先独立，与原领主互给停战；宣战回读成功后补兵。目标在此重新取。
+# Scope：刘备。西取依正常战分与剧情战争规则结算。
 hd_lbxz_shu_start_effect = {
 	if = {
-		limit = { hd_lbxz_shu_ready_trigger = yes }
-		title:c_uuii_p_4282.holder.top_liege = { save_scope_as = hd_lbxz_shu_target }
-		character:liu_bei = {
-			# 冒险者本就独立，自然跳过这一步。
+		limit = { hd_lbxz_rushu_a_ready_trigger = yes }
+		title:c_uuii_p_4282.holder.top_liege = { save_temporary_scope_as = hd_lbxz_war_target }
+		hd_lbxz_rushu_declare_effect = { KIND = lb_yizhou }
+		if = {
+			limit = { has_global_variable = hd_lbxz_shu_war_started }
 			if = {
-				limit = { is_independent_ruler = no }
-				liege = { save_scope_as = hd_lbxz_shu_old_liege }
-				create_title_and_vassal_change = { type = independency save_scope_as = hd_lbxz_shu_indep_change add_claim_on_loss = no }
-				becomes_independent = { change = scope:hd_lbxz_shu_indep_change }
-				resolve_title_and_vassal_change = scope:hd_lbxz_shu_indep_change
-				if = {
-					limit = { is_independent_ruler = yes }
-					debug_log = "HD_LBXZ SHU_INDEPENDENT"
-					# 原领主就是益州之主或在其阵营内时不给停战，免得宣战即毁约。
-					if = {
-						limit = {
-							NOT = { is_at_war_with = scope:hd_lbxz_shu_old_liege }
-							scope:hd_lbxz_shu_old_liege = {
-								NOT = { this = scope:hd_lbxz_shu_target }
-								NOT = { top_liege = scope:hd_lbxz_shu_target }
-							}
-						}
-						add_truce_both_ways = {
-							character = scope:hd_lbxz_shu_old_liege
-							years = 5
-							name = hd_lbxz_shu_truce
-						}
-					}
-					scope:hd_lbxz_shu_old_liege = {
-						if = { limit = { is_ai = no } trigger_event = hd_lbxz.0501 }
-					}
-				}
+				limit = { NOT = { has_global_variable = hd_lbxz_shu_tries } }
+				set_global_variable = { name = hd_lbxz_shu_tries value = 0 }
 			}
-			if = {
-				limit = { is_independent_ruler = yes }
-				hd_tb_arm_effect = { KIND = historical }
-				start_war = {
-					cb = hd_dc_tunbing_cb
-					target = scope:hd_lbxz_shu_target
-					target_title = title:d_shujun
-				}
-				random_character_war = {
-					limit = {
-						hd_tb_is_war_trigger = { K = historical }
-						primary_attacker = character:liu_bei
-						primary_defender = scope:hd_lbxz_shu_target
-					}
-					set_variable = { name = hd_world_war_kind value = flag:lb_yizhou }
-					save_scope_as = hd_lbxz_shu_war
-				}
-			}
-			if = {
-				limit = { any_character_war = { var:hd_world_war_kind ?= flag:lb_yizhou } }
-				if = {
-					limit = { NOT = { exists = global_var:hd_lbxz_shu_tries } }
-					set_global_variable = { name = hd_lbxz_shu_tries value = 0 }
-				}
-				change_global_variable = { name = hd_lbxz_shu_tries add = 1 }
-				set_global_variable = hd_lbxz_shu_war_started
-				set_global_variable = { name = hd_lbxz_shu_lord value = scope:hd_lbxz_shu_target }
-				scope:hd_lbxz_shu_target.primary_title ?= {
-					set_global_variable = { name = hd_lbxz_shu_lord_title value = this }
-				}
-				# 兵力取益州之主最大兵力的一半，6000 至 30000；有地在都城，无地在营地所在县。
-				if = {
-					limit = { exists = capital_county }
-					capital_county = { save_scope_as = hd_lbxz_shu_army_county }
-				}
-				else = {
-					domicile.domicile_location.county ?= { save_scope_as = hd_lbxz_shu_army_county }
-				}
-				if = {
-					limit = {
-						exists = scope:hd_lbxz_shu_army_county
-						exists = scope:hd_lbxz_shu_war
-					}
-					spawn_army = {
-						levies = {
-							value = scope:hd_lbxz_shu_target.max_military_strength
-							multiply = 0.5
-							min = 6000
-							max = 30000
-						}
-						location = scope:hd_lbxz_shu_army_county.title_province
-						origin = scope:hd_lbxz_shu_army_county.title_province
-						inheritable = no
-						uses_supply = yes
-						war = scope:hd_lbxz_shu_war
-						name = hd_lbxz_shu_army_name
-					}
-				}
-				debug_log = "HD_LBXZ SHU_WAR_STARTED"
-			}
-			else = { debug_log = "HD_LBXZ SHU_WAR_START_FAILED_RETRY" }
+			change_global_variable = { name = hd_lbxz_shu_tries add = 1 }
+			if = { limit = { is_ai = no } trigger_event = hd_lbxz.0730 }
+			debug_log = "HD_LBXZ2 RUSHU_A"
 		}
 	}
-	remove_global_variable = hd_lbxz_shu_pending
 }
 
 # 拿下成都后：益州之主出降。存的人已死或已不合条件时，改认其原主头衔的现任持有人。玩家益州之主可以拒绝。

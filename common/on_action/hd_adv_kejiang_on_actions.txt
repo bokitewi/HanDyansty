@@ -1,0 +1,257 @@
+﻿# 主公—客将、资助入侵、新合同 CB 的挂钩。原版 on_action 一律用 on_actions = {} 间接挂载。
+
+# ---------------------------------------------------------------- 年贡与成长
+# random_yearly_everyone_pulse 对 AI 冒险者也会发
+random_yearly_everyone_pulse = {
+	on_actions = {
+		hd_adv_kejiang_yearly_on_action
+		hd_adv_sponsorship_yearly_on_action
+		hd_adv_kejiang_seek_lord_on_action
+	}
+}
+
+# AI 冒险者（限雇佣兵/掠夺者/正统派营地）没有主公、不在打仗时，每年 5% 挑一位诸侯请求收为客将
+hd_adv_kejiang_seek_lord_on_action = {
+	trigger = {
+		is_ai = yes
+		is_landless_adventurer = yes
+		# 雇佣兵、掠夺者、正统派（宣称者）营地
+		OR = {
+			has_realm_law = camp_purpose_mercenaries
+			has_realm_law = camp_purpose_brigands
+			has_realm_law = camp_purpose_legitimists
+		}
+		is_at_war = no
+		is_imprisoned = no
+		exists = domicile
+		NOT = { any_relation = { type = hd_adv_zhugong is_alive = yes } }
+	}
+	random_events = {
+		chance_to_happen = 5
+		100 = hd_adv_kj.0003
+	}
+}
+
+hd_adv_kejiang_yearly_on_action = {
+	trigger = {
+		OR = {
+			has_trait = hd_adv_kejiang_trait
+			has_trait = hd_adv_zhugong_trait
+		}
+	}
+	effect = {
+		if = {
+			limit = { hd_adv_is_kejiang_trigger = yes }
+			trigger_event = hd_adv_kj.0001
+		}
+		# 已落地、营地已散、主公已死或关系已被冲掉：解除并收回特质
+		else_if = {
+			limit = { has_trait = hd_adv_kejiang_trait }
+			hd_adv_kejiang_end_effect = yes
+		}
+		hd_adv_zhugong_trait_check_effect = yes
+	}
+}
+
+# 资助入侵的兜底：资助已不在、也不在打仗，随军子女送回、约定清掉
+hd_adv_sponsorship_yearly_on_action = {
+	trigger = {
+		OR = {
+			exists = var:hd_adv_expedition_child
+			exists = var:hd_adv_sponsor
+		}
+		is_at_war = no
+		NOT = { exists = var:adventurer_invasion_supporter }
+	}
+	effect = { hd_adv_sponsorship_wrapup_effect = yes }
+}
+
+# ---------------------------------------------------------------- 关系设立/解除/死亡时的特质
+on_set_relation_hd_adv_kejiang = {
+	effect = {
+		if = {
+			limit = { NOT = { has_trait = hd_adv_zhugong_trait } }
+			add_trait = hd_adv_zhugong_trait
+		}
+		scope:target = {
+			if = {
+				limit = { NOT = { has_trait = hd_adv_kejiang_trait } }
+				add_trait = hd_adv_kejiang_trait
+			}
+		}
+	}
+}
+
+# 关系删除前触发，主公特质留给年度检查与 hd_adv_kejiang_end_effect 收回
+on_remove_relation_hd_adv_kejiang = {
+	effect = {
+		scope:target = {
+			if = {
+				limit = { has_trait = hd_adv_kejiang_trait }
+				remove_trait = hd_adv_kejiang_trait
+			}
+		}
+	}
+}
+
+on_remove_relation_hd_adv_zhugong = {
+	effect = {
+		if = {
+			limit = { has_trait = hd_adv_kejiang_trait }
+			remove_trait = hd_adv_kejiang_trait
+		}
+	}
+}
+
+# 主公将死：客将特质收回
+on_death_relation_hd_adv_kejiang = {
+	effect = {
+		scope:target = {
+			if = {
+				limit = { has_trait = hd_adv_kejiang_trait }
+				remove_trait = hd_adv_kejiang_trait
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- 客将落地、营地解散：解除关系
+on_government_change = {
+	on_actions = { hd_adv_kejiang_government_change_on_action }
+}
+
+hd_adv_kejiang_government_change_on_action = {
+	trigger = {
+		has_trait = hd_adv_kejiang_trait
+		is_landless_adventurer = no
+	}
+	effect = { hd_adv_kejiang_end_effect = yes }
+}
+
+on_title_destroyed = {
+	on_actions = { hd_adv_kejiang_title_destroyed_on_action }
+}
+
+hd_adv_kejiang_title_destroyed_on_action = {
+	trigger = {
+		has_trait = hd_adv_kejiang_trait
+		scope:landed_title = { is_landless_type_title = yes }
+		NOT = {
+			any_held_title = {
+				is_landless_type_title = yes
+				NOT = { this = scope:landed_title }
+			}
+		}
+	}
+	effect = { hd_adv_kejiang_end_effect = yes }
+}
+
+on_title_lost = {
+	on_actions = { hd_adv_kejiang_title_lost_on_action }
+}
+
+hd_adv_kejiang_title_lost_on_action = {
+	trigger = {
+		has_trait = hd_adv_kejiang_trait
+		scope:title = { is_landless_type_title = yes }
+		NOT = { any_held_title = { is_landless_type_title = yes } }
+	}
+	effect = { hd_adv_kejiang_end_effect = yes }
+}
+
+# 被主公本人驱逐：见 zz_hd_adv_override_evict.txt 的 on_accept
+
+# ---------------------------------------------------------------- 冒险者死亡：随军子女回家
+on_death = {
+	on_actions = { hd_adv_sponsorship_death_on_action }
+}
+
+hd_adv_sponsorship_death_on_action = {
+	trigger = { exists = var:hd_adv_expedition_child }
+	effect = { hd_adv_return_expedition_child_effect = yes }
+}
+
+# ---------------------------------------------------------------- 战争
+on_war_started = {
+	on_actions = { hd_adv_scripted_war_mark_on_action }
+}
+
+# 冒险者生涯新增的两种战争按原定结果结算，不走主 mod 的议和谈判
+hd_adv_scripted_war_mark_on_action = {
+	trigger = {
+		exists = scope:war
+		scope:war = {
+			OR = {
+				using_cb = hd_adv_pillage_contract_cb
+				using_cb = hd_adv_follower_claim_cb
+			}
+		}
+	}
+	effect = {
+		scope:war = { set_variable = { name = hd_peace_scripted_war value = 1 } }
+	}
+}
+
+# 攻方胜：落地清理会了结约定，这里只送回子女
+on_war_won_attacker = {
+	on_actions = { hd_adv_sponsored_war_won_on_action }
+}
+# 其余结局：送回子女，并清掉约定
+on_war_won_defender = {
+	on_actions = { hd_adv_sponsored_war_end_on_action }
+}
+on_war_white_peace = {
+	on_actions = { hd_adv_sponsored_war_end_on_action }
+}
+on_war_invalidated = {
+	on_actions = { hd_adv_sponsored_war_end_on_action }
+}
+
+# 只认资助的那一场：防守方就是资助时约定的目标
+hd_adv_sponsored_war_won_on_action = {
+	effect = {
+		scope:war ?= {
+			save_temporary_scope_as = hd_adv_ended_war
+			every_war_attacker = {
+				limit = {
+					exists = var:hd_adv_expedition_child
+					var:hd_adv_expedition_target ?= scope:hd_adv_ended_war.primary_defender
+				}
+				hd_adv_return_expedition_child_effect = yes
+			}
+		}
+	}
+}
+
+hd_adv_sponsored_war_end_on_action = {
+	effect = {
+		scope:war ?= {
+			save_temporary_scope_as = hd_adv_ended_war
+			every_war_attacker = {
+				limit = {
+					OR = {
+						exists = var:hd_adv_expedition_child
+						exists = var:hd_adv_sponsor
+					}
+					var:hd_adv_expedition_target ?= scope:hd_adv_ended_war.primary_defender
+				}
+				hd_adv_sponsorship_wrapup_effect = yes
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- 合同：寻宝
+hd_adv_treasure_arrival_on_action = {
+	events = { hd_adv_kj.0500 }
+}
+
+hd_adv_treasure_cancel_on_action = {
+	events = { hd_adv_kj.0502 }
+}
+
+# ---------------------------------------------------------------- 冒险者投奔
+# 投奔远方诸侯、携营抵达后生效驻营
+hd_adv_kejiang_camp_arrival_on_action = {
+	events = { hd_adv_kj.0002 }
+}
