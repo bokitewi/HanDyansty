@@ -51,7 +51,8 @@ for(const [id,key]of [['WJ_people_heir_spouse_tile','WJ_royal_group_heir_spouses
 const royalTile=type(civil,'WJ_people_royal_tile'),relation=one(over(royalTile,'people_tile_footer'),'text_single');
 assert.equal(decls.WJ_people_royal_tile,'WJ_people_tile');
 assert.equal(walk(over(royalTile,'people_tile_footer')).filter(n=>n.key==='text_single').length,1);
-assert(one(relation,'text').value.includes('WJ_RelationToViewerLight'));
+assert(one(relation.children.find(n=>n.key==='block_people_royal_relation'),'text').value.includes('WJ_RelationToViewerLight'));
+assert(walk(type(civil,'WJ_royal_member_tile')).some(n=>n.value?.includes('WJ_RoyalKinshipRelation')));
 assert.deepEqual(pair(relation,'size'),[113.75,25]);assert.equal(one(relation,'fontsize').value,'13');
 assert(pair(relation,'position')[0]+pair(relation,'size')[0]<=123.75,'full relation footer stays within the small card');
 for(const id of ['WJ_people_kin_tile','WJ_people_harem_tile','WJ_people_heir_spouse_tile','WJ_people_heir_child_tile']){

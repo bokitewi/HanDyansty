@@ -117,6 +117,7 @@ phaseEngine=runner({effects,triggers:{...successionTriggers,...byName(parse(read
  if(n.key==='remove_character_modifier'){ctx.modifiers=(ctx.modifiers||[]).filter(m=>m!==n.value);return true;}
  if(n.key==='clear_variable_list'){delete (ctx.lists||{})[n.value];return true;}
  if(n.key==='create_title_and_vassal_change'){nativeTransfers++;return true;}
+ if(['WJ_ty_succession_context','WJ_ty_succession_notice'].includes(n.key))return true;
  return false;
 }});
 const hegemony={tier:6,vars:{},is_landless_type_title:true};
@@ -137,11 +138,11 @@ const entry={...pending,vars:{}};
 assert.equal(abTriggers.WJ_ab_player_test.children[0].value,'no','release disables player exemption');
 abTriggers.WJ_ab_player_test.children[0].value='yes'; // Only the fixture tests the dormant bypass.
 entry.top_liege.puppeteer=entry;
-assert(phaseEngine.check(abTriggers.WJ_ab_can_start.children,entry,{}),'test entry bypasses political requirements, not the real throne/fief');
+assert(!phaseEngine.check(abTriggers.WJ_ab_can_start.children,entry,{}),'the independent decision cannot serve a hegemon');
 abTriggers.WJ_ab_player_test.children[0].value='no';
 assert(!phaseEngine.check(abTriggers.WJ_ab_can_start.children,entry,{}));
 Object.assign(previous,{diarchy:'grand_secretariat',diarchy_swing:80,diarch:entry,puppeteer:entry});
-assert(phaseEngine.check(abTriggers.WJ_ab_can_start.children,entry,{}));
+assert(!phaseEngine.check(abTriggers.WJ_ab_can_start.children,entry,{}),'even controlling the hegemon cannot open this decision');
 previous.diarchy_swing=79;assert(!phaseEngine.check(abTriggers.WJ_ab_can_start.children,entry,{}));
 abTriggers.WJ_ab_player_test.children[0].value='yes';
 for(const change of [{is_ai:true},{dlc:false},{rules:['coronation_laws_off']},{titles:[]},{top_liege:entry},{vars:{wj_peer_target:previous}}])assert(!phaseEngine.check(abTriggers.WJ_ab_can_start.children,{...entry,...change},{}));
@@ -391,6 +392,9 @@ for(const key of ['is_shown','is_valid_showing_failures_only']){
 // Local abdication uses the cached local throne; the hegemony is neither required nor released.
 const localDuke={...person([title(4,{vars:{wj_rf_rank:1}})]),is_adult:true,is_ai:false,dlc:true,rules:[],top_liege:localEmperor,'title:h_china':hegemony};
 localEmperor['title:h_china']=hegemony;localEmperor.primary_title.holder=localEmperor;
+const independentDecision=byName(parse(read('common/decisions/WJ_abdication_decisions.txt'))).WJ_ab_decision;
+assert(phaseEngine.check(one(independentDecision,'is_shown').children,localDuke,{}));
+assert(!phaseEngine.check(one(independentDecision,'is_shown').children,entry,{}));
 const beginGuard=effects.WJ_ab_begin.children[0];
 assert(phaseEngine.check(one(beginGuard,'limit').children,localDuke,{root:localDuke}));
 const beginThrone=beginGuard.children.filter(n=>n.key!=='limit').slice(0,2);

@@ -9,14 +9,30 @@ const eraEffects = definitions('common/scripted_effects/WJ_tianjia_era_effects.t
 const editRoute = definitions('common/scripted_guis/WJ_ty_route_guis.txt');
 const provinces = 'vassal_contract_obligation_level:celestial_provinces';
 const salary = 'vassal_contract_obligation_level:celestial_salary';
+const treasury = 'vassal_contract_obligation_level:celestial_treasury';
 const kaifu = 'vassal_contract_obligation_level:WJ_kaifu';
 
+// Native changed_obligations contains opaque level objects, not numbers.
+const nativeLevels = {};
+for (const type of ['celestial_salary','celestial_treasury'])
+ for (const [index,name] of ['very_low','low','medium','high','very_high'].entries())
+  nativeLevels[`vassal_contract:${type}.obligation:${type}_${name}`] = {vassal_contract_type:type};
+const level = (type,index) => nativeLevels[`vassal_contract:${type}.obligation:${type}_${['very_low','low','medium','high','very_high'][index]}`];
 const engine = runner({
  effects: { ...routeEffects, ...eraEffects },
  triggers: { ...route, ...era },
- values: { admin_contract_cooldown_value: 5 },
+ values: {
+  admin_contract_cooldown_value: 5,
+  ...Object.fromEntries(Object.entries(nativeLevels).map(([key,value]) => [key,() => value])),
+  'vassal_contract:celestial_provinces': 'celestial_provinces',
+  'vassal_contract:celestial_salary': 'celestial_salary',
+  'vassal_contract:celestial_treasury': 'celestial_treasury',
+ },
  primitives: {
   WJ_ty_session: () => true, WJ_ty_roster_current: () => true,
+  any_in_list: (_, scopes, node) => (scopes.lists?.[one(node,'list').value] || []).some(item =>
+   engine.check(node.children.filter(child => child.key !== 'list'),item,scopes)),
+  WJ_contract_six_offices_trigger: (ctx, _, node) => Boolean(ctx.baseOffice) === (node.value === 'yes'),
   WJ_ty_memorial_court: () => true, WJ_contract_local_official_trigger: () => true, WJ_contract_local_title_trigger: () => true,
   WJ_contract_kaifu_eligible_trigger: ctx => ctx.canOpenOffice, WJ_dd_contract_head_lock_trigger: ctx => ctx.districtHead,
   WJ_zw_realm_taken_over: ctx => ctx.takenOver,
@@ -45,21 +61,36 @@ const target = {
  'title:h_china':{holder:ruler}, liege:ruler, primary_title:{tier:4}, vars:{},
  vassal_contract_has_modifiable_obligations:true, subject_contract_is_blocked_from_modification:false,
  is_at_war_with:null, canOpenOffice:true, districtHead:false, takenOver:false,
- [provinces]:3, [salary]:2, [kaifu]:0,
+ [provinces]:3, [salary]:2, [treasury]:2, [kaifu]:0,
 };
 const operator = {vars:{wj_ty_topic:23,wj_ty_target:target,wj_ty_emperor:ruler}, score:700, confirmed:false};
 const scopes = {current_date:0};
 const routeGui = editRoute.WJ_ty_gui_route_kaifu;
+engine.run('WJ_ty_route_snapshot',{vars:{}},scopes);
 engine.run('WJ_ty_route_snapshot',operator,scopes);
+assert.equal(operator.vars.wj_ty_route_old_treasury,2);
 assert.equal(operator.vars.wj_ty_route_new_province,3);
 assert.equal(operator.vars.wj_ty_route_old_salary,2);
 const change = (terms, level) => {
  const gui = editRoute['WJ_ty_gui_route_'+terms];
  engine.execute(one(gui,'effect').children,operator,{...scopes,level});
 };
-change('salary',3);
+const changes = { ...scopes, lists: { changed_obligations: [
+ level('celestial_salary',3), level('celestial_treasury',4),
+] } };
+engine.run('WJ_ty_route_capture_contract',operator,changes,{SUBJECT:target});
+// A direct change of these terms remains legal below the court's rank threshold.
+const nativeAllowed = route.WJ_ty_route_native_allowed.children;
+assert(!engine.check(nativeAllowed,operator,changes,{SUBJECT:target}));
+const county = {...target, primary_title:{tier:2}};
+assert(engine.check(nativeAllowed,operator,changes,{SUBJECT:county}));
+assert.equal(operator.vars.wj_ty_route_new_salary,3);
+assert.equal(operator.vars.wj_ty_route_new_treasury,4);
+target.baseOffice=true;
+assert(!engine.check(one(routeGui,'is_valid').children,operator,{...scopes,level:1}));
+target.baseOffice=false;
 change('kaifu',1);
-assert.deepEqual([target[salary],target[kaifu]],[2,0],'draft writes no native contract');
+assert.deepEqual([target[salary],target[treasury],target[kaifu]],[2,2,0],'native Send only writes the draft');
 engine.run('WJ_ty_route_submit',operator,scopes);
 assert.equal(target[salary],2,'unconfirmed cannot write');
 operator.confirmed=true;
@@ -67,6 +98,10 @@ target[provinces]=7;
 engine.run('WJ_ty_route_submit',operator,scopes);
 assert.equal(target[salary],2,'old admin snapshot becoming Zhoumu rejects the entire docket');
 target[provinces]=3;
+target[treasury]=3;
+engine.run('WJ_ty_route_submit',operator,scopes);
+assert.equal(target[salary],2,'a changed allowance invalidates the whole draft');
+target[treasury]=2;
 target.districtHead=true; target.takenOver=true;
 assert(!engine.check(one(routeGui,'is_valid').children,operator,{...scopes,level:1}));
 engine.run('WJ_ty_route_submit',operator,scopes);
@@ -77,10 +112,22 @@ engine.run('WJ_ty_route_submit',operator,scopes);
 assert.equal(target[salary],2);
 operator.score=700;
 engine.run('WJ_ty_route_submit',operator,scopes);
-assert.deepEqual([target[provinces],target[salary],target[kaifu]],[3,3,1]);
+assert.deepEqual([target[provinces],target[salary],target[treasury],target[kaifu]],[3,3,4,1]);
 assert.equal(target.expiry.admin_contract_cooldown,1825);
 const nativeContract = read('common/character_interactions/zz_WJ_admin_contract_interactions.txt');
 assert.equal((nativeContract.match(/WJ_ty_route_native_allowed =/g)||[]).length,4);
+for (const side of ['liege','vassal']) {
+ const entry = definitions('common/character_interactions/zz_WJ_admin_contract_interactions.txt')['admin_'+side+'_modify_vassal_contract_interaction'];
+ assert.equal(one(entry,'interface').value,'modify_vassal_contract');
+ const first = one(entry,'on_accept').children[0];
+ assert.match(JSON.stringify(first), /WJ_ty_route_capture_contract/);
+ assert(!JSON.stringify(first).includes('vassal_contract_set_obligation_level'));
+}
+const pane = read('gui/WJ_tingyi.gui');
+assert.match(pane,/OpenPlayerInteraction\('admin_liege_modify_vassal_contract_interaction'\)/);
+assert.match(pane,/OpenPlayerInteraction\('admin_vassal_modify_vassal_contract_interaction'\)/);
+assert(!pane.includes('WJ_ty_gui_route_salary'));
+assert.match(read('gui/interaction_modify_vassal_window.gui'),/WJ_ty_route_file_draft/);
 assert.match(nativeContract,/ai_only_liege_modify_vassal_contract_admin_province_interaction = \{[\s\S]*?WJ_ty_route_subject = no/);
 
 const child = {age:8,is_independent_ruler:true,is_alive:true,is_imprisoned:false,highest_held_title_tier:5,governmentFlags:['government_is_celestial'],vars:{SG_nianhao_old:true},flags:['gaiyuan_flag'],events:[]};

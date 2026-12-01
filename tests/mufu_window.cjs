@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
-const effects=defs('common/scripted_effects/WJ_mufu_effects.txt'),triggers=defs('common/scripted_triggers/WJ_mufu_triggers.txt');
+const effects=defs('common/scripted_effects/WJ_mufu_effects.txt'),triggers={...defs('common/scripted_triggers/WJ_mufu_triggers.txt'), ...defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt')};
 const values=defs('common/script_values/WJ_mufu_values.txt'),guis=defs('common/scripted_guis/WJ_mufu_scripted_guis.txt');
 let r;
 const flag=(key)=>(c,s,n)=>!!c[key]===(n.value==='yes');
@@ -21,6 +21,9 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='add_gold'){c.gold=(c.gold||0)+r.number(n,c,s);return true;}
  return false;
 }});
+// A hidden card or observer HUD may evaluate before a character is bound.
+for(const key of ['WJ_mufu_member_salary','WJ_mufu_salary_total','WJ_mufu_salary_receipt'])
+ assert.equal(r.number(values[key],null,{}),0,'empty payroll scope: '+key);
 function fixture(){
  const realm={},owner={vars:{},modifiers:new Set(),is_alive:true,is_pool_guest:false,highest_held_title_tier:4,top_liege:realm,kaifu:true,minister:true,contracts:['celestial_minister_obligation']};
  owner.vars.wj_mufu_view=owner;
@@ -91,6 +94,7 @@ for(const corrupt of [
  assert(!member.vars.wj_mufu_menu_target,'leave action closes menu and opens original confirmation');
 }
 // Approved geometry, native shared portrait types and the user's two final corrections.
+if(process.argv.includes('--payroll-only')) { console.log('PASS empty payroll, occupied/stale slots, salary totals and modifier refresh. Native HUD timing NOT_RUN.'); process.exit(0); }
 const raw=read('gui/WJ_mufu_window.gui'),shared=read('gui/WJ_military_people.gui')+'\n'+read('gui/shared/lists.gui');
 const normalize=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
 const ast=parse(normalize(raw)),walk=n=>[n,...(n.children||[]).flatMap(walk)],nodes=walk(ast);

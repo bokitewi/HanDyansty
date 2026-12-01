@@ -17,7 +17,16 @@ const engine=runner({effects,triggers,values:{},primitives:{
  has_multiple_players:(c,s,n)=>Boolean(c.multiplePlayers)===(n.value==='yes'),
  any_attending_character:(c,s,n)=>c.attendees.some(person=>engine.check(n.children,person,s)),
 },onEffect(n,c,s){
- if(n.key==='trigger_event'){(s.queued||=[]).push(n.value||one(n,'id').value);return true;}
+ if(n.key==='trigger_event'){
+  const id=n.value||one(n,'id').value;
+  (s.queued||=[]).push(id);
+  if(s.scheduled){
+   const days=one(n,'days');
+   assert.match(days.value,/^\d+$/,'the engine requires an integer after expanding this delay');
+   s.scheduled.push([id,Number(days.value)]);
+  }
+  return true;
+ }
  if(n.key==='progress_activity_phase_after'){const weeks=n.children.find(x=>x.key==='weeks');c.waitDays=weeks?Number(weeks.value)*7:Number(one(n,'days').value);return true;}
  if(n.key==='coronation_ready_effect')return true; // Native MP busy-list bookkeeping, outside this single-player fixture.
  if(n.key==='ordered_attending_character'){
@@ -113,7 +122,7 @@ console.log('PASS: 8 real accession choices, native/legacy phases, actor/resourc
  const chinese=read('localization/simp_chinese/event/WJ_qingyi_events_l_simp_chinese.yml');for(const id of ['0001','0002','0003','9001','9002'])assert(!new RegExp('^ WJ_qingyi\\.'+id+'\\.t:0 "清议：','m').test(chinese));
  // Native phase-specific chains fit inside the shortened Chinese ceremony;
  // their normal durations remain intact elsewhere. Old callbacks are inert.
- let compressed=0;
+ const ordinaryDelays=[];
  for(const [file,ids]of [['events/activities/coronation_activity/coronation_events.txt',['0205']],['events/activities/coronation_activity/coronation_events_6.txt',['6110','6130','6131','6100','6101','6102','6103','6140']]]){
   const defs=byName(parse(read(file)));
   for(const id of ids){const ev=defs['coronation_events.'+id],guard=one(ev,'trigger').children.find(n=>n.key==='WJ_cr_native_ceremony_current');assert(guard,id+' queued phase guard');
@@ -122,13 +131,18 @@ console.log('PASS: 8 real accession choices, native/legacy phases, actor/resourc
    const failed=ev.children.find(n=>n.key==='on_trigger_fail');if(failed){engine.execute(failed.children,live.root,live);assert.equal(live.queued,undefined,'An expired ceremony failure must not restart the chain');}
    delete live.root.involved_activity;assert(!engine.check([guard],live.root,live));
    const foreign=fixture(2);foreign.activity.option='coronation_type_normal';assert(engine.check([guard],foreign.root,foreign));
-   for(const {n}of walk(ev))if(n.key==='trigger_event'&&n.children?.some(x=>x.key==='id'&&['coronation_events.6110','coronation_events.6130','coronation_events.6131','coronation_events.6140'].includes(x.value))){
-    const days=n.children.find(n=>n.key==='days');if(!days)continue;
-    assert.equal(engine.number(days,s.root,s),1);assert.equal(engine.number(days,foreign.root,foreign),Number(one(days,'value').value));compressed++;
+   for(const {n}of walk(ev))if(n.key==='WJ_cr_queue_ceremony_followup'){
+    const event=one(n,'EVENT').value,days=Number(one(n,'DAYS').value);
+    for(const [test,wanted] of [[fixture(2),1],[fixture(2,true),1],[foreign,days]]){
+     test.scheduled=[];
+     engine.execute([n],test.root,test);
+     assert.deepEqual(test.scheduled,[[event,wanted]]);
+    }
+    ordinaryDelays.push(days);
    }
   }
  }
- assert.equal(compressed,9);
+ assert.deepEqual(ordinaryDelays.sort((a,b)=>a-b),[2,2,2,3,3,3,3,9,12]);
  const late=fixture(2);late.activity.phase='coronation_phase_feast';late.activity.waitDays=21;engine.run('WJ_cr_skip_vanilla_oath_effect',late.root,late);assert.equal(late.activity.waitDays,21,'Late ceremony must not shorten or renew the banquet');
  const mp=fixture(2);mp.root.multiplePlayers=true;mp.guest.is_ai=false;mp.activity.waitDays=7;engine.run('WJ_cr_skip_vanilla_oath_effect',mp.root,mp);assert.equal(mp.activity.waitDays,7,'MP completion must not renew the seven-day phase cap');assert.deepEqual(mp.queued,['coronation_events.0050']);
  console.log('PASS: Chinese defaults level 1, native foreign defaults/animations, hu-tablet pose, seven-day phase cap/early advance, nine Chinese-only shorter delays, stale callbacks and MP timeout renewal blocked, title prefixes fixed. Engine time/rendering: NOT RUN.');

@@ -37,6 +37,8 @@ engine=runner({effects,triggers,values,primitives:{
  if(n.key==='add_trait'){if(!c.traits.includes(n.value))c.traits.push(n.value);return true;}
  if(n.key==='remove_trait'){c.traits=c.traits.filter(x=>x!==n.value);return true;}
  // Contract privilege reconciliation has its own production test; no eligibility is mocked here.
+ // Career grant executes in mingshi_career_combat.cjs; record this new shared exit here.
+ if(n.key==='WJ_mingshi_on_formal_office'){c.careerGrantCallbacks=(c.careerGrantCallbacks||0)+1;return true;}
  if(n.key==='WJ_reconcile_contract_privileges_effect')return true;
  return false;
 }});
@@ -70,7 +72,7 @@ overlord.is_independent_ruler=false;
 for(const q of state.queue){assert(engine.check(one(actions[q.action],'trigger').children,q.character,state));engine.execute(one(actions[q.action],'effect').children,q.character,state);}
 for(const c of [eligible,belowNonCelestial,secondTitle,province,below]){
  assert.equal(c.traits.filter(t=>t.startsWith('WJ_mr_')).length,1);
- assert.equal(c.notifications.length,1);assert(!('WJ_mr_start_band'in c.vars)&&!('WJ_mr_choice'in c.vars));
+ assert.equal(c.careerGrantCallbacks,1);assert.equal(c.notifications.length,1);assert(!('WJ_mr_start_band'in c.vars)&&!('WJ_mr_choice'in c.vars));
 }
 for(const c of [civilian,foreign,wrongGovernment,specialContract,dead])assert.deepEqual(c.traits,[]);
 assert.deepEqual(already.traits,['WJ_mr_zhonglang_bei']);assert(!already.notifications);

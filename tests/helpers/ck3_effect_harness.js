@@ -107,6 +107,7 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
         }
         continue;
       }
+      if (e.key === 'floor') { v = Math.floor(v); continue; }
       const n = number(e, ctx, scopes, params);
       if (e.key === 'value') { v = n; continue; }
       assert.ok(Number.isFinite(v) && Number.isFinite(n), 'Non-numeric operand: ' + e.key);

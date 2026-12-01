@@ -12,6 +12,17 @@ WJ_ty_invalidate = {
   var:wj_ty_hook_tier != var:wj_ty_tier
  } } WJ_ty_clear_reward_hooks = yes }
 }
+# Pending choices only; never remove already paid directed-support records.
+WJ_ty_clear_lobby_choices = {
+ remove_variable = wj_ty_choice_gold
+ remove_variable = wj_ty_choice_treasury
+ remove_variable = wj_ty_choice_prestige
+ remove_variable = wj_ty_choice_influence
+ remove_variable = wj_ty_choice_weak
+ remove_variable = wj_ty_choice_hook
+ remove_variable = wj_ty_choice_strong # Retired option, clean stale drafts too.
+}
+
 WJ_ty_refresh_seats = {
  save_scope_as = wj_ty_operator
  remove_variable = wj_ty_capital_command
@@ -48,10 +59,21 @@ WJ_ty_route_clear = {
  remove_variable = wj_ty_route_target
  remove_variable = wj_ty_route_old_province remove_variable = wj_ty_route_new_province
  remove_variable = wj_ty_route_old_salary remove_variable = wj_ty_route_new_salary
+ remove_variable = wj_ty_route_old_treasury remove_variable = wj_ty_route_new_treasury
  remove_variable = wj_ty_route_old_kaifu remove_variable = wj_ty_route_new_kaifu
 }
 
 WJ_ty_clear_draft = {
+ remove_variable = wj_ty_ai_player_gate
+ # Remove retired inquiry state when an old saved draft is closed.
+ remove_variable = wj_ty_support_waiting
+ remove_variable = wj_ty_support_voter
+ remove_variable = wj_ty_support_trial
+ remove_variable = wj_ty_support_impact
+ remove_variable = wj_ty_support_letter_date
+ remove_variable = wj_ty_support_unexpired
+ remove_variable = wj_ty_support_stance
+ remove_variable = wj_ty_support_stance_voter
  if = { limit = { OR = { has_variable = wj_ty_era_category has_variable = wj_ty_era_draft_1 } }
   WJ_ty_era_clear = yes
  }
@@ -94,12 +116,7 @@ WJ_ty_clear_draft = {
  remove_variable = wj_ty_seat_4
  remove_variable = wj_ty_seat_5
  remove_variable = wj_ty_seat_6
- remove_variable = wj_ty_choice_gold
- remove_variable = wj_ty_choice_prestige
- remove_variable = wj_ty_choice_influence
- remove_variable = wj_ty_choice_weak
- remove_variable = wj_ty_choice_strong
- remove_variable = wj_ty_choice_hook
+ WJ_ty_clear_lobby_choices = yes
  clear_variable_list = wj_ty_candidates
 }
 WJ_ty_close = { WJ_ty_clear_draft = yes remove_variable = wj_ty_open }
@@ -260,6 +277,8 @@ if = { limit = { WJ_ty_execute_valid = yes }
 }
 }
 WJ_ty_commit_success = {
+ WJ_ty_political_after_personnel = yes
+
 # Only actual successful commits call this with captured result scopes.
  if = { limit = { scope:wj_ty_result_topic = 3 }
   if = { limit = { var:wj_ty_office = 1 } scope:wj_ty_target = { set_variable = { name = wj_ty_chancellor_cooldown value = 1 months = 6 } } }
@@ -287,18 +306,17 @@ WJ_ty_pay_gold = {
   save_scope_as = wj_ty_operator
   var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
   var:wj_ty_lobby = { save_scope_as = wj_ty_member }
-  save_scope_value_as = { name = wj_ty_support_treasury value = 0 }
-  var:wj_ty_emperor ?= {
-   save_scope_value_as = { name = wj_ty_support_treasury value = { value = treasury min = 0 max = 300 } }
-   if = { limit = { scope:wj_ty_support_treasury > 0 } remove_treasury = scope:wj_ty_support_treasury }
-  }
-  if = { limit = { scope:wj_ty_support_treasury < 300 }
-   scope:wj_ty_payer = { remove_short_term_gold = { value = 300 subtract = scope:wj_ty_support_treasury } }
-  }
-  scope:wj_ty_member = { add_gold = 300 add_to_variable_list = { name = WJ_ty_lobby_gold target = scope:wj_ty_payer years = 1 } if = { limit = { scope:wj_ty_operator = { WJ_ty_case_support = no } } add_character_modifier = { modifier = WJ_ty_support_gold years = 1 } } }
-  if = { limit = { WJ_ty_case_support = yes }
-   WJ_ty_reward_lobby_notice = { TERM = gold }
-  }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+  WJ_ty_support_pay_gold = yes
+ }
+}
+WJ_ty_pay_treasury = {
+ if = { limit = { WJ_ty_lobby_treasury_valid = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
+  var:wj_ty_lobby = { save_scope_as = wj_ty_member }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+  WJ_ty_support_pay_treasury = yes
  }
 }
 WJ_ty_pay_prestige = {
@@ -306,11 +324,8 @@ WJ_ty_pay_prestige = {
   save_scope_as = wj_ty_operator
   var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
   var:wj_ty_lobby = { save_scope_as = wj_ty_member }
-  scope:wj_ty_payer = { add_prestige = -300 }
-  scope:wj_ty_member = {  add_to_variable_list = { name = WJ_ty_lobby_prestige target = scope:wj_ty_payer years = 1 } if = { limit = { scope:wj_ty_operator = { WJ_ty_case_support = no } } add_character_modifier = { modifier = WJ_ty_support_prestige years = 1 } } }
-  if = { limit = { WJ_ty_case_support = yes }
-   scope:wj_ty_payer = { if = { limit = { is_ai = no } WJ_ty_mem_payment_toast = { DESC = WJ_ty_mem_prestige_out WHO = scope:wj_ty_member } } }
-  }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+  WJ_ty_support_pay_prestige = yes
  }
 }
 WJ_ty_pay_influence = {
@@ -318,11 +333,8 @@ WJ_ty_pay_influence = {
   save_scope_as = wj_ty_operator
   var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
   var:wj_ty_lobby = { save_scope_as = wj_ty_member }
-  scope:wj_ty_payer = { change_influence = -200 }
-  scope:wj_ty_member = {  add_to_variable_list = { name = WJ_ty_lobby_influence target = scope:wj_ty_payer years = 1 } if = { limit = { scope:wj_ty_operator = { WJ_ty_case_support = no } } add_character_modifier = { modifier = WJ_ty_support_influence years = 1 } } }
-  if = { limit = { WJ_ty_case_support = yes }
-   scope:wj_ty_payer = { if = { limit = { is_ai = no } WJ_ty_mem_payment_toast = { DESC = WJ_ty_mem_influence_out WHO = scope:wj_ty_member } } }
-  }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+  WJ_ty_support_pay_influence = yes
  }
 }
 WJ_ty_pay_weak = {
@@ -330,49 +342,17 @@ WJ_ty_pay_weak = {
   save_scope_as = wj_ty_operator
   var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
   var:wj_ty_lobby = { save_scope_as = wj_ty_member }
-  scope:wj_ty_member = { add_hook = { type = favor_hook target = scope:wj_ty_payer } add_to_variable_list = { name = WJ_ty_lobby_weak target = scope:wj_ty_payer years = 1 } if = { limit = { scope:wj_ty_operator = { WJ_ty_case_support = no } } add_character_modifier = { modifier = WJ_ty_support_weak years = 1 } } }
-  if = { limit = { WJ_ty_case_support = yes }
-   WJ_ty_reward_lobby_notice = { TERM = weak }
-  }
- }
-}
-WJ_ty_pay_strong = {
- if = { limit = { WJ_ty_lobby_strong_valid = yes }
-  save_scope_as = wj_ty_operator
-  var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
-  var:wj_ty_lobby = { save_scope_as = wj_ty_member }
-  scope:wj_ty_member = { add_hook = { type = strong_favor_hook target = scope:wj_ty_payer } add_to_variable_list = { name = WJ_ty_lobby_strong target = scope:wj_ty_payer years = 1 } if = { limit = { scope:wj_ty_operator = { WJ_ty_case_support = no } } add_character_modifier = { modifier = WJ_ty_support_strong years = 1 } } }
-  if = { limit = { WJ_ty_case_support = yes }
-   WJ_ty_reward_lobby_notice = { TERM = strong }
-  }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+  WJ_ty_support_pay_weak = yes
  }
 }
 WJ_ty_pay_hook = {
  if = { limit = { WJ_ty_lobby_hook_valid = yes }
+  save_scope_as = wj_ty_operator
   var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
   var:wj_ty_lobby = { save_scope_as = wj_ty_member }
-  if = { limit = { WJ_ty_case_support = yes }
-   if = { limit = { OR = { var:wj_ty_topic = 8 var:wj_ty_topic = 22 } } var:wj_ty_emperor = { save_scope_as = wj_ty_target } }
-   else = { var:wj_ty_target = { save_scope_as = wj_ty_target } }
-   var:wj_ty_lobby = { save_scope_as = wj_ty_observer }
-   if = { limit = { WJ_ty_row_value < 75 }
-    scope:wj_ty_payer = { use_hook = scope:wj_ty_member }
-    if = { limit = { OR = { NOT = { exists = var:wj_ty_hook_target } var:wj_ty_hook_target != scope:wj_ty_target var:wj_ty_hook_tier != var:wj_ty_tier } }
-     WJ_ty_clear_reward_hooks = yes
-    }
-    set_variable = { name = wj_ty_hook_target value = scope:wj_ty_target }
-    set_variable = { name = wj_ty_hook_tier value = var:wj_ty_tier }
-    add_to_variable_list = { name = wj_ty_memorial_hooks target = scope:wj_ty_member }
-    scope:wj_ty_payer = { if = { limit = { is_ai = no } WJ_ty_mem_payment_toast = { DESC = WJ_ty_mem_hook_out WHO = scope:wj_ty_member } } }
-    scope:wj_ty_member = { if = { limit = { is_ai = no }
-     send_interface_popup = { type = WJ_ty_memorial_hook_notice title = WJ_ty_mem_payment_title desc = WJ_ty_mem_hook_in left_icon = scope:wj_ty_payer }
-    } }
-   }
-  }
-  else = {
-  scope:wj_ty_payer = { use_hook = scope:wj_ty_member }
-  scope:wj_ty_member = {  add_to_variable_list = { name = WJ_ty_lobby_hook target = scope:wj_ty_payer years = 1 } add_character_modifier = { modifier = WJ_ty_support_hook years = 1 } }
-  }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+  WJ_ty_support_pay_hook = yes
  }
 }
 
@@ -451,4 +431,36 @@ WJ_ty_reward_gold_deliver = {
  WJ_ty_reward_favor = yes
  scope:wj_ty_target = { if = { limit = { is_ai = no } WJ_ty_mem_payment_toast = { DESC = WJ_ty_mem_award_in WHO = scope:wj_ty_emperor } } }
  scope:wj_ty_emperor = { if = { limit = { is_ai = no } WJ_ty_mem_payment_toast = { DESC = WJ_ty_mem_award_out WHO = scope:wj_ty_target } } }
+}
+
+# Political memory is written only by actual successful deliberation execution.
+WJ_ty_law_record_success = {
+ if = { limit = { var:wj_ty_law_kind = 10 OR = { NOT = { var:wj_ty_budget_current_salary = var:wj_ty_budget_salary } NOT = { var:wj_ty_budget_current_ministry = var:wj_ty_budget_ministry } NOT = { var:wj_ty_budget_current_military = var:wj_ty_budget_military } } } title:h_china = { set_variable = { name = wj_ty_budget_recent value = 1 years = 1 } } }
+ else_if = { limit = { has_variable = wj_ty_law_selected OR = { NOT = { has_variable = wj_ty_law_before } NOT = { var:wj_ty_law_selected = var:wj_ty_law_before } } }
+  if = { limit = { var:wj_ty_law_kind = 1 } title:h_china = { set_variable = { name = wj_ty_law_1_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_1_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_1_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 2 } title:h_china = { set_variable = { name = wj_ty_law_2_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_2_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_2_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 3 } title:h_china = { set_variable = { name = wj_ty_law_3_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_3_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_3_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 4 } title:h_china = { set_variable = { name = wj_ty_law_4_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_4_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_4_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 5 } title:h_china = { set_variable = { name = wj_ty_law_5_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_5_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_5_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 6 } title:h_china = { set_variable = { name = wj_ty_law_6_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_6_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_6_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 7 } title:h_china = { set_variable = { name = wj_ty_law_7_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_7_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_7_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 8 } title:h_china = { set_variable = { name = wj_ty_law_8_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_8_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_8_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 9 } title:h_china = { set_variable = { name = wj_ty_law_9_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_9_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_9_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 11 } title:h_china = { set_variable = { name = wj_ty_law_11_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_11_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_11_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 12 } title:h_china = { set_variable = { name = wj_ty_law_12_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_12_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_12_recent_10 value = 1 years = 10 } } }
+if = { limit = { var:wj_ty_law_kind = 13 } title:h_china = { set_variable = { name = wj_ty_law_13_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_13_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_13_recent_10 value = 1 years = 10 } } }
+ }
+}
+WJ_ty_political_after_personnel = {
+ save_scope_as = wj_ty_operator
+ if = { limit = { OR = { scope:wj_ty_result_topic = 3 scope:wj_ty_result_topic = 4 } exists = scope:wj_ty_regency_law_before exists = var:wj_ty_emperor }
+  save_scope_value_as = { name = wj_ty_regency_law_after value = 0 }
+  if = { limit = { var:wj_ty_emperor = { has_realm_law = WJ_grand_chengxiang_law } } save_scope_value_as = { name = wj_ty_regency_law_after value = 1 } }
+  if = { limit = { NOT = { scope:wj_ty_regency_law_after = scope:wj_ty_regency_law_before } } title:h_china = { set_variable = { name = wj_ty_law_3_recent_2 value = 1 years = 2 } set_variable = { name = wj_ty_law_3_recent_5 value = 1 years = 5 } set_variable = { name = wj_ty_law_3_recent_10 value = 1 years = 10 } } }
+ }
+ if = { limit = { scope:wj_ty_result_topic = 3 exists = var:wj_ty_target exists = var:wj_ty_proposer NOT = { var:wj_ty_target = var:wj_ty_proposer }
+  NOT = { var:wj_ty_office = 7 var:wj_ty_proposer = var:wj_ty_emperor }
+ }
+  var:wj_ty_target = { add_opinion = { target = scope:wj_ty_operator.var:wj_ty_proposer modifier = WJ_ty_recommended_gratitude years = 5 } }
+ }
 }

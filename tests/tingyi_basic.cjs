@@ -14,6 +14,8 @@ const triggers=merge('common/scripted_triggers/WJ_ty_reward_ai_triggers.txt','co
  'common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt','common/scripted_triggers/10_tgp_triggers.txt','common/scripted_triggers/WJ_mufu_triggers.txt','common/scripted_triggers/WJ_district_military_triggers.txt','common/scripted_triggers/WJ_han_jin_office_triggers.txt');
 Object.assign(triggers,merge('common/scripted_triggers/WJ_ty_military_matters_triggers.txt','common/scripted_triggers/WJ_ty_law_matters_triggers.txt'));
 const values=merge('common/script_values/WJ_tingyi_values.txt','common/script_values/WJ_tingyi_attitude_social_values.txt','common/script_values/WJ_tingyi_attitude_values.txt');
+Object.assign(effects,defs('common/scripted_effects/WJ_ty_support_effects.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_support_triggers.txt'));
 const sg=merge('common/scripted_guis/WJ_tingyi_guis.txt','common/scripted_guis/WJ_ty_memorial_guis.txt','common/scripted_guis/WJ_tingyi_picker_guis.txt','common/scripted_guis/WJ_tingyi_local_picker_guis.txt','common/scripted_guis/WJ_tingyi_removal_guis.txt','common/scripted_guis/WJ_tingyi_native_picker_guis.txt','common/scripted_guis/WJ_tingyi_native_routes.txt','common/scripted_guis/WJ_relation_display.txt'),opinions=defs('common/opinion_modifiers/WJ_tingyi_opinions.txt');
 Object.assign(sg,merge('common/scripted_guis/WJ_ty_peerage_guis.txt','common/scripted_guis/WJ_ty_military_matters_guis.txt','common/scripted_guis/WJ_ty_law_matters_guis.txt'));
 const entry=defs('common/character_interactions/WJ_tingyi_interactions.txt').WJ_tingyi_interaction;
@@ -418,13 +420,12 @@ assert(action('WJ_ty_gui_choice_gold',w));delete w.regent.vars.wj_ty_seat_4;
 assert(action('WJ_ty_gui_role_4',w));assert.equal(w.regent.vars.wj_ty_role,4);assert(!w.regent.vars.wj_ty_lobby);assert(!w.regent.vars.wj_ty_choice_gold);
 assert.equal(w.regent.gold,3000,'card selection and unconfirmed lobbying do not charge');
 // Paid support is directed and shared by the person across concurrent posts.
-w=world();w.emperor.positions.favored_minister_court_position=w.shangshu;r.run('WJ_ty_refresh_seats',w.regent,w.scopes);w.shangshu.disciple=[];w.shangshu.opinions.set(w.regent,0);action('WJ_ty_gui_lobby_2',w);action('WJ_ty_gui_choice_gold',w);action('WJ_ty_gui_choice_influence',w);assert(action('WJ_ty_gui_lobby_confirm',w));assert.equal(w.regent.gold,2700);assert.equal(w.regent.influence,800);assert.equal(w.shangshu.gold,3300);assert.equal(value('WJ_ty_lobby_score_2',w),50);assert.equal(value('WJ_ty_lobby_score_5',w),50);assert(!action('WJ_ty_gui_choice_gold',w));
-r.run('WJ_ty_close',w.regent,w.scopes);assert.equal(w.regent.gold,2700);assert.equal(Object.keys(w.shangshu.listExpiry).length,2);assert.equal(w.shangshu.marks.length,0);assert(!w.regent.vars.wj_ty_cooldown,'abandoned draft has no cooldown');
+w=world();w.emperor.positions.favored_minister_court_position=w.shangshu;r.run('WJ_ty_refresh_seats',w.regent,w.scopes);w.shangshu.disciple=[];w.shangshu.opinions.set(w.regent,0);action('WJ_ty_gui_lobby_2',w);action('WJ_ty_gui_choice_gold',w);action('WJ_ty_gui_choice_influence',w);assert(action('WJ_ty_gui_lobby_confirm',w));assert.equal(w.regent.gold,2850);assert.equal(w.regent.influence,800);assert.equal(w.shangshu.gold,3150);assert.equal(value('WJ_ty_lobby_score_2',w),50);assert.equal(value('WJ_ty_lobby_score_5',w),50);assert(!action('WJ_ty_gui_choice_gold',w));
+r.run('WJ_ty_close',w.regent,w.scopes);assert.equal(w.regent.gold,2850);assert.equal(Object.keys(w.shangshu.listExpiry).length,2);assert.equal(w.shangshu.marks.length,0);assert(!w.regent.vars.wj_ty_cooldown,'abandoned draft has no cooldown');
 // Batch recheck prevents partial payment if selected resources became unavailable.
 w=world();action('WJ_ty_gui_choice_gold',w);action('WJ_ty_gui_choice_influence',w);w.regent.influence=0;assert(!action('WJ_ty_gui_lobby_confirm',w));assert.equal(w.regent.gold,3000);assert.equal(w.shizhong.marks.length,0);
-w=world();action('WJ_ty_gui_choice_weak',w);action('WJ_ty_gui_choice_strong',w);assert(!w.regent.vars.wj_ty_choice_weak);assert(action('WJ_ty_gui_lobby_confirm',w));assert(w.shizhong.hooks.includes(w.regent));
-// Voluntarily promising a strong hook needs no intrigue perk.
-w=world();w.regent.strongHookEligible=false;assert(action('WJ_ty_gui_choice_strong',w));assert(action('WJ_ty_gui_lobby_confirm',w));assert(w.shizhong.hooks.includes(w.regent));assert(!w.regent.hooks.includes(w.shizhong));assert(!action('WJ_ty_gui_choice_strong',w));
+w=world();assert(!sg.WJ_ty_gui_choice_strong,'retired heavy promise is not offered');action('WJ_ty_gui_choice_weak',w);assert(action('WJ_ty_gui_lobby_confirm',w));assert(w.shizhong.hooks.includes(w.regent));assert(!w.regent.hooks.includes(w.shizhong));assert.equal(value('WJ_ty_lobby_score_5',w),50);assert(!action('WJ_ty_gui_choice_weak',w));
+
 // Both rewards use the selected tier, no gratitude to oneself or double settlement.
 for(const topic of [1,2])for(const tier of [1,2,3])for(const self of [false,true]){
  w=world();w.emperor.treasury=3000;

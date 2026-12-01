@@ -14,17 +14,18 @@ Object.assign(effects,defs('common/scripted_effects/WJ_ty_military_matters_effec
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_law_matters_effects.txt'));
 
 const parentEffects=defs('common/scripted_effects/WJ_tingyi_effects.txt');
+effects.WJ_ty_political_after_personnel=parentEffects.WJ_ty_political_after_personnel;
 Object.assign(effects,defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt'));
 // Native inbox delivery is outside this suite; basic executes the full message path.
 effects.WJ_ty_reward_broadcast=byName(parse('WJ_ty_reward_broadcast = { save_scope_value_as = { name = appointment_notice value = flag:$RESULT$ } }')).WJ_ty_reward_broadcast;
 effects.WJ_ty_party_appointment_reward=defs('common/scripted_effects/hd_party_effects.txt').WJ_ty_party_appointment_reward;
 effects.hd_party_add_var_effect=defs('common/scripted_effects/hd_party_action_effects.txt').hd_party_add_var_effect;
-for(const name of ['WJ_ty_invalidate','WJ_ty_candidates','WJ_ty_add_candidate','WJ_ty_refresh_seats','WJ_ty_commit_success','WJ_ty_close','WJ_ty_clear_draft','WJ_ty_open','WJ_ty_commit','WJ_ty_remove_target','WJ_ty_leave_law','WJ_ty_finish_case','WJ_ty_return_idle'])effects[name]=parentEffects[name];
+for(const name of ['WJ_ty_route_clear','WJ_ty_clear_lobby_choices','WJ_ty_invalidate','WJ_ty_candidates','WJ_ty_add_candidate','WJ_ty_refresh_seats','WJ_ty_commit_success','WJ_ty_close','WJ_ty_clear_draft','WJ_ty_open','WJ_ty_commit','WJ_ty_remove_target','WJ_ty_leave_law','WJ_ty_finish_case','WJ_ty_return_idle'])effects[name]=parentEffects[name];
 Object.assign(effects,defs('common/scripted_effects/WJ_tingyi_removal_effects.txt'));
 effects.WJ_ty_picker_clear=defs('common/scripted_effects/WJ_tingyi_picker_effects.txt').WJ_ty_picker_clear;
 effects.WJ_ty_local_picker_clear=defs('common/scripted_effects/WJ_tingyi_picker_effects.txt').WJ_ty_local_picker_clear;
 const sg={...defs('common/scripted_guis/WJ_tingyi_guis.txt'),...defs('common/scripted_guis/WJ_tingyi_native_picker_guis.txt')};
-const triggers={...defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt')};
+const triggers={...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'),...defs('common/scripted_triggers/WJ_court_context_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt')};
 triggers.WJ_ty_removal_can_dismiss_council=defs('common/scripted_triggers/WJ_tingyi_removal_triggers.txt').WJ_ty_removal_can_dismiss_council;
 triggers.WJ_tenure_can_dismiss=defs('common/scripted_triggers/WJ_tenure_triggers.txt').WJ_tenure_can_dismiss;
 const values={...defs('common/script_values/WJ_tingyi_values.txt'),...defs('common/script_values/WJ_tingyi_attitude_values.txt')};
@@ -153,6 +154,9 @@ function nativeAssign(c,emp,task,s,quiet=false){
  assert(onGet);r.execute([onGet],c,inner);
 }
 r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
+ // Career trait settlement is outside this appointment/swap suite; retain its callback invocation.
+ if(n.key==='WJ_mingshi_on_formal_office'){s.effectCalls.push(n.key);return true;}
+
  const k=n.key;
  if(k==='add_prestige'){c.prestige+=Number(n.value);return true;}
  if(k==='send_interface_toast'||k==='send_interface_message'){(c.messages||=[]).push(k);return true;}
@@ -295,10 +299,10 @@ r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
  if(k==='WJ_zw_clear'){assert.equal(c,s.wj_ty_operator.vars.wj_ty_appointment_zhongwai);if(s.wj_ty_emperor.vars.wj_zw_holder===c)delete s.wj_ty_emperor.vars.wj_zw_holder;s.calls.push('clear:zhongwai');return true;}
 }});
 function world(id=2,occupied=false){
- const han={},cx={is_title_created:false},all=[],faith={},rite={parameters:['clergy_can_marry'],doctrines:[],clergyGenderAllowed:true};
+ const han={tier:6},cx={is_title_created:false,tier:5},all=[],faith={},rite={parameters:['clergy_can_marry'],doctrines:[],clergyGenderAllowed:true};
  const char=name=>{const c={name,faith,rite,age:30,diplomacy:0,stewardship:0,intrigue:0,is_hostage:false,is_married:false,vars:{},titles:[],flags:[],modifiers:[],vassals:[],capital_county:{name:name+' capital'},is_in_army:false,is_travelling:false,'vassal_contract_obligation_level:celestial_ministry_obligations':0,court:{},courtHolders:{},friends:[],is_alive:true,is_adult:true,is_imprisoned:false,is_incapable:false,is_landed:true,is_ruler:true,is_ai:true,is_male:true,is_female:false,highest_held_title_tier:4,merit_level:7,months_from_game_start:3,game_start_date:0,governmentFlags:['government_is_celestial'],genderAllowed:true,combatGenderAllowed:true,regentEligible:true,dlc:true,phase:'chaos','title:h_china':han,'title:e_WJ_minister_cheng_xiang':cx,'situation:dynastic_cycle':{},sessionValid:true,score:1400,attitudes:[1,1,1,1,1,1,1]};Object.defineProperty(c,'vassal_count',{get:()=>c.vassals.length});Object.defineProperty(c,'years_from_game_start',{get:()=>c.months_from_game_start/12});all.push(c);return c;};
  const emp=char('帝'),op=char('提案'),target=char('候选'),old=char('现任'),regent=char('录');han.holder=emp;emp.titles.push(han);emp.primary_title=han;emp.emperor=true;emp.eunuchsAllowed=true;emp.is_landed_or_landless_administrative=true;emp.highest_held_title_tier=6;emp.diarch=regent;
- const titleObjects={1:cx};for(const [id,pos]of Object.entries(positions)){if(!titles[id])continue;const title=titleObjects[id]||={is_title_created:false};title.realm=emp;title.de_jure_liege=han;title.vars={};title.current_heir=regent;title.is_noble_family_title=false;title.title_capital_county=emp.capital_county;for(const c of all)c['title:'+titles[id]]=title;emp['council_task:'+pos]={position:pos,owner:emp,title,can_fire_position:true};}
+ const titleObjects={1:cx};for(const [id,pos]of Object.entries(positions)){if(!titles[id])continue;const title=titleObjects[id]||={is_title_created:false};title.tier=5;title.realm=emp;title.de_jure_liege=han;title.vars={};title.current_heir=regent;title.is_noble_family_title=false;title.title_capital_county=emp.capital_county;for(const c of all)c['title:'+titles[id]]=title;emp['council_task:'+pos]={position:pos,owner:emp,title,can_fire_position:true};}
  for(const c of all)c.is_independent_ruler=c===emp;
  const globalTitles=Object.fromEntries(Object.entries(emp).filter(([k])=>k.startsWith('title:')));for(const t of Object.values(titleObjects))Object.assign(t,globalTitles);
  for(const c of all){c.top_liege=emp;c.liege=emp;c.liege_or_court_owner=emp;}emp.top_liege=emp;
@@ -631,7 +635,7 @@ test('shared lobby tooltip rejects self, dead and non-seat targets',()=>{
  const w=world();w.op.vars.wj_ty_lobby=w.regent;
  const ok=()=>r.check(targetTooltip.children.filter(n=>n.key!=='text'),w.op,w.s);
  assert(ok());w.op.vars.wj_ty_lobby=w.op;assert(!ok());w.op.vars.wj_ty_lobby=w.regent;w.regent.is_alive=false;assert(!ok());w.regent.is_alive=true;w.op.vars.wj_ty_lobby=w.old;assert(!ok());
- for(const k of ['gold','prestige','influence','weak','strong','hook','batch'])assert(JSON.stringify(triggers['WJ_ty_lobby_'+k+'_valid']).includes('WJ_ty_lobby_target_valid'));
+ for(const k of ['gold','treasury','prestige','influence','weak','hook','batch'])assert(JSON.stringify(triggers['WJ_ty_lobby_'+k+'_valid']).includes('WJ_ty_lobby_target_valid'));
  assert(!read('common/scripted_triggers/WJ_tingyi_triggers.txt').includes('hidden_trigger'));
 });
 // Compare unchanged native jobs in their destination-employer context.

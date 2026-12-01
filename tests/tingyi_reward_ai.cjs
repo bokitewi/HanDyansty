@@ -9,6 +9,9 @@ const effects = definitions('common/scripted_effects/WJ_ty_reward_ai_effects.txt
 const triggers = definitions('common/scripted_triggers/WJ_ty_reward_ai_triggers.txt');
 const actions = definitions('common/on_action/WJ_ty_reward_ai_on_actions.txt');
 const values = definitions('common/script_values/WJ_tingyi_values.txt');
+Object.assign(effects, definitions('common/scripted_effects/WJ_ty_support_effects.txt'));
+Object.assign(triggers, definitions('common/scripted_triggers/WJ_ty_support_triggers.txt'));
+values.WJ_ty_manager_index=definitions('common/script_values/WJ_ty_new_matters_values.txt').WJ_ty_manager_index;
 const consideration = 'WJ_ty_reward_ai_consider';
 const yearly = actions.WJ_ty_reward_ai_annual;
 assert.equal(one(actions.random_yearly_everyone_pulse, 'on_actions').children[0].key, yearly.key);
@@ -32,17 +35,18 @@ function play(properties = {}, agenda = {}) {
   const r = runner({
     effects, triggers,
     values: {
+      WJ_ty_manager_index: values.WJ_ty_manager_index,
       WJ_ty_threshold: 400,
       WJ_ty_total: c => (agenda.score ?? 400) +
         Object.entries(c.lists || {}).filter(([name])=>name.startsWith('wj_ty_ai_offer_')).reduce((total,[,list])=>total+list.length*(agenda.scoreGain ?? 100),0),
-      WJ_ty_support_gold_available: c => c.gold-(c.vars.wj_ty_memorial?10:0),
+      WJ_ty_ai_next_gold: c => c.vars.wj_ty_ai_gold_spend + 150,
+      WJ_ty_ai_next_treasury: c => c.vars.wj_ty_ai_treasury_spend + 200,
       WJ_ty_support_prestige_reserve: c => c.vars.wj_ty_memorial ? 20:0,
       WJ_ty_support_influence_reserve: 0,
       WJ_ty_chip_gain_gold: Number(values.WJ_ty_chip_gain_gold.value),
       WJ_ty_chip_gain_prestige: Number(values.WJ_ty_chip_gain_prestige.value),
       WJ_ty_chip_gain_influence: Number(values.WJ_ty_chip_gain_influence.value),
       WJ_ty_chip_gain_weak: Number(values.WJ_ty_chip_gain_weak.value),
-      WJ_ty_chip_gain_strong: Number(values.WJ_ty_chip_gain_strong.value),
       WJ_ty_agreement_0: agenda.royal ?? -50, WJ_ty_agreement_1: agenda.regent ?? -50,
       WJ_ty_agreement_2: agenda.manager ?? -50,
       WJ_ty_agreement_5: agenda.manager ?? -50,
@@ -64,11 +68,14 @@ function play(properties = {}, agenda = {}) {
       WJ_ty_roster_current: () => true,
       is_target_in_variable_list: (c, s, n, p) => (c.lists?.[one(n,'name').value] || []).includes(r.resolve(one(n,'target').value,c,s,p)),
       WJ_ty_lobby_hook_valid: () => !!agenda.hook,
-      WJ_ty_lobby_gold_valid: c => c.vars.wj_ty_memorial ? c.gold>=310 : c.gold>=300,
-      WJ_ty_lobby_prestige_valid: c => c.vars.wj_ty_memorial ? c.prestige>=320 : c.prestige>=300,
+      WJ_ty_lobby_gold_valid: c => c.gold >= (c.vars.wj_ty_memorial ? 160 : 150),
+      WJ_ty_lobby_treasury_valid: () => (agenda.treasury ?? 0) >= 200,
+      WJ_ty_support_payment_funds: (c, s, n, p) =>
+        c.gold >= r.resolve(one(n, 'GOLD').value, c, s, p) + (c.vars.wj_ty_memorial ? 10 : 0) &&
+        (agenda.treasury ?? 0) >= r.resolve(one(n, 'TREASURY').value, c, s, p),
+      WJ_ty_lobby_prestige_valid: c => c.prestige >= (c.vars.wj_ty_memorial ? 170 : 150),
       WJ_ty_lobby_influence_valid: ctx => (ctx.influence ?? 0) >= 200 && agenda.influence !== false,
       WJ_ty_lobby_weak_valid: () => agenda.weak !== false,
-      WJ_ty_lobby_strong_valid: () => agenda.strong !== false,
       'var:wj_kaoke_last_date': (ctx, s, n) => ctx.vars.wj_kaoke_last_date >= r.number(n, ctx, s),
     },
     onEffect(n, ctx, s, p) {
@@ -142,11 +149,13 @@ s = play(greedy, { managerOpposed: true, hook: true });
 assert.deepEqual(s.steps[1], ['WJ_ty_pay_hook', s.steward]);
 s = play(greedy, { score: 300, puppet: true });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['WJ_ty_pay_gold', s.regent], ['submit', s.author], 'close']);
-s = play({ ...greedy, gold: 299 }, { managerOpposed: true, manager: 10 });
+s = play({ ...greedy, gold: 159 }, { managerOpposed: true, manager: 10 });
 assert.deepEqual(s.steps[1], ['WJ_ty_pay_prestige', s.steward]);
 s = play(greedy, { score: 250, royal: -150, regent: -150 });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
 
+s = play(greedy, { score: 300, puppet: true, treasury: 200 });
+assert.deepEqual(s.steps[1], ['WJ_ty_pay_treasury', s.regent]);
 const planned = play(greedy,{score:200,royal:-50,regent:-50,manager:-50});
 const payments = planned.steps.filter(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_'));
 assert.equal(payments.length,2,'a feasible two-voter plan pays only the selected amount');
@@ -159,26 +168,31 @@ assert(!short.steps.some(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pa
 const memTriggers = definitions('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt');
 const courtTriggers = definitions('common/scripted_triggers/WJ_tingyi_triggers.txt');
 
-// The native transfer spends only the shortfall and preserves private filing funds.
+// The two funding choices preserve the memorial filing money and give the same reward.
 const supportEffects = definitions('common/scripted_effects/WJ_tingyi_effects.txt');
-for (const [treasury, privateGold, expectedTreasury, expectedGold, payout] of [
-  [400, 10, 100, 10, 300],
-  [125, 185, 0, 10, 300],
-  [125, 184, 125, 184, 0],
+Object.assign(supportEffects, definitions('common/scripted_effects/WJ_ty_support_effects.txt'));
+for (const [term, treasury, privateGold, expectedTreasury, expectedGold, payout] of [
+  ['treasury', 200, 10, 0, 10, 150],
+  ['gold', 200, 160, 200, 10, 150],
+  ['treasury', 199, 500, 199, 500, 0],
+  ['gold', 500, 159, 500, 159, 0],
 ]) {
   const sovereign = {treasury}, payer = {gold:privateGold}, observer = {gold:0};
   const filing = {vars:{wj_ty_memorial:true,wj_ty_topic:24,wj_ty_emperor:sovereign,wj_ty_proposer:payer,wj_ty_lobby:observer}};
-  const r = runner({effects:{WJ_ty_pay_gold:supportEffects.WJ_ty_pay_gold},values,triggers:{},primitives:{
-    WJ_ty_lobby_gold_valid:c=>r.number(values.WJ_ty_support_gold_available,c)>=300,
+  const r = runner({effects:supportEffects,values,triggers:{
+    WJ_ty_support_payment_funds: courtTriggers.WJ_ty_support_payment_funds,
+  },primitives:{
+    WJ_ty_lobby_gold_valid:c=>r.check(courtTriggers.WJ_ty_support_payment_funds.children,c,{}, {GOLD:150,TREASURY:0}),
+    WJ_ty_lobby_treasury_valid:c=>r.check(courtTriggers.WJ_ty_support_payment_funds.children,c,{}, {GOLD:0,TREASURY:200}),
     WJ_ty_case_support:(_,__,n)=>n.value==='yes',
   },onEffect(n,c,s,p){
     if(n.key==='remove_treasury') c.treasury-=r.number(n,c,s,p);
     else if(n.key==='remove_short_term_gold') c.gold-=r.number(n,c,s,p);
     else if(n.key==='add_gold') c.gold+=r.number(n,c,s,p);
-    else if(!['add_to_variable_list','WJ_ty_reward_lobby_notice'].includes(n.key)) return false;
+    else if(!['add_to_variable_list','add_character_modifier','WJ_ty_reward_lobby_notice'].includes(n.key)) return false;
     return true;
   }});
-  r.run('WJ_ty_pay_gold',filing,{});
+  r.run('WJ_ty_pay_'+term,filing,{});
   assert.deepEqual([sovereign.treasury,payer.gold,observer.gold],[expectedTreasury,expectedGold,payout]);
 }
 const kingdom = { holder: character({is_alive: true, is_ai: false, governmentFlags: ['government_is_celestial'], highest_held_title_tier: 6}) };
@@ -220,18 +234,49 @@ const protege=character({traits:['ambitious']});
 const sponsored=play({disciple:[protege]}, {seated:true});
 assert.deepEqual(sponsored.steps,['WJ_ty_reward_ai_open','prepare merit',['submit',protege],'close']);
 
-// Production choice/gain logic, with the real settlement covered in tingyi_basic.
+// AI only stages offers that move the vote into a useful attitude band.
 for(const [properties,agenda,term] of [
  [{influence:200},{manager:10},'influence'],
  [{influence:199},{manager:10},'weak'],
- [{influence:200},{manager:-70},'strong'],
- [{influence:200},{manager:10,influence:false,weak:false},'strong'],
 ]){
- const x=play({...greedy,gold:299,prestige:299,...properties},{managerOpposed:true,...agenda});
+ const x=play({...greedy,gold:159,prestige:169,...properties},{managerOpposed:true,...agenda});
  assert.deepEqual(x.steps[1],['WJ_ty_pay_'+term,x.steward],term);
 }
-for(const agenda of [{manager:-150},{manager:10,influence:false,weak:false,strong:false}]){
- const x=play({...greedy,gold:299,prestige:299,influence:200},{managerOpposed:true,...agenda});
+for(const agenda of [{manager:-150},{manager:10,influence:false,weak:false}]){
+ const x=play({...greedy,gold:159,prestige:169,influence:200},{managerOpposed:true,...agenda});
  assert(!x.steps.some(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_')));
 }
-console.log('PASS: influence affordability, weak/strong favor fallback and useful attitude-band gains.');
+console.log('PASS: influence affordability, ordinary favor fallback and useful attitude-band gains.');
+
+
+// The retired solo inquiry cannot hold a current AI draft or replace its vote.
+for (const file of [
+ 'common/scripted_effects/WJ_ty_reward_ai_effects.txt',
+ 'common/scripted_effects/WJ_ty_personnel_ai_effects.txt',
+ 'common/scripted_effects/WJ_ty_peerage_effects.txt',
+ 'common/scripted_effects/WJ_ty_new_matters_ai_effects.txt',
+]) {
+ const source=read(file);
+ assert(!/WJ_ty_ai_support|wj_ty_support_waiting|has_multiple_players/.test(source),file);
+}
+assert(!read('common/script_values/WJ_tingyi_attitude_values.txt').includes('wj_ty_support_stance'));
+assert.equal(read('gui/shared/WJ_ty_support_inquiry.gui'),'');
+assert.equal(read('common/character_interactions/WJ_ty_ai_support_interaction.txt'),'');
+// Existing saved timers discard the abandoned draft and never pay or reschedule.
+const retiredEvents=definitions('events/WJ_ty_ai_support_events.txt');
+for (const id of [1,2,3]) {
+ const author={vars:{wj_ty_support_waiting:1,wj_ty_open:1}};
+ const player={vars:{wj_ty_support_request_from:author,wj_ty_support_reply_stance:'flag:support'},lists:{wj_ty_support_quote:['flag:gold']}};
+ let closed=0;
+ const cleanup=runner({effects:{},triggers:{},values:{},primitives:{},onEffect(node,ctx) {
+  if(node.key==='WJ_ty_close'){ctx.vars={};closed++;return true;}
+  if(node.key==='clear_variable_list'){delete ctx.lists[node.value];return true;}
+  return false;
+ }});
+ cleanup.execute(one(retiredEvents['WJ_ty_ai_support.'+id],'immediate').children,player,{});
+ assert.equal(closed,1);
+ assert.deepEqual(author.vars,{});
+ assert.deepEqual(player.vars,{});
+ assert.deepEqual(player.lists,{});
+}
+console.log('PASS retired inquiry has no live callers, and saved timers only discard old drafts.');

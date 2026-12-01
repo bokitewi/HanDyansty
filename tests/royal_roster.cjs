@@ -122,7 +122,7 @@ for(const [file,keys]of [
  ['common/character_interactions/WJ_tianjia_royal_interactions.txt',['CeLi_taizi_interaction','FeiChu_taizi_interaction']],
  ['common/character_interactions/WJ_harem_interactions.txt',['SanGong_CeliHuanghou_interaction','SanGong_divorce_character_interaction']],
  ['common/character_interactions/WJ_peerage_interactions.txt',['WJ_royal_peer_grant_interaction','WJ_royal_peer_revoke_interaction']]
-])for(const key of keys){const n=defs(file)[key];assert.equal(one(n,'hidden').value,key.startsWith('WJ_royal_peer_')?'no':'yes');assert(one(n,'is_shown'));assert(one(n,'on_accept'));}
+])for(const key of keys){const n=defs(file)[key];if(!key.startsWith('WJ_royal_peer_'))assert.equal(one(n,'hidden').value,'yes');assert(one(n,'is_shown'));assert(one(n,'on_accept'));}
 const royalGui=read('gui/hd_royal_secondary.gui'),components=read('gui/WJ_baiguan_people.gui');
 for(const key of ['WJ_royal_tab_family','WJ_royal_tab_dynasty','WJ_royal_vacancy','FeiChu_taizi_interaction','SanGong_divorce_character_interaction'])assert(royalGui.includes(key));
 for(const action of [1,3])assert(components.includes("GetScriptedGui('WJ_ty_royal_ui_"+action+"').Execute"),'candidate buttons prepare the matching Han deliberation through the shared route');
@@ -131,25 +131,16 @@ assert(!components.includes('type WJ_royal_peer_actions'),'no duplicate grant/re
 assert(!components.includes('WJ_peer_finish')&&!components.includes('WJ_royal_install_prince_effect'),'UI does not bypass source settlement');
 console.log('PASS: Han page controls prepare deliberation; independent court source interactions remain available; no direct page grants/fees. Native engine NOT_RUN.');
 
-// Hidden aliases preserve source validation, sponsorship, costs/options and settlement.
+// Royal and ordinary revoke have different authority but use the same clearance and pricing.
 {
  const all=defs('common/character_interactions/WJ_peerage_interactions.txt');
- const canonical=n=>({key:n.key,op:n.op,value:n.value,children:n.children?.map(canonical)});
- for(const action of ['grant','revoke']){
-  const original=all['WJ_peer_'+action+'_interaction'],alias=all['WJ_royal_peer_'+action+'_interaction'];
-  const sourceParts=original.children.filter(n=>!['is_shown','hidden','name','filter_tags'].includes(n.key));
-  const aliasParts=alias.children.filter(n=>!['is_shown','hidden','name','filter_tags'].includes(n.key));
-  assert(one(alias,'filter_tags').children.some(n=>n.key==='wj_palace_management'));
-  assert.deepEqual(aliasParts.map(canonical),sourceParts.map(canonical),'alias cannot change validation, sponsorship, costs or settlement');
-  assert(!original.children.some(n=>n.key==='hidden'),'ordinary noble menu entries stay available');
-  const gate=one(one(original,'is_shown'),'AND');
-  for(const crownScope of [false,true])for(const sameDynasty of [false,true]){
-   const recipient={dynasty:sameDynasty?dynasty:otherDynasty},context={actor:emperor,recipient};
-   if(crownScope)context.secondary_actor=emperor;
-   assert.equal(engine.check(gate.children,emperor,context),!sameDynasty,'royal menu is hidden with and without redirect scope; ordinary nobles remain');
-  }
+ const houseMenu=all.WJ_royal_peer_revoke_interaction, ordinary=all.WJ_peer_revoke_interaction;
+ assert.deepEqual(one(houseMenu,'filter_tags').children.map(n=>n.key),['wj_clan_card']);
+ assert.deepEqual(one(houseMenu,'cost').children,one(ordinary,'cost').children);
+ for(const entry of [houseMenu,ordinary]){
+  const settlement=one(one(one(entry,'on_accept'),'if'),'hidden_effect');
+  assert.equal(one(settlement,'WJ_peer_complete_direct_revoke').value,'yes');
  }
- console.log('PASS: royal-only hidden UI aliases preserve exact native flows; ordinary noble menus remain available.');
 }
 
 // Stable partition uses real, maintained grants/fiefs and never changes membership.

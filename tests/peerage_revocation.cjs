@@ -5,12 +5,20 @@ const definitions = file => byName(parse(read(file)));
 const triggers = {...definitions('common/scripted_triggers/WJ_ty_peerage_triggers.txt'),...definitions('common/scripted_triggers/WJ_peerage_triggers.txt'),...definitions('common/scripted_triggers/WJ_edict_triggers.txt')};
 const interaction = definitions('common/character_interactions/WJ_peerage_interactions.txt').WJ_peer_revoke_interaction;
 const engine = runner({effects:{}, triggers, values:definitions('common/script_values/WJ_peerage_values.txt'),
-  primitives:{has_realm_law:(c,s,n)=>c.law===n.value, WJ_inner_emperor_trigger:c=>c===emperor && c.top_liege===c && c.is_alive, has_trait:()=>false}});
-const emperor = {is_alive:true, governmentFlags:['government_is_celestial']};
+  primitives:{
+   has_realm_law:(c,s,n)=>c.law===n.value,
+   WJ_inner_emperor_trigger:c=>c===emperor && c.top_liege===c && c.is_alive,
+   WJ_cr_crowned_king:(_,s,n)=>n.value==='no',
+   WJ_cr_emperor:c=>c===emperor,
+   WJ_cr_local_empire_title:t=>t.tier===5,
+   is_landed:(c,_,n)=>Boolean(c.is_landed)===(n.value==='yes'),
+   has_trait:()=>false,
+  }});
+const emperor = {is_alive:true,is_independent_ruler:true,primary_title:{tier:5},highest_held_title_tier:5,titles:[],dynasty:{},governmentFlags:['government_is_celestial']};
 emperor.top_liege = emperor;
 // This suite preserves native rules for other independent courts; Han routing is in tingyi_peerage.
 emperor['title:h_china']={holder:{}};
-const peer = {is_alive:true, top_liege:emperor, vars:{}, highest_held_title_tier:6};
+const peer = {is_alive:true, top_liege:emperor, vars:{}, dynasty:{}, highest_held_title_tier:6};
 const scopes = {actor:emperor, recipient:peer,secondary_actor:emperor};
 const valid = () => engine.check(one(interaction,'is_valid_showing_failures_only').children,emperor,scopes);
 const costs = () => Object.fromEntries(one(interaction,'cost').children.map(n=>[n.key,engine.number(n,emperor,scopes)]));
@@ -46,12 +54,14 @@ emperor.top_liege={};
 assert.equal(valid(),false);
 emperor.top_liege=emperor;
 
-const settlement=one(one(one(interaction,'on_accept'),'else'),'if');
+const settlement=one(one(interaction,'on_accept'),'if');
 assert.equal(one(one(one(settlement,'limit'),'WJ_peer_revoke_allowed_for'),'CROWN').value,'scope:secondary_actor');
-const cleanup=one(one(settlement,'hidden_effect'),'scope:recipient');
+assert.equal(one(one(settlement,'hidden_effect'),'WJ_peer_complete_direct_revoke').value,'yes');
+const effect=definitions('common/scripted_effects/WJ_edict_effects.txt').WJ_peer_complete_direct_revoke;
+const cleanup=one(effect,'scope:recipient');
 assert.equal(one(cleanup,'WJ_peer_clear').value,'yes');
 assert.equal(one(cleanup,'trigger_event').value,'WJ_peer.022');
-assert(settlement.children.some(n=>n.key==='if'),'proxy payment is isolated from the native personal cost');
+assert(effect.children.some(n=>n.key==='if'),'proxy payment is isolated from the native personal cost');
 
 const title=definitions('common/landed_titles/WJ_ministry_titles.txt').e_WJ_minister_cheng_xiang;
 assert.equal(one(title,'definite_form').value,'no');

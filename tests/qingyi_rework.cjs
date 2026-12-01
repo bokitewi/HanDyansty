@@ -226,3 +226,36 @@ assert.equal(meritSites.length,17);for(const n of meritSites)assert.equal(one(n,
 console.log('PASS: 39 windows, '+logs+' result logs / '+outcomes+' outcome fixtures; unique Chinese, identical preview/settlement, one visible notification, 17 positive merit sites x2 once, unaligned/same/opposing party, absent/dead/departed actors and stale vote rounds. Native activity/rendering: NOT RUN.');
 
 module.exports={engine,scene,guestScene,event,option,play};
+
+{
+ const xp='"has_trait_xp(WJ_qingtan_trait)"';
+ const effects=byName(parse(read('common/scripted_effects/WJ_mingshi_effects.txt')));
+ const career=runner({effects,values:{[xp]:c=>c.xp.WJ_qingtan_trait||0},primitives:{
+  WJ_mufu_member_valid:c=>c.mufu,
+  WJ_mingshi_current_office:c=>c.mufu,
+  has_trait:(c,_,n)=>c.traits.has(n.value),
+ },onEffect(n,c,s,p){
+  if(n.key==='add_character_flag')c.flags.push(n.value);
+  else if(n.key==='add_trait')c.traits.add(n.value);
+  else if(n.key==='remove_trait')c.traits.delete(n.value);
+  else if(n.key==='add_trait_xp'){
+   const trait=one(n,'trait').value;
+   c.xp[trait]=(c.xp[trait]||0)+career.number(one(n,'value'),c,s,p);
+  }else return false;
+  return true;
+ }});
+ const c={governmentFlags:['government_is_celestial'],flags:[],traits:new Set(),mufu:false,xp:{}};
+ career.run('WJ_qingyi_record_experience',c,{}, {VALUE:25});
+ career.run('WJ_ziwang_qingyi_xp_effect',c,{}, {VALUE:10});
+ assert(c.traits.has('WJ_qingtan_trait'));assert(!c.traits.has('WJ_mingshi_trait'));
+ assert.equal(c.xp.WJ_qingtan_trait,28);
+ c.mufu=true;
+ career.run('WJ_mingshi_on_formal_office',c);
+ career.run('WJ_mingshi_on_formal_office',c);
+ assert(!c.traits.has('WJ_qingtan_trait'));assert(c.traits.has('WJ_mingshi_trait'));
+ assert.equal(c.xp.WJ_mingshi_trait,28);
+ c.mufu=false;
+ career.run('WJ_qingyi_record_experience',c,{}, {VALUE:2});
+ assert.equal(c.xp.WJ_mingshi_trait,30);
+ console.log('PASS: first formal office transfers stored discourse once and career experience survives leaving office.');
+}

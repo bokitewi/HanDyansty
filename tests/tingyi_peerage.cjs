@@ -1,4 +1,5 @@
 'use strict';
+
 // Run: node tests/tingyi_peerage.cjs
 // Existing seven-seat mechanics are covered by tingyi_basic; this executes the
 // new production boundary, fees, approvals, original爵册 commit/clear and notices.
@@ -14,6 +15,7 @@ effects.WJ_ty_clear_reward_hooks=defs('common/scripted_effects/WJ_tingyi_memoria
 effects.WJ_ty_reward_capture_votes=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_reward_capture_votes;
 for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
 const triggers={...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt'),...defs('common/scripted_triggers/WJ_peerage_triggers.txt')};
+triggers.WJ_ty_memorial_session=defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_memorial_session;
 const values={...defs('common/script_values/WJ_ty_peerage_values.txt'),WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,
  WJ_ty_ai_reward_supervision:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_ai_reward_supervision,
  WJ_ty_total:(c)=>c.score,WJ_ty_max:c=>c.maximum};
@@ -22,7 +24,8 @@ effects.WJ_ab_cleanup=defs('common/scripted_effects/WJ_abdication_effects.txt').
 effects.WJ_ty_succession_clear=defs('common/scripted_effects/WJ_ty_official_matters_effects.txt').WJ_ty_succession_clear;
 let r;
 const primitive={
- this:(c,s,n,p)=>r.resolve(n.value,c,s,p)===c,
+ this:(c,s,n,p)=>(r.resolve(n.value,c,s,p)===c)===(n.op!=='!='),
+ is_landed:(c,s,n)=>Boolean(c.is_landed)===(n.value==='yes'),
  'holder.top_liege':(c,s,n,p)=>c.holder?.top_liege===(r.resolve(n.value,c,s,p)??(n.value==='title:h_china.holder'?s.root['title:h_china'].holder:undefined)),
  WJ_ty_peer_duchy_valid:()=>true,WJ_ty_peer_duchy_touches:()=>true,
  WJ_ty_can_open:c=>c.seat===true&&!c.is_ai,
@@ -47,6 +50,7 @@ const primitive={
  has_trait_xp:(c,s,n)=>c.xp[one(n,'track').value]>=Number(one(n,'value').value),
  has_game_rule:()=>false,government_allows:(c,s,n)=>c.allowances.includes(n.value),
  WJ_inner_emperor_trigger:c=>c.emperor===true,
+ WJ_cr_crowned_king:(c,s,n)=>Boolean(c.crownedKing)===(n.value==='yes'), WJ_cr_emperor:c=>c.emperor===true,
  any_direct_de_jure_vassal_title:(c,s,n,p)=>(c.children||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
  any_de_jure_county:(c,s,n,p)=>(c.counties||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
  always:(c,s,n,p)=>r.resolve(n.value,c,s,p),
@@ -107,6 +111,12 @@ function fixture({action=1,memorial=false,manager=true,score=2000}={}){
  const imperial={tier:5,vars:{},is_noble_family_title:false};
  candidate.titles.push(imperial);assert(!eligible(),'a territorial emperor cannot receive a peerage');
  imperial.isMinister=true;assert(eligible(),'a ministry seat of imperial tier is not a territorial empire');
+}
+for(const action of [1,2]){
+ const f=fixture({action});f.target.xp={jungong:0,zhengji:0};
+ f.target.traits=f.target.traits.filter(x=>x!=='WJ_mingshi_trait');
+ assert(f.check('WJ_ty_peer_ready'),'Han marquis filing requires no former merit track or fame trait');
+ f.run('WJ_ty_peer_submit');assert.equal(f.target.vars.wj_peer_rank,action,'native grant must not reintroduce the removed merit threshold');
 }
 for(const action of [1,2,3]){
  const f=fixture({action});if(action>=3)f.addPeer();
@@ -191,17 +201,19 @@ for(const memorial of [false,true]){
 }
 for(const action of [1,2]){const f=fixture({action,memorial:true});f.crown.is_ai=true;f.run('WJ_ty_peer_submit');assert.equal(f.target.vars.wj_peer_rank,action,'AI crown picks a real available title and settles the original爵册');assert.equal(f.author.messages.at(-1).result,'granted');assert(!f.crown.vars.wj_ty_award_author);}
 {
- const f=fixture({action:3});f.addPeer();const scopes={root:f.author,actor:f.author,recipient:f.target,secondary_actor:f.crown};
- const interaction=defs('common/character_interactions/WJ_peerage_interactions.txt').WJ_peer_revoke_interaction;
- assert(r.check(one(interaction,'is_valid_showing_failures_only').children,f.author,scopes));
- r.execute(one(interaction,'on_accept').children,f.author,scopes);
- assert.equal(f.target.vars.wj_peer_rank,1,'old revoke entry only prepares a case');assert.equal(f.author.vars.wj_ty_topic,5);assert.equal(f.author.vars.wj_ty_tier,3);assert.equal(f.author.prestige,2000);
- f.author.seat=false;assert(!r.check(one(interaction,'is_valid_showing_failures_only').children,f.author,scopes),'public actors have no standalone confiscation authority');
-}
-{
- const f=fixture({memorial:true}),scopes={root:f.author,actor:f.author,recipient:f.target,secondary_actor:f.crown};
- const interaction=defs('common/character_interactions/WJ_peerage_interactions.txt').WJ_peer_grant_interaction;
- r.execute(one(interaction,'on_accept').children,f.author,scopes);assert.equal(f.author.vars.wj_ty_topic,5);assert.equal(f.author.vars.wj_ty_tier,1);assert(f.author.vars.wj_ty_memorial);assert(!f.target.vars.wj_peer_rank);
+ const f=fixture({action:3});f.addPeer();
+ Object.assign(f.crown,{is_independent_ruler:true,highest_held_title_tier:6});
+ f.crown.titles.push(f.crown['title:h_china']);
+ const scopes={root:f.crown,actor:f.crown,recipient:f.target,secondary_actor:f.crown};
+ const interactions=defs('common/character_interactions/WJ_peerage_interactions.txt');
+ for(const id of ['WJ_peer_revoke_interaction','WJ_royal_peer_revoke_interaction']){
+  const interaction=interactions[id];
+  assert(!r.check(one(interaction,'is_shown').children,f.crown,scopes));
+  assert(!r.check(one(interaction,'is_valid_showing_failures_only').children,f.crown,scopes));
+  r.execute(one(interaction,'on_accept').children,f.crown,scopes);
+  assert.equal(f.target.vars.wj_peer_rank,1,'a bypass cannot directly clear a Han marquisate');
+ }
+ assert(f.check('WJ_ty_peer_ready'),'the real deliberation remains available');
 }
 for(const rank of [3,4]){
  const f=fixture();f.target.vars.wj_peer_rank=rank;
@@ -271,4 +283,63 @@ console.log('PASS authorized AI successor completes the native retired-emperor p
  delete f.author.vars.wj_rf_second;
  r.run('WJ_ty_peer_fief_show_selection',f.author,f.s);
  assert.equal(f.author.vars.wj_ty_peer_second,undefined,'going back removes the withdrawn duchy from the preview');
+}
+
+// The same source restriction protects player drafts, AI choices and final grants.
+for(const rank of [1,2])for(const blocked of ['barony','county','duchy','fief','royal-fief']){
+ const f=fixture({action:rank}),duchy=f.county.de_jure_liege;
+ f.county.county=f.county;f.county.duchy=f.barony.duchy=duchy;duchy.holder=f.target;
+ if(blocked==='barony')f.barony.holder=f.crown;
+ if(blocked==='county')f.county.holder=f.crown;
+ if(blocked==='duchy')duchy.holder=f.crown;
+ if(blocked==='fief')f.kingdom.vars.wj_rf_rank=1;
+ if(blocked==='royal-fief')f.county.empire=f.barony.empire={vars:{wj_rf_rank:2}};
+ // A county marquis does not consume an individually held barony below someone else's county.
+ if(rank===2&&blocked==='barony')continue;
+ const land=rank===1?f.barony:f.county;
+ const nativeRoot={vars:{wj_peer_crown:f.crown,wj_peer_pending_rank:rank}};
+ assert(!r.check(triggers.WJ_peer_place_available.children,land,{root:nativeRoot}),blocked+' picker');
+ assert(!f.check('WJ_ty_peer_land_ready'),blocked+' recorded draft');
+ assert(!r.check(triggers.WJ_peer_place_available.children,f.kingdom,{root:nativeRoot}),blocked+' directory');
+ const before=f.author.prestige;f.run('WJ_ty_peer_submit');
+ assert.equal(f.author.prestige,before,'invalid draft must not charge a memorial fee');
+ assert(!f.target.vars.wj_peer_rank);
+ // Even an approved AI case cannot grant a newly forbidden source.
+ f.author.is_ai=f.crown.is_ai=true;f.author.vars.wj_ty_peer_ai=1;
+ f.run('WJ_ty_peer_submit');assert(!f.target.vars.wj_peer_rank,blocked+' AI/final grant');
+}
+{
+ const f=fixture();f.crown.capital_county=f.county;
+ // No extra capital ban when the actual county/duchy is no longer held by the crown.
+ assert(f.check('WJ_ty_peer_land_ready'));
+ f.kingdom.name='周国';assert(f.check('WJ_ty_peer_land_ready'),'fief identity is a real marker, not a name');
+}
+for(const action of [4,5,6])for(const ai of [false,true]){
+ const f=fixture({action,memorial:true});f.author.is_ai=ai;
+ if(!ai)f.author.vars.wj_ty_open=1;
+ assert(r.check(triggers.WJ_ty_memorial_session.children,f.author,f.s),'an obsolete draft retains its UI session so the player can return to marquisate requests');
+ assert(!f.check('WJ_ty_peer_ready'),'no stale advancement draft');
+ if(ai)assert(!f.check('WJ_ty_peer_ai_session'),'AI memorial cannot bypass the restriction');
+ f.run('WJ_ty_peer_submit');assert.equal(f.author.prestige,2000);assert.equal(f.crown.events.length,0);
+ if(!ai){
+  const gui=defs('common/scripted_guis/WJ_ty_peerage_guis.txt').WJ_ty_gui_peer_family;
+  r.execute(one(gui,'effect').children,f.author,f.s);
+  assert.equal(f.author.vars.wj_ty_tier,0);assert.equal(f.author.vars.wj_ty_target,undefined);
+  assert(r.check(triggers.WJ_ty_memorial_session.children,f.author,f.s),'old public drafts can return to ordinary marquis selection');
+ }
+}
+{
+ const guis=defs('common/scripted_guis/WJ_ty_peerage_guis.txt'),f=fixture({memorial:true});
+ for(const id of ['tab_2','4','5','6']){
+  const gui=guis['WJ_ty_gui_peer_'+id];assert(!r.check(one(gui,'is_valid').children,f.author,f.s));
+  r.execute(one(gui,'effect').children,f.author,f.s);assert.equal(f.author.vars.wj_ty_tier,1);
+ }
+}
+console.log('PASS crown-held duchies/counties and marked fief interiors excluded from player/AI grants; memorial advancement blocked at UI, AI session and submission without trapping an old player draft.');
+{
+ const f=fixture();f.addPeer();
+ Object.assign(f.crown.vars,{wj_ty_award_author:f.author,wj_ty_award_target:f.target,wj_ty_award_action:4,wj_ty_award_form:0,wj_rf_target:f.target});
+ assert(r.check(triggers.WJ_ty_duke_workflow_authorized.children,f.crown,{root:f.crown}),'approved court grant remains authorized');
+ f.crown.vars.wj_ty_award_form=1;
+ assert(!r.check(triggers.WJ_ty_duke_workflow_authorized.children,f.crown,{root:f.crown}),'queued memorial cannot grant a fief');
 }

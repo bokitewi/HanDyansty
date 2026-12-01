@@ -33,21 +33,59 @@ for(const key of ['count','duke','count_plural','duke_plural','count_feudal_male
  const line=base.split('\n').find(l=>l.startsWith(' '+key+':'));
  assert(line&&!/"(大夫|卿|太守)"/.test(line),'unqualified shared label: '+key);
 }
-// Mixed-government native child keys use the actual parent's government, never a hard-coded 大司马府.
+// Use production child routing; fixtures supply native family data.
 const childDefs=defs('common/customizable_localization/WJ_native_names.txt');
-let childEngine;
-childEngine=runner({effects:{},triggers:{},values:{},primitives:{any_parent:(c,s,n,p)=>(c.parents||[]).some(parent=>childEngine.check(n.children,parent,s,p))}});
-for(const key of ['WJ_NativeImperialChild','WJ_NativeLocalChild']){
- const choices=childDefs[key].children.filter(n=>n.key==='text');assert.equal(choices.length,3);
- const first=one(choices[0],'trigger');
- assert(childEngine.check(first.children,{parents:[{governmentFlags:['government_is_celestial']}]}));
- assert(!childEngine.check(first.children,{parents:[{governmentFlags:[]}]}));
- assert.equal(one(choices[0],'localization_key').value,'WJ_native_current_child');
-}
 const child=defs('common/customizable_localization/WJ_name_offices.txt').WJ_NameChildPrefix;
+const nameTriggers=defs('common/scripted_triggers/WJ_name_triggers.txt');
 const all=n=>[n,...(n.children||[]).flatMap(all)];
-assert(!all(child).some(n=>n.key==='exists'&&n.value==='primary_title'),'own office must not suppress the ordinary child prefix');
-assert(!all(child).some(n=>n.key==='WJ_peer_personal_valid'),'personal peerage must not swallow the child prefix');
+let childEngine;
+delete nameTriggers.WJ_name_actual_emperor_trigger;
+delete nameTriggers.WJ_name_basic_office_trigger;
+delete nameTriggers.WJ_name_ordinary_relative_source_trigger;
+delete nameTriggers.WJ_name_local_king_trigger;
+childEngine=runner({effects:{},triggers:nameTriggers,values:{},primitives:{
+ ...Object.fromEntries([
+  'WJ_royal_crown_prince','WJ_inner_emperor_trigger','WJ_name_actual_emperor_trigger',
+  'WJ_name_local_king_trigger','WJ_name_ordinary_relative_source_trigger','WJ_name_basic_office_trigger',
+  'WJ_mufu_member_valid','WJ_name_court_honor_trigger','WJ_name_court_service_held_trigger',
+  'WJ_rf_has_fief','WJ_peer_valid','WJ_harem_has_role'
+ ].map(key => [key, (person, _scopes, node) => Boolean(person[key]) === (node.value === 'yes')])),
+ has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
+ has_dead_character_variable:(c,s,n)=>Object.hasOwn(c,'dead_var:'+n.value),
+ WJ_qin_adopted_by:(c,s,n)=>c.adoptionMemory===s.wj_name_adoption_parent,
+ any_parent:(c,s,n,p)=>[c.father,c.mother].filter(Boolean).some(parent=>
+  childEngine.check(n.children.filter(field=>field.key!=='even_if_dead'),parent,s,p))
+}});
+const nameKey = (definition, person) => one(definition.children.find(node => {
+ if(node.key!=='text')return false;
+ const trigger=node.children.find(part=>part.key==='trigger');
+ return !trigger || childEngine.check(trigger.children,person);
+}), 'localization_key').value;
+const childName = person => nameKey(child,person);
+const governor = {governmentFlags:['government_is_celestial'], WJ_name_ordinary_relative_source_trigger:true};
+const emperor = {governmentFlags:['government_is_celestial'], WJ_inner_emperor_trigger:true,WJ_name_actual_emperor_trigger:true};
+const zhuFu = {is_alive:true,is_female:false,governmentFlags:[],father:governor};
+assert.equal(childName(zhuFu),'WJ_name_fathers_son');
+for(const identity of ['WJ_name_basic_office_trigger','WJ_mufu_member_valid','WJ_name_court_honor_trigger','WJ_name_court_service_held_trigger','WJ_rf_has_fief','WJ_peer_valid']){
+ assert.equal(childName({...zhuFu,[identity]:true}),'WJ_name_empty',identity);
+}
+assert.equal(childName({...zhuFu,is_female:true,father:undefined,mother:governor}),'WJ_name_mothers_daughter');
+assert.equal(childName({...zhuFu,WJ_name_basic_office_trigger:true,father:emperor}),'WJ_name_emperor_son_prefix');
+assert.equal(childName({...zhuFu,father:{...governor,WJ_inner_emperor_trigger:true}}),'WJ_name_fathers_son');
+const luBu = {...zhuFu,vars:{wj_name_adoptive_father:governor}};
+assert.equal(childName(luBu),'WJ_name_fathers_adopted_son');
+assert.equal(childName({...luBu,father:{...governor},adoptionMemory:governor}),'WJ_name_fathers_son');
+assert.equal(childName({...zhuFu,is_female:true,father:emperor,adoptionMemory:emperor}),'WJ_name_fathers_adopted_daughter');
+for(const key of ['WJ_NativeImperialChild','WJ_NativeLocalChild']){
+ const branch=childDefs[key];
+ assert.equal(nameKey(branch,luBu),'WJ_native_current_child');
+ assert.equal(nameKey(branch,{...luBu,is_alive:false,is_female:true}),'WJ_name_empty');
+ assert.equal(nameKey(branch,{...luBu,is_alive:false,is_female:true,'dead_var:wj_last_hanjin':1,'dead_var:wj_last_relation':'flag:daughter'}),'WJ_name_empty');
+ assert.equal(nameKey(branch,{...luBu,is_alive:false,is_female:true,father:emperor,'dead_var:wj_last_hanjin':1,'dead_var:wj_last_office':'flag:WJ_dead_emperor_daughter'}),'WJ_native_recorded_child');
+ assert.match(nameKey(branch,{...luBu,is_female:true,father:undefined,vars:{}}),/^WJ_native_original_/);
+}
+assert.match(read('common/scripted_effects/zz_hd_190_startup_effects.txt'),/WJ_name_adopt_effect = \{ CHILD = character:lv_bu \}/);
+assert.match(read('common/scripted_effects/zz_hd_dong_aftermath_effects.txt'),/WJ_name_adopt_effect = \{ CHILD = character:diao_chan \}/);
 const names=read('localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml');
 for(const key of ['WJ_name_fathers_son','WJ_name_fathers_daughter','WJ_name_mothers_son','WJ_name_mothers_daughter']){
  const line=names.split('\n').find(l=>l.startsWith(' '+key+':'));
@@ -60,4 +98,4 @@ assert(names.split('\n').find(l=>l.startsWith(' WJ_title_local_king:')).includes
 const fiefs=defs('common/scripted_effects/WJ_real_fief_effects.txt');
 for(const key of ['WJ_rf_commit','WJ_rf_promote'])assert(all(fiefs[key]).some(n=>n.key==='set_definitive_form'&&n.value==='yes'),'fief keeps its complete 国 name');
 for(const n of Object.values(defs('common/flavorization/WJ_chinese_coronation_titles.txt')))assert.equal(one(n,'flag').value,'WJ_cr_crowned_king','use the documented native flag gate');
-console.log('PASS: exam display/send/AI/queued replies; actual-government office and title guards; foreign rank fallback; real-parent child routing, own-office coexistence and compact family relation labels. Native UI/rendering pending.');
+console.log('PASS: exam display/send/AI/queued replies; actual-government office and title guards; foreign rank fallback; real and adoptive parents, dead child fallback and own-office priority and compact family relation labels. Native UI/rendering pending.');

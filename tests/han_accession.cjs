@@ -18,6 +18,7 @@ const engine = runner({effects, triggers, values: {}, primitives: {
   has_realm_law: (c,s,n) => c.laws.includes(n.value),
   any_de_jure_county: () => true,
 }, onEffect(n,c,s) {
+  if (n.key === 'end_tributary') { c.is_tributary = false; c.tributeEnds = (c.tributeEnds || 0) + 1; return true; }
   if (n.key === 'add_realm_law') { c.laws = [n.value]; return true; }
   if (n.key === 'add_legitimacy') { c.legitimacy += Number(n.value); return true; }
   if (n.key === 'trigger_event') { (c.queued ||= []).push(n.value || one(n,'id').value); return true; }
@@ -36,7 +37,7 @@ function monarch(id, tier=5, name='魏') {
   const title = {tier, vars:{}, name, is_noble_family_title:false, tgp_is_minister_title:false,
     is_landless_type_title:false};
   return {...houses, vars:{}, house:houses['house:'+id] || {id}, dynasty:{vars:{}}, primary_title:title,
-    is_alive:true, is_ai:false, is_landed:true, is_independent_ruler:true, highest_held_title_tier:tier,
+    is_alive:true, is_ai:false, is_landed:true, is_independent_ruler:true, is_tributary:false, highest_held_title_tier:tier,
     governmentFlags:['government_is_celestial'], dlc:true, rules:[], laws:['uncrowned'], legitimacy:0};
 }
 function complete(c, activity={vars:{wj_cr_investiture_done:true}}) {
@@ -89,6 +90,20 @@ engine.run('WJ_cr_cleanup',incomplete,{root:incomplete,activity:{vars:{}}});
 assert.equal(incomplete.vars.wj_cr_han_choice_pending,undefined);
 const cancelled=monarch('nanyang_liu');engine.run('WJ_cr_cleanup',cancelled,{root:cancelled});
 assert.equal(cancelled.vars.wj_cr_han_choice_pending,undefined);assert.equal(cancelled.legitimacy,0);
+const subjectOfTribute = {...monarch('nanyang_liu'),is_tributary:true};
+const lateGain = one(events['WJ_cr.11'],'immediate').children;
+engine.execute(lateGain,subjectOfTribute,{root:subjectOfTribute});
+assert.equal(subjectOfTribute.is_tributary,false,'settle tribute once the empire tier is confirmed');
+complete(subjectOfTribute);
+assert.equal(subjectOfTribute.tributeEnds,1,'ceremony must not end the same tribute twice');
+const pending = {...monarch('nanyang_liu'),is_tributary:true};
+complete(pending);
+assert.equal(pending.is_tributary,false,'ceremony also settles remaining tribute');
+for(const changes of [{is_independent_ruler:false},{governmentFlags:[]},{primary_title:monarch('nanyang_liu',4).primary_title}]){
+ const other={...monarch('nanyang_liu'),is_tributary:true,...changes};
+ engine.execute(lateGain,other,{root:other});
+ assert.equal(other.is_tributary,true,'do not touch other tribute relationships');
+}
 const kingdom=monarch('nanyang_liu',4);complete(kingdom);
 assert.equal(kingdom.vars.wj_cr_han_choice_pending,undefined);
 for (const id of ['WJ_cr.8.t','WJ_cr.8.desc','WJ_cr.8.a','WJ_cr.8.b']) {

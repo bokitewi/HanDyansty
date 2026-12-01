@@ -110,6 +110,8 @@ engine = runner({effects,triggers,values,primitives:{
   c.xp[track]=Math.min(100,(c.xp[track] || 0)+engine.number(one(e,'value'),c,s,p)); return true;
  }
  if(k==='change_merit') { c.merit+=engine.number(e,c,s,p); return true; }
+ // The actual career effect is covered by mingshi_career_combat.cjs, including rank grants.
+ if(k==='WJ_mingshi_on_formal_office'){c.careerGrantCallbacks=(c.careerGrantCallbacks||0)+1;return true;}
  // Unchanged rank eligibility, province/rank cleanup and jie snapshots are engine fixtures.
  if(['WJ_zhoumu_reconcile','WJ_zw_reconcile','WJ_mr_reconcile','WJ_dd_remember_jie_effect','WJ_clear_invalid_maojie_effect','WJ_cp_clear_ineligible'].includes(k))return true;
  return false;
@@ -148,6 +150,7 @@ engine.run('WJ_mr_apply_selected_rank',local); assert.equal(local.obligations.WJ
 
 // Newly restored historical military rank uses the normal replacement/cleanup path.
 local.vars.WJ_mr_choice=282; engine.run('WJ_mr_apply_selected_rank',local);
+assert.equal(local.careerGrantCallbacks,3);
 assert.deepEqual(local.traits,['WJ_mr_jiangjun_polu']);
 assert.equal(engine.number({value:'WJ_mr_current_rank'},local,{}),4);
 engine.run('WJ_mr_clear_rank',local);assert.equal(local.traits.length,0);
@@ -323,7 +326,10 @@ assert(engine.check(one(deadPassRow,'trigger').children,pass));
 assert(names.split('\n').find(l=>l.trimStart().startsWith('WJ_name_county_pass:')).includes('GetPrimaryTitle.GetNameNoTierNoTooltip]都尉'));
 const provinceType=defs('common/subject_contracts/contracts/zz_WJ_celestial_provinces.txt').celestial_provinces;
 const military=one(one(provinceType,'obligation_levels'),'celestial_province_military');
-const parentPermission=one(military,'is_valid').children.find(n=>n.key==='custom_tooltip'&&one(n,'text').value==='liege_is_not_military_desc');
+assert.equal(one(one(military,'is_valid'),'WJ_ty_route_native_3').value,'yes');
+const militaryValidity=defs('common/scripted_triggers/WJ_ty_route_triggers.txt').WJ_ty_route_native_3;
+const parentPermission=militaryValidity.children.find(n=>n.key==='custom_tooltip'&&one(n,'text').value==='liege_is_not_military_desc');
+assert(parentPermission,'the contract must still use the shared actual parent-permission condition');
 pass.is_alive=true;pass.is_independent_ruler=false;pass.liege=local;local.top_liege=emperor;local.contractFlags=['celestial_province_standard'];
 assert(engine.check(without(parentPermission,['text']),pass,{subject:pass,liege:local}));
 pass.capital_province.holdingType='city_holding';assert(!engine.check(without(parentPermission,['text']),pass,{subject:pass,liege:local}));
@@ -392,7 +398,7 @@ delete countyTitle.holder;assert.equal(suffixKey(countyTitle),'WJ_title_county')
 const peer={validPeer:true};
 countyTitle.vars={wj_peer_name_owner:peer,wj_peer_fief_rank:2};assert.equal(suffixKey(countyTitle),'WJ_peer_country_suffix');
 peer.validPeer=false;assert.equal(suffixKey(countyTitle),'WJ_name_empty','stale grant must not leave 国');peer.validPeer=true;
-pass.primary_title.vars.wj_peer_xiang_owner=peer;pass.capital_province.holdingType='castle_holding';
+pass.primary_title.holder=pass;pass.primary_title.vars.wj_peer_xiang_owner=peer;pass.capital_province.holdingType='castle_holding';
 assert(engine.check(triggers.WJ_name_xiang_trigger.children,pass));
 for(const container of [defs('common/customizable_localization/WJ_name_offices.txt').WJ_NameBasicOffice,nativeRank,capture]){
  const rows=container.children;

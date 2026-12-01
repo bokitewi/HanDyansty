@@ -29,14 +29,15 @@ for (const [name,parent] of [
  ['celestial_province_metropolitan','celestial_province_standard'],
  ['WJ_zhoumu_grant','celestial_province_military'],
  ['celestial_province_protectorate','celestial_province_military'],
+ ['hd_warlord','celestial_province_military'],
 ]) assert.equal(one(charter[name],'parent').value,parent);
 const farm=charter.celestial_province_industrial;
 const flags=node=>node.children.filter(n=>n.key==='flag').map(n=>n.value);
-assert.deepEqual(flags(farm),['celestial_province_industrial','celestial_civil_appointment']);
+assert.deepEqual(flags(farm),['celestial_province_industrial','celestial_civil_appointment','province_civilian']);
 assert.equal(one(farm,'appointment_trait_flag').value,'civilian_province');
 assert.equal(one(farm,'enable_title_maa').value,'no');
 assert.deepEqual(Object.fromEntries(one(farm,'subject_modifier').children.map(n=>[n.key,Number(n.value)])),{
- levy_reinforcement_rate:0.15, development_growth_factor:0.12, domain_tax_mult:-0.05,
+ levy_reinforcement_rate:0.15, prosperity_growth_factor:0.12, domain_tax_mult:-0.05,
  levy_size:-0.05, build_speed:-0.05, build_gold_cost:-0.08,
 });
 const zhoumu=charter.WJ_zhoumu_grant;
@@ -47,7 +48,8 @@ assert.equal(one(one(zhoumu,'subject_modifier'),'men_at_arms_title_cap').value,'
 assert.equal(one(definitions.find(x=>x.node.key==='WJ_zhoumu').node,'display_mode').value,'hidden');
 
 const primitives = {
- hd_warlord_trigger:()=>false,
+ hd_warlord_trigger:c=>Boolean(c.warlord),
+ NAND:(c,s,n)=>!contractEngine.check(n.children,c,s),
  WJ_dd_contract_head_lock_trigger:(c)=> Boolean(c.districtHead),
  vassal_contract_has_flag:(c,_,n)=>c.contractFlags?.includes(n.value),
  has_situation_top_phase_parameter:(c,_,n)=>c.parameters.includes(n.value),
@@ -63,6 +65,14 @@ const dynastic={parameters:[]};
 const valid=(name)=>contractEngine.check(one(charter[name],'is_valid').children,subject,{
  subject,liege,'situation:dynastic_cycle':dynastic,
 });
+const warlordShown=c=>contractEngine.check(one(charter.hd_warlord,'is_shown').children,c,{subject:c});
+assert(warlordShown(subject),'ordinary celestial subjects must have a visible warlord card');
+assert(!valid('hd_warlord'),'a visible card still cannot convert ordinary subjects');
+assert(!warlordShown({...subject,governmentFlags:[]}),'keep it hidden for other ordinary governments');
+assert(warlordShown({...subject,governmentFlags:[],warlord:true}),'preserve visibility for an existing warlord');
+const currentWarlord={...subject,warlord:true,contractFlags:['hd_warlord']};
+assert(!contractEngine.check(one(selected,'can_be_changed').children,currentWarlord,{subject:currentWarlord}),
+ 'an active warlord charter is still locked against editing');
 assert.ok(valid('celestial_province_industrial'),'a kingdom may grant the civil farm to a duke');
 liege.usedSlots=1;
 assert.ok(!valid('celestial_province_industrial'),'the second direct farm is blocked under a kingdom');
@@ -99,14 +109,27 @@ const baseSlot=guiNodes.find(n=>n.key==='hbox_WJ_province_base_slot'&&n.children
 const frame=one(one(one(baseSlot,'item'),'widget'),'icon');
 assert.equal(one(frame,'using').value,'Background_Frame_Gold');
 assert.equal(one(frame,'alwaystransparent').value,'yes');
+const childOptions=guiNodes.find(n=>n.key==='vbox'&&n.children?.some(x=>x.key==='name'&&x.value==='"WJ_province_child_options"'));
+const childCards=descendants(childOptions).filter(n=>n.key==='widget_WJ_province_child');
+assert.deepEqual(childCards.map(n=>one(n,'visible').value.match(/'([^']+)_short'/)[1]),[
+ 'celestial_province_industrial','celestial_province_metropolitan','WJ_zhoumu_grant','celestial_province_protectorate','hd_warlord',
+]);
 const child=guiNodes.find(n=>n.key==='widget_WJ_province_child'&&n.children?.some(x=>x.key==='size'));
 assert.deepEqual(one(one(child,'icon'),'size').children.map(n=>n.key),['38','38']);
 assert.match(one(one(child,'icon'),'texture').value,/GetIcon/);
 assert.equal(descendants(child).filter(n=>n.key==='onclick'&&n.value.includes('SelectObligationLevel')).length,2);
+assert.match(gui, /SubjectContract.GetAdminDivisionShortName, Localize\( 'hd_warlord_short' \)/);
 assert.doesNotMatch(gui,/京畿没有子契约/);
-const badge=one(zhoumu,'icon').value.replaceAll('"','');
-assert.ok(fs.existsSync(path.resolve(__dirname,'..',badge)));
-assert.equal(fs.readFileSync(path.resolve(__dirname,'..',badge)).subarray(84,88).toString(),'DXT5');
+const iconOf=level=>one(level,'icon').value.replaceAll('"','');
+const warlordIcon=iconOf(charter.hd_warlord);
+assert.notEqual(warlordIcon,iconOf(charter.celestial_province_military));
+assert.notEqual(warlordIcon,iconOf(zhoumu));
+for(const file of [warlordIcon,iconOf(zhoumu)]){
+ const badge=fs.readFileSync(path.resolve(__dirname,'..',file));
+ assert.equal(badge.subarray(0,4).toString(),'DDS ');
+ assert.equal(badge.subarray(84,88).toString(),'DXT5');
+ assert.deepEqual([badge.readUInt32LE(16),badge.readUInt32LE(12)],[128,128]);
+}
 assert.match(read('localization/simp_chinese/replace/zz_WJ_province_contracts_l_simp_chinese.yml'),/WJ_province_child_options:0 "别制"/);
 
 assert.doesNotMatch(gui, /vbox_WJ_sanjie|widget_WJ_privilege_checkbox|WJ_contract_military_hanjin/);

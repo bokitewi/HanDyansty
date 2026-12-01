@@ -2,6 +2,7 @@
 WJ_peer_realm_head = { is_alive = yes this = top_liege government_has_flag = government_is_celestial }
 # Interaction scopes: crown authority is displayed as levels 1..4 (law indices 0..3).
 WJ_peer_revoke_allowed = {
+ WJ_peer_ordinary_revoke_entry = { CROWN = scope:wj_edict_emperor }
  WJ_peer_revoke_allowed_for = { CROWN = scope:wj_edict_emperor }
 }
 WJ_peer_revoke_allowed_for = {
@@ -15,12 +16,67 @@ WJ_peer_revoke_allowed_for = {
   } } }
  }
  scope:recipient = {
-  is_alive = yes top_liege = $CROWN$
+  is_alive = yes WJ_peer_subject_of = { CROWN = $CROWN$ }
   has_variable = wj_peer_rank var:wj_peer_rank >= 1 var:wj_peer_rank <= 4
  }
 }
 
+WJ_peer_revoke_sponsor_ready = {
+ trigger_if = { limit = { scope:actor != scope:secondary_actor }
+  WJ_peer_resource_available = { CROWN = scope:secondary_actor PAYER = scope:actor RESOURCE = gold COST = WJ_peer_revoke_gold_cost SPONSOR = scope:wj_peer_cover_gold }
+  WJ_peer_resource_available = { CROWN = scope:secondary_actor PAYER = scope:actor RESOURCE = prestige COST = WJ_peer_revoke_prestige_cost SPONSOR = scope:wj_peer_cover_prestige }
+  WJ_peer_resource_available = { CROWN = scope:secondary_actor PAYER = scope:actor RESOURCE = influence COST = WJ_peer_revoke_influence_cost SPONSOR = scope:wj_peer_cover_influence }
+ }
+}
+
 WJ_peer_authority = { WJ_peer_realm_head = yes is_independent_ruler = yes highest_held_title_tier >= tier_empire WJ_cr_crowned_king = no }
+# Direct non-royal awards belong to an independent imperial court.
+WJ_peer_independent_grant_crown = {
+ WJ_peer_authority = yes WJ_cr_emperor = yes
+ highest_held_title_tier = tier_empire
+ primary_title = { WJ_cr_local_empire_title = yes }
+ NOT = { has_title = title:h_china }
+}
+WJ_peer_royal_grant_crown = {
+ WJ_peer_authority = yes
+ $CANDIDATE$ = { dynasty = prev.dynasty }
+}
+# Unlanded members belong to the court where they actually reside.
+WJ_peer_subject_of = {
+ this != $CROWN$
+ OR = {
+  top_liege = $CROWN$
+  AND = { is_landed = no exists = court_owner court_owner.top_liege = $CROWN$ }
+ }
+}
+WJ_peer_ordinary_grant_entry = {
+ scope:actor = { WJ_peer_independent_grant_crown = yes }
+ scope:recipient = { NOT = { dynasty = scope:actor.dynasty } WJ_peer_base_candidate = { EMPEROR = scope:actor } }
+}
+WJ_peer_ordinary_revoke_entry = {
+ exists = $CROWN$
+ $CROWN$ = { WJ_peer_independent_grant_crown = yes }
+ scope:actor = { WJ_edict_operator_for = { CROWN = $CROWN$ } }
+ scope:recipient = {
+  is_alive = yes WJ_peer_subject_of = { CROWN = $CROWN$ }
+  has_variable = wj_peer_rank var:wj_peer_rank >= 1 var:wj_peer_rank <= 4
+  NOT = { dynasty = $CROWN$.dynasty }
+ }
+}
+WJ_peer_royal_revoke_entry = {
+ exists = $CROWN$
+ $CROWN$ = { WJ_peer_authority = yes }
+ scope:actor = { WJ_edict_operator_for = { CROWN = $CROWN$ } }
+ scope:recipient = {
+  is_alive = yes WJ_peer_subject_of = { CROWN = $CROWN$ }
+  dynasty = $CROWN$.dynasty
+  has_variable = wj_peer_rank
+  OR = {
+   var:wj_peer_rank = 4
+   AND = { has_variable = wj_peer_princess var:wj_peer_rank >= 2 var:wj_peer_rank <= 3 }
+  }
+ }
+}
 WJ_peer_royal_kin = { OR = { house = $EMPEROR$.house AND = { dynasty = $EMPEROR$.dynasty house = { has_house_modifier = SanGong_SeparatedCloseKin_modifier } } } }
 WJ_peer_family_possible = {
  exists = house exists = dynasty
@@ -29,7 +85,7 @@ WJ_peer_family_possible = {
  NOT = { any_held_title = { is_noble_family_title = yes has_variable = wj_peer_rank } }
 }
 WJ_peer_base_candidate = {
- is_alive = yes top_liege = $EMPEROR$ NOT = { this = $EMPEROR$ }
+ is_alive = yes WJ_peer_subject_of = { CROWN = $EMPEROR$ }
  # Empire-tier offices and family seats are not imperial realms.
  custom_tooltip = { text = WJ_peer_no_imperial_recipient_tt
   NOT = { any_held_title = { is_noble_family_title = no tier >= tier_empire tgp_is_minister_title = no NOT = { has_variable = SanGong_DongGong_title } } }
@@ -41,6 +97,16 @@ NOR = { has_variable = wj_peer_rank has_trait = WJ_peerage_trait has_trait = San
  custom_description = { text = WJ_failure_37
 OR = { dynasty = $EMPEROR$.dynasty WJ_peer_family_possible = { CROWN = $EMPEROR$ } }
 }
+ trigger_if = { limit = { $EMPEROR$ = title:h_china.holder }
+  custom_tooltip = { text = WJ_peer_han_recipient_tt
+   OR = {
+    AND = { is_female = yes dynasty = $EMPEROR$.dynasty }
+    AND = { is_male = yes WJ_peer_royal_kin = { EMPEROR = $EMPEROR$ } }
+    AND = { is_male = yes NOT = { dynasty = $EMPEROR$.dynasty } }
+   }
+  }
+ }
+ trigger_else = {
  custom_description = { text = WJ_failure_38
 OR = {
   AND = { is_female = yes dynasty = $EMPEROR$.dynasty }
@@ -48,13 +114,23 @@ OR = {
   AND = { is_male = yes NOT = { dynasty = $EMPEROR$.dynasty } has_trait = WJ_mingshi_trait OR = { has_trait_xp = { trait = WJ_mingshi_trait track = jungong value >= 25 } has_trait_xp = { trait = WJ_mingshi_trait track = zhengji value >= 25 } } }
  }
 }
+ }
 }
 WJ_peer_flow_valid = {
  trigger_if = { limit = { exists = var:wj_peer_target has_variable = wj_peer_ticket exists = scope:wj_peer_ticket }
   exists = var:wj_peer_crown
   trigger_if = { limit = { has_variable = wj_ty_peer_drafting } WJ_ty_peer_draft_picker = yes }
   trigger_else_if = { limit = { has_variable = wj_ty_award_author } WJ_ty_peer_workflow_authorized = yes }
-  trigger_else = { WJ_edict_operator_for = { CROWN = var:wj_peer_crown } }
+  trigger_else = {
+   trigger_if = { limit = { has_variable = wj_ab_placement } WJ_edict_operator_for = { CROWN = var:wj_peer_crown } }
+   trigger_else = {
+    this = var:wj_peer_crown
+    OR = {
+     WJ_peer_independent_grant_crown = yes
+     WJ_peer_royal_grant_crown = { CANDIDATE = var:wj_peer_target }
+    }
+   }
+  }
   var:wj_peer_flow_version = 2 var:wj_peer_ticket = scope:wj_peer_ticket
   trigger_if = { limit = { has_variable = wj_ab_placement }
    has_variable = wj_ab_transferred var:wj_peer_target = var:wj_ab_emperor
@@ -73,9 +149,11 @@ WJ_peer_rank_allowed = {
    AND = { var:wj_peer_pending_rank = 4 var:wj_peer_target = { is_male = yes WJ_peer_royal_kin = { EMPEROR = root.var:wj_peer_crown } } WJ_peer_grant_funds = yes }
    AND = { var:wj_peer_pending_rank <= 2 var:wj_peer_target = {
     is_male = yes NOT = { dynasty = root.var:wj_peer_crown.dynasty }
+    trigger_if = { limit = { NOT = { root.var:wj_peer_crown = title:h_china.holder } }
     trigger_if = { limit = { root = { var:wj_peer_pending_rank = 1 } } OR = { has_trait_xp = { trait = WJ_mingshi_trait track = jungong value >= 25 } has_trait_xp = { trait = WJ_mingshi_trait track = zhengji value >= 25 } } }
     trigger_if = { limit = { root = { var:wj_peer_pending_rank = 2 } } OR = { has_trait_xp = { trait = WJ_mingshi_trait track = jungong value >= 50 } has_trait_xp = { trait = WJ_mingshi_trait track = zhengji value >= 50 } } }
     trigger_if = { limit = { root = { var:wj_peer_pending_rank = 3 } } OR = { has_trait_xp = { trait = WJ_mingshi_trait track = jungong value >= 75 } has_trait_xp = { trait = WJ_mingshi_trait track = zhengji value >= 75 } } }
+    }
    } }
   }
  }
@@ -106,7 +184,7 @@ WJ_peer_personal_valid = {
   is_alive = yes has_trait = WJ_peerage_trait NOT = { has_trait = SanGong_Taizi }
   # 2026-10-24 boki：王爵（4 级）能独立存在，不要求本人在天子治下（独立、朝贡、寄住独立诸侯宫廷都保留），只是不能是授爵天子本人；其余爵位照旧。
   trigger_if = { limit = { has_variable = wj_peer_rank var:wj_peer_rank = 4 } NOT = { this = var:wj_peer_realm.holder } }
-  trigger_else = { top_liege = var:wj_peer_realm.holder NOT = { this = top_liege } }
+  trigger_else = { WJ_peer_subject_of = { CROWN = var:wj_peer_realm.holder } }
   var:wj_peer_realm.holder = { WJ_peer_realm_head = yes }
   var:wj_peer_name = { var:wj_peer_name_owner = prev }
   var:wj_peer_food = { var:wj_peer_food_owner = prev }
@@ -158,7 +236,17 @@ WJ_peer_county_free = { tier = tier_county NOR = { has_variable = wj_peer_food_f
 WJ_peer_barony_free = { tier = tier_barony NOR = { has_variable = wj_peer_food_family has_variable = wj_peer_food_owner } county = { NOR = { has_variable = wj_peer_food_family has_variable = wj_peer_food_owner } } }
 WJ_peer_name_free = { NOR = { has_variable = wj_peer_name_family has_variable = wj_peer_name_owner } }
 # Actual ownership through all vassal levels, not wartime occupation or the issuer's de jure claims.
-WJ_peer_controlled_leaf = { exists = holder holder = { top_liege = root.var:wj_peer_crown } NOT = { is_noble_family_title = yes } }
+# Title scope. Protect the actual grantor's titles and existing hereditary fiefs.
+# Fixed title ancestry only: no realm/character scan, and no separate capital ban.
+WJ_peer_food_source_allowed = {
+ NOT = { holder = $CROWN$ }
+ county ?= { NOT = { holder = $CROWN$ } }
+ duchy ?= { NOT = { holder = $CROWN$ } }
+ NOT = { has_variable = wj_rf_rank }
+ kingdom ?= { NOT = { has_variable = wj_rf_rank } }
+ empire ?= { NOT = { has_variable = wj_rf_rank } }
+}
+WJ_peer_controlled_leaf = { exists = holder holder = { top_liege = root.var:wj_peer_crown } NOT = { is_noble_family_title = yes } WJ_peer_food_source_allowed = { CROWN = root.var:wj_peer_crown } }
 WJ_peer_kingdom_in_domain = {
  tier = tier_kingdom
  any_de_jure_county = { WJ_peer_controlled_leaf = yes }

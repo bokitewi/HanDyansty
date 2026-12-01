@@ -11,8 +11,17 @@ const kin = runner({
       const other = kin.resolve(node.value, character, scope, params);
       return Boolean(character.father && character !== other && character.father === other?.father);
     },
+    is_child_of: (character, scope) => character.father === scope.second || character.mother === scope.second,
+    is_grandchild_of: (character, scope) => [character.father?.father, character.father?.mother, character.mother?.father, character.mother?.mother].includes(scope.second),
+    is_uncle_or_aunt_of: () => false,
+    is_nibling_of: () => false,
     is_spouse_of: (character, scope) => character.spouse === scope.second,
     is_cousin_of: (character, scope) => character.cousin === scope.second,
+    is_close_or_extended_family_of: (character, scope) => character.father === scope.second,
+    is_great_grandparent_of: () => false,
+    is_great_grandchild_of: () => false,
+    is_consort_of: () => false,
+    has_RelationToMe_relation: character => Boolean(character.native_relation),
   },
 });
 const child = (father, is_female = false, birth_date = father.birth_date + 20) => ({ father, is_female, birth_date });
@@ -51,14 +60,59 @@ for (const n of ['WJ_RelationToViewer', 'WJ_RelationToViewerLight']) {
   assert(loc[n].children.some(term => term.children?.some(x => x.value === 'WJ_relation_kinship_name')));
 }
 
-// Detailed relations use the hovered character and an explicit viewer exactly once.
+const royalTerms = loc.WJ_RoyalKinshipRelation.children.filter(node => node.key === 'text');
+const royalLabel = (character, second) => one(royalTerms.find(node =>
+  kin.check(node.children.find(part => part.key === 'trigger')?.children || [], character, {second, root: character})
+), 'localization_key').value;
+viewer.dynasty = {};
+assert.equal(royalLabel(child(viewer), viewer), 'WJ_relation_family_detail');
+assert.equal(royalLabel(child(child(child(parent))), viewer), 'WJ_relation_kinship_name');
+assert.equal(royalLabel({dynasty: viewer.dynasty}, viewer), 'WJ_relation_family_detail');
+assert.equal(royalLabel({dynasty: {}}, viewer), 'WJ_name_empty');
+assert.equal(royalLabel(viewer, viewer), 'WJ_name_empty');
+assert.equal(royalLabel(child(viewer)), 'WJ_name_empty');
+assert.equal(royalLabel({spouse: viewer}, viewer), 'WJ_relation_light_kin');
+assert.equal(royalLabel({native_relation: 'daughter-in-law'}, viewer), 'WJ_relation_light_kin');
+const thirdCousin = child(child(child(child(ancestor))));
+assert.equal(label(thirdCousin, viewer), 'WJ_kinship_paternal_third');
+assert.equal(royalLabel(thirdCousin, viewer), 'WJ_relation_kinship_name');
+assert.equal(royalLabel(thirdCousin, thirdCousin), 'WJ_name_empty', 'changing the throne holder changes the reference');
+const courtRelative = {dynasty: viewer.dynasty, var: {wj_mufu_owner: viewer}};
+assert.equal(royalLabel(courtRelative, viewer), 'WJ_relation_family_detail', 'court employment does not replace a family relation');
+
+// Character-window role overrides delegate to the same detailed family dispatch as the roster.
 const detail = loc.WJ_CharacterFamilyRelation;
-const branches = detail.children.filter(node => node.key === 'text');
-assert.equal(one(branches[0], 'localization_key').value, 'WJ_name_empty');
-assert.equal(one(branches[1], 'localization_key').value, 'WJ_relation_own_mufu');
-assert.equal(one(branches[2], 'localization_key').value, 'WJ_relation_native');
-assert.equal(branches.slice(3, -1).length, 14);
+const characterBranches = detail.children.filter(node => node.key === 'text');
+assert.equal(one(characterBranches[0], 'localization_key').value, 'WJ_name_empty');
+assert.equal(one(characterBranches[1], 'localization_key').value, 'WJ_relation_own_mufu');
+assert.equal(one(characterBranches[2], 'localization_key').value, 'WJ_relation_native');
+assert.equal(one(characterBranches.at(-1), 'localization_key').value, 'WJ_relation_family_detail');
+const branches = loc.WJ_FamilyKinshipRelation.children.filter(node => node.key === 'text');
+assert.equal(branches.slice(0, -1).length, 14);
 assert.equal(one(branches.at(-1), 'fallback').value, 'yes');
+const familyLabel = (character, second) => one(branches.find(node =>
+  kin.check(node.children.find(part => part.key === 'trigger')?.children || [], character, {second, root: character})
+), 'localization_key').value;
+assert.equal(familyLabel(child(viewer), viewer), 'wj_mci3000_beta_Son');
+assert.equal(familyLabel(child(viewer, true), viewer), 'wj_mci3000_beta_Daughter');
+assert.equal(familyLabel(child(child(viewer)), viewer), 'wj_mci3000_beta_Grandson');
+assert.equal(familyLabel(child(father), viewer), 'wj_mci3000_beta_Brother');
+assert.equal(familyLabel({dynasty: viewer.dynasty}, viewer), 'wj_mci3000_beta_extended_relation');
+for (const file of ['gui/WJ_baiguan_people.gui', 'gui/WJ_royal_pages.gui']) {
+  const gui = read(file);
+  assert(gui.includes("Character.Custom2('WJ_RoyalKinshipRelation', GetTitleByKey('h_china').GetHolder)"), file);
+  assert(!gui.includes("Custom2('WJ_RoyalKinshipRelation', CouncilWindow.GetCharacter)"), file);
+}
+assert(read('gui/WJ_baiguan_people.gui').includes("Custom2('WJ_WaiqiRelation', GetPlayer.MakeScope.Var('wj_royal_waiqi_woman').Char)"));
+for (const file of [
+  'localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml',
+  'localization/english/custom_localization/zz_tr_WJ_names_l_english.yml',
+  'localization/japanese/custom_localization/WJ_names_l_japanese.yml',
+  'localization/korean/custom_localization/WJ_names_l_korean.yml',
+]) {
+  assert(read(file).includes("WJ_relation_family_detail:0 \"[ROOT.Char.Custom2('WJ_FamilyKinshipRelation', SCOPE.sC('second'))]\""), file);
+  assert(!read(file).includes('WJ_royal_clan_distant_relation:'), file);
+}
 assert.match(read('gui/window_character.gui'), /name = "character_relation_to_you"\s+text = "\[Character.Custom2\('WJ_CharacterFamilyRelation', GetPlayer\)\]"/);
 assert(!read('gui/WJ_baiguan_people.gui').includes('WJ_CharacterFamilyRelation'));
 const source = read('common/customizable_localization/WJ_mci3000_kinship.txt');
@@ -75,7 +129,7 @@ for (const language of ['simp_chinese', 'english']) {
   assert(localization.startsWith('\uFEFFl_' + language + ':'));
   const keys = new Set([...localization.matchAll(/^\s*(wj_mci3000_\w+):/gm)].map(match => match[1]));
   for (const key of sourceKeys) assert(keys.has(key), language + ' ' + key);
-  for (const branch of branches.slice(3)) assert(keys.has(one(branch, 'localization_key').value));
+  for (const branch of branches) assert(keys.has(one(branch, 'localization_key').value));
   for (const term of termNames) assert(localization.includes("Custom2('" + term + "', SCOPE.sC('second'))"), term);
 }
 
@@ -85,41 +139,80 @@ const titleCheck = placement.children.find(n => n.key === 'if' && JSON.stringify
 assert(titleCheck);
 assert.match(JSON.stringify(one(titleCheck, 'limit')), /title:h_china/);
 assert.equal(one(dynasty.WJ_peer_get_family, 'WJ_peer_get_family_for').children[0].value, 'top_liege');
+const familyEffects = defs('common/scripted_effects/WJ_abdication_effects.txt');
 const heritage = runner({
-  triggers: {}, effects: {}, values: {},
-  onEffect(node, who, scopes) {
+  triggers: {}, effects: familyEffects, values: {},
+  primitives: {
+    is_noble_family_title: (title, _, node) => Boolean(title.is_noble_family_title) === (node.value === 'yes'),
+    WJ_peer_family_possible: () => true,
+  },
+  onEffect(node, who, scopes, args) {
+    if (node.key === 'every_held_title') {
+      for (const title of who.titles) {
+        if (heritage.check(one(node, 'limit').children, title, scopes, args)) {
+          heritage.execute(node.children.filter(n => n.key !== 'limit'), title, scopes, args);
+        }
+      }
+      return true;
+    }
     if (node.key === 'set_house_head') {
-      assert.equal(who, scopes.wj_ab_successor.house);
-      who.house_head = scopes.wj_ab_successor;
-      if (scopes.wj_ab_old_emperor.house === who) scopes.wj_ab_old_emperor.titles = [];
+      const from = who.house_head;
+      const to = heritage.resolve(node.value, who, scopes, args);
+      const title = from.titles.find(t => t.is_noble_family_title);
+      if (title) {
+        from.titles = from.titles.filter(t => t !== title);
+        to.titles.push(title);
+        title.holder = to;
+      }
+      who.house_head = to;
       return true;
     }
     if (node.key === 'WJ_peer_get_family_for') {
       assert.equal(who, scopes.wj_ab_old_emperor);
-      assert.equal(scopes.wj_ab_successor.house.house_head, scopes.wj_ab_successor);
       assert.equal(scopes.noble_family_suggested_liege, scopes.wj_ab_successor);
       who.house = { house_head: who };
-      who.titles = [{ is_noble_family_title: true }];
+      createFamily(who);
+      return true;
+    }
+    if (node.key === 'create_noble_family_effect') {
+      assert.equal(who.house.house_head, who);
+      createFamily(who);
       return true;
     }
     return false;
   },
 });
-function handover(sameHouse) {
-  const old = { house: {}, is_alive: true, titles: [{ is_noble_family_title: true }] };
+function createFamily(person) {
+  const title = { is_noble_family_title: true, holder: person };
+  person.titles.push(title);
+  return title;
+}
+for (const branch of ['same', 'different-empty', 'different-existing', 'personal']) {
+  const old = { house: {}, is_alive: true, titles: [] };
   old.house.house_head = old;
-  const family = old.house;
-  const next = { house: sameHouse ? family : { house_head: {} } };
+  const original = createFamily(old);
+  const next = { house: branch === 'same' ? old.house : {}, titles: [] };
+  const house = next.house;
+  let existing;
+  if (branch === 'different-existing') {
+    house.house_head = { titles: [] };
+    existing = createFamily(house.house_head);
+  } else if (branch === 'personal') {
+    house.house_head = next;
+    existing = createFamily(next);
+  } else if (branch !== 'same') house.house_head = { titles: [] };
   const throne = { holder: next };
   next['title:h_china'] = throne;
-  const scopes = { wj_ab_old_emperor: old, wj_ab_successor: next, wj_ab_throne: throne };
+  const scopes = { root: next, wj_ab_old_emperor: old, wj_ab_successor: next, wj_ab_throne: throne };
+  heritage.run('WJ_ab_capture_families', next, scopes);
   heritage.execute([titleCheck], next, scopes);
+  assert.equal(next.house, house);
   assert.equal(next.house.house_head, next);
   assert.equal(old.house.house_head, old);
-  assert.equal(old.house === family, !sameHouse);
   assert.equal(old.titles.length, 1);
+  assert.equal(next.titles.length, 1);
+  assert.equal(original.holder, branch === 'same' ? next : old);
+  if (existing) assert.equal(next.titles[0], existing);
   assert(!scopes.noble_family_suggested_liege);
 }
-handover(true);
-handover(false);
-console.log('PASS: full character-page kinship wiring and localization, lightweight roster terms and former-emperor estate handover.');
+console.log('PASS: kinship terms and all four cases of the shared imperial family estate handover.');

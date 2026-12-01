@@ -8,10 +8,21 @@ const effects={
 };
 const triggers=defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt');
 const values=defs('common/script_values/WJ_ty_new_matters_values.txt');
-const r=runner({effects,triggers,values,primitives:{
+const events=defs('events/WJ_tingyi_events.txt');
+const abdication=defs('common/scripted_triggers/WJ_abdication_triggers.txt');
+const r=runner({effects,triggers:{...triggers,...abdication},values,primitives:{
  NAND:(character,scopes,node)=>!r.check(node.children,character,scopes),
  has_character_modifier:(character,_,node)=>character.modifiers.has(node.value),
- WJ_ty_session:()=>true,WJ_ty_roster_current:()=>true,
+ WJ_ty_session:()=>true,WJ_ty_roster_current:()=>true,WJ_cr_emperor:()=>false,
+ is_imprisoned:(ctx,_,node)=>Boolean(ctx.is_imprisoned)===(node.value==='yes'),
+ is_available_adult:(ctx)=>ctx.is_available_adult===true,
+ is_independent_ruler:(c,_,n)=>Boolean(c.independent)===(n.value==='yes'),
+ tgp_is_any_minister:c=>Boolean(c.minister),
+ WJ_name_office_councillor:c=>Boolean(c.councillor),
+ is_diarch:c=>Boolean(c.diarch),
+ WJ_contract_local_official_trigger:()=>false,
+ tier:(ctx,_,node)=>ctx.tier===({tier_kingdom:4,tier_empire:5})[node.value],
+ is_noble_family_title:(ctx,_,node)=>Boolean(ctx.is_noble_family_title)===(node.value==='yes'),
 },onEffect(node,character,scopes){
  const changes={add_gold:'gold',remove_treasury:'treasury',add_prestige:'prestige',change_influence:'influence'};
  if(changes[node.key]){
@@ -41,6 +52,7 @@ function court(treasury=800,gold=500){
   guard:0,gifts:[],flags:[],modifiers:new Set(),titles:[{vars:{wj_rf_rank:1},tier:4}]};
  const proposer={vars:{wj_ty_topic:20,wj_ty_tier:1,wj_ty_emperor:ruler,wj_ty_target:recipient}};
  for(const character of [ruler,recipient,proposer])character['title:h_china']=realm;
+ ruler.titles=[realm];ruler.top_liege=ruler;realm.tier=5;
  const scopes={root:proposer,score:800};
  return {ruler,recipient,proposer,realm,scopes};
 }
@@ -52,25 +64,37 @@ function offer(w){run('WJ_ty_nine_submit',w,w.proposer);return w.recipient.vars.
  assert.deepEqual([w.ruler.treasury,w.ruler.gold],[800,500]);
  run('WJ_ty_nine_accept',w);run('WJ_ty_nine_accept',w);
  assert.deepEqual([w.ruler.treasury,w.ruler.gold],[0,300]);
- assert.equal(w.recipient.gifts.length,4);assert(w.recipient.gifts.every(gift=>gift.rarity==='illustrious'));
- assert.equal(w.recipient.guard,1);assert(w.recipient.modifiers.has('WJ_mufu_zhuhu_modifier'));
- assert(w.recipient.flags.includes('wj_ty_nine_received'));assert(!offer(w));
- assert.equal(w.recipient.pending,'WJ_tingyi.3');
- const events=defs('events/WJ_tingyi_events.txt');
- for(const id of [3,4]){
-  const event=events[w.recipient.pending];
-  assert(r.check(one(event,'trigger').children,w.recipient,w.scopes));
-  r.execute(one(one(event,'option'),'hidden_effect').children,w.recipient,w.scopes);
-  assert.equal(w.recipient.pending,'WJ_tingyi.'+(id+1));
+ assert.equal(w.recipient.gifts.length,0);
+ assert(!offer(w));
+ assert(!r.check(triggers.WJ_ty_nine_rites_complete.children,w.recipient,w.scopes));
+ const timeline=[
+  {id:3,itemCount:2,guard:0,gate:false},
+  {id:4,itemCount:3,guard:1,gate:false},
+  {id:5,itemCount:4,guard:1,gate:true},
+ ];
+ for(const {id,itemCount,guard,gate} of timeline){
+  const event=events['WJ_tingyi.'+id];
+  assert.equal(w.recipient.pending,'WJ_tingyi.'+id);
+  for(let repeat=0;repeat<2;repeat++)r.execute(one(event,'immediate').children,w.recipient,w.scopes);
+  assert.equal(w.recipient.gifts.length,itemCount);
+  for(const portrait of event.children.filter(n=>n.key==='artifact')){
+   const gift=r.resolve(one(portrait,'target').value,w.recipient,w.scopes);
+   assert(w.recipient.gifts.includes(gift),'option reads the same owned object as the event sidebar');
+  }
+  assert.equal(w.recipient.guard,guard);
+  assert.equal(r.check(triggers.WJ_ty_nine_rites_complete.children,w.recipient,w.scopes),gate);
+  assert.equal(r.check(abdication.WJ_ab_real_successor.children,w.recipient,w.scopes),gate);
+  assert.equal(w.recipient.modifiers.has('WJ_mufu_zhuhu_modifier'),gate);
+  if(id<5)r.execute(one(one(event,'option'),'hidden_effect').children,w.recipient,w.scopes);
  }
- assert.equal(w.recipient.gifts.length,4);
- assert.equal(one(events['WJ_tingyi.5'],'option').children.length,1);
+ assert(w.recipient.gifts.every(gift=>gift.rarity==='illustrious'));
 }
 {
  const w=court();assert(offer(w));run('WJ_ty_nine_decline',w);
  assert(!w.recipient.flags.includes('wj_ty_nine_received'));assert(offer(w));run('WJ_ty_nine_decline',w);
  assert.deepEqual([w.recipient.prestige,w.recipient.influence],[200,100]);
  assert.deepEqual([w.ruler.treasury,w.ruler.gold],[800,500]);assert(offer(w));run('WJ_ty_nine_accept',w);
+ w.recipient.is_ai=true;run('WJ_ty_nine_rite_first',w);run('WJ_ty_nine_rite_second',w);run('WJ_ty_nine_rite_third',w);
  assert.equal(w.recipient.gifts.length,4);
 }
 for(const invalidate of [w=>w.realm.holder={},w=>w.ruler.treasury=400,w=>w.recipient.top_liege={},w=>w.recipient.titles=[]]){
@@ -95,7 +119,17 @@ console.log('PASS nine gifts: real-fief and funding gates, refusal, repeat offer
  const w=court();
  assert(!r.check(eligible,w.recipient,w.scopes));
  assert(offer(w));run('WJ_ty_nine_accept',w);
- assert(r.check(eligible,w.recipient,w.scopes),'the actual acceptance flag adds 加九锡');
+ assert(!r.check(eligible,w.recipient,w.scopes));
+ for(const stage of ['first','second','third'])run('WJ_ty_nine_rite_'+stage,w);
+ w.recipient.minister=true;
+ assert(r.check(eligible,w.recipient,w.scopes),'finishing the rites adds 加九锡 to an active officer');
+ w.recipient.minister=false;
+ assert(!r.check(eligible,w.recipient,w.scopes),'an unemployed fief holder immediately loses the style');
+ w.recipient.minister=true;
+ w.recipient.independent=true;
+ assert(!r.check(eligible,w.recipient,w.scopes),'an independent ruler immediately loses the style');
+ assert.equal(w.recipient.gifts.length,4);
+ w.recipient.independent=false;
  w.recipient.is_alive=false;
  assert(!r.check(eligible,w.recipient,w.scopes),'dead name formats use their own titles');
  const attire=defs('gfx/portraits/portrait_modifiers/WJ_ty_nine_attire.txt');
@@ -113,4 +147,83 @@ console.log('PASS nine gifts: real-fief and funding gates, refusal, repeat offer
   assert(read(path).includes("[ROOT.Char.Custom('WJ_NameNineGifts')]"));
  }
  console.log('PASS nine gifts titles and the two screenshot accessory IDs use the accepted-award flag.');
+}
+
+{
+ const w=court();
+ assert(offer(w));run('WJ_ty_nine_accept',w);
+ const rites={};
+ const attendee=(fields={})=>({is_available_adult:true,titles:[],...fields});
+ const taichang=attendee({titles:[rites],'title:e_minister_of_rites':rites});
+ w.ruler['cp:councillor_court_chaplain']=taichang;
+ run('WJ_ty_nine_rite_people',w);
+ assert.equal(w.scopes.wj_ty_nine_attending_crown,w.ruler);
+ assert.equal(w.scopes.wj_ty_nine_taichang,taichang);
+ taichang.is_available_adult=false;
+ run('WJ_ty_nine_rite_people',w);
+ assert(!w.scopes.wj_ty_nine_taichang);
+ w.ruler.titles=[];
+ w.realm.holder=attendee();
+ w.recipient.vars.wj_ty_nine_rite_stage=3;
+ delete w.scopes.wj_ty_nine_crown;
+ r.execute(one(events['WJ_tingyi.5'],'immediate').children,w.recipient,w.scopes);
+ assert(!w.scopes.wj_ty_nine_attending_crown);
+ assert.equal(w.scopes.wj_ty_nine_crown,w.ruler,'final result still uses the author even when not attending');
+
+ const zh=read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml');
+ const en=read('localization/english/WJ_ty_late_boundaries_l_english.yml');
+ const cameraSource=read('gfx/portraits/cameras/WJ_ty_nine_cameras.txt');
+ const cameras=byName(parse(cameraSource.replaceAll('cylindrical {','{')));
+ for(const [key,yaw,fov] of [['reader',10,33],['recipient',-60,45]]){
+  const camera=one(cameras['WJ_ty_nine_'+key+'_camera'],'camera');
+  assert.deepEqual(one(camera,'position').children.map(n=>Number(n.key)),[270,0,yaw]);
+  assert.equal(Number(one(camera,'fov').value),fov);
+ }
+ for(const [id,stage,rites] of [
+  [3,'first',['attire','axe','bows']],
+  [4,'second',['chariots','music','guard']],
+  [5,'third',['wine','steps','zhuhu']],
+ ]){
+  const event=events['WJ_tingyi.'+id];
+  assert.equal(one(one(event,'override_background'),'reference').value,'courtyard_location');
+  const personScopes=['wj_ty_nine_attending_crown','wj_ty_nine_taichang'];
+  const descriptions=one(event,'desc').children.filter(node=>node.key==='triggered_desc');
+  assert.deepEqual(descriptions.map(node=>one(one(node,'trigger'),'exists').value),personScopes.map(scope=>'scope:'+scope));
+  for(const [portrait,scope] of ['left_portrait','center_portrait'].map((key,i)=>[key,personScopes[i]])){
+   assert.equal(one(one(event,portrait),'character').value,'scope:'+scope);
+   assert.equal(one(one(one(event,portrait),'trigger'),'exists').value,'scope:'+scope);
+  }
+  assert.equal(one(one(event,'right_portrait'),'character').value,'root');
+  assert.deepEqual(event.children.filter(n=>n.key.endsWith('_portrait')&&one(n,'animation').value==='holding_hu').map(n=>n.key),['left_portrait']);
+  assert(!one(event,'left_portrait').children.some(n=>n.key==='camera'),'keep the emperor’s framing');
+  const reader=one(event,'center_portrait');
+  assert.equal(one(reader,'camera').value,'WJ_ty_nine_reader_camera');
+  assert.equal(one(reader,'stacking_order').value,'1');
+  assert.equal(one(one(event,'right_portrait'),'camera').value,'WJ_ty_nine_recipient_camera');
+  assert(!event.children.some(n=>n.key.startsWith('lower_')),'no additional character portraits');
+  const immediate=one(event,'immediate');
+  assert.equal(one(one(immediate,'hidden_effect'),'WJ_ty_nine_rite_'+stage).value,'yes');
+  assert.deepEqual(immediate.children.map(n=>n.key),['hidden_effect'],'hide automatic effect text for already granted gifts');
+  const receipts=one(event,'option').children.filter(n=>n.key==='custom_tooltip');
+  assert.deepEqual(receipts.map(n=>n.value),rites.map(rite=>'WJ_ty_nine_received_'+rite+'_tt'));
+  const artifactPortraits=event.children.filter(n=>n.key==='artifact');
+  assert.deepEqual(artifactPortraits.map(n=>one(n,'position').value),id===3?['lower_left_portrait','lower_center_portrait']:['lower_left_portrait']);
+  const giftScopes=artifactPortraits.map(n=>{
+   const target=one(n,'target').value;
+   assert.equal(one(one(n,'trigger'),'exists').value,target,'omit the slot if there is no live artifact');
+   return target;
+  });
+  for(const rite of rites){
+   const isArtifact=giftScopes.includes('scope:wj_ty_nine_'+rite);
+   const link='[wj_ty_nine_'+rite+(isArtifact?'.GetName]':'|E]');
+   for(const loc of [zh,en]){
+    const row=loc.match(new RegExp('^ WJ_ty_nine_received_'+rite+'_tt:.*$','m'))?.[0];
+    assert(row?.includes(link));
+    if(isArtifact){
+     for(const level of ['a','b'])assert(loc.includes('WJ_ty_nine_'+rite+'_bonus_'+level+':'));
+    }
+   }
+  }
+ }
+ console.log('PASS nine rites cast: two attendants, missing Taichang, changed sovereign, balanced framing, artifact-only sidebar, and three named rewards per option.');
 }

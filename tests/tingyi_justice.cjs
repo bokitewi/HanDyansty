@@ -9,11 +9,14 @@ effects.consume_all_criminal_reasons_effect=defs('common/scripted_effects/00_pri
 for(const [file,names] of [
  ['WJ_tingyi_effects',['WJ_ty_commit','WJ_ty_leave_law']],
  ['WJ_tingyi_memorial_effects',['WJ_ty_reward_capture_votes']],
- ['WJ_ty_new_matters_ai_effects',['WJ_ty_new_ai_finish']]
+ ['WJ_ty_new_matters_ai_effects',['WJ_ty_new_ai_finish']],
+ ['WJ_ty_reward_ai_effects',['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_clear','WJ_ty_ai_lobby_commit','WJ_ty_ai_lobby_pay']],
+ ['WJ_ty_support_effects',['WJ_ty_support_ai_manager']]
 ])for(const n of names)effects[n]=defs('common/scripted_effects/'+file+'.txt')[n];
 const triggers={...defs('common/scripted_triggers/WJ_ty_justice_triggers.txt')};
 for(const n of ['WJ_ty_draft_valid','WJ_ty_execute_valid','WJ_ty_topic_selected'])triggers[n]=defs('common/scripted_triggers/WJ_tingyi_triggers.txt')[n];
 const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,WJ_ty_total:c=>c.score,
+ WJ_ty_charge_days_left_value:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_charge_days_left_value,
  WJ_ty_manager_index:defs('common/script_values/WJ_ty_new_matters_values.txt').WJ_ty_manager_index,
  liege_diarchy_surcharge_interaction_imprison_interaction_value:20};
 const native=defs('common/character_interactions/00_prison_interactions.txt').imprison_interaction;

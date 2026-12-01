@@ -18,7 +18,7 @@ triggers.WJ_ty_memorial_can_submit=defs('common/scripted_triggers/WJ_tingyi_memo
 triggers.WJ_has_entry_road_trigger=defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt').WJ_has_entry_road_trigger;
 triggers.WJ_ty_target=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_target;
 const guis=defs('common/scripted_guis/WJ_ty_official_matters_guis.txt');
-const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,WJ_ty_total:c=>c.score,WJ_ty_manager_index:()=>5};
+const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,WJ_ty_total:c=>c.score,WJ_ty_manager_index:()=>5,WJ_ty_support_gold_available:c=>c.vars.wj_ty_proposer.gold-10,WJ_ty_support_gold_reserve:10};
 for(const key of ['WJ_ty_merit_amount','WJ_ty_censure_grievance'])values[key]=defs('common/script_values/WJ_tingyi_values.txt')[key];
 let r;
 r=runner({effects,triggers,values,primitives:{
@@ -38,6 +38,7 @@ r=runner({effects,triggers,values,primitives:{
  if(['WJ_ty_appointment_clear','WJ_ty_removal_clear','WJ_ty_peer_land_clear','WJ_ty_clear_reward_hooks','WJ_ty_new_matters_clear','WJ_temp_official_clear_effect','WJ_yangwang_exit_effect','WJ_clear_owned_appointment_timeout_effect','WJ_kaoke_reconcile_effect'].includes(n.key))return true;
  if(n.key==='WJ_ty_invalidate'){delete c.vars.wj_ty_confirmed;return true;}
  if(n.key==='WJ_ty_finish_case'||n.key==='WJ_ty_close'){c.closed=(c.closed||0)+1;delete c.vars.wj_ty_topic;delete c.vars.wj_ty_target;delete c.vars.wj_ty_new_ai;delete c.vars.wj_ty_confirmed;return true;}
+ if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key))return true;
  if(n.key==='WJ_ty_new_ai_lobby'){c.lobbyAttempts=(c.lobbyAttempts||0)+1;return true;}
  if(n.key==='clear_variable_list'){delete c.lists[n.value];return true;}
  if(n.key==='every_player'){for(const x of s.wj_ty_emperor.players)if(r.check(one(n,'limit').children,x,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),x,s,p);return true;}

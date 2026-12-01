@@ -7,10 +7,18 @@ const defs = p => byName(parse(read(p)));
 const life = defs('common/scripted_effects/WJ_chancellor_lifecycle_effects.txt');
 const petition = defs('common/scripted_effects/WJ_regent_petition_effects.txt');
 const gates = defs('common/scripted_triggers/WJ_regent_petition_triggers.txt');
+const chancellor = defs('common/scripted_triggers/WJ_chancellor_triggers.txt');
+const {WJ_cx_heir_can_serve: liveHeirRule,...chancellorGates} = chancellor;
+const {WJ_court_inheriting_from_trigger} = defs('common/scripted_triggers/WJ_court_context_triggers.txt');
+const {hd_dc_phase_is_luanshi_trigger} = defs('common/scripted_triggers/hd_dc_kit_triggers.txt');
+const phaseIs = (ctx,scopes,node) => ctx.phase===node.value;
+const cycle = 'situation:dynastic_cycle';
+const phase = name => ({phase:'situation_dynastic_cycle_phase_'+name});
 const values = defs('common/script_values/WJ_regent_petition_values.txt');
 // Native court selection is separately covered by chancellor_zhongwai/office_boundaries.
 let e;
-e = runner({effects:{...life,...petition}, triggers:gates, values:{...values,WJ_pr_support_bonus:c=>c.bonus||0,WJ_ep_support_people:2}, primitives:{
+e = runner({effects:{...life,...petition}, triggers:{...gates,...chancellorGates,hd_dc_phase_is_luanshi_trigger,WJ_court_inheriting_from_trigger}, values:{...values,WJ_pr_support_bonus:c=>c.bonus||0,WJ_ep_support_people:2}, primitives:{
+ situation_current_phase:phaseIs,
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
  has_title_law:(c,s,n)=>c.laws.includes(n.value), has_realm_law:(c,s,n)=>c.law===n.value,
  WJ_cx_heir_can_serve:(c,s,n)=>c.eligible===(n.value==='yes'),
@@ -23,7 +31,7 @@ e = runner({effects:{...life,...petition}, triggers:gates, values:{...values,WJ_
  WJ_zw_valid:c=>!!c.qualified,
  has_diarchy_type:()=>true,
  WJ_rf_duke_requirements:c=>!!c.dukeEligible,
- WJ_cx_hereditary_requirements:c=>!!c.hereditaryEligible,
+ WJ_rf_has_fief:c=>c.titles.some(t=>Object.hasOwn(t.vars,'wj_rf_rank')),
  WJ_rf_promote_requirements:c=>!!c.kingEligible,
  WJ_ab_start_requirements:c=>!!c.abdicateEligible,
 },onEffect(n,c,s,p){
@@ -70,25 +78,42 @@ function setup(){
  const han={holder:emperor,vars:{}},title={vars:{},laws:['WJ_chancellor_life_law']};
  const c={vars:{wj_cx_court:han},flags:[],titles:[title],is_alive:true,is_adult:true,is_imprisoned:false,is_incapable:false,prestige_level:4,governmentFlags:["government_is_celestial"],highest_held_title_tier:5,top_liege:emperor,position:'WJ_minister_cheng_xiang',councilLiege:emperor,modifiers:[],vassals:[],militaryPower:true};
  title.holder=c; emperor.diarch=c; emperor.titles=[han];
+ c[cycle]=phase('chaos');
+ Object.assign(c.vars,{hd_party_my_court:emperor,hd_party_my_group:'flag:wuxun'});
+ Object.assign(emperor.vars,{hd_party_wuxun_leader:c,hd_party_wuxun_power:800});
  for(const x of [emperor,c,han,title])Object.assign(x,{'title:h_china':han,'title:e_WJ_minister_cheng_xiang':title,'title:e_minister_chancellor':{}});
  return {c,emperor,han,title,s:{root:c,current_date:1}};
 }
 // The decision spells out the same requirements used when a petition settles.
 {
  const decision=defs('common/decisions/WJ_chengxiang_decision.txt').WJ_cx_hereditary_decision;
- const valid=one(decision,'is_valid');
- for(const key of ['has_title','has_council_position','is_councillor_of','is_diarch_of_target','any_held_title']){
-  assert(one(valid,key),key+' must be a separate native requirement');
+ const shown=one(decision,'is_shown'),valid=one(decision,'is_valid');
+ for(const key of ['has_council_position','is_councillor_of','is_diarch_of_target']){
+  assert(one(shown,key),key+' controls visibility');
+  assert(!valid.children.some(n=>n.key===key),key+' is omitted from the checklist');
  }
+ assert(one(valid,'has_title'));
+ assert.deepEqual(one(valid,'OR').children.map(n=>one(n,'text').value),['WJ_cx_duke_with_fief_tt','WJ_cx_king_with_fief_tt']);
+ const heirRow=valid.children.find(n=>n.key==='custom_description'&&one(n,'text').value==='WJ_cx_legal_heir_tt');
+ assert.equal(one(heirRow,'WJ_cx_has_fief_heir').value,'yes');
  const player=one(valid,'trigger_if');
  assert.equal(one(player,'prestige_level').value,'4');
  assert.equal(one(player,'OR').children.length,3);
  for(const gate of [valid,player,one(valid,'trigger_else')]){
   assert(!gate.children.some(n=>['WJ_cx_hereditary_requirements','WJ_pr_can_petition','custom_tooltip'].includes(n.key)));
  }
- const inherited=defs('common/scripted_triggers/WJ_chancellor_triggers.txt').WJ_cx_hereditary_requirements;
- const gatesBefore=one(parse('old = { WJ_cx_hereditary_requirements = yes trigger_if = { limit = { top_liege = { is_ai = no } } WJ_pr_can_petition = { KIND = hereditary } } trigger_else = { exists = top_liege.puppeteer top_liege.puppeteer = this } }'),'old');
- const rules=runner({effects:{},triggers:{...gates,WJ_cx_hereditary_requirements:inherited},values:{WJ_ep_support_people:c=>c.supporters},primitives:{
+ assert.deepEqual(one(valid,'AND').children.map(n=>one(n,'text').value),['WJ_cx_party_leader_tt','WJ_cx_party_power_tt']);
+ const eraRow=valid.children.find(n=>n.key==='custom_description'&&one(n,'text').value==='WJ_cx_chaotic_era_tt');
+ assert.equal(one(eraRow,'hd_dc_phase_is_luanshi_trigger').value,'yes');
+ const eraNames=one(one(hd_dc_phase_is_luanshi_trigger,cycle),'OR').children.map(n=>n.value);
+ for(const locale of ['localization/simp_chinese/council/WJ_chancellor_l_simp_chinese.yml','localization/english/zz_hd_english_recovery_approved15_l_english.yml']){
+  const eraDesc=read(locale).split(/\r?\n/).find(line=>line.includes('game_concept_wj_cx_chaotic_era_desc:'));
+  const links=[...eraDesc.matchAll(/\[GetSituationType\('dynastic_cycle'\)\.GetPhaseType\('(situation_dynastic_cycle_phase_\w+)'\)\.GetName\]/g)];
+  assert.deepEqual(links.map(link=>link[1]).sort(),[...eraNames].sort(),locale);
+ }
+ const callbackGate=one(parse('callback = { WJ_cx_hereditary_requirements = yes trigger_if = { limit = { top_liege = { is_ai = no } } WJ_pr_can_petition = { KIND = hereditary } } trigger_else = { exists = top_liege.puppeteer top_liege.puppeteer = this } }'),'callback');
+ const rules=runner({effects:{},triggers:{...gates,...chancellorGates,WJ_cx_heir_can_serve:liveHeirRule,hd_dc_phase_is_luanshi_trigger},values:{WJ_ep_support_people:c=>c.supporters},primitives:{
+  situation_current_phase:phaseIs,
   custom_description:(c,s,n,p)=>rules.check(n.children.filter(x=>x.key!=='text'),c,s,p),
   has_title_law:(c,s,n)=>c.laws.includes(n.value),
   has_council_position:(c,s,n)=>c.position===n.value,
@@ -96,23 +121,44 @@ function setup(){
   is_diarch_of_target:(c,s,n,p)=>rules.resolve(n.value,c,s,p)?.diarch===c,
   has_diarchy_type:(c,s,n)=>c.diarchy===n.value,
   WJ_rf_has_fief:c=>c.titles.some(t=>Object.hasOwn(t.vars,'wj_rf_rank')),
-  WJ_cx_heir_can_serve:c=>c.eligible,
+  WJ_yinshi_not_hermit_trigger:c=>!c.hermit,
+  tgp_can_be_a_minister_trigger:c=>!c.barredFromCabinet,
+  is_diarch_valid_trigger:c=>!c.barredFromRegency,
   WJ_zw_valid:c=>c.qualified,
  }});
  const familyLaw='noble_family_succession_law';
  const scenarios=[
-  ['qualified player',true,()=>{}],
+  ['qualified player at exactly 800',true,()=>{}],
+  ['party member but not leader',false,({emperor})=>delete emperor.vars.hd_party_wuxun_leader],
+  ['missing party affiliation',false,({c})=>delete c.vars.hd_party_my_group],
+  ['leader of a party at 799',false,({emperor})=>emperor.vars.hd_party_wuxun_power=799],
+  ['party power missing',false,({emperor})=>delete emperor.vars.hd_party_wuxun_power],
+  ['another party over 800',false,({emperor})=>Object.assign(emperor.vars,{hd_party_wuxun_power:799,hd_party_shizu_power:1200})],
+  ['leader of a different party',false,({c,emperor})=>{delete emperor.vars.hd_party_wuxun_leader;emperor.vars.hd_party_shizu_leader=c;}],
+  ['foreign court membership',false,({c})=>c.vars.hd_party_my_court={}],
+  ...['huanguan','waiqi','shizu','hanmen'].map(group=>[group+' leader',true,({c,emperor})=>{
+   c.vars.hd_party_my_group='flag:'+group;
+   emperor.vars['hd_party_'+group+'_leader']=c;
+   emperor.vars['hd_party_'+group+'_power']=800;
+  }]),
+  ...['instability','hd_collapse','hd_standoff','instability_conquest'].map(era=>[era,true,({c})=>c[cycle]=phase(era)]),
+  ...['hd_recovery','stability_expansion','stability_advancement'].map(era=>[era,false,({c})=>c[cycle]=phase(era)]),
+  ['dynastic cycle absent',false,({c})=>delete c[cycle]],
   ['office title',false,({c})=>c.titles.shift()],
   ['office seat',false,({c})=>delete c.position],
   ['emperor\'s council',false,({c})=>c.councilLiege={}],
   ['acting regent',false,({emperor})=>delete emperor.diarch],
   ['office law already hereditary',false,({title})=>title.laws=[familyLaw]],
   ['no fief',false,({c})=>c.titles.pop()],
+  ['king with a fief',true,({fief})=>fief.vars.wj_rf_rank=2],
+  ['unsupported fief rank',false,({fief})=>fief.vars.wj_rf_rank=3],
   ['no heir',false,({fief})=>delete fief.current_heir],
-  ['no eligible heir',false,({fief})=>fief.current_heir.eligible=false],
+  ['underage heir',false,({fief})=>fief.current_heir.is_adult=false],
+  ['hermit heir',true,({fief})=>fief.current_heir.hermit=true],
+  ['heir barred from regular cabinet or regency',true,({fief})=>Object.assign(fief.current_heir,{barredFromCabinet:true,barredFromRegency:true})],
   ['no family law at the qualifying fief',false,({c,fief})=>{
    fief.laws=[];
-   c.titles.push({vars:{wj_rf_rank:1},laws:[familyLaw],current_heir:{eligible:false}});
+   c.titles.push({vars:{wj_rf_rank:1},laws:[familyLaw]});
   }],
   ['applicant alive',false,({c})=>c.is_alive=false],
   ['applicant government',false,({c})=>c.governmentFlags=[]],
@@ -146,13 +192,31 @@ function setup(){
   const f=setup();
   f.emperor.diarchy='grand_secretariat';
   Object.assign(f.c,{qualified:true,supporters:2});
-  f.fief={vars:{wj_rf_rank:1},laws:[familyLaw],current_heir:{eligible:true}};
+  const heir={is_alive:true,is_adult:true,is_incapable:false,is_imprisoned:false,top_liege:f.emperor,
+   governmentFlags:['government_is_celestial'],'title:h_china':f.han};
+  f.fief={vars:{wj_rf_rank:1},laws:[familyLaw],current_heir:heir};
   f.c.titles.push(f.fief);
   mutate(f);
-  assert.equal(rules.check(gatesBefore.children,f.c,f.s),expected,label+' in the original gate');
-  assert.equal(rules.check(valid.children,f.c,f.s),expected,label+' in the expanded checklist');
+  assert.equal(rules.check(callbackGate.children,f.c,f.s),expected,label+' in the petition and grant rules');
+  assert.equal(rules.check(shown.children,f.c,f.s)&&rules.check(valid.children,f.c,f.s),expected,label+' in the decision');
  }
- console.log('PASS: all '+scenarios.length+' hereditary decision cases agree with the original requirements.');
+ const f=setup();
+ f.c.titles.push({vars:{wj_rf_rank:1}},{vars:{wj_rf_rank:2}});
+ assert.deepEqual(one(valid,'OR').children.map(n=>rules.check([n],f.c,f.s)),[false,true],'a king can still hold his former duke fief');
+ const seat=one(defs('common/council_positions/WJ_ministry_positions.txt').WJ_minister_cheng_xiang,'valid_character');
+ Object.assign(f.c,{liege_or_court_owner:f.emperor,hermit:true,barredFromCabinet:true});
+ f.title.laws=[familyLaw];
+ f.title.vars.wj_cx_successor=f.c;
+ delete f.c.position;
+ assert(rules.check(seat.children,f.c,f.s),'only the named heir can enter the seat during the handoff');
+ delete f.title.vars.wj_cx_successor;
+ assert(!rules.check(seat.children,f.c,f.s),'ordinary candidates still need the original appointment qualifications');
+ f.c.position='WJ_minister_cheng_xiang';
+ assert(rules.check(seat.children,f.c,f.s),'the inherited incumbent stays eligible after the handoff ticket is consumed');
+ const handoff=one(defs('common/on_action/WJ_chengxiang_ministry_on_actions.txt').WJ_cheng_xiang_title_gain,'effect').children[0];
+ const exitRetirement=handoff.children.find(node=>node.key==='if'&&node.children.some(n=>n.key==='WJ_yangwang_exit_effect'));
+ assert(one(one(exitRetirement,'limit'),'has_council_position'),'retirement ends only after the heir takes the seat');
+ console.log('PASS: '+scenarios.length+' hereditary cases, duke/king rows, seat handoff and normal appointment boundaries.');
 }
 
 // The five-hop scope search executes normally but never leaks a "5 times" effect.
@@ -205,19 +269,56 @@ for(const eligible of [true,false]){
   assert(!e.check(one(actions.WJ_cx_resigned,'trigger').children,f.emperor,s),'duplicate resignation is inert');
  }
 }
-// Automatic consent checks the actual emperor, item and applicant.
-for(const kind of ['duke','hereditary','king','abdicate']){
+// The other petitions still settle through their original automatic route.
+for(const kind of ['duke','king','abdicate']){
  const f=setup();
  Object.assign(f.c,{qualified:true,dukeEligible:true,hereditaryEligible:true,kingEligible:true,abdicateEligible:true});
  e.run('WJ_pr_begin',f.c,f.s,{KIND:kind});
- assert.equal((kind==='hereditary'?f.title.awards:f.c.awards)||0,1);
+ assert.equal(f.c.awards,1);
  assert.equal(f.emperor.vars.wj_pr_petitioner,undefined);
  assert.equal(f.c.vars.wj_pr_authorized_emperor,undefined);
  assert.equal(f.emperor.diarchy_swing,60,'automatic consent does not roll or change swing');
  assert.equal(f.emperor.events,undefined,'no emperor-facing window');
  assert.equal(f.c.events,undefined,'no resistance callback');
  e.run('WJ_pr_resolve',f.c,f.s);
- assert.equal((kind==='hereditary'?f.title.awards:f.c.awards)||0,1,'queued callback cannot award twice');
+ assert.equal(f.c.awards,1,'queued callback cannot award twice');
+}
+// The player emperor receives one mandatory approval. Both click and timeout use this option.
+{
+ const letter=defs('events/WJ_regent_petition_events.txt')['WJ_regent_petition.2'];
+ const option=one(letter,'option');
+ assert.equal(letter.children.filter(n=>n.key==='option').length,1);
+ assert.equal(one(letter,'type').value,'letter_event');
+ assert.equal(one(letter,'sender').value,'scope:wj_pr_actor');
+ assert.equal(one(option,'name').value,'WJ_pr_agree');
+ assert.equal(one(option,'timeout_option').value,'yes');
+ const approve=option.children.filter(n=>!['name','timeout_option'].includes(n.key));
+ for(const change of ['none','lost_qualification','superseded','regent_changed','party_weakened','peace_restored']){
+  const f=setup();
+  f.c.qualified=true;
+  const fief={vars:{wj_rf_rank:1},laws:['noble_family_succession_law'],current_heir:{eligible:true}};
+  f.c.titles.push(fief);
+  e.run('WJ_pr_begin',f.c,f.s,{KIND:'hereditary'});
+  assert.equal(f.title.awards,undefined,'the law changes after approval');
+  assert.equal(f.emperor.vars.wj_pr_petitioner,f.c);
+  assert.equal(f.emperor.events.length,1);
+  const [event]=f.emperor.events;
+  assert.equal(event.id,'WJ_regent_petition.2');
+  const s={...event.scopes,root:f.emperor};
+  assert(e.check(one(letter,'trigger').children,f.emperor,s));
+  if(change==='lost_qualification')delete fief.current_heir;
+  if(change==='party_weakened')f.emperor.vars.hd_party_wuxun_power=799;
+  if(change==='peace_restored')f.c[cycle]=phase('hd_recovery');
+  if(change==='superseded')f.c.vars.wj_pr_ticket++;
+  if(change==='regent_changed')delete f.emperor.diarch;
+  if(change==='superseded')e.execute(one(letter,'on_trigger_fail').children,f.emperor,s);
+  e.execute(approve,f.emperor,s);
+  e.execute(approve,f.emperor,s);
+  assert.equal(f.title.awards,change==='none'?1:undefined,change);
+  assert.equal(f.emperor.vars.wj_pr_petitioner,change==='superseded'?f.c:undefined,change);
+  assert.equal(f.c.vars.wj_pr_authorized_emperor,undefined);
+ }
+ console.log('PASS: one player-emperor approval, one legal award, and pending-slot protection on a stale reply.');
 }
 for(const invalid of ['dead','item']){
  const f=setup();Object.assign(f.c,{qualified:true,dukeEligible:true});
@@ -286,6 +387,71 @@ for(const[file,id,seat]of [['00_yuzhou','xun_shuang','councillor_spymaster'],['0
  assert(character.children.some(x=>x.key==='190.1.1'&&x.children.some(n=>n.key==='give_council_position'&&n.value===seat)),id+' has native historical seat');
 }
 const startup=defs('common/scripted_effects/zz_hd_190_startup_effects.txt');
+// Two heirs in succession share the same real ministry titles.
+{
+ const effects=defs('common/scripted_effects/zz_hd_minister_handoff_effects.txt');
+ const onDeath=one(defs('common/on_action/death.txt').on_death,'effect');
+ assert.equal(onDeath.children[0].key,'WJ_court_before_inheritance');
+ const action=defs('common/on_action/WJ_court_ministry_on_actions.txt');
+ assert(one(one(action.on_title_gain_inheritance,'on_actions'),'WJ_court_inherit_ministry'));
+ const event=defs('events/zz_hd_minister_handoff_events.txt')['hd_cp_handoff.0002'];
+ const court=runner({effects,triggers:{WJ_court_inheriting_from_trigger},values:{},primitives:{
+  tgp_has_access_to_ministry_trigger:(c,s,n)=>(c['title:h_china'].holder===c)===(n.value==='yes'),
+  has_realm_law:(c,s,n)=>c.law===n.value,
+  WJ_chengxiang_court_active:(c,s,n)=>Boolean(c['cp:WJ_minister_cheng_xiang'])===(n.value==='yes'),
+  hd_dong_historical_regent_active_trigger:(c,s,n)=>Boolean(c.historical)===(n.value==='yes'),
+  can_be_councillor_basics_trigger:c=>!c.ineligible,
+  WJ_yinshi_not_hermit_trigger:()=>true
+ }, onEffect(n,c,s,p){
+  if(n.key==='assign_councillor_type'){
+   assert.equal(one(n,'fire_on_actions').value,'no');
+   c['cp:'+one(n,'type').value]=court.resolve(one(n,'target').value,c,s,p);
+   return true;
+  }
+  if(n.key==='add_realm_law_skip_effects'){c.law=n.value;return true;}
+  if(n.key==='WJ_sync_grand_secretariat_effect'){c.regent=c['cp:WJ_minister_cheng_xiang'];return true;}
+ }});
+ const f=setup(),han=f.han,office=f.title,minister=f.c;
+ const makeCrown=()=>({is_alive:true,law:'grand_chancellor_law','title:h_china':han,'title:e_WJ_minister_cheng_xiang':office});
+ const first=makeCrown(),second=makeCrown(),third=makeCrown();
+ const vacant={};
+ const situ={is_alive:true},taichang={is_alive:true,ineligible:true};
+ for(const crown of [first,second,third])Object.assign(crown,{
+  'title:e_minister_chancellor':{holder:situ},'title:e_minister_of_rites':{holder:taichang},
+  'title:e_minister_censor':vacant,'title:e_minister_grand_marshal':vacant,
+  'title:e_minister_of_personnel':vacant,'title:e_minister_of_revenue':vacant,
+  'title:e_minister_of_war':vacant,'title:e_minister_of_justice':vacant,'title:e_minister_of_works':vacant,
+ });
+ first['cp:WJ_minister_cheng_xiang']=minister;
+ first.law='WJ_grand_chengxiang_law';
+ Object.assign(minister,{is_alive:true,liege:first});
+ han.holder=first;han.current_heir=second;
+ court.run('WJ_court_before_inheritance',first,{root:first});
+ assert.equal(han.vars.wj_court_inheriting_from,first);
+ assert(court.check(WJ_court_inheriting_from_trigger.children,first));
+ assert(!court.check(WJ_court_inheriting_from_trigger.children,second));
+
+ first.is_alive=false;han.holder=second;han.current_heir=third;
+ const firstEvent={title:han,previous_holder:first};
+ assert(court.check(one(event,'trigger').children,second,firstEvent));
+ // The second emperor dies before his queued handoff, with a fallback law.
+ court.run('WJ_court_before_inheritance',second,{root:second});
+ second.is_alive=false;han.holder=third;
+ minister.liege=third;situ.liege=third;taichang.liege=third;
+ assert(!court.check(one(event,'trigger').children,second,firstEvent));
+ const latestEvent={title:han,previous_holder:second};
+ assert(court.check(one(event,'trigger').children,third,latestEvent));
+ court.execute(one(event,'immediate').children,third,latestEvent);
+ assert.equal(third['cp:WJ_minister_cheng_xiang'],minister);
+ assert.equal(third['cp:councillor_chancellor'],situ);
+ assert.equal(third['cp:councillor_court_chaplain'],undefined);
+ assert.equal(third['cp:councillor_spymaster'],undefined);
+ assert.equal(third.law,'WJ_grand_chengxiang_law');
+ assert.equal(third.regent,minister);
+ assert.equal(office.holder,minister);
+ assert.equal(han.vars.wj_court_inheriting_from,undefined);
+ console.log('PASS: consecutive inheritance preserves eligible titled ministers and the same chancellor, with no appointments to true vacancies.');
+}
 // Fixed 190 state is loaded before character selection, not generated by a start event.
 assert.equal(startup.WJ_190_dong_domain,undefined);
 assert.equal(startup.hd190_ministers_effect,undefined);
@@ -294,7 +460,7 @@ const amendment=defs('history/titles/zz_hd_190_titles_court.txt');
 const at190=(id,key)=>one(one(amendment[id],'190.1.1'),key).value;
 assert.equal(at190('e_WJ_minister_cheng_xiang','holder'),'dong_zhuo_2');
 assert.equal(at190('e_WJ_minister_cheng_xiang','liege'),'h_china');
-assert.equal(at190('k_uuii_sili','liege'),'e_WJ_minister_cheng_xiang');
+assert.equal(at190('k_uuii_sili','liege'),'h_china');
 assert.equal(at190('c_uuii_p_891','holder'),'dong_huang');
 assert.equal(at190('c_uuii_p_787','holder'),'dong_min');
 assert.equal(at190('c_uuii_p_793','holder'),'zhang_zhong');

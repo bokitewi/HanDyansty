@@ -39,6 +39,7 @@ r=runner({effects,triggers,values,primitives:{
  WJ_ty_memorial_in_realm:(c,s)=>c.top_liege===s.root['title:h_china'].holder,
  WJ_inner_emperor_trigger:c=>c.emperor,not_involved_activity_trigger:c=>!c.busy&&!c.is_imprisoned,
  WJ_cr_emperor:c=>c.emperor===true,
+ tgp_is_any_minister:c=>Boolean(c.minister), WJ_name_office_councillor:c=>Boolean(c.councillor),
  WJ_ty_actual_seat:c=>c.seat===true,
  WJ_ty_new_ai_portfolio:(c,s,n,p)=>c.portfolio===r.resolve(one(n,'SEAT').value,c,s,p),
  WJ_ty_heavy_crime:()=>false,
@@ -73,7 +74,14 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='WJ_ty_succession_notice'){const result=one(n,'RESULT').value;(s.caseNotices||=[]).push({result,author:s.wj_ty_proposer,target:s.wj_ty_target,emperor:s.wj_ty_emperor});if(['deposed','abdicated'].includes(result))assert.equal(s.wj_ty_emperor.top_liege,c,'retired player rejoins the court before the result');return true;}
  if(n.key==='add_to_variable_list'){const key=one(n,'name').value;(c.lists[key]||=[]).push(r.resolve(one(n,'target').value,c,s,p));return true;}
  if(n.key==='every_in_list'&&n.children.some(x=>x.key==='variable')){const previous=s.prev;try{for(const item of [...(c.lists[one(n,'variable').value]||[])]){s.prev=c;r.execute(n.children.filter(x=>x.key!=='variable'),item,s,p);}}finally{s.prev=previous;}return true;}
- if(n.key==='random_in_list'||n.key==='random_councillor')return true;
+ if(n.key==='random_in_list')return true;
+ const advisers={random_vassal:c.vassals,random_councillor:c.councillors,random_courtier:c.courtiers};
+ if(Object.hasOwn(advisers,n.key)){
+  const limit=one(n,'limit');
+  const adviser=(advisers[n.key]||[]).find(v=>r.check(limit.children,v,s,p));
+  if(adviser)r.execute(n.children.filter(x=>x.key!=='limit'),adviser,s,p);
+  return true;
+ }
  if(n.key==='add_character_flag'){c.flags.push(one(n,'flag').value);return true;}
  if(n.key==='change_appointment_investment'){
   assert.equal(c,s.wj_ab_throne);
@@ -99,7 +107,7 @@ r=runner({effects,triggers,values,primitives:{
   return true;
  }
  if(n.key==='WJ_harem_honor_mother')return true; // Native kin and court affiliation are fixture boundaries.
- if(n.key==='WJ_peer_get_family_for')return true; // Tested separately by tingyi_kinship_handoff.
+ if(['WJ_ab_capture_families','WJ_ab_settle_families'].includes(n.key))return true; // The native house transaction is covered by tingyi_kinship_handoff.
  if(n.key==='add_trait'){if(!c.traits.includes(n.value))c.traits.push(n.value);return true;}
  if(n.key==='remove_trait'){c.traits=c.traits.filter(x=>x!==n.value);return true;}
  if(n.key==='add_character_modifier'){c.modifiers.push(one(n,'modifier').value);return true;}
@@ -109,8 +117,14 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='divorce_effect'){let a=r.resolve(one(n,'DIVORCER').value,c,s,p),b=r.resolve(one(n,'DIVORCEE').value,c,s,p);a.spouses=a.spouses.filter(x=>x!==b);b.spouses=b.spouses.filter(x=>x!==a);if(a.primary_spouse===b)delete a.primary_spouse;return true;}
  if(n.key==='marry'){let b=r.resolve(n.value,c,s,p);c.primary_spouse=b;b.primary_spouse=c;c.spouses.push(b);b.spouses.push(c);return true;}
  if(n.key==='make_concubine'){c.demoted=r.resolve(n.value,c,s,p);return true;}
- if(n.key==='trigger_event'){(c.events||=[]).push(n.value);return true;}
- if(n.key==='add_opinion'||n.key==='add_truce_both_ways')return true;
+ if(n.key==='trigger_event'){
+  const id=n.value||one(n,'id').value;
+  (c.events||=[]).push(id);
+  // The fixture executes the queued offer only after the event has actually opened.
+  if(id==='WJ_ab.1'&&!n.children)recordOffer(c,s);
+  return true;
+ }
+ if(n.key==='debug_log'||n.key==='add_opinion'||n.key==='add_truce_both_ways')return true;
  if(['add_gold','add_treasury','add_legitimacy','add_stress','add_tyranny','add_prestige','change_influence','add_prestige_level'].includes(n.key)){const key={add_gold:'gold',add_treasury:'treasury',add_legitimacy:'legitimacy',add_stress:'stress',add_tyranny:'tyranny',add_prestige:'prestige',change_influence:'influence',add_prestige_level:'prestigeLevel'}[n.key];c[key]=(c[key]||0)+val();return true;}
  if(n.key.startsWith('every_')){const previous=s.prev;try{for(const x of [...list(c,n.key)]){s.prev=c;if(r.check(n.children.find(x=>x.key==='limit')?.children||[],x,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),x,s,p);}}finally{s.prev=previous;}return true;}
  if(n.key==='ordered_child'||n.key==='random_child'||n.key==='random_consort'||n.key==='random_vassal_or_below'||n.key==='random_courtier'){
@@ -206,10 +220,16 @@ function succession(topic=17){
  const w=world(topic),h=w.king['title:h_china'];
  Object.assign(h,{vars:{},tier:6,is_noble_family_title:false,is_landless_type_title:true,tgp_is_minister_title:false});
  w.king.primary_title=h;w.king.diarch=w.author;w.king.age=8;w.king.has_active_diarchy=true;w.king.laws=['celestial_bureaucracy_3','WJ_qin_succession_law'];w.king.capital_county={name:'京畿'};w.king.vassals=[w.author,w.target,w.justice];
+ w.king.house={house_head:w.king};w.target.house={house_head:w.target};
  w.target.dynasty=w.king.dynasty;w.king.dynasty.vars={};w.target.emperor=false;w.target.is_imprisoned=false;delete w.target.jailer;w.target.capital_county={name:'封国'};w.target.titles=[];
  w.fief={name:'旧封国',vars:{wj_rf_rank:2},tier:5,is_noble_family_title:false,is_landless_type_title:false,tgp_is_minister_title:false,holder:w.target};
  if(topic===18)w.target.titles=[w.fief];
  return w;
+}
+function recordOffer(character,scopes){
+ const offer=abdicationEvents['WJ_ab.1'];
+ assert(r.check(one(offer,'trigger').children,character,scopes));
+ r.execute(one(offer,'immediate').children,character,scopes);
 }
 function beginSucc(w){const event=defs('events/WJ_ty_peerage_events.txt')['WJ_ty_peerage.4'];w.successorScopes={root:w.target,current_date:0};r.execute(one(event,'immediate').children,w.target,w.successorScopes);}
 const successionReady=w=>r.check(triggers.WJ_ty_succession_ready.children,w.author,w.s);
@@ -222,7 +242,10 @@ for(const topic of [17,18]){
   assert.equal(w.king['title:h_china'].holder,w.target);assert.equal(w.target.government,'celestial_government');assert.equal(w.target.legitimacy,500,'deposing is not a ceremonial abdication reward');assert(!w.king['title:h_china'].renamed);assert.equal(w.target.diarch,w.author);assert.equal(w.target.puppeteer,w.author);
   assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['deposed']);assert(w.target.events.includes('WJ_ab.4'));assert(!w.target.events.includes('WJ_ab.1'));
  }else{
-  assert.equal(w.king['title:h_china'].holder,w.king);assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['ritual_started']);
+  assert.equal(w.king['title:h_china'].holder,w.king);
+  assert(!w.successorScopes.caseNotices, 'the first offer waits for the scripted GUI to return');
+  recordOffer(w.target,w.successorScopes);
+  assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['ritual_started']);
   assert(w.target.events.includes('WJ_ab.1'));assert(!w.target.prestigeChanged);assert.equal(w.target.legitimacy,500);
   for(let i=0;i<3;i++)r.run('WJ_ab_decline',w.target,w.successorScopes);
   const accept=abdicationEvents['WJ_ab.3'].children.find(x=>x.key==='option');
@@ -253,6 +276,78 @@ for(const mutation of [w=>w.target.dynasty={},w=>w.target.top_liege=w.target,w=>
 }
 for(const key of ['manager','score']){const w=succession();w.author[key]=key==='manager'?false:0;fileSucc(w);assert(!w.target.vars.wj_ty_succ_kind);assert.equal(w.king['title:h_china'].holder,w.king);}
 {const w=succession(18);w.target.titles=[];assert(!successionReady(w),'formal abdication still requires a real king');}
+{
+ const w=succession(18);w.target.is_ai=true;
+ const ownCourtier={is_alive:true,is_adult:true,is_imprisoned:false};
+ w.target.courtiers=[ownCourtier];
+ w.king.vassals=[{is_alive:true,is_imprisoned:false,minister:true}];
+ fileSucc(w);beginSucc(w);
+ assert.equal(w.target.vars.wj_ab_advisor,ownCourtier,'the applicant’s own court takes precedence over the old court');
+ recordOffer(w.target,w.successorScopes);
+ for(let round=2;round<=3;round++){
+  r.run('WJ_ab_decline',w.target,w.successorScopes);
+  assert.equal(w.target.vars.wj_ab_round,round);
+  recordOffer(w.target,w.successorScopes);
+ }
+ assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['ritual_started','ritual_second','ritual_third']);
+ assert.equal(w.king['title:h_china'].holder,w.king,'three offer receipts do not transfer the throne');
+}
+for(const [declines, expectedReward] of [[0,-1000],[1,1000],[2,3000],[3,4000]]){
+ const w=succession(18);
+ w.author.titles=[{...w.fief,holder:w.author}];w.author.house={house_head:w.author};w.author.dynasty.vars={};w.author.capital_county={name:'封国'};
+ w.target=w.author;w.author.vars.wj_ty_target=w.author;
+ const minister={is_alive:true,is_imprisoned:false,minister:true};
+ w.king.vassals.push(minister);
+ fileSucc(w);beginSucc(w);
+ const crown=w.king['title:h_china'];
+ const offer=abdicationEvents['WJ_ab.1'];
+ const advice=abdicationEvents['WJ_ab.2'];
+ const final=abdicationEvents['WJ_ab.3'];
+ const options=offer.children.filter(n=>n.key==='option');
+ assert.deepEqual(options.map(n=>one(n,'name').value),['WJ_ab.accept','WJ_ab.decline']);
+ const accept=options[0];
+ const insist=advice.children.find(n=>n.key==='option'&&one(n,'name').value==='WJ_ab.insist');
+ const portrait=one(advice,'right_portrait');
+ assert.equal(w.target.vars.wj_ab_advisor,minister);
+ assert(r.check(one(portrait,'trigger').children,minister,{...w.successorScopes,root:w.target}),'portrait trigger starts from the adviser');
+ for(let round=0;round<declines;round++){
+  recordOffer(w.target,w.successorScopes);
+  assert.equal(crown.holder,w.king);
+  r.run('WJ_ab_decline',w.target,w.successorScopes);
+ }
+ if(declines<3){
+  recordOffer(w.target,w.successorScopes);
+  r.execute(accept.children.filter(n=>!['name','ai_chance'].includes(n.key)),w.target,w.successorScopes);
+  if(declines<2){
+   assert(w.target.events.includes('WJ_ab.2'),'early acceptance opens the existing remonstration event');
+   assert.equal(crown.holder,w.king,'opening remonstration does not transfer the throne');
+   assert.deepEqual(advice.children.filter(n=>n.key==='option').map(n=>one(n,'name').value),['WJ_ab.insist','WJ_ab.accept_advice']);
+   r.execute(insist.children.filter(n=>!['name','ai_chance'].includes(n.key)),w.target,w.successorScopes);
+  }
+ }else{
+  assert(r.check(one(final,'trigger').children,w.target,w.successorScopes));
+  const finalOption=one(final,'option');
+  assert.equal(one(finalOption,'custom_tooltip').value,'WJ_ab.final_accept_tt');
+  r.execute(finalOption.children.filter(n=>n.key!=='name'),w.target,w.successorScopes);
+ }
+ assert.equal(crown.holder,w.author);
+ assert.equal(w.target.legitimacy,500+expectedReward,'the original award depends on actual refusals and early acceptance');
+ assert.equal(crown.nomineeInvestment,0,'native investment does not remain after handover');
+ const awarded=w.target.legitimacy;
+ r.run('WJ_ab_transfer',w.target,w.successorScopes);
+ assert.equal(w.target.legitimacy,awarded,'replaying the final effect cannot award twice');
+}
+{
+ const w=succession(18);fileSucc(w);beginSucc(w);
+ const accept=abdicationEvents['WJ_ab.1'].children.find(n=>n.key==='option'&&one(n,'name').value==='WJ_ab.accept');
+ const declineAdvice=abdicationEvents['WJ_ab.2'].children.find(n=>n.key==='option'&&one(n,'name').value==='WJ_ab.accept_advice');
+ r.execute(accept.children.filter(n=>!['name','ai_chance'].includes(n.key)),w.target,w.successorScopes);
+ assert.equal(w.target.vars.wj_ab_declines,0);
+ r.execute(declineAdvice.children.filter(n=>!['name','ai_chance'].includes(n.key)),w.target,w.successorScopes);
+ assert.equal(w.target.vars.wj_ab_declines,1,'accepting counsel counts one real refusal');
+ assert.equal(w.target.vars.wj_ab_round,2);
+ assert.equal(w.king['title:h_china'].holder,w.king);
+}
 {const w=succession(18);fileSucc(w);beginSucc(w);w.target.titles=[];r.run('WJ_ab_transfer',w.target,w.successorScopes);assert.equal(w.king['title:h_china'].holder,w.king,'losing real-fief eligibility during the ritual aborts');assert(!w.target.vars.wj_ty_succ_kind);}
 {const w=succession(18);r.run('WJ_ab_begin',w.target,{root:w.target});assert(!w.target.vars.wj_ab_emperor,'an old Han political/puppet callback cannot skip deliberation');}
 for(const [topic,expected]of [[17,800],[18,1050]]){const w=succession(topic);values.WJ_ty_max=1100;assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),expected);}

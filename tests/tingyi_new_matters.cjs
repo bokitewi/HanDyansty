@@ -5,13 +5,13 @@ const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p))),merge=(folder,...names)=>Object.assign({},...names.map(n=>defs('common/'+folder+'/'+n+'.txt')));
 const effects=merge('scripted_effects','WJ_ty_law_matters_effects','WJ_ty_military_matters_effects','WJ_ty_new_matters_ai_effects','WJ_district_effects','WJ_zhongwai_effects');
 effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
-for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
+for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law','WJ_ty_law_record_success'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
 Object.assign(effects,...['WJ_ty_peerage_land_effects','WJ_tingyi_appointment_effects','WJ_tingyi_removal_effects'].map(n=>defs('common/scripted_effects/'+n+'.txt')));
 const triggers=merge('scripted_triggers','WJ_ty_law_matters_triggers','WJ_ty_military_matters_triggers','WJ_ty_peerage_land_triggers','WJ_district_triggers','WJ_zhongwai_triggers');
 const values=merge('script_values','WJ_ty_law_matters_values','WJ_ty_new_matters_values');
 Object.assign(values,defs('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/script_values/00_law_values.txt'));
 const guis=defs('common/scripted_guis/WJ_ty_law_matters_guis.txt');
-const laws=Object.assign({},...['00_realm_laws','00_succession_laws','02_admininistrative_laws','WJ_grand_secretariat_laws'].map(n=>defs('common/laws/'+n+'.txt')));
+const laws=Object.assign({},...['00_realm_laws','00_succession_laws','02_admininistrative_laws','WJ_grand_secretariat_laws','zz_hd_yizu_policy_laws','zz_hd_tax_laws','zz_hd_guanshang_laws'].map(n=>defs('common/laws/'+n+'.txt')));
 values.WJ_ty_total=c=>c.score;values.WJ_ty_threshold=c=>c.threshold;
 let r;
 const primitives={
@@ -187,7 +187,13 @@ for(const [kind,seat] of [[1,0],[2,0],[3,0],[4,4],[5,4],[6,4],[7,3],[8,2],[9,2],
  const tree=parse(gui.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],prop=(n,k)=>n.children?.find(x=>x.key===k),named=n=>walk(tree).find(x=>prop(x,'name')?.value==='"'+n+'"');
  assert.match(prop(named('WJ_ty_fixed_object'),'visible').value,/Not\(Or\(EqualTo_CFixedPoint.*CFixedPoint\)8.*CFixedPoint\)19/);
- const lawPane=named('WJ_ty_law_draft');assert.deepEqual(prop(lawPane,'position').children.map(x=>Number(x.key)),[316,518]);
+ const lawPane=named('WJ_ty_law_draft');
+ const xy=(n,k)=>prop(n,k).children.map(x=>Number(x.key));
+ const panePos=xy(lawPane,'position'),paneSize=xy(lawPane,'size'),mainSize=xy(named('WJ_ty_main_page'),'size');
+ for(let axis=0;axis<2;axis++)assert(panePos[axis]>=0&&paneSize[axis]>0&&panePos[axis]+paneSize[axis]<=mainSize[axis],'law pane stays within the current main page');
+ const effectsViewport=walk(lawPane).find(n=>prop(n,'name')?.value==='"WJ_ty_native_law_effects_1"');
+ assert(effectsViewport,'native law effects retain a scrolling viewport');
+ for(let axis=0;axis<2;axis++)assert(xy(effectsViewport,'position')[axis]>=0&&xy(effectsViewport,'position')[axis]+xy(effectsViewport,'size')[axis]<=paneSize[axis],'the effects viewport fits the law pane');
  assert(walk(lawPane).some(x=>prop(x,'text')?.value.includes('.GetEffectDescription')));assert(!walk(lawPane).some(x=>prop(x,'text')?.value.includes('WJ_ty_gui_law_preview')),'internal legal validation is never the effect body');
  for(const name of ['confederate_partition_succession_law','partition_succession_law','high_partition_succession_law'])assert(!walk(lawPane).some(n=>prop(n,'text')?.value===name));
  for(const [text,sg] of [['WJ_ty_district_matters','WJ_ty_gui_district'],['WJ_ty_middle_matters','WJ_ty_gui_middle_command']]){
@@ -233,19 +239,19 @@ for(const [kind,seat] of [[1,0],[2,0],[3,0],[4,4],[5,4],[6,4],[7,3],[8,2],[9,2],
  for(const f of ['gui/window_change_law.gui','gui/window_treasury_budget_change.gui','gui/WJ_district_military.gui'])assert(!read(f).includes(".HasTitle(GetTitleByKey('h_china'))"),'invalid Title argument must not remain in '+f);
 }
 
-// Advancement parent tab shares the existing three eligibility predicates; disabled execution is inert.
+// The parent remains selectable for a real duke even with both actions gated.
 {
  const gui=defs('common/scripted_guis/WJ_ty_peerage_guis.txt').WJ_ty_gui_peer_tab_2;
  const a={vars:{},is_alive:true,is_adult:true,is_male:true,session:true,titles:[],dynasty:{}},emperor={dynasty:{}};a['title:h_china']={holder:emperor};a.vars.wj_ty_proposer=a;
  let action=null;
- const q=runner({effects:{},triggers:{WJ_ty_peer_advanced_available:triggers.WJ_ty_peer_advanced_available},values:{},primitives:{always:(c,s,n)=>n.value==='yes',
- is_diarch_valid_trigger:c=>c.is_diarch_valid!==false,WJ_ty_session:c=>c.session,WJ_ty_duke_candidate:c=>!!c.duke,WJ_ty_peer_expand_candidate:c=>!!c.expand,WJ_ty_peer_king_candidate:c=>!!c.king,WJ_rf_has_fief:c=>!!c.fief,WJ_peer_valid:c=>!!c.marquis},onEffect(n,c,sc,p){if(n.key==='WJ_ty_peer_prepare'){action=+one(n,'ACTION').value;return true;}}});
+ const q=runner({effects:{},triggers:{WJ_ty_peer_advanced_available:triggers.WJ_ty_peer_advanced_available,WJ_ty_peer_advance_allowed:defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt').WJ_ty_peer_advance_allowed},values:{},primitives:{always:(c,s,n)=>n.value==='yes',
+ is_diarch_valid_trigger:c=>c.is_diarch_valid!==false,WJ_ty_session:c=>c.session,WJ_ty_duke_candidate:c=>!!c.duke,WJ_ty_peer_fief_holder:c=>!!c.fief,WJ_rf_has_fief:c=>!!c.fief,WJ_peer_valid:c=>!!c.marquis},onEffect(n,c,sc,p){if(n.key==='WJ_ty_peer_prepare'){action=+one(n,'ACTION').value;return true;}}});
  const scopes={root:a},allowed=()=>q.check(one(gui,'is_valid').children,a,scopes),click=()=>q.execute(one(gui,'effect').children,a,scopes);
  assert(!allowed(),'unqualified person sees disabled advancement tab');click();assert.equal(action,null,'a direct disabled callback cannot change the draft');
- for(const key of ['duke','expand','king']){
-  for(const k of ['duke','expand','king'])a[k]=false;a[key]=true;action=null;assert(allowed());click();assert.equal(action,0,'open the advancement page and leave the specific action unselected');assert.equal(a.vars.wj_ty_peer_tab,2);
+ for(const key of ['duke','fief']){
+  for(const k of ['duke','fief'])a[k]=false;a[key]=true;action=null;assert(allowed());click();assert.equal(action,0,'open the advancement page and leave the specific action unselected');assert.equal(a.vars.wj_ty_peer_tab,2);
  }
- a.duke=a.expand=a.king=false;a.session=false;action=null;click();assert.equal(action,null,'closed session cannot dispatch');
+ a.duke=a.fief=false;a.session=false;action=null;click();assert.equal(action,null,'closed session cannot dispatch');
 }
 
 // Live regression: localized flag names are not law database keys; real law descriptions stay native.
@@ -254,7 +260,9 @@ for(const [kind,seat] of [[1,0],[2,0],[3,0],[4,4],[5,4],[6,4],[7,3],[8,2],[9,2],
  const flag={GetFlagKey:'province_border_law_1',GetFlagName:'豪右方得'},law={GetName:'原法律名称链接',GetEffectDescription:'原生法律后果与概念链接'};
  const env={GetPlayer:{MakeScope:{Var:()=>flag}},GetLaw:key=>{assert.equal(key,flag.GetFlagKey,'lookup needs raw flag key, never translated name');return law;}};
  const expressions=[...gui.matchAll(/GetLaw\(GetPlayer\.MakeScope\.Var\('wj_ty_law_[^']+'\)\.\w+\)\.GetEffectDescription/g),...loc.matchAll(/GetLaw\(GetPlayer\.MakeScope\.Var\('wj_ty_law_[^']+'\)\.\w+\)\.GetName/g)];
- assert.equal(expressions.length,11,'nine native consequence panes and two real law names');
+ const consequencePanes=new Set([...gui.matchAll(/name\s*=\s*"(WJ_ty_native_law_effects_[^"]+)"/g)].map(m=>m[1]));
+ assert(consequencePanes.size>0,'actual native consequence panes must exist');
+ assert.equal(expressions.length,consequencePanes.size+2,'every current native consequence pane plus both actual law names must use raw keys');
  for(const [expr] of expressions)assert(vm.runInNewContext(expr,env));
  assert(!/(?:wj_ty_law_|wj_ty_budget_)[^\n]*GetFlagName/.test(gui+'\n'+loc),'selection highlight and budget labels also use the raw key');
  assert.equal(vm.runInNewContext("GetPlayer.MakeScope.Var('wj_ty_law_selected').GetFlagKey === 'province_border_law_1'",env),true);
@@ -286,9 +294,9 @@ console.log('PASS: production budget draft/store/cancel, owner binding, zero tas
  const norm=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],prop=(n,k)=>n.children?.find(x=>x.key===k),tree=parse(norm(read('gui/WJ_tingyi.gui')));
  const nav=walk(tree).filter(n=>n.key==='WJ_ty_button'&&['160 49','160 51'].includes(prop(n,'size')?.children.map(n=>n.key).join(' ')));
- assert.equal(nav.length,35,'portfolio navigation includes the war permit, route administration and era; child actions remain in their panes');
- for(const n of nav){assert.equal(prop(n,'texture').value,'"gfx/interface/illustrations/WJ_tingyi/matter_button.dds"','matter art is a literal valid texture, not a dynamic path');if(prop(n,'onclick'))assert(prop(n,'down'),'selected artwork follows actual matter state');}
- const art='"gfx/interface/illustrations/WJ_tingyi/matter_button.dds"';
+ assert.equal(nav.length,38,'portfolio navigation includes the war permit, route administration and era; child actions remain in their panes');
+ for(const n of nav){assert.equal(prop(n,'texture').value,'"gfx/interface/illustrations/WJ_tingyi/matter_button_black.dds"','matter art is a literal valid texture, not a dynamic path');if(prop(n,'onclick'))assert(prop(n,'down'),'selected artwork follows actual matter state');}
+ const art='"gfx/interface/illustrations/WJ_tingyi/matter_button_black.dds"';
  const shared=prop(prop(tree,'types'),'WJ_ty_button');
  const main=walk(tree).find(n=>prop(n,'name')?.value==='"WJ_tingyi_window"');
  assert.equal(prop(shared,'texture').value,art);
@@ -407,7 +415,11 @@ console.log('PASS: revoke-middle motives, scored refusal, no office removal, no 
  const old=triggers.WJ_ty_law_ready;delete triggers.WJ_ty_law_ready;primitives.WJ_ty_law_ready=c=>c.session;
  for(const ai of [false,true])for(const item of apply){
   const id=Number(one(one(item,'limit'),'scope:wj_ty_law_notice_id').value),key=one(item,'add_realm_law').value;
-  const w=world({kind:1});w.author.is_ai=ai;w.author.vars.wj_ty_law_selected='flag:'+key;
+  const routeGui=guis['WJ_ty_gui_route_law_'+key];
+  const walk=n=>[n,...(n.children||[]).flatMap(walk)];
+  const prepare=routeGui&&walk(routeGui).find(n=>n.key==='WJ_ty_law_prepare');
+  const kind=prepare?Number(one(prepare,'KIND').value):1;
+  const w=world({kind});w.author.is_ai=ai;w.author.vars.wj_ty_law_selected='flag:'+key;
   // Native conditions are covered separately; here exercise the actual capture/dispatch/notice/cleanup chain.
   w.run('WJ_ty_law_submit');assert.equal(w.scopes.wj_ty_law_notice_id,id,key);
   assert(w.emperor.laws.has(key),key+' reaches its own native execution');
@@ -465,7 +477,7 @@ console.log('PASS: revoke-middle motives, scored refusal, no office removal, no 
   if(group==='succession_order_laws')assert(conditions.some(n=>n.key==='NOT'&&n.children?.some(c=>c.key==='has_realm_law'&&c.value==='WJ_qin_succession_law')),'fixed imperial law blocks replacement');
   assert.deepEqual(clean(conditions.filter(n=>!n.children?.some(c=>c.key==='has_realm_law'&&c.value==='WJ_qin_succession_law'))),clean(expected),key+' preserves all current adoption conditions');checked++;
  }
- assert.equal(checked,103);assert.equal(Object.keys(groups).length,13);
- const gui=read('gui/WJ_tingyi.gui');assert.equal((gui.match(/GetEffectDescription/g)||[]).length,9,'nine non-budget panes keep native law consequences');assert(gui.includes('name = "WJ_ty_footer_expense"')&&gui.includes('text = WJ_ty_current_expense'),'the cost display component remains');assert(read('gui/window_treasury_budget_change.gui').includes('GetBudgetEnactEffectDescription'),'budget keeps the real native effect preview');
- console.log('PASS:103 complete legal mirrors across13 groups, protected chancellor route, all9 native effect panes and the retained cost widget; public military fee is paid once.');
+ assert.equal(checked,113);assert.equal(Object.keys(groups).length,16); // Includes ten policy/tax/commerce laws in three current groups.
+ const gui=read('gui/WJ_tingyi.gui');assert.equal((gui.match(/GetEffectDescription/g)||[]).length,12,'all current non-budget panes keep native law consequences');assert(gui.includes('name = "WJ_ty_footer_expense"')&&gui.includes('text = WJ_ty_current_expense'),'the cost display component remains');assert(read('gui/window_treasury_budget_change.gui').includes('GetBudgetEnactEffectDescription'),'budget keeps the real native effect preview');
+ console.log('PASS:113 complete legal mirrors across16 groups, protected chancellor route, all12 native effect panes and the retained cost widget; public military fee is paid once.');
 }

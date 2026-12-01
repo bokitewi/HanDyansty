@@ -6,7 +6,7 @@ const triggers = {...defs('common/scripted_triggers/WJ_qin_succession_triggers.t
 const values = defs('common/script_values/WJ_qin_succession_values.txt');
 const throne = { vars: {} };
 const house = {};
-const make = (fields = {}) => ({ house, vars: {}, is_alive: true, is_female: false, is_landed: false, age: 30, learning: 15, ...fields });
+const make = (fields = {}) => ({ house, vars: {}, is_alive: true, is_female: false, is_landed: false, age: 30, learning: 15, diplomacy: 0, stewardship: 0, martial: 0, merit: 0, prestige_level: 0, influence_level: 0, is_imprisoned: false, ...fields });
 const crown = make({ laws: [] });
 const court = { top_liege: crown };
 throne.holder = crown;
@@ -22,6 +22,12 @@ const game = runner({ triggers, effects: {}, values, primitives: {
     const target = game.resolve(n.value, c, s, p);
     return c !== target && Boolean(c.father) && c.father === target?.father;
   },
+  is_parent_of: (c, s, n, p) => game.resolve(n.value, c, s, p)?.father === c,
+  is_grandparent_of: (c, s, n, p) => game.resolve(n.value, c, s, p)?.father?.father === c,
+  tgp_is_any_minister: (c, _, n) => Boolean(c.minister) === (n.value === 'yes'),
+  WJ_has_substantive_office_trigger: (c, _, n) => Boolean(c.office) === (n.value === 'yes'),
+  WJ_mufu_member_valid: (c, _, n) => Boolean(c.staff) === (n.value === 'yes'),
+  has_trait_xp: (c, _, n) => (c.tracks?.[one(n, 'track').value] || 0) >= Number(one(n, 'value').value),
   is_close_or_extended_family_of: c => Boolean(c.close),
   any_parent: (c,s,n,p) => Boolean(c.father && game.check(n.children.filter(x=>x.key!=='even_if_dead'),c.father,s,p)),
   any_memory: (c,s,n,p) => (c.memories || []).some(m => game.check(n.children,m,s,p)),
@@ -40,22 +46,36 @@ const distant = make({ top_liege: crown, learning: 0 });
 assert(eligible(son));assert(eligible(make({suzerain:crown})));
 assert(!eligible(crown));assert(!eligible(stranger));assert(!eligible(make()));
 assert(!eligible(make({court_owner:{top_liege:{},suzerain:crown}})));
-assert(eligible(distant));assert(score(distant)<0);
+assert(eligible(distant));assert.equal(score(distant),158);
 const grandfather = make();
 crown.father = make({father:grandfather});
 const cousin = make({father:make({father:grandfather}),top_liege:crown});
 assert(eligible(cousin));
 assert(score(cousin)>score(distant));
-assert(score(make({father:crown.father,close:true,top_liege:crown}))>score(adopted));
-assert.equal(score(adoptedGrandson),score(adopted));
-assert(score(son)>score(grandson));
-assert(score(grandson)>score(adopted));
-assert(score(adopted)>score(daughter));
+const brother=make({father:crown.father,close:true,top_liege:crown});
+const niece=make({father:brother,is_female:true,top_liege:crown});
+assert.equal(score(son),2010.5);
+assert.equal(score(grandson),1710.5);
+assert.equal(score(brother),1410.5);
+assert.equal(score(niece),1110.5);
+assert.equal(score(adoptedGrandson),score(grandson));
+assert.equal(score(adopted),score(son));
+assert.equal(score(daughter),score(son));
+const capableDaughter=make({...daughter,age:45,learning:20,merit:3000,prestige_level:2,influence_level:1,
+  traits:['WJ_mingshi_trait','education_learning_5'],tracks:{zhengji:50},office:true});
+crown.laws=['male_preference_law'];
+assert(eligible(capableDaughter));
+assert.equal(score(capableDaughter),2082.5);
+assert(score(capableDaughter)>score(son));
 assert(score(make({...son,age:38}))>score(son));
 crown.laws = ['male_only_law'];
 assert(!eligible(daughter));
+assert(!eligible(make({...grandson,is_female:true})));
 crown.laws = ['female_preference_law'];
-assert(eligible(son));assert(eligible(daughter));assert(score(daughter)>score(son));
+assert(eligible(son));assert(eligible(daughter));assert.equal(score(daughter)-score(son),40);
+crown.laws=['female_only_law'];
+assert(!eligible(son));assert(eligible(daughter));
+crown.laws=[];
 const appointed = make({...son,vars:{WJ_royal_patron:crown},traits:['SanGong_Taizi']});
 assert.equal(score(appointed)-score(son),5000);
 throne.vars.wj_qin_nominee = stranger;
