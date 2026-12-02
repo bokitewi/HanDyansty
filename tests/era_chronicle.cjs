@@ -92,6 +92,7 @@ e=runner({effects,triggers,values:{
   return true;
  }
  if(n.key==='every_in_global_list'){iterate(lists[one(n,'variable').value]||[],n,c,s,p);return true;}
+ if(n.key==='every_in_list'){iterate(c.lists?.[one(n,'variable').value]||[],n,c,s,p);return true;}
  if(n.key==='every_ruler'){iterate(rulers,n,c,s,p);return true;}
  if(n.key==='every_player'){iterate(players,n,c,s,p);return true;}
  if(n.key==='add_character_flag'){c.flags.push(n.value||one(n,'flag').value);return true;}
@@ -235,12 +236,12 @@ assert(e.check(one(guis.WJ_era_chronicle_court_shown,'is_shown').children,{},
 assert(!e.check(one(guis.WJ_era_chronicle_record_shown,'is_shown').children,records()[3],
  {wj_era_query_year:195,wj_era_display_title:other.primary_title}));
 const countBeforeReindex=records().length;
-fourth.primary_title.lists.wj_era_title_records=[];
-lists.wj_era_chronicle_courts=[];
+const indexBefore=structuredClone(lists.wj_era_chronicle_courts);
 gui('WJ_era_chronicle_open',openingViewer);gui('WJ_era_chronicle_open',openingViewer);
 assert.equal(records().length,countBeforeReindex);
 assert.equal(lists.wj_era_chronicle_courts.length,3);
 assert.equal(fourth.primary_title.lists.wj_era_title_records.length,5);
+assert.equal(indexBefore.length,lists.wj_era_chronicle_courts.length);
 
 // Historical same-year changes, the restored Zhongping 6, actual initial year, and no future history.
 assert(project(153).some(r=>r.key==='WJ_era_chronicle_hist_yuanjia'&&r.year===3));
@@ -253,11 +254,13 @@ assert(!project(196).some(r=>r.key.includes('_hist_')));
 
 const p1=character('player1'),p2=character('player2');players.push(p1,p2);
 gui('WJ_era_chronicle_open',p1);gui('WJ_era_chronicle_open',p2);
+const p2Rows=p2.lists.wj_era_records_1.slice();
 assert.deepEqual(pageYears(p1),Array.from({length:25},(_,i)=>195-i));
 assert.equal(p1.vars.wj_era_page_count,8);
 gui('WJ_era_chronicle_turn',p1,{wj_era_direction:1});
 assert.deepEqual(pageYears(p1),Array.from({length:25},(_,i)=>170-i));
 assert.equal(p2.vars.wj_era_year_1,195);
+assert.deepEqual(p2.lists.wj_era_records_1,p2Rows);
 gui('WJ_era_chronicle_first',p1);
 assert.deepEqual(pageYears(p1),Array.from({length:20},(_,i)=>20-i));
 assert.equal(p1.vars.wj_era_page_low,1);
@@ -293,6 +296,8 @@ const guiValue=n=>n.value.startsWith('"')?JSON.parse(n.value):n.value;
 // Promote. A datacontext only accepts the latter; return type alone is insufficient.
 const assertPromotedContext=value=>assert(!/\.End\]$/.test(value),'Function used as datacontext: '+value);
 for(const n of widgets.filter(n=>n.key==='datacontext'))assertPromotedContext(guiValue(n));
+for(const n of widgets.filter(n=>n.key==='datacontext'&&n.value.includes('.AddScope(')))
+ assert(!/\bTopScope\./.test(guiValue(n)),'Native datacontext cannot read and write TopScope');
 assert.throws(()=>assertPromotedContext("[GuiScope.SetRoot(GetPlayer.MakeScope).AddScope('wj_era_query_year', MakeScopeValue(Scope.GetValue)).End]"));
 for(const n of widgets.filter(n=>n.key==='coa_title_tiny')){
  assert(!n.children.some(c=>c.key.startsWith('margin')),'Native button_group cannot receive layout margins');
@@ -301,79 +306,116 @@ for(const n of widgets.filter(n=>n.key==='vbox'&&n.children.some(c=>c.key==='dat
  assert.equal(one(n,'ignoreinvisible').value,'yes','Hidden model rows must not reserve card height');
  assert.equal(one(n,'layoutpolicy_vertical').value,'shrinking','Model content must fit its visible children');
 }
-const yearCards=widgets.filter(n=>n.key==='hbox'&&n.children.some(c=>c.key==='name'&&/^"era_year_card_\d+"$/.test(c.value)));
-assert.equal(yearCards.length,25);
-assert(!ui.includes('Scope.GetValue')&&!ui.includes('wj_era_page_years')&&!ui.includes('ValueBreakdown'),'Read saved year fields directly; no intermediate year context');
-for(let i=0;i<25;i++)assert.match(guiValue(one(yearCards[i],'visible')),new RegExp("Var\\('wj_era_year_"+(i+1)+"'\\)\\.GetValue"));
-// All expanded cards must retain the same body; only their explicit year-field keys differ.
-const cardSource=n=>normalized.slice(n.start,n.end).replace(/(era_year_card_|wj_era_year_|WJ_era_chronicle_card_year_)\d+/g,'$1SLOT');
-for(const card of yearCards.slice(1))assert.equal(cardSource(card),cardSource(yearCards[0]));
-assert(!ui.includes('TopScope.'),'An ephemeral query builder must not be used as persistent year-card data');
-assert(widgets.some(n=>n.key==='widget'&&n.children.some(c=>c.key==='name'&&guiValue(c)==='era_column_heading')));
-// Execute actual native saved-variable bindings. No mocked ValueBreakdown, numeric-list
-// scope, or context materialization is allowed to supply a precomputed year.
-let query={root:null,scopes:{}};
-const builder={
- SetRoot(root){query.root=root;return this;},
- AddScope(key,value){query.scopes[key]=value?.numericScope?value.GetValue:value;return this;},
- get End(){return {root:query.root,scopes:{...query.scopes}};},
-};
-const startQuery=()=>{query={root:null,scopes:{}};return builder;};
-const nativeBindings={GetPlayer:{MakeScope:Object.assign(openingViewer,{Var:name=>({numericScope:true,GetValue:openingViewer.vars[name]??0})})},
- GuiScope:{SetRoot:r=>startQuery().SetRoot(r),AddScope:(k,v)=>startQuery().AddScope(k,v)},
- MakeScopeValue:x=>typeof x==='string'?Number(x.replace(/^\(CFixedPoint\)/,'')):x,
- MakeScopeFlag:x=>'flag:'+x,
- GreaterThanOrEqualTo_CFixedPoint:(a,b)=>a>=Number(String(b).replace(/^\(CFixedPoint\)/,'')),
- GetScriptedGui:name=>({
-  IsShown:ctx=>e.check(one(guis[name],'is_shown').children,ctx.root||openingViewer,ctx.scopes),
-  BuildTooltip:ctx=>{
-   const scoped={...ctx.scopes};
-   e.execute(one(one(guis[name],'effect'),'show_as_tooltip').children,ctx.root||openingViewer,scoped);
-   return scoped.output;
-  },
- }),
-};
-const binding=(node,extra)=>{
- const env={...nativeBindings,...extra};
- return Function(...Object.keys(env),'return ('+guiValue(node).slice(1,-1)+');')(...Object.values(env));
-};
-const emptyBinding=widgets.find(n=>n.key==='visible'&&n.value.includes("GetScriptedGui('WJ_era_chronicle_empty_shown')"));
-const historyBinding=widgets.find(n=>n.key==='visible'&&n.value.includes("GetScriptedGui('WJ_era_chronicle_history_row_shown')"));
-const historyColumns=widgets.filter(n=>n.key==='text'&&n.value.includes("GetScriptedGui('WJ_era_chronicle_history_column_text')")).slice(0,3);
-const liveColumns=widgets.filter(n=>n.key==='text'&&n.value.includes("GetScriptedGui('WJ_era_chronicle_live_column')")).slice(0,3);
-for(const y of [190,189,57,1]){
- date.year=y;gui('WJ_era_chronicle_now',openingViewer);
- nativeBindings.GuiScope.SetRoot(character('unrelated query'));
- for(let i=0;i<25;i++){
-  const card=yearCards[i];
-  assert.equal(openingViewer.vars['wj_era_year_'+(i+1)],y-i);
-  assert.equal(binding(one(card,'visible'),{Scope:{GetValue:0}}),y-i>=1);
- }
- const env={Scope:{GetValue:0}};
- assert.equal(binding(emptyBinding,env),y===1);
- for(const flag of historyFlags){
-  const rowEnv={...env,Scope:{GetFlagKey:flag.slice(5),GetValue:0}};
-  assert.equal(binding(historyBinding,rowEnv),historyRows(y).includes(flag));
-  if(!historyRows(y).includes(flag))continue;
-  for(let i=0;i<3;i++)assert.deepEqual(binding(historyColumns[i],rowEnv)[0],historyColumn(y,flag,i+1));
- }
- if(y===190){
-  const record=records()[0];
-  const rowEnv={...env,Scope:{Char:{MakeScope:record}},Title:{MakeScope:record['dead_var:wj_era_title']}};
-  assert.equal(binding(liveColumns[0],rowEnv)[0].year,1);
-  assert.equal(binding(liveColumns[1],rowEnv)[0].sovereign,han);
- }
+// Native GUI expressions are checked separately from CK3 braces.
+for(const n of widgets.filter(n=>n.value?.startsWith('"['))) {
+ const expr=guiValue(n).slice(1,-1);
+ assert.doesNotThrow(()=>Function('return ('+expr+');'),n.key+': '+expr);
 }
+const types=Object.fromEntries(widgets.filter(n=>n.key.startsWith('type_')).map(n=>[n.key.slice(5),n]));
+const parents=Object.fromEntries([...ui.matchAll(/type (\w+) = (\w+) \{/g)].map(m=>[m[1],m[2]]));
+const inheritedBlocks=name=>!types[name]?[]:[...walk(types[name].children).filter(n=>n.key.startsWith('block_')).map(n=>n.key.slice(6)),...inheritedBlocks(parents[name])];
+for(const [name,node] of Object.entries(types))for(const n of node.children.filter(n=>n.key.startsWith('blockoverride_')))
+ assert(inheritedBlocks(parents[name]).includes(n.key.slice(14)),'Unknown inherited block '+name+' '+n.key);
+function block(name,label,key){
+ const definition=types[name];assert(definition,name);
+ const found=walk(definition.children).find(n=>n.key==='blockoverride_'+label)||walk(definition.children).find(n=>n.key==='block_'+label);
+ if(found)return one(found,key);
+ return block(parents[name],label,key);
+}
+function direct(name,key){const d=types[name].children.find(n=>n.key===key);return d||direct(parents[name],key);}
+assert(!ui.includes('TopScope.'),'No temporary TopScope is used as card data');
+assert(!/datamodel = "\[GetGlobalList/.test(ui));
 assert.equal((ui.match(/name = "era_year_card_\d+"/g)||[]).length,25);
-assert.match(ui,/AddScope\('wj_era_query_year', GetPlayer.MakeScope.Var\('wj_era_year_1'\)\)/);
 assert.equal((ui.match(/scrollbox =/g)||[]).length,1);
-assert.match(ui,/datamodel = "\[GetGlobalList\('wj_era_chronicle_courts'\)\]"/);
-assert.match(ui,/datamodel = "\[Title.MakeScope.GetList\('wj_era_title_records'\)\]"/);
-assert.equal((ui.match(/coa_title_tiny =/g)||[]).length,75);
-assert.equal((ui.match(/GetScriptedGui\('WJ_era_chronicle_live_column'\).BuildTooltip/g)||[]).length,75);
-assert.equal((ui.match(/GetScriptedGui\('WJ_era_chronicle_history_column_text'\).BuildTooltip/g)||[]).length,150);
-assert.equal((ui.match(/shortcut = "close_window"/g)||[]).length,1);
-assert(!/rotate =|ceiling =|date_input|court_filter/.test(ui));
+assert(!one(guis.WJ_era_chronicle_open,'effect').children.some(n=>n.key==='WJ_era_chronicle_reindex'));
+const raw=v=>v?.nativeScope?v.raw:v;
+function scope(c,terminal='Function'){
+ return {nativeScope:true,raw:c,terminal,Var:name=>scope(c?.vars?.[name],'Promote'),
+  get GetValue(){return Number(c??0);},get Char(){return person(c);},get Title(){return title(c);},
+  get GetFlagKey(){return String(c).replace(/^flag:/,'');},GetList:name=>c?.lists?.[name]||[]};
+}
+const person=c=>({MakeScope:scope(c)}),title=c=>({MakeScope:scope(c),GetNameNoTier:c?.name});
+const fixed=v=>typeof v==='string'?Number(v.replace(/^\(CFixedPoint\)/,'')):v;
+const ids=defs('common/script_values/WJ_tianjia_era_values.txt');
+function queryContext(root,scopes={}){
+ return {root,scopes,SetRoot:r=>queryContext(raw(r),scopes),
+  AddScope:(key,v)=>{assert(v?.nativeScope&&v.terminal==='Function','Promote used as argument '+key);return queryContext(root,{...scopes,[key]:raw(v)});},
+  get End(){return {root,scopes:{...scopes}};},
+  GetScriptValueBreakdown:key=>{assert(ids[key],'Missing actual constant '+key);return {GetFixedPointValue:e.number(ids[key],root,scopes)};}
+ };
+}
+const env={GetPlayer:person(openingViewer),GuiScope:queryContext(openingViewer),Concatenate:(a,b)=>a+b,
+ MakeScopeValue:v=>scope(fixed(v)),MakeScopeFlag:v=>scope('flag:'+v),
+ Not:v=>!v,And:(a,b)=>a&&b,IsDataModelEmpty:a=>a.length===0,
+ GreaterThanOrEqualTo_CFixedPoint:(a,b)=>fixed(a)>=fixed(b),
+ GetScriptedGui:name=>({IsShown:q=>e.check(one(guis[name],'is_shown').children,q.root||openingViewer,{...q.scopes}),
+  BuildTooltip:q=>{const ss={...q.scopes};e.execute(one(one(guis[name],'effect'),'show_as_tooltip').children,q.root||openingViewer,ss);return ss.output||[];}})};
+const binding=(node,extra={})=>{const vv={...env,...extra};return Function(...Object.keys(vv),'return ('+guiValue(node).slice(1,-1)+');')(...Object.values(vv));};
+assert.throws(()=>queryContext(openingViewer).AddScope('bad',scope(openingViewer).Var('wj_era_year_1')),/Promote used/);
+for(const y of [190,189,57,1,195]){
+ date.year=y;gui('WJ_era_chronicle_now',openingViewer);
+ for(let slot=1;slot<=25;slot++){
+  const year=y-slot+1;
+  assert.equal(binding(block('WJ_era_year_'+slot,'year_visible','visible')),year>=1);
+  const heading=guiValue(block('WJ_era_year_'+slot,'year_heading','text'));
+  assert.equal(heading,'WJ_era_chronicle_card_heading_'+slot);
+  assert(read('localization/simp_chinese/mechanisms/WJ_tianjia_era_l_simp_chinese.yml').includes(heading+':0 "公元[GetPlayer.MakeScope.Var(\'wj_era_year_'+slot+'\').GetValue|0]年"'));
+  assert.deepEqual(binding(block('WJ_era_year_'+slot,'court_model','datamodel')),openingViewer.lists['wj_era_courts_'+slot]);
+  for(const prefix of ['live','history']){
+   for(const [name,field] of [['era','era_text'],['holder','holder_text'],['holder','period_text']])
+    assert(guiValue(block('WJ_era_'+prefix+'_'+name+'_'+slot,field,'text')).includes("Var('wj_era_year_"+slot+"').GetValue"),'A column reads another card year');
+  }
+ }
+ const recordsHere=openingViewer.lists.wj_era_records_1,groups=[];
+ for(const court of binding(block('WJ_era_year_1','court_model','datamodel'))){
+  const tv={Title:title(court)};
+  for(const first of binding(block('WJ_era_live_court_1','era_model','datamodel'),tv)){
+   const cv={...tv,Character:person(first),Scope:scope(first)};
+   if(!binding(direct('WJ_era_live_era_1','visible'),cv))continue;
+   const name=binding(block('WJ_era_live_era_1','era_text','text'),cv)[0];assert(name?.eraName&&name.year>=1);
+   const holders=[];
+   for(const record of binding(block('WJ_era_live_era_1','holder_model','datamodel'),cv)){
+    const rv={...cv,Scope:scope(record)};
+    if(!binding(direct('WJ_era_live_holder_1','visible'),rv))continue;
+    const person=binding(block('WJ_era_live_holder_1','holder_text','text'),rv)[0];
+    const period=binding(block('WJ_era_live_holder_1','period_text','text'),rv)[0];
+    assert.equal(person.sovereign,record['dead_var:wj_era_sovereign']);assert(period?.key);holders.push(record);
+   }
+   assert(holders.length);groups.push({court,name,holders});
+  }
+ }
+ assert.equal(groups.flatMap(g=>g.holders).length,recordsHere.length);
+ let historyCount=0;
+ for(const era of [...openingViewer.lists.wj_era_xin_1,...openingViewer.lists.wj_era_han_1]){
+  const id=binding(direct('WJ_era_history_era_1','datacontext'),{Scope:scope(era)});
+  assert(id.GetFixedPointValue>=1&&id.GetFixedPointValue<=43);
+  const ev={ValueBreakdown:id};
+  const label=binding(block('WJ_era_history_era_1','era_text','text'),ev)[0];assert(label?.year>=1);
+  const holders=[];
+  for(const flag of binding(block('WJ_era_history_era_1','holder_model','datamodel'),ev)){
+   const rv={...ev,Scope:scope(flag)};
+   if(!binding(direct('WJ_era_history_holder_1','visible'),rv))continue;
+   const person=binding(block('WJ_era_history_holder_1','holder_text','text'),rv)[0];
+   const period=binding(block('WJ_era_history_holder_1','period_text','text'),rv)[0];
+   assert(person.sovereign);assert(period?.key);holders.push(person.sovereign.name);historyCount++;
+  }
+  assert(holders.length);if(y===57)assert.deepEqual(holders,['liu_xiu','liu_yang']);
+ }
+ assert.equal(historyCount,openingViewer.lists.wj_era_history_1.length);
+ if(y===190){assert.equal(groups.length,2);assert.equal(historyCount,0);}
+ if(y===189)assert.equal(historyCount,5);
+ if(y===57){assert.equal(openingViewer.lists.wj_era_han_1.length,1);assert.equal(historyCount,2);}
+ if(y===1){assert.equal(groups.length,0);assert.equal(historyCount,0);}
+ if(y===195){assert.equal(groups.length,3);assert(groups.some(g=>g.holders.length===3));}
+}
+const closedYear=p1.vars.wj_era_year_1;date={year:197,month:8,day:9};
+const newCourt=king('后起朝廷','新元');run('WJ_era_chronicle_record',newCourt);
+assert.equal(p1.vars.wj_era_year_1,closedYear);assert.equal(p2.vars.wj_era_year_1,197);
+assert(p2.lists.wj_era_courts_1.includes(newCourt.primary_title));
+assert(!p2.lists.wj_era_courts_2.includes(newCourt.primary_title));
+date.month=10;date.day=2;run('WJ_era_select_prepare',newCourt);run('GaiYuan_effect',newCourt);
+const repeated=p2.lists.wj_era_eras_1.filter(r=>r['dead_var:wj_era_title']===newCourt.primary_title);
+assert.equal(repeated.length,2);assert.notEqual(repeated[0]['dead_var:wj_era_name_label'],repeated[1]['dead_var:wj_era_name_label']);
 assert.match(read('gui/scripted_widgets/WJ_tianjia_era_hud.txt'),/gui\/WJ_tianjia_era_hud.gui = WJ_era_chronicle_window/);
 // Every old forced/setup setter also reaches the one registrar, not only player/AI GaiYuan.
 for(const name of require('node:fs').readdirSync(require('node:path').join(__dirname,'../common/scripted_effects')).filter(n=>n.startsWith('zz_hd_'))){
@@ -394,12 +436,21 @@ assert(!loc.includes('[scope:wj_era_')&&!loc.includes('[scope:wj_life_era_sovere
 assert.match(loc,/\[SCOPE.GetValue\('wj_era_row_year'\)\|0\]/);
 for(let i=1;i<=25;i++)assert(loc.includes('WJ_era_chronicle_card_year_'+i+':0 "[GetPlayer.MakeScope.Var(\'wj_era_year_'+i+'\').GetValue|0]"'));
 const nativeTypes=read('C:/Users/Lenovo/Documents/Paradox Interactive/Crusader Kings III/logs/data_types/data_types_script.txt');
+assert.match(nativeTypes,/Scope.Var\( Arg0 \)\r?\nDefinition type: Promote\r?\nReturn type: Scope/);
+assert(!/Scope.Var\( Arg0 \)\r?\nDefinition type: Function/.test(nativeTypes));
+for(const member of ['AddScope','SetRoot'])assert.match(nativeTypes,new RegExp('TopScope\\.'+member+'\\([^\\n]*\\)\\r?\\nDefinition type: Promote\\r?\\nReturn type: TopScope'));
+assert.match(nativeTypes,/TopScope.GetFlagName\( Arg0 \)\r?\nDefinition type: Function\r?\nReturn type: CString/);
 assert.match(nativeTypes,/MakeScopeValue\( Arg0 \)[\s\S]{0,90}Return type: Scope/);
 assert.match(nativeTypes,/Scope.GetValue\r?\nDefinition type: Function\r?\nReturn type: CFixedPoint/);
 assert.match(nativeTypes,/TopScope.sC\( Arg0 \)[\s\S]{0,90}Return type: Character/);
 assert.match(nativeTypes,/TopScope.AddScope\( Arg0, Arg1 \)\r?\nDefinition type: Promote\r?\nReturn type: TopScope/);
 assert.match(nativeTypes,/TopScope.End\r?\nDefinition type: Function\r?\nReturn type: TopScope/);
-console.log('PASS era chronicle: direct saved-year labels / visibility / actual history and live queries, all 25 bindings, AD 1 hiding, 190..1 paging and unchanged registration/succession. No numeric-list or ValueBreakdown fixture. native_render=NOT_RUN');
+const nativeNames=read('C:/Users/Lenovo/Documents/Paradox Interactive/Crusader Kings III/logs/data_types/data_types_uncategorized.txt');
+assert.match(nativeNames,/Character.GetFirstNameBase\r?\nDefinition type: Function\r?\nReturn type: CString/);
+assert.match(loc,/wj_era_display_name'\).GetFirstNameBase/);
+assert(!/wj_era_(?:display_name|inherited_name)[^\n]*GetFirstNameNoTooltip/.test(loc));
+for(const label of ['wj_life_era_label','wj_era_name_label'])assert.match(read('common/scripted_effects/WJ_tianjia_era_effects.txt'),new RegExp('create_character = \\{[^\\n]*dynasty = none[^\\n]*save_scope_as = '+label));
+console.log('PASS era chronicle: direct 25 saved years, page-only lists, native argument contract, history constant IDs, grouped holders and per-player refresh. native_render=NOT_RUN');
 
 {
 // The approved compact date uses native toolbar / pause controls, not a floating second HUD.
@@ -427,8 +478,18 @@ assert(!read('gui/scripted_widgets/WJ_tianjia_era_hud.txt').includes('SanGong_Ni
 const calendarLoc=read('localization/simp_chinese/mechanisms/WJ_era_calendar_l_simp_chinese.yml');
 assert.match(calendarLoc,/WJ_era_hud_year:0 "\[GetCurrentDate.GetYear\]"/);
 assert.match(calendarLoc,/WJ_era_hud_player_date:0 "\$WJ_era_hud_prefix\$\$WJ_era_hud_suffix\$"/);
-assert.match(calendarLoc,/WJ_era_hud_suffix:0 .*GetMonthOfYear\]月\[GetCurrentDate.GetDayOfMonth\]日/);
+assert.match(calendarLoc,/WJ_era_hud_suffix:0 .*Custom\('WJ_era_hud_month'\)\]月\[GetPlayer.Custom\('WJ_era_day'\)\]日/);
+assert.match(calendarLoc,/WJ_era_hud_query_tt:0 "查看年号纪年表"/);
 assert.match(calendarLoc,/WJ_era_hud_date_tooltip_with_era:0 .*\$SG_NIANHAO_GUI_Tootip\$.*\$CURRENT_DATE_TOOLTIP\$/);
+const monthTexts=defs('common/customizable_localization/WJ_era_calendar.txt').WJ_era_hud_month.children.filter(n=>n.key==='text');
+const savedMonth=date.month;
+for(let month=1;month<=12;month++) {
+ date.month=month;
+ const selected=monthTexts.find(n=>!n.children.some(x=>x.key==='trigger')||e.check(one(n,'trigger').children,{},{}));
+ assert.equal(one(selected,'localization_key').value,'WJ_era_hud_month_'+month);
+ assert(calendarLoc.includes(' WJ_era_hud_month_'+month+':0 "'+['一','二','三','四','五','六','七','八','九','十','十一','十二'][month-1]+'"'));
+}
+date.month=savedMonth;
 const yearTexts=defs('common/customizable_localization/WJ_era_calendar.txt').WJ_era_hud_regnal_year.children.filter(n=>n.key==='text');
 const selectYear=c=>one(yearTexts.find(n=>!n.children.some(x=>x.key==='trigger')||e.check(one(n,'trigger').children,c,{})),'localization_key').value;
 assert.equal(selectYear({vars:{SG_NianHao_data:1}}),'WJ_era_hud_year_one');
@@ -437,5 +498,5 @@ const switchDecision=defs('common/decisions/WJ_tianjia_era_decisions.txt').WJ_er
 for(const player of [{is_ai:false},{is_ai:true}])for(const gate of ['is_shown','is_valid'])assert(!e.check(one(switchDecision,gate).children,player,{}));
 const nativeCommon=read('C:/Users/Lenovo/Documents/Paradox Interactive/Crusader Kings III/logs/data_types/data_types_common.txt');
 for(const getter of ['GetMonthOfYear','GetDayOfMonth','GetYear'])assert(nativeCommon.includes('Date.'+getter+'\n')||nativeCommon.includes('Date.'+getter+'\r\n'));
-console.log('PASS compact HUD: independent flat query / pause, small year, numeric month-day, year-one and Arabic branches, merged native tooltip, switches hidden for player and AI. native_render=NOT_RUN');
+console.log('PASS compact HUD: independent flat query / pause, small year, Chinese month-day, year-one and Arabic regnal-year branches, merged native tooltip, switches hidden for player and AI. native_render=NOT_RUN');
 }
