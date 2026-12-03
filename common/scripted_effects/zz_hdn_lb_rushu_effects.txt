@@ -1,0 +1,302 @@
+﻿# 历史节点·刘备线（hdn_lb_）入蜀衔接。2026-12-01。设计见 docs/历史节点设计_2026-11-30/刘备线/入蜀衔接.md。
+# 入口：
+#   hdn_lb_jingnan_tick_effect：刘备月度心跳（hdn_lb_tick_effect）里调用，赤壁北军退却后「荆南四郡归附」，只出一次。
+#   hdn_lb_shu_b_transfer_landless_effect：乙线益州之主应允、而刘备无地（曹操尽得荆州）时，由 hd_lbxz_shu_b_accept_effect 调用。
+# 不新建头衔；不夺玩家的地。
+
+########## 荆南四郡归附 ##########
+
+# Scope：刘备
+hdn_lb_jingnan_tick_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_lb_jingnan_done }
+			global_var:hdn_cb_result ?= flag:beijun
+			NOT = { exists = global_var:hdn_cb_active }
+			hdn_lb_cao_tie_trigger = no
+			OR = {
+				exists = global_var:hdn_cb_lb_south
+				exists = global_var:hdn_cb_lb_done
+				hdn_lb_liu_in_jing_play_trigger = yes
+			}
+		}
+		set_global_variable = hdn_lb_jingnan_done
+		hdn_lb_jingnan_take_effect = { D = d_changsha }
+		hdn_lb_jingnan_take_effect = { D = d_wuling }
+		hdn_lb_jingnan_take_effect = { D = d_guiyang }
+		hdn_lb_jingnan_take_effect = { D = d_lingling }
+		# 一个郡都没拿到：在四郡里找一个电脑（非江东之主）持有的县给刘备，保证有一处立足地
+		if = {
+			limit = {
+				NOT = {
+					any_held_title = {
+						tier = tier_county
+						is_noble_family_title = no
+						is_landless_type_title = no
+					}
+				}
+			}
+			clear_saved_scope = hdn_lb_jn_seat
+			hdn_lb_jingnan_seat_pick_effect = { D = d_changsha }
+			hdn_lb_jingnan_seat_pick_effect = { D = d_wuling }
+			hdn_lb_jingnan_seat_pick_effect = { D = d_guiyang }
+			hdn_lb_jingnan_seat_pick_effect = { D = d_lingling }
+			if = {
+				limit = { exists = scope:hdn_lb_jn_seat }
+				create_title_and_vassal_change = { type = granted save_scope_as = hdn_lb_jn_seat_change add_claim_on_loss = no }
+				scope:hdn_lb_jn_seat = {
+					change_title_holder = { holder = character:liu_bei change = scope:hdn_lb_jn_seat_change take_baronies = yes }
+				}
+				resolve_title_and_vassal_change = scope:hdn_lb_jn_seat_change
+				debug_log = "HDN LB JINGNAN_SEAT_FALLBACK"
+			}
+			# 仍然无地（四郡全在玩家或江东之主手里）：冒险者把营地移到长沙郡治，留待别的机会
+			else_if = {
+				limit = {
+					is_landless_adventurer = yes
+					exists = domicile
+					is_travelling = no
+					exists = title:d_changsha.title_capital_county
+				}
+				domicile = { move_domicile = title:d_changsha.title_capital_county.title_province }
+				debug_log = "HDN LB JINGNAN_CAMP_ONLY"
+			}
+		}
+		if = {
+			limit = { is_landed = yes }
+			hd_lbxz_shu_landed_fix_effect = yes
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hdn_lb.1200
+			}
+			debug_log = "HDN LB JINGNAN_TAKEN"
+		}
+		else = { debug_log = "HDN LB JINGNAN_NOTHING" }
+	}
+}
+
+# 一郡：持有人是电脑、不是刘备、不是江东之主本人时，郡头衔连同此人在郡内的县、其下封臣归刘备。Scope：刘备
+hdn_lb_jingnan_take_effect = {
+	if = {
+		limit = {
+			title:$D$.holder ?= {
+				is_alive = yes
+				is_ai = yes
+				NOT = { this = character:liu_bei }
+				hdn_lb_is_jd_lord_trigger = no
+				NOT = { is_vassal_or_below_of = character:liu_bei }
+			}
+		}
+		title:$D$.holder = { save_scope_as = hdn_lb_jn_old }
+		create_title_and_vassal_change = { type = granted save_scope_as = hdn_lb_jn_change add_claim_on_loss = no }
+		title:$D$ = {
+			every_de_jure_county = {
+				limit = { holder ?= scope:hdn_lb_jn_old }
+				change_title_holder = { holder = character:liu_bei change = scope:hdn_lb_jn_change take_baronies = yes }
+			}
+			change_title_holder_include_vassals = { holder = character:liu_bei change = scope:hdn_lb_jn_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_lb_jn_change
+		debug_log = "HDN LB JINGNAN_DUCHY $D$"
+	}
+}
+
+# 兜底挑县：郡内一个电脑（非江东之主、非刘备）持有的县。已挑到就不再挑。Scope：刘备
+hdn_lb_jingnan_seat_pick_effect = {
+	if = {
+		limit = { NOT = { exists = scope:hdn_lb_jn_seat } }
+		title:$D$ = {
+			random_de_jure_county = {
+				limit = {
+					holder ?= {
+						is_ai = yes
+						NOT = { this = character:liu_bei }
+						hdn_lb_is_jd_lord_trigger = no
+					}
+				}
+				save_scope_as = hdn_lb_jn_seat
+			}
+		}
+	}
+}
+
+########## 乙线：无地的刘备求驻葭萌 ##########
+
+# 益州之主应允，刘备无地（曹操尽得荆州）：没有荆州旧地可交、不指定留守；先给葭萌及梓潼、汶山里益州之主实控的县，
+# 冒险者转成有地身份，再奉益州之主、迁治葭萌、立军阀契约。之后张松献图、葭萌起兵照旧。
+# Scope：刘备；scope:hd_lbxz_guest_host = 益州之主（hd_lbxz_shu_b_accept_effect 已存）
+hdn_lb_shu_b_transfer_landless_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_lbxz_shu_guest_grant add_claim_on_loss = no }
+	title:d_zitong = { hd_lbxz_shu_b_grant_duchy_effect = yes }
+	title:d_wenshan = { hd_lbxz_shu_b_grant_duchy_effect = yes }
+	resolve_title_and_vassal_change = scope:hd_lbxz_shu_guest_grant
+	if = {
+		limit = { has_title = title:c_uuii_p_3617 }
+		hd_lbxz_shu_landed_fix_effect = yes
+		if = {
+			limit = { NOT = { liege ?= scope:hd_lbxz_guest_host } }
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_lbxz_guest_oath add_claim_on_loss = no }
+			change_liege = { liege = scope:hd_lbxz_guest_host change = scope:hd_lbxz_guest_oath }
+			resolve_title_and_vassal_change = scope:hd_lbxz_guest_oath
+		}
+		set_realm_capital = title:c_uuii_p_3617
+		if = {
+			limit = {
+				liege ?= scope:hd_lbxz_guest_host
+				government_has_flag = government_is_celestial
+				scope:hd_lbxz_guest_host = { government_has_flag = government_is_celestial }
+				NOT = { hd_warlord_trigger = yes }
+			}
+			hd_warlord_establish_effect = yes
+		}
+		set_global_variable = { name = hd_lbxz_shu_lord value = scope:hd_lbxz_guest_host }
+		set_global_variable = hd_lbxz_shu_b_used
+		set_global_variable = hd_lbxz_shu_b_guest
+		set_global_variable = hd_lbxz_shu_b_accepted
+		set_global_variable = hdn_lb_shu_b_landless
+		remove_global_variable = hd_lbxz_shu_b_pending
+		trigger_event = { id = hd_lbxz.0711 days = 180 }
+		if = { limit = { is_ai = no } trigger_event = hd_lbxz.0702 }
+		debug_log = "HDN LB RUSHU_B GUEST_LANDLESS"
+	}
+	else = { scope:hd_lbxz_guest_host = { hd_lbxz_shu_b_refuse_effect = yes } }
+}
+
+########## 电脑刘备直接求驻（2026-12-01 入蜀走错路修正）##########
+
+# 每月：该走乙线的局面、统一闸门已开，电脑刘备不等决议条件（免威望、免留守），直接向益州之主求驻葭萌。只发起一次。
+# 两档史实规则都这样做。益州之主是玩家照旧由他作答（hd_lbxz.0701）。被拒按现有逻辑退到甲线。Scope：刘备
+hdn_lb_shu_b_ai_tick_effect = {
+	if = {
+		limit = {
+			is_ai = yes
+			NOT = { exists = global_var:hdn_lb_shu_b_ai_asked }
+			hd_lbxz_rushu_b_shown_trigger = yes
+			hdn_lb_shu_b_host_ok_trigger = yes
+			NOT = { any_character_war = { OR = { primary_attacker = character:liu_bei primary_defender = character:liu_bei } } }
+		}
+		set_global_variable = hdn_lb_shu_b_ai_asked
+		set_global_variable = hdn_lb_shu_b_ai_direct
+		set_global_variable = { name = hd_lbxz_shu_b_pending value = title:c_uuii_p_4282.holder.top_liege days = 90 }
+		set_global_variable = hd_lbxz_shu_b_asked
+		debug_log = "HDN LB SHU_B_AI_REQUEST"
+		global_var:hd_lbxz_shu_b_pending ?= {
+			if = { limit = { is_ai = no } trigger_event = hd_lbxz.0701 }
+			else = { hd_lbxz_shu_b_ai_reply_effect = yes }
+		}
+		if = {
+			limit = { has_global_variable = hd_lbxz_shu_b_guest }
+			debug_log = "HDN LB SHU_B_AI_ACCEPTED"
+		}
+		else_if = {
+			limit = { has_global_variable = hd_lbxz_shu_b_used }
+			debug_log = "HDN LB SHU_B_AI_REFUSED"
+		}
+	}
+}
+
+# 电脑直接求驻、益州之主应允，而刘备没有合格留守者（或没有荆州的县）：不留守，带着现有领地奉益州之主、迁治葭萌。
+# 荆州旧地留在刘备手里，随他一同归益州之主名下（不交给任何人，也不动玩家的地）。之后张松献图、葭萌起兵照旧；
+# 葭萌起兵时刘备自行独立，旧地仍在他手里。Scope：刘备；scope:hd_lbxz_guest_host = 益州之主
+hdn_lb_shu_b_transfer_keep_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_lbxz_shu_guest_grant add_claim_on_loss = no }
+	title:d_zitong = { hd_lbxz_shu_b_grant_duchy_effect = yes }
+	title:d_wenshan = { hd_lbxz_shu_b_grant_duchy_effect = yes }
+	resolve_title_and_vassal_change = scope:hd_lbxz_shu_guest_grant
+	if = {
+		limit = { has_title = title:c_uuii_p_3617 }
+		if = { limit = { is_tributary = yes } end_tributary = yes }
+		if = {
+			limit = {
+				NOT = { liege ?= scope:hd_lbxz_guest_host }
+				highest_held_title_tier < scope:hd_lbxz_guest_host.highest_held_title_tier
+			}
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_lbxz_guest_oath add_claim_on_loss = no }
+			change_liege = { liege = scope:hd_lbxz_guest_host change = scope:hd_lbxz_guest_oath }
+			resolve_title_and_vassal_change = scope:hd_lbxz_guest_oath
+		}
+		set_realm_capital = title:c_uuii_p_3617
+		if = {
+			limit = {
+				liege ?= scope:hd_lbxz_guest_host
+				government_has_flag = government_is_celestial
+				scope:hd_lbxz_guest_host = { government_has_flag = government_is_celestial }
+				NOT = { hd_warlord_trigger = yes }
+			}
+			hd_warlord_establish_effect = yes
+		}
+		set_global_variable = { name = hd_lbxz_shu_lord value = scope:hd_lbxz_guest_host }
+		set_global_variable = hd_lbxz_shu_b_used
+		set_global_variable = hd_lbxz_shu_b_guest
+		set_global_variable = hd_lbxz_shu_b_accepted
+		set_global_variable = hdn_lb_shu_b_no_regent
+		remove_global_variable = hd_lbxz_shu_b_pending
+		trigger_event = { id = hd_lbxz.0711 days = 180 }
+		debug_log = "HDN LB RUSHU_B GUEST_NO_REGENT"
+	}
+	else = { scope:hd_lbxz_guest_host = { hd_lbxz_shu_b_refuse_effect = yes } }
+}
+
+# 乙线卡点日志：该走乙线、乙线还没开始时，每月写一行卡在哪一条。Scope：刘备
+hdn_lb_shu_b_diag_effect = {
+	if = {
+		limit = {
+			hdn_lb_shu_b_untouched_trigger = yes
+			hdn_lb_shu_b_situation_trigger = yes
+		}
+		if = {
+			limit = { hdn_lb_rushu_gate_trigger = no }
+			debug_log = "HDN LB SHU_B_BLOCK GATE"
+		}
+		else_if = {
+			limit = { hdn_lb_rushu_eligible_trigger = no }
+			debug_log = "HDN LB SHU_B_BLOCK ELIGIBLE"
+		}
+		else_if = {
+			limit = { hd_lbxz_rushu_actor_trigger = no }
+			debug_log = "HDN LB SHU_B_BLOCK ACTOR"
+		}
+		else_if = {
+			limit = { hdn_lb_shu_b_host_ok_trigger = no }
+			debug_log = "HDN LB SHU_B_BLOCK HOST"
+		}
+		else_if = {
+			limit = { any_character_war = { OR = { primary_attacker = character:liu_bei primary_defender = character:liu_bei } } }
+			debug_log = "HDN LB SHU_B_BLOCK AT_WAR"
+		}
+		else_if = {
+			limit = { is_ai = yes }
+			debug_log = "HDN LB SHU_B_BLOCK AI_ALREADY_ASKED"
+		}
+		else_if = {
+			limit = {
+				OR = {
+					AND = { hdn_lb_shu_b_landless_mode_trigger = yes prestige_level < 3 }
+					AND = { hdn_lb_shu_b_landless_mode_trigger = no prestige_level < 4 }
+				}
+			}
+			debug_log = "HDN LB SHU_B_BLOCK PRESTIGE"
+		}
+		else_if = {
+			limit = {
+				hdn_lb_shu_b_landless_mode_trigger = no
+				NOT = { any_held_title = { tier = tier_county hd_lbxz_shu_b_jing_title_trigger = yes } }
+			}
+			debug_log = "HDN LB SHU_B_BLOCK NO_JING_COUNTY"
+		}
+		else_if = {
+			limit = {
+				hdn_lb_shu_b_landless_mode_trigger = no
+				any_held_title = { tier >= tier_kingdom hd_lbxz_shu_b_jing_title_trigger = no }
+			}
+			debug_log = "HDN LB SHU_B_BLOCK KINGDOM_OUTSIDE_JING"
+		}
+		else_if = {
+			limit = {
+				hdn_lb_shu_b_landless_mode_trigger = no
+				hdn_lb_shu_b_has_regent_trigger = no
+			}
+			debug_log = "HDN LB SHU_B_BLOCK NO_REGENT"
+		}
+	}
+}

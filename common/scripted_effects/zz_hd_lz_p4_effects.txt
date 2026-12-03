@@ -1,0 +1,1104 @@
+﻿# 凉州局势 第四期：结局与截止结算（docs/凉州局势_设计草案.md §8、§4.2、§10.6、§10.7、§13.2、§13.3、§15.4）
+#
+# 接口（与第五期约定，名字不可改）：
+#   全局变量 hd_lz_outcome = flag:hu（胡人胜利）/ flag:han（汉人胜利）/ flag:neidi（内地化）/ flag:zhendang（凉州震荡）/ flag:hejie（胡汉和解，12-02 加），永久。
+#   局势结束而 hd_lz_outcome 不存在 = 无结局（439 截止时不在占优阶段，局势直接结束；另设 hd_lz_p4_expired = 1）。
+#
+# 流程（入口 hd_lz_p4_settle_effect，四种结局、归零判胜、439 截止共用）：
+#   第 0 天：上锁（设 hd_lz_outcome）→ 读参与者组记进全局列表 → 县修正、法理、人才、文化融合 → 通知玩家
+#   第 1 天：hd_lz_end.9001 结束局势（照原版 gdp_guelph_ghibelline.9001 延一天）
+#   第 2 天：hd_lz_end.9002 重活：地产改型、汉人地块转西北文化、臣服/独立、改政体
+#   兜底：两个事件挂在胜者身上，胜者若在这两天里死了，年度脉冲补做（hd_lz_p4_yearly_settle_effect）。
+#   局势 on_end 会删参与度与领袖变量、组也随之消失，所以凡是读组的判断都在第 0 天做完、存进全局列表。
+#
+# 全局列表（结算时写，第 2 天用完即清）：
+#   hd_lz_p4_han_side（汉方领主）、hd_lz_p4_han_warlords（汉人军阀）、hd_lz_p4_neifu（内附胡人）
+# 长期全局列表：
+#   hd_lz_p4_conv_queue（逐年分批转文化的县；县变量 hd_lz_p4_conv_to = 目标文化，或 hd_lz_p4_conv_evac = 1 表示汉人撤离）
+#   hd_lz_p4_hybrids（本局势生成的融合文化）、hd_lz_p4_hyb_failed_hd_xibei / _liangzhou（引擎拒绝与该汉文化融合的胡人文化，不再尝试）
+# 全局变量：hd_lz_p4_end_pending、hd_lz_p4_heavy_pending（两步是否还没做）、hd_lz_p4_hu_culture（胡人胜利撤离的默认去向文化）
+
+############################################################
+# 入口。调用方先 save_scope_as = hd_lz_p4_winner（按决议者 / 自动结算选出的胜方代表）
+############################################################
+hd_lz_p4_settle_effect = {
+	if = {
+		limit = {
+			hd_lz_p4_no_outcome_trigger = yes
+			exists = situation:hd_lz_liangzhou
+			exists = scope:hd_lz_p4_winner
+		}
+		# 上锁：决议的 is_valid 都要求 hd_lz_outcome 不存在
+		set_global_variable = {
+			name = hd_lz_outcome
+			value = flag:$OUTCOME$
+		}
+		if = {
+			limit = { exists = global_var:hd_lz_side_wiped }
+			remove_global_variable = hd_lz_side_wiped
+		}
+		hd_lz_p4_collect_effect = yes
+		hd_lz_p4_clear_p3_conversion_effect = yes
+
+		if = {
+			limit = { global_var:hd_lz_outcome = flag:hu }
+			hd_lz_p4_hu_victory_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd_lz_outcome = flag:han }
+			hd_lz_p4_han_victory_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd_lz_outcome = flag:neidi }
+			hd_lz_p4_neidi_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd_lz_outcome = flag:zhendang }
+			hd_lz_p4_zhendang_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd_lz_outcome = flag:hejie }
+			hd_lz_p4_hejie_effect = yes
+		}
+
+		hd_lz_p4_notify_players_effect = yes
+
+		set_global_variable = { name = hd_lz_p4_end_pending value = 1 }
+		set_global_variable = { name = hd_lz_p4_heavy_pending value = 1 }
+		scope:hd_lz_p4_winner = {
+			trigger_event = {
+				id = hd_lz_end.9001
+				days = 1
+			}
+			trigger_event = {
+				id = hd_lz_end.9002
+				days = 2
+			}
+		}
+	}
+}
+
+############################################################
+# 第 0 天：读参与者组
+############################################################
+hd_lz_p4_collect_effect = {
+	hd_lz_p4_clear_lists_effect = yes
+	situation:hd_lz_liangzhou ?= {
+		every_situation_participant = {
+			if = {
+				limit = { hd_lz_is_han_side_trigger = yes }
+				add_to_global_variable_list = { name = hd_lz_p4_han_side target = this }
+				if = {
+					limit = { hd_lz_han_warlord_base_trigger = yes }
+					add_to_global_variable_list = { name = hd_lz_p4_han_warlords target = this }
+				}
+				if = {
+					limit = { hd_lz_is_neifu_trigger = yes }
+					add_to_global_variable_list = { name = hd_lz_p4_neifu target = this }
+				}
+				if = {
+					limit = { is_ai = no }
+					set_variable = { name = hd_lz_p4_side value = flag:han }
+				}
+			}
+			else_if = {
+				limit = {
+					is_ai = no
+					hd_lz_is_hu_side_trigger = yes
+				}
+				set_variable = { name = hd_lz_p4_side value = flag:hu }
+			}
+		}
+	}
+}
+
+hd_lz_p4_clear_lists_effect = {
+	if = {
+		limit = { has_global_variable_list = hd_lz_p4_han_side }
+		clear_global_variable_list = hd_lz_p4_han_side
+	}
+	if = {
+		limit = { has_global_variable_list = hd_lz_p4_han_warlords }
+		clear_global_variable_list = hd_lz_p4_han_warlords
+	}
+	if = {
+		limit = { has_global_variable_list = hd_lz_p4_neifu }
+		clear_global_variable_list = hd_lz_p4_neifu
+	}
+}
+
+# 第三期内徙、驱逐留下的逐年转文化（hd_lz_p3_conv_*）在局势结束后仍会每年跑，结算时一并停掉，免得与结局的转文化打架
+hd_lz_p4_clear_p3_conversion_effect = {
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = { has_variable = hd_lz_p3_conv_culture }
+		remove_variable = hd_lz_p3_conv_culture
+		if = {
+			limit = { has_variable = hd_lz_p3_conv_date }
+			remove_variable = hd_lz_p3_conv_date
+		}
+		if = {
+			limit = { has_variable = hd_lz_p3_conv_side }
+			remove_variable = hd_lz_p3_conv_side
+		}
+	}
+}
+
+############################################################
+# 通知玩家（第 0 天）。事件文字不读参与者组（局势次日即结束），读结算时记下的人物变量 hd_lz_p4_side
+############################################################
+hd_lz_p4_notify_players_effect = {
+	every_player = {
+		limit = { has_variable = hd_lz_p4_side }
+		trigger_event = hd_lz_end.0001
+	}
+}
+
+############################################################
+# 胡人胜利（§8.2、§10.6；root 不限，scope:hd_lz_p4_winner = 胡人领袖）
+############################################################
+hd_lz_p4_hu_victory_effect = {
+	# 撤离的默认去向：胜者的胡人文化（县主与其最高宗主都是汉文化时用）
+	scope:hd_lz_p4_winner = {
+		if = {
+			limit = { hd_lz_is_han_culture_trigger = no }
+			set_global_variable = { name = hd_lz_p4_hu_culture value = culture }
+		}
+	}
+	scope:hd_lz_p4_winner = {
+		add_prestige = major_prestige_value
+		dynasty ?= { add_dynasty_prestige = 500 }
+	}
+	# 县修正：汉文化县减益、胡人文化县增益；之后随转文化由年度脉冲换挂
+	hd_lz_p4_hu_county_modifiers_refresh_effect = yes
+	# 凉州王国移出汉霸权法理
+	hd_lz_p4_hu_dejure_effect = yes
+	# 汉人撤离：局势内汉文化县排进分批转文化队列
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			culture = { hd_lz_culture_is_han_trigger = yes }
+		}
+		set_variable = { name = hd_lz_p4_conv_evac value = 1 }
+		if = {
+			limit = { has_variable = hd_lz_p4_conv_to }
+			remove_variable = hd_lz_p4_conv_to
+		}
+		add_to_global_variable_list = { name = hd_lz_p4_conv_queue target = this }
+	}
+	# 人才（§15.4）：凉州边将随汉人内迁关中
+	hd_lz_p4_hu_victory_talent_effect = yes
+}
+
+# 汉文化县挂减益、其余挂增益（胡人胜利后逐年调用，跟随转文化换挂）
+hd_lz_p4_hu_county_modifiers_refresh_effect = {
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		if = {
+			limit = {
+				culture = { hd_lz_culture_is_han_trigger = yes }
+			}
+			if = {
+				limit = { has_county_modifier = hd_lz_p4_hu_win_hu_county_modifier }
+				remove_county_modifier = hd_lz_p4_hu_win_hu_county_modifier
+			}
+			if = {
+				limit = { NOT = { has_county_modifier = hd_lz_p4_hu_win_han_county_modifier } }
+				add_county_modifier = { modifier = hd_lz_p4_hu_win_han_county_modifier }
+			}
+		}
+		else = {
+			if = {
+				limit = { has_county_modifier = hd_lz_p4_hu_win_han_county_modifier }
+				remove_county_modifier = hd_lz_p4_hu_win_han_county_modifier
+			}
+			if = {
+				limit = { NOT = { has_county_modifier = hd_lz_p4_hu_win_hu_county_modifier } }
+				add_county_modifier = { modifier = hd_lz_p4_hu_win_hu_county_modifier }
+			}
+		}
+	}
+}
+
+# 凉州王国 k_uuii_liangzhou 移出汉霸权：法理上级不能设为「无」，改挂到现有的、不在汉霸权下的帝国级头衔。
+# 优先胜者最高宗主的主头衔（帝国级、且不在 h_china 法理下）；否则挂到吐谷浑 e_tuyuhun（landed_titles 顶层、无法理下属的现有帝国）。
+# 运行时读现行法理（各剧本历史文件可能改挂过），已不在 h_china 下就不动。
+hd_lz_p4_hu_dejure_effect = {
+	if = {
+		limit = {
+			exists = title:k_uuii_liangzhou
+			title:k_uuii_liangzhou = {
+				any_this_title_or_de_jure_above = { this = title:h_china }
+			}
+		}
+		if = {
+			limit = {
+				scope:hd_lz_p4_winner.top_liege.primary_title ?= {
+					tier = tier_empire
+					is_noble_family_title = no
+					is_landless_type_title = no
+					NOT = {
+						any_this_title_or_de_jure_above = { this = title:h_china }
+					}
+				}
+			}
+			scope:hd_lz_p4_winner.top_liege.primary_title = { save_scope_as = hd_lz_p4_new_dejure }
+		}
+		else = {
+			title:e_tuyuhun = { save_scope_as = hd_lz_p4_new_dejure }
+		}
+		title:k_uuii_liangzhou = {
+			set_de_jure_liege_title = scope:hd_lz_p4_new_dejure
+		}
+	}
+}
+
+# 胡人胜利：局势内汉方领主宫廷里的凉州边将，迁往关中 hd_rb_guanzhong_region 的汉人领主处
+hd_lz_p4_hu_victory_talent_effect = {
+	# 接收者：优先霸权领主（汉文化、在关中有县），否则关中任一汉文化县主
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			title:h_china.holder = {
+				hd_lz_is_han_culture_trigger = yes
+			}
+			any_county_in_region = {
+				region = hd_rb_guanzhong_region
+				holder ?= {
+					OR = {
+						this = title:h_china.holder
+						top_liege = title:h_china.holder
+					}
+				}
+			}
+		}
+		title:h_china.holder = { save_scope_as = hd_lz_p4_talent_host }
+	}
+	else = {
+		random_county_in_region = {
+			region = hd_rb_guanzhong_region
+			limit = {
+				holder ?= { hd_lz_is_han_culture_trigger = yes }
+			}
+			holder = { save_scope_as = hd_lz_p4_talent_host }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_p4_talent_host }
+		every_in_global_list = {
+			variable = hd_lz_p4_han_side
+			limit = {
+				is_alive = yes
+				NOT = { this = scope:hd_lz_p4_talent_host }
+			}
+			every_courtier = {
+				limit = { hd_lz_p4_movable_bianjiang_trigger = { EMPLOYERS = hd_lz_p4_han_side } }
+				add_to_temporary_list = hd_lz_p4_movers
+			}
+		}
+		every_in_list = {
+			list = hd_lz_p4_movers
+			scope:hd_lz_p4_talent_host = { add_courtier = prev }
+		}
+	}
+}
+
+############################################################
+# 汉人胜利（§8.2、§10.6；scope:hd_lz_p4_winner = 汉人领袖）
+############################################################
+hd_lz_p4_han_victory_effect = {
+	scope:hd_lz_p4_winner = {
+		add_prestige = major_prestige_value
+		dynasty ?= { add_dynasty_prestige = 500 }
+	}
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = { NOT = { has_county_modifier = hd_lz_p4_han_win_county_modifier } }
+		add_county_modifier = { modifier = hd_lz_p4_han_win_county_modifier }
+	}
+	hd_lz_p4_hu_restraint_refresh_effect = yes
+	# boki 12-02：汉人胜利不再生成融合文化（改由胡汉和解与内地化的内附胡人给出，§8.2、§17.1）
+}
+
+############################################################
+# 内地化（§8.2、§10.6；scope:hd_lz_p4_winner = 霸权领主）
+# 汉人胜利的效果照给（县修正换成 ×1.5 的内地化版本；不调 hd_lz_p4_han_victory_effect，各项在这里自写）；地产、汉人地块文化、臣服、政体在第 2 天（hd_lz_p4_heavy_effect）
+############################################################
+hd_lz_p4_neidi_effect = {
+	scope:hd_lz_p4_winner = {
+		add_prestige = major_prestige_value
+		dynasty ?= { add_dynasty_prestige = 500 }
+	}
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		if = {
+			limit = { has_county_modifier = hd_lz_p4_han_win_county_modifier }
+			remove_county_modifier = hd_lz_p4_han_win_county_modifier
+		}
+		if = {
+			limit = { NOT = { has_county_modifier = hd_lz_p4_neidi_county_modifier } }
+			add_county_modifier = { modifier = hd_lz_p4_neidi_county_modifier }
+		}
+	}
+	hd_lz_p4_hu_restraint_refresh_effect = yes
+	# 文化融合：只给内附胡人（§8.2；汉人胜利已不融合，这里不再带汉人领袖辖下的胡人首领）。汉文化一方取西北 hd_xibei
+	every_in_global_list = {
+		variable = hd_lz_p4_neifu
+		limit = { hd_lz_p4_hu_ruler_in_scope_trigger = yes }
+		add_to_temporary_list = hd_lz_p4_hyb_chiefs
+	}
+	hd_lz_p4_hybridize_list_effect = { HAN = hd_xibei }
+	# 人才（§15.4）：汉方领主手里的凉州边将全部归朝廷调用
+	every_in_global_list = {
+		variable = hd_lz_p4_han_side
+		limit = {
+			is_alive = yes
+			NOT = { this = scope:hd_lz_p4_winner }
+		}
+		every_courtier = {
+			limit = { hd_lz_p4_movable_bianjiang_trigger = { EMPLOYERS = hd_lz_p4_han_side } }
+			add_to_temporary_list = hd_lz_p4_movers
+		}
+	}
+	every_in_list = {
+		list = hd_lz_p4_movers
+		scope:hd_lz_p4_winner = { add_courtier = prev }
+	}
+	# 清除凉州内附胡人的五胡内附安置标记（此后不再推动独立、不再渐进胡化）
+	every_in_global_list = {
+		variable = hd_lz_p4_neifu
+		limit = {
+			is_alive = yes
+			has_variable = hd_wuhu_settled
+		}
+		remove_variable = hd_wuhu_settled
+	}
+}
+
+############################################################
+# 凉州震荡（§8.2、§10.6；scope:hd_lz_p4_winner = 按决议的汉人军阀）
+# 第 0 天只挂县修正；地产改堡垒、全体独立、改政体、军阀修正与好感在第 2 天
+# 人才（§15.4）：边将留在各军阀手里，不搬。崛起引擎（hd_rise_*）是按史实名单的，没有地区权重可调，
+#   第五期或以后若要接，读 global_var:hd_lz_p4_zd_rise_weight（震荡时设为 1）或 global_var:hd_lz_outcome = flag:zhendang
+############################################################
+hd_lz_p4_zhendang_effect = {
+	scope:hd_lz_p4_winner = {
+		add_prestige = major_prestige_value
+	}
+	# 崛起引擎接口占位（引擎无地区权重入口，见文件头注释）：值 = 1 表示「凉州应加权」，永久
+	set_global_variable = { name = hd_lz_p4_zd_rise_weight value = 1 }
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = { NOT = { has_county_modifier = hd_lz_p4_zhendang_county_modifier } }
+		add_county_modifier = { modifier = hd_lz_p4_zhendang_county_modifier }
+	}
+}
+
+############################################################
+# 胡汉和解（§17.1；scope:hd_lz_p4_winner = 发起和解的领袖）。第 0 天就做完，地产与从属关系不动，没有重活
+############################################################
+hd_lz_p4_hejie_effect = {
+	situation:hd_lz_liangzhou ?= {
+		every_situation_participant = {
+			limit = {
+				OR = {
+					has_variable = hd_lz_han_leader
+					has_variable = hd_lz_hu_leader
+				}
+			}
+			add_prestige = major_prestige_value
+		}
+	}
+	# 凉州各县 100 年修正
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		if = {
+			limit = { has_county_modifier = hd_lz_p4_hejie_county_modifier }
+			remove_county_modifier = hd_lz_p4_hejie_county_modifier
+		}
+		add_county_modifier = {
+			modifier = hd_lz_p4_hejie_county_modifier
+			years = 100
+		}
+	}
+	# 胡方三组（胡人领袖、胡人军阀、内附胡人）各自以本文化与凉州汉文化 liangzhou 融合，辖县逐年转入。须在局势结束前读组
+	situation:hd_lz_liangzhou ?= {
+		every_situation_participant = {
+			limit = {
+				top_participant_group:hd_lz_liangzhou ?= {
+					OR = {
+						participant_group_type = hd_lz_hu_leader
+						participant_group_type = hd_lz_hu_warlord
+						participant_group_type = hd_lz_neifu
+					}
+				}
+				hd_lz_is_han_culture_trigger = no
+			}
+			add_to_temporary_list = hd_lz_p4_hyb_chiefs
+		}
+	}
+	hd_lz_p4_hybridize_list_effect = { HAN = liangzhou }
+}
+
+############################################################
+# 文化融合（§13.2）：临时列表 hd_lz_p4_hyb_chiefs 里的胡人首领，与 culture:$HAN$ 融合（内地化 hd_xibei，胡汉和解 liangzhou）
+# - 每个胡人文化与同一汉文化只融合一次：列表 hd_lz_p4_hybrids 里已有以这两者为父文化的就直接转过去
+# - 引擎拒绝（首领文化未变）→ 该族记入 hd_lz_p4_hyb_failed_$HAN$，与该汉文化不再尝试
+# - 成功后首领辖下、局势内、仍是原文化的县排进分批转文化队列
+############################################################
+# $HAN$ = 汉文化一方的文化键
+hd_lz_p4_hybridize_list_effect = {
+	# 照原版哥萨克决议：先给玩家打标记，压掉引擎的融合文化弹窗
+	every_player = {
+		add_character_flag = {
+			flag = hide_hybridization_event
+			days = 1
+		}
+	}
+	every_in_list = {
+		list = hd_lz_p4_hyb_chiefs
+		limit = {
+			is_alive = yes
+			hd_lz_is_han_culture_trigger = no
+		}
+		hd_lz_p4_hybridize_one_effect = { HAN = $HAN$ }
+	}
+}
+
+# root = 胡人首领；$HAN$ = 汉文化一方的文化键
+hd_lz_p4_hybridize_one_effect = {
+	culture = { save_scope_as = hd_lz_p4_old_culture }
+	if = {
+		limit = {
+			has_global_variable_list = hd_lz_p4_hybrids
+			any_in_global_list = {
+				variable = hd_lz_p4_hybrids
+				any_parent_culture = { this = scope:hd_lz_p4_old_culture }
+				any_parent_culture = { this = culture:$HAN$ }
+			}
+		}
+		random_in_global_list = {
+			variable = hd_lz_p4_hybrids
+			limit = {
+				any_parent_culture = { this = scope:hd_lz_p4_old_culture }
+				any_parent_culture = { this = culture:$HAN$ }
+			}
+			save_scope_as = hd_lz_p4_existing_hybrid
+		}
+		set_culture = scope:hd_lz_p4_existing_hybrid
+	}
+	else_if = {
+		limit = {
+			NOT = {
+				is_target_in_global_variable_list = {
+					name = hd_lz_p4_hyb_failed_$HAN$
+					target = scope:hd_lz_p4_old_culture
+				}
+			}
+		}
+		create_hybrid_culture = culture:$HAN$
+		if = {
+			limit = { NOT = { culture = scope:hd_lz_p4_old_culture } }
+			add_to_global_variable_list = { name = hd_lz_p4_hybrids target = culture }
+		}
+		else = {
+			add_to_global_variable_list = { name = hd_lz_p4_hyb_failed_$HAN$ target = scope:hd_lz_p4_old_culture }
+		}
+	}
+	# 成功（文化已变）才排队辖县
+	if = {
+		limit = { NOT = { culture = scope:hd_lz_p4_old_culture } }
+		culture = { save_scope_as = hd_lz_p4_new_hybrid }
+		every_sub_realm_county = {
+			limit = {
+				hd_lz_county_in_scope_trigger = yes
+				culture = scope:hd_lz_p4_old_culture
+			}
+			set_variable = { name = hd_lz_p4_conv_to value = scope:hd_lz_p4_new_hybrid }
+			if = {
+				limit = { has_variable = hd_lz_p4_conv_evac }
+				remove_variable = hd_lz_p4_conv_evac
+			}
+			add_to_global_variable_list = { name = hd_lz_p4_conv_queue target = this }
+		}
+	}
+}
+
+############################################################
+# 第 2 天：重活（hd_lz_end.9002；兜底由年度脉冲调用）
+############################################################
+hd_lz_p4_heavy_effect = {
+	if = {
+		limit = { exists = global_var:hd_lz_p4_heavy_pending }
+		remove_global_variable = hd_lz_p4_heavy_pending
+		if = {
+			limit = { global_var:hd_lz_outcome ?= flag:neidi }
+			hd_lz_p4_neidi_heavy_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd_lz_outcome ?= flag:zhendang }
+			hd_lz_p4_zhendang_heavy_effect = yes
+		}
+		hd_lz_p4_clear_lists_effect = yes
+	}
+}
+
+# 结束局势（hd_lz_end.9001；兜底由年度脉冲调用）
+hd_lz_p4_end_situation_effect = {
+	if = {
+		limit = { exists = global_var:hd_lz_p4_end_pending }
+		remove_global_variable = hd_lz_p4_end_pending
+	}
+	situation:hd_lz_liangzhou ?= { end_situation = yes }
+	# 局势月度检查在结束前一天可能又设了归零标记
+	if = {
+		limit = { exists = global_var:hd_lz_side_wiped }
+		remove_global_variable = hd_lz_side_wiped
+	}
+}
+
+#---------------------------------------------------------
+# 内地化·重活（§8.2、§13.3）
+#---------------------------------------------------------
+hd_lz_p4_neidi_heavy_effect = {
+	# 1. 地产：汉方领主（含内附胡人）治下的局势内县，部落、游牧地产按内地规则改型：郡治、州治首府改堡垒，其余改城市；
+	#    寺庙、城堡、城市不动；带特殊建筑的不动。胡人军阀治下的县不改（部落政体用不了城市与城堡）
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			exists = holder
+			is_target_in_global_variable_list = {
+				name = hd_lz_p4_han_side
+				target = holder
+			}
+		}
+		every_county_province = {
+			limit = { hd_lz_p4_neidi_holding_trigger = yes }
+			if = {
+				limit = { hd_lz_p4_seat_province_trigger = yes }
+				set_holding_type = castle_holding
+			}
+			else = {
+				set_holding_type = city_holding
+			}
+		}
+	}
+	# 2. 文化：汉人领主（汉文化的汉方领主）的局势内地块一次性转西北文化 hd_xibei（§11 第 2 条：汉人地块一次转完）
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			NOT = { culture = culture:hd_xibei }
+			exists = holder
+			holder = { hd_lz_is_han_culture_trigger = yes }
+			is_target_in_global_variable_list = {
+				name = hd_lz_p4_han_side
+				target = holder
+			}
+		}
+		set_county_culture = culture:hd_xibei
+	}
+	# 3. 臣服：局势内所有汉人军阀向汉霸权臣服；已是封臣但处于军阀契约的，转回普通的军制契约
+	if = {
+		limit = { exists = title:h_china.holder }
+		title:h_china.holder = { save_scope_as = hd_lz_p4_emperor }
+		every_in_global_list = {
+			variable = hd_lz_p4_han_warlords
+			limit = {
+				is_alive = yes
+				is_landed = yes
+			}
+			if = {
+				limit = { is_independent_ruler = yes }
+				hd_lz_p4_swear_to_emperor_effect = yes
+			}
+			else_if = {
+				limit = {
+					hd_warlord_trigger = yes
+					government_has_flag = government_is_celestial
+				}
+				hd_warlord_revoke_effect = yes
+			}
+		}
+		# 4. 内附胡人首领变成普通朝廷命官：独立的（按过归义者）也臣服
+		every_in_global_list = {
+			variable = hd_lz_p4_neifu
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				is_independent_ruler = yes
+			}
+			hd_lz_p4_swear_to_emperor_effect = yes
+		}
+	}
+	# 5. 政体：汉方领主里仍是部落、游牧政体的转郡国制
+	every_in_global_list = {
+		variable = hd_lz_p4_han_side
+		limit = {
+			is_alive = yes
+			is_landed = yes
+		}
+		hd_lz_p4_to_celestial_effect = yes
+	}
+}
+
+# root = 要臣服的独立统治者；scope:hd_lz_p4_emperor = 霸权领主
+# 封臣化要求被收编者最高头衔低于新主君（报错清单）；霸权领主持霸权级头衔，这里只排除同为霸权级者与交战双方
+hd_lz_p4_swear_to_emperor_effect = {
+	if = {
+		limit = {
+			is_independent_ruler = yes
+			NOT = { this = scope:hd_lz_p4_emperor }
+			highest_held_title_tier < tier_hegemony
+			scope:hd_lz_p4_emperor = { highest_held_title_tier = tier_hegemony }
+			NOT = { is_at_war_with = scope:hd_lz_p4_emperor }
+		}
+		create_title_and_vassal_change = {
+			type = swear_fealty
+			save_scope_as = hd_lz_p4_change
+			add_claim_on_loss = no
+		}
+		change_liege = {
+			liege = scope:hd_lz_p4_emperor
+			change = scope:hd_lz_p4_change
+		}
+		resolve_title_and_vassal_change = scope:hd_lz_p4_change
+	}
+}
+
+# root = 人物：部落、游牧、牧民政体转郡国制。
+# 不调原版 tgp_domicile_conversion_when_changing_government_type：它会给带名门家族头衔者新建一个家族头衔（禁止新增头衔实体）
+hd_lz_p4_to_celestial_effect = {
+	if = {
+		limit = {
+			OR = {
+				has_government = tribal_government
+				has_government = nomad_government
+				has_government = herder_government
+			}
+		}
+		change_government = celestial_government
+	}
+}
+
+#---------------------------------------------------------
+# 凉州震荡·重活（§8.2、§13.3）
+#---------------------------------------------------------
+hd_lz_p4_zhendang_heavy_effect = {
+	# 1. 地产：局势内城市、寺庙地产全部改堡垒，含县治；只有带特殊建筑的地产不动
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		every_county_province = {
+			limit = { hd_lz_p4_zhendang_holding_trigger = yes }
+			set_holding_type = castle_holding
+		}
+	}
+	# 2. 独立：凉州地区（首府在局势范围内）每个县级及以上有地领主各自脱离宗主。先收名单再逐个独立，
+	#    每人一笔独立的头衔变更（原版 00_decisions_effects 的「分开的效果块，否则会弄乱实际结构」）
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		holder ?= {
+			if = {
+				limit = {
+					hd_lz_p4_zd_lord_trigger = yes
+					NOT = { is_in_list = hd_lz_p4_zd_lords }
+				}
+				add_to_temporary_list = hd_lz_p4_zd_lords
+			}
+			every_liege_or_above = {
+				limit = {
+					hd_lz_p4_zd_lord_trigger = yes
+					NOT = { is_in_list = hd_lz_p4_zd_lords }
+				}
+				add_to_temporary_list = hd_lz_p4_zd_lords
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_lz_p4_zd_lords
+		if = {
+			limit = { is_independent_ruler = no }
+			# 先删军阀身份（契约随宗主一起消失；不删的话 hd_warlord_reconcile_effect 也会在独立后删）
+			every_held_title = {
+				limit = { has_variable = hd_warlord }
+				remove_variable = hd_warlord
+			}
+			create_title_and_vassal_change = {
+				type = independency
+				save_scope_as = hd_lz_p4_change
+				add_claim_on_loss = no
+			}
+			becomes_independent = { change = scope:hd_lz_p4_change }
+			resolve_title_and_vassal_change = scope:hd_lz_p4_change
+		}
+		# 3. 政体：汉人领主转郡国制（独立统治者没有封臣契约，第 6 档「军阀」档位无从写入，见交接笔记）
+		if = {
+			limit = { hd_lz_is_han_culture_trigger = yes }
+			hd_lz_p4_to_celestial_effect = yes
+		}
+	}
+	# 4. 军阀修正、对中央好感
+	hd_lz_p4_zhendang_refresh_effect = yes
+}
+
+############################################################
+# 年度补挂（结局后每年；也在结算当时调一次）
+############################################################
+
+# 汉人胜利、内地化：凉州胡人统治者挂「对汉方用兵意愿下降」；离开凉州或已是汉文化者摘掉
+hd_lz_p4_hu_restraint_refresh_effect = {
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		holder ?= {
+			if = {
+				limit = {
+					hd_lz_p4_hu_ruler_in_scope_trigger = yes
+					NOT = { has_character_modifier = hd_lz_p4_hu_restraint_modifier }
+				}
+				add_character_modifier = { modifier = hd_lz_p4_hu_restraint_modifier }
+			}
+			else_if = {
+				limit = {
+					has_character_modifier = hd_lz_p4_hu_restraint_modifier
+					hd_lz_p4_hu_ruler_in_scope_trigger = no
+				}
+				remove_character_modifier = hd_lz_p4_hu_restraint_modifier
+			}
+		}
+	}
+}
+
+# 凉州震荡：凉州的独立统治者挂军阀修正，对现任霸权领主永久 -30
+hd_lz_p4_zhendang_refresh_effect = {
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		holder.top_liege ?= {
+			if = {
+				limit = {
+					is_independent_ruler = yes
+					hd_lz_p4_zd_lord_trigger = yes
+				}
+				if = {
+					limit = { NOT = { has_character_modifier = hd_lz_p4_zhendang_warlord_modifier } }
+					add_character_modifier = { modifier = hd_lz_p4_zhendang_warlord_modifier }
+				}
+				if = {
+					limit = {
+						exists = title:h_china.holder
+						NOT = { this = title:h_china.holder }
+						NOT = {
+							has_opinion_modifier = {
+								target = title:h_china.holder
+								modifier = hd_lz_p4_zhendang_defiance_opinion
+							}
+						}
+					}
+					add_opinion = {
+						target = title:h_china.holder
+						modifier = hd_lz_p4_zhendang_defiance_opinion
+					}
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 逐年分批转文化（胡人胜利的汉人撤离、两种汉方结局的融合文化辖县）
+############################################################
+hd_lz_p4_yearly_conversion_effect = {
+	if = {
+		limit = { has_global_variable_list = hd_lz_p4_conv_queue }
+		ordered_in_global_list = {
+			variable = hd_lz_p4_conv_queue
+			order_by = {
+				value = 0
+			}
+			max = 12	# = hd_lz_p4_conversion_batch_size（写字面值，max 是否收脚本值未核实）
+			check_range_bounds = no
+			add_to_temporary_list = hd_lz_p4_conv_batch
+		}
+		every_in_list = {
+			list = hd_lz_p4_conv_batch
+			hd_lz_p4_convert_county_effect = yes
+			remove_list_global_variable = { name = hd_lz_p4_conv_queue target = this }
+		}
+		if = {
+			limit = {
+				NOT = {
+					any_in_global_list = {
+						variable = hd_lz_p4_conv_queue
+						always = yes
+					}
+				}
+			}
+			clear_global_variable_list = hd_lz_p4_conv_queue
+		}
+	}
+}
+
+# root = 县
+hd_lz_p4_convert_county_effect = {
+	if = {
+		limit = { has_variable = hd_lz_p4_conv_to }
+		if = {
+			limit = { NOT = { culture = var:hd_lz_p4_conv_to } }
+			set_county_culture = var:hd_lz_p4_conv_to
+		}
+		remove_variable = hd_lz_p4_conv_to
+	}
+	else_if = {
+		limit = { has_variable = hd_lz_p4_conv_evac }
+		remove_variable = hd_lz_p4_conv_evac
+		# 汉人撤离：仍是汉文化才转。去向：县主的胡人文化 → 其最高宗主的胡人文化 → 胜者的胡人文化
+		if = {
+			limit = {
+				culture = { hd_lz_culture_is_han_trigger = yes }
+			}
+			if = {
+				limit = {
+					holder ?= { hd_lz_is_han_culture_trigger = no }
+				}
+				set_county_culture = holder.culture
+			}
+			else_if = {
+				limit = {
+					holder.top_liege ?= { hd_lz_is_han_culture_trigger = no }
+				}
+				set_county_culture = holder.top_liege.culture
+			}
+			else_if = {
+				limit = { exists = global_var:hd_lz_p4_hu_culture }
+				set_county_culture = global_var:hd_lz_p4_hu_culture
+			}
+		}
+	}
+}
+
+############################################################
+# 年度结算检查（yearly_global_pulse 的独立子 on_action hd_lz_p4_yearly_settle）
+############################################################
+hd_lz_p4_yearly_settle_effect = {
+	# 一、已结算：两步兜底（胜者在事件触发前死了）。放在前面并用 else 隔开，本年刚结算的不会当天就补做
+	if = {
+		limit = { exists = global_var:hd_lz_outcome }
+		hd_lz_p4_heavy_effect = yes
+		if = {
+			limit = {
+				OR = {
+					exists = global_var:hd_lz_p4_end_pending
+					exists = situation:hd_lz_liangzhou
+				}
+			}
+			hd_lz_p4_end_situation_effect = yes
+		}
+	}
+	# 二、未结算：归零判胜 → 439 截止 → AI 自动按胜利
+	else_if = {
+		limit = {
+			exists = situation:hd_lz_liangzhou
+		}
+		# 1. 某一方参与者归零（第二期 hd_lz_side_wiped 记的是归零的一方）：直接判对方普通胜利，免参与度与威望（§10.7）
+		#    第二期只设一次、不清除，这里距设标记可能已近一年：先复核归零的一方仍无人，否则删标记（让第二期重判）、本年不结算
+		if = {
+			limit = {
+				exists = global_var:hd_lz_side_wiped
+				OR = {
+					AND = {
+						global_var:hd_lz_side_wiped = flag:hu
+						situation:hd_lz_liangzhou = {
+							any_situation_participant = { hd_lz_is_hu_side_trigger = yes }
+						}
+					}
+					AND = {
+						global_var:hd_lz_side_wiped = flag:han
+						situation:hd_lz_liangzhou = {
+							any_situation_participant = { hd_lz_is_han_side_trigger = yes }
+						}
+					}
+				}
+			}
+			remove_global_variable = hd_lz_side_wiped
+		}
+		else_if = {
+			limit = { exists = global_var:hd_lz_side_wiped }
+			if = {
+				limit = { global_var:hd_lz_side_wiped = flag:hu }
+				hd_lz_p4_pick_winner_effect = { SIDE = han IS_HAN = yes }
+				hd_lz_p4_settle_effect = { OUTCOME = han }
+			}
+			else_if = {
+				limit = { global_var:hd_lz_side_wiped = flag:han }
+				hd_lz_p4_pick_winner_effect = { SIDE = hu IS_HAN = no }
+				hd_lz_p4_settle_effect = { OUTCOME = hu }
+			}
+		}
+		# 2. 439 截止（§4.2）：占优阶段按对应普通胜利结算；其他阶段直接结束、无结局
+		else_if = {
+			limit = { hd_wuhu_before_cutoff_trigger = no }
+			if = {
+				limit = {
+					situation:hd_lz_liangzhou = { situation_current_phase = hd_lz_han_advantage }
+				}
+				hd_lz_p4_pick_winner_effect = { SIDE = han IS_HAN = yes }
+				hd_lz_p4_settle_effect = { OUTCOME = han }
+			}
+			else_if = {
+				limit = {
+					situation:hd_lz_liangzhou = { situation_current_phase = hd_lz_hu_advantage }
+				}
+				hd_lz_p4_pick_winner_effect = { SIDE = hu IS_HAN = no }
+				hd_lz_p4_settle_effect = { OUTCOME = hu }
+			}
+			# 占优阶段却选不出胜方代表（极端情况）也照「直接结束」处理
+			if = {
+				limit = { hd_lz_p4_no_outcome_trigger = yes }
+				hd_lz_p4_expire_effect = yes
+			}
+		}
+		# 3. AI 领袖自动按胜利（照原版故事循环：占优满 10 年、参与度 ≥ 25；决议本身 ai_check_interval = 0）
+		else = {
+			hd_lz_p4_ai_auto_victory_effect = yes
+		}
+	}
+}
+
+# 选胜方代表，存为 scope:hd_lz_p4_winner。$SIDE$ = han / hu；$IS_HAN$ = yes / no
+# 依次：该方领袖 → 该方总兵力最强的参与者 →（汉方）霸权领主
+hd_lz_p4_pick_winner_effect = {
+	situation:hd_lz_liangzhou ?= {
+		random_situation_participant = {
+			limit = {
+				is_alive = yes
+				has_variable = hd_lz_$SIDE$_leader
+			}
+			save_scope_as = hd_lz_p4_winner
+		}
+		if = {
+			limit = { NOT = { exists = scope:hd_lz_p4_winner } }
+			ordered_situation_participant = {
+				limit = {
+					is_alive = yes
+					hd_lz_is_$SIDE$_side_trigger = yes
+				}
+				order_by = max_military_strength
+				save_scope_as = hd_lz_p4_winner
+			}
+		}
+	}
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_lz_p4_winner }
+			always = $IS_HAN$
+			exists = title:h_china.holder
+		}
+		title:h_china.holder = { save_scope_as = hd_lz_p4_winner }
+	}
+}
+
+# AI 领袖自动按胜利
+hd_lz_p4_ai_auto_victory_effect = {
+	situation:hd_lz_liangzhou ?= {
+		if = {
+			limit = {
+				exists = var:hd_lz_advantage_years
+				var:hd_lz_advantage_years >= hd_lz_advantage_ai_victory_years
+			}
+			random_situation_participant = {
+				limit = {
+					is_ai = yes
+					OR = {
+						has_variable = hd_lz_han_leader
+						has_variable = hd_lz_hu_leader
+					}
+					has_variable = hd_lz_involvement
+					var:hd_lz_involvement >= hd_lz_p4_ai_victory_involvement_value
+					OR = {
+						can_execute_decision = hd_lz_han_victory_decision
+						can_execute_decision = hd_lz_hu_victory_decision
+					}
+				}
+				if = {
+					limit = { can_execute_decision = hd_lz_han_victory_decision }
+					execute_decision = hd_lz_han_victory_decision
+				}
+				else = {
+					execute_decision = hd_lz_hu_victory_decision
+				}
+			}
+		}
+	}
+}
+
+# 439 截止且不在占优阶段：直接结束，不发结局效果（§4.2）
+hd_lz_p4_expire_effect = {
+	set_global_variable = { name = hd_lz_p4_expired value = 1 }
+	if = {
+		limit = { exists = global_var:hd_lz_side_wiped }
+		remove_global_variable = hd_lz_side_wiped
+	}
+	situation:hd_lz_liangzhou ?= {
+		every_situation_participant = {
+			limit = { is_ai = no }
+			send_interface_message = {
+				type = event_toast_effect_neutral
+				title = hd_lz_p4_msg_expired_title
+				desc = hd_lz_p4_msg_expired_desc
+			}
+		}
+	}
+	hd_lz_p4_clear_p3_conversion_effect = yes
+	situation:hd_lz_liangzhou ?= { end_situation = yes }
+}
+
+# 结局后每年：分批转文化、按结局补挂修正
+hd_lz_p4_yearly_aftermath_effect = {
+	if = {
+		limit = { exists = global_var:hd_lz_outcome }
+		hd_lz_p4_yearly_conversion_effect = yes
+		if = {
+			limit = { global_var:hd_lz_outcome = flag:hu }
+			hd_lz_p4_hu_county_modifiers_refresh_effect = yes
+		}
+		else_if = {
+			limit = {
+				OR = {
+					global_var:hd_lz_outcome = flag:han
+					global_var:hd_lz_outcome = flag:neidi
+				}
+			}
+			hd_lz_p4_hu_restraint_refresh_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd_lz_outcome = flag:zhendang }
+			hd_lz_p4_zhendang_refresh_effect = yes
+		}
+		# flag:hejie：100 年县修正结算时已挂，只需上面的分批转文化
+	}
+}
+
+############################################################
+# 胡汉和解：发起（§17.1）。root = 发起的领袖
+# 对方领袖是 AI → 直接结算；是玩家 → 给他弹 hd_lz_end.0010（同意 / 拒绝）
+############################################################
+hd_lz_p4_hejie_propose_effect = {
+	situation:hd_lz_liangzhou ?= {
+		random_situation_participant = {
+			limit = { hd_lz_p4_hejie_rival_of_root_trigger = yes }
+			save_scope_as = hd_lz_p4_hejie_rival
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_p4_hejie_rival }
+		if = {
+			limit = { scope:hd_lz_p4_hejie_rival = { is_ai = yes } }
+			save_scope_as = hd_lz_p4_winner
+			hd_lz_p4_settle_effect = { OUTCOME = hejie }
+		}
+		else = {
+			# 等待答复期间不能再发（存日期，60 天后视为过期）
+			set_variable = { name = hd_lz_p4_hejie_pending_date value = current_date }
+			save_scope_as = hd_lz_p4_hejie_proposer
+			scope:hd_lz_p4_hejie_rival = { trigger_event = hd_lz_end.0010 }
+		}
+	}
+}

@@ -11,6 +11,16 @@ excommunicate_character = {
 		}
 		$REQUESTING_CHARACTER$ = {
 			save_scope_as = requesting_character
+			hidden_effect = {
+				send_interface_toast = {
+					type = event_toast_effect_neutral
+					title = petition_head_of_faith.2020.t
+					left_icon = $TARGET_CHARACTER$
+					$TARGET_CHARACTER$ = {
+						show_as_tooltip = { add_trait = excommunicated }
+					}
+				}
+			}
 		}
 		$TARGET_CHARACTER$ = {
 			save_scope_as = target_character
@@ -89,8 +99,10 @@ excommunicate_character = {
 					value = flag:clergy_hostility
 				}
 			}
+		}
 
-			# Notify other players of interest; the excommunicated player gets the recovery alert instead.
+		# Notify other players of interest; the excommunicated player gets the recovery alert instead.
+		hidden_effect = {
 			every_player = {
 				limit = {
 					faith = scope:target_character.faith
@@ -101,13 +113,16 @@ excommunicate_character = {
 
 					save_temporary_scope_as = player
 					OR = {
-						top_liege = scope:target_character # Our realm's top liege is a character of interest.
+						faith.religious_head = this
 						top_liege = {
-							any_vassal_or_below = { # Peers of the realm are also characters of interest...
-								this = scope:target_character
-								OR = {
-									NOT = { highest_held_title_tier = 1 } #... unless they're someone else's baron (then they're too inconsequential).
-									is_vassal_of = scope:player
+							OR = {
+								this = scope:target_character # Our realm's top liege is a character of interest.
+								any_vassal_or_below = { # Peers of the realm are also characters of interest...
+									this = scope:target_character
+									OR = {
+										NOT = { highest_held_title_tier = 1 } #... unless they're someone else's baron (then they're too inconsequential).
+										is_vassal_of = scope:player
+									}
 								}
 							}
 						}
@@ -193,8 +208,10 @@ excommunicate_character = {
 
 lift_character_excommunication_effect = {
 	$REQUESTING_CHARACTER$ = {
+		save_scope_as = requesting_character
 		hidden_effect = {
 			send_interface_toast = {	
+				type = event_toast_effect_neutral
 				title = lift_excommunicate_interaction_desc.tt
 				left_icon = $TARGET_CHARACTER$
 				$TARGET_CHARACTER$ = {
@@ -204,27 +221,81 @@ lift_character_excommunication_effect = {
 		}
 	}
 	$TARGET_CHARACTER$ = {
+		save_scope_as = target_character
 		remove_trait = excommunicated
 		clear_excommunication_tracking_effect = yes
 		add_character_modifier = {
 			modifier = excommunication_recently_lifted
 			years = 10
 		}
-		add_opinion = {
-			modifier = grateful_opinion
-			target = $REQUESTING_CHARACTER$
-			opinion = 30
+		if = {
+			limit = {
+				is_ai = yes
+				NOR = {
+					exists = scope:excommunication # from prison release
+					exists = scope:payer # ransoms/demands do not add opinion
+					scope:excommunication_demand_gold ?= yes
+					scope:excommunication_demand_hook ?= yes
+					scope:offer_pilgrimage ?= yes
+				}
+			}
+			add_opinion = {
+				modifier = grateful_opinion
+				target = scope:requesting_character
+				opinion = 30
+			}
 		}
 		# To nudge friendship.
 		hidden_effect = {
 			if = {
 				limit = {
 					NOR = {
-						has_relation_friend = $REQUESTING_CHARACTER$
-						has_relation_potential_friend = $REQUESTING_CHARACTER$
+						has_relation_friend = scope:requesting_character
+						has_relation_potential_friend = scope:requesting_character
 					}
 				}
-				set_relation_potential_friend = $REQUESTING_CHARACTER$
+				set_relation_potential_friend = scope:requesting_character
+			}
+		}
+	}
+
+	# Notify other players of interest; the excommunicated player gets the recovery alert instead.
+	hidden_effect = {
+		every_player = {
+			limit = {
+				save_temporary_scope_as = player
+				OR = {
+					scope:target_character = this
+					top_liege = {
+						OR = {
+							this = scope:target_character # Our realm's top liege is a character of interest.
+							any_vassal_or_below = { # Peers of the realm are also characters of interest...
+								this = scope:target_character
+								OR = {
+									NOT = { highest_held_title_tier = 1 } #... unless they're someone else's baron (then they're too inconsequential).
+									is_vassal_of = scope:player
+								}
+							}
+						}
+					}
+					any_close_family_member = {
+						this = scope:target_character # Family members are characters of interest, even if not part of our realm.
+					}
+					any_neighboring_top_liege_realm_owner = {
+						this = scope:target_character # Finally, any neighboring realm owners are characters of interest (as we get an excommunication war CB on them, as well as the ability to request claims).
+					}
+				}
+			}
+			save_scope_as = this_player
+			send_interface_message = {
+				type = excommunicated_other_message
+				title = lift_excommunicate_interaction_desc.tt
+				desc = excommunication_lifted_desc
+				left_icon = scope:target_character
+				right_icon = scope:requesting_character
+				scope:target_character = {
+					show_as_tooltip = { remove_trait = excommunicated }
+				}
 			}
 		}
 	}
@@ -240,101 +311,102 @@ determine_ghw_target_effect = {
 		}
 	}
 	#1178 Catholics target the Holy Land, to support Kingdom of Jerusalem and make Fourth Crusade more likely to trigger
-	if = {
-		limit = {
-			#Definitely hasn't been a crusade already
-			NOR = {
-				has_global_variable = frankokratia_occurred
-				has_global_variable = cath_crusade_1
-			}
-			game_start_date = 1178.10.1
-			$FAITH$ = {
-				this = faith:christian_faith
-			}
-			#Any holy land kingdom is valid
-			any_kingdom = {
-				valid_ghw_target_trigger = { FAITH = $FAITH$ }
-				OR = {
-					title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
-					title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
-					title_capital_county.title_province = { geographical_region = world_asia_minor }
-					this = title:k_cyprus
-					this = title:k_egypt
-				}
-			}
-		}
-		#Most likely to be aiding kingdom of jerusalem
-		if = {
-			limit = {
-				exists = title:k_jerusalem.holder
-				title:k_jerusalem.holder = {
-					rite = rite:roman_rite
-				}
-				any_kingdom = {
-					valid_ghw_target_trigger = { FAITH = $FAITH$ }
-					OR = {
-						title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
-						title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
-						title_capital_county.title_province = { geographical_region = world_asia_minor }
-						this = title:k_cyprus
-						this = title:k_egypt
-					}
-					any_de_jure_county = {
-						OR = {
-							holder = title:k_jerusalem.holder
-							holder.top_liege = title:k_jerusalem.holder
-							any_neighboring_county = {
-								OR = {
-									holder = title:k_jerusalem.holder
-									holder.top_liege = title:k_jerusalem.holder
-								}
-							}
-						}
-					}
-				}
-			}
-			every_kingdom = {
-				limit = {
-					valid_ghw_target_trigger = { FAITH = $FAITH$ }
-					OR = {
-						title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
-						title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
-						title_capital_county.title_province = { geographical_region = world_asia_minor }
-						this = title:k_cyprus
-						this = title:k_egypt
-					}
-					any_de_jure_county = {
-						OR = {
-							holder = title:k_jerusalem.holder
-							holder.top_liege = title:k_jerusalem.holder
-							any_neighboring_county = {
-								OR = {
-									holder = title:k_jerusalem.holder
-									holder.top_liege = title:k_jerusalem.holder
-								}
-							}
-						}
-					}
-				}
-				add_to_list = potential_kingdoms
-			}
-		}
-		else = {
-			every_kingdom = {
-				limit = {
-					valid_ghw_target_trigger = { FAITH = $FAITH$ }
-					OR = {
-						title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
-						title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
-						title_capital_county.title_province = { geographical_region = world_asia_minor }
-						this = title:k_cyprus
-						this = title:k_egypt
-					}
-				}
-				add_to_list = potential_kingdoms
-			}
-		}
-	}
+	if = { limit = { always = no } } # 2026-11-30 1178 书签专用分支（耶路撒冷王国等），汉晋恒不成立；保留 if 以维持后面的 else 链，原文注释如下
+	# if = {
+		# limit = {
+			# #Definitely hasn't been a crusade already
+			# NOR = {
+				# has_global_variable = frankokratia_occurred
+				# has_global_variable = cath_crusade_1
+			# }
+			# game_start_date = 1178.10.1
+			# $FAITH$ = {
+				# this = faith:christian_faith
+			# }
+			# #Any holy land kingdom is valid
+			# any_kingdom = {
+				# valid_ghw_target_trigger = { FAITH = $FAITH$ }
+				# OR = {
+					# title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
+					# title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
+					# title_capital_county.title_province = { geographical_region = world_asia_minor }
+					# this = title:k_cyprus
+					# this = title:k_egypt
+				# }
+			# }
+		# }
+		# #Most likely to be aiding kingdom of jerusalem
+		# if = {
+			# limit = {
+				# exists = title:k_jerusalem.holder
+				# title:k_jerusalem.holder = {
+					# rite = rite:roman_rite
+				# }
+				# any_kingdom = {
+					# valid_ghw_target_trigger = { FAITH = $FAITH$ }
+					# OR = {
+						# title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
+						# title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
+						# title_capital_county.title_province = { geographical_region = world_asia_minor }
+						# this = title:k_cyprus
+						# this = title:k_egypt
+					# }
+					# any_de_jure_county = {
+						# OR = {
+							# holder = title:k_jerusalem.holder
+							# holder.top_liege = title:k_jerusalem.holder
+							# any_neighboring_county = {
+								# OR = {
+									# holder = title:k_jerusalem.holder
+									# holder.top_liege = title:k_jerusalem.holder
+								# }
+							# }
+						# }
+					# }
+				# }
+			# }
+			# every_kingdom = {
+				# limit = {
+					# valid_ghw_target_trigger = { FAITH = $FAITH$ }
+					# OR = {
+						# title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
+						# title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
+						# title_capital_county.title_province = { geographical_region = world_asia_minor }
+						# this = title:k_cyprus
+						# this = title:k_egypt
+					# }
+					# any_de_jure_county = {
+						# OR = {
+							# holder = title:k_jerusalem.holder
+							# holder.top_liege = title:k_jerusalem.holder
+							# any_neighboring_county = {
+								# OR = {
+									# holder = title:k_jerusalem.holder
+									# holder.top_liege = title:k_jerusalem.holder
+								# }
+							# }
+						# }
+					# }
+				# }
+				# add_to_list = potential_kingdoms
+			# }
+		# }
+		# else = {
+			# every_kingdom = {
+				# limit = {
+					# valid_ghw_target_trigger = { FAITH = $FAITH$ }
+					# OR = {
+						# title_capital_county.title_province = { geographical_region = world_middle_east_arabia }
+						# title_capital_county.title_province = { geographical_region = world_middle_east_jerusalem }
+						# title_capital_county.title_province = { geographical_region = world_asia_minor }
+						# this = title:k_cyprus
+						# this = title:k_egypt
+					# }
+				# }
+				# add_to_list = potential_kingdoms
+			# }
+		# }
+	# }
 	else = {
 		every_kingdom = {
 			limit = {

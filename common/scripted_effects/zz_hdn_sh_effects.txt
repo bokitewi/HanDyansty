@@ -1,0 +1,401 @@
+﻿# 历史节点·袁术线（hdn_sh_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/中原四线/袁术线/。
+# 调度见 common/on_action/zz_hdn_sh_on_actions.txt；事件见 events/zz_hdn_sh_events.txt（namespace hdn_sh）。
+# 节点：1 据寿春、2 江淮经营（两个小事件）、3 称帝之议（接在 hd184r_yuanshu_check_effect 上）、4 天下共讨（只挂状态）。
+# 191–193 年和称帝之后的败亡都不写，交给游戏机制。袁术与曹操之间不设停战。
+
+############################################################
+# 入口（名字不能改）
+############################################################
+
+# 进入群雄割据当天。Scope：任意
+hdn_sh_era_begin_effect = {
+	set_global_variable = hdn_sh_era_seen
+	# 兜底：进入群雄割据约两年后袁术仍无淮南地盘或已丢南阳，则授予九江（淮南）一郡
+	set_global_variable = { name = hdn_sh_fallback_wait value = 9 }
+	debug_log = "HDN SH ERA_BEGIN"
+}
+
+# 开局大厅结束后。Scope：任意
+hdn_sh_after_lobby_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_sh_pulse_on } }
+		set_global_variable = hdn_sh_pulse_on
+		title:h_china = { trigger_event = { on_action = hdn_sh_pulse days = 45 } }
+	}
+	debug_log = "HDN SH AFTER_LOBBY"
+}
+
+############################################################
+# 季度脉冲。Scope：任意
+############################################################
+hdn_sh_pulse_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		hdn_sh_tick_wait_effect = { VAR = hdn_sh_fallback_wait }
+		hdn_sh_tick_wait_effect = { VAR = hdn_sh_shiyan_wait }
+		hdn_sh_tick_wait_effect = { VAR = hdn_sh_lvbu_wait }
+		# 袁术 1 据寿春：自己打下来
+		if = {
+			limit = {
+				NOT = { exists = global_var:hdn_huainan_base }
+				character:yuan_shu ?= { is_alive = yes is_landed = yes hdn_sh_holds_shouchun_trigger = yes }
+			}
+			hdn_sh_huainan_base_effect = yes
+		}
+		# 兜底
+		else_if = {
+			limit = {
+				NOT = { exists = global_var:hdn_huainan_base }
+				exists = global_var:hdn_sh_era_seen
+				NOT = { exists = global_var:hdn_sh_fallback_wait }
+				NOT = { exists = global_var:hdn_sh_fallback_done }
+			}
+			hdn_sh_fallback_effect = yes
+		}
+		# 袁术 2 江淮经营：对孙策食言
+		if = {
+			limit = {
+				exists = global_var:hdn_huainan_base
+				NOT = { exists = global_var:hdn_sh_shiyan_wait }
+				NOT = { exists = global_var:hdn_sh_shiyan_done }
+				NOT = { exists = global_var:hdn_sh_proclaimed }
+				has_global_variable = wj_hchar_sun_ce
+				character:yuan_shu ?= { is_alive = yes is_landed = yes }
+				global_var:wj_hchar_sun_ce ?= {
+					is_alive = yes
+					is_adult = yes
+					OR = {
+						is_courtier_of = character:yuan_shu
+						liege ?= character:yuan_shu
+					}
+				}
+			}
+			set_global_variable = hdn_sh_shiyan_done
+			global_var:wj_hchar_sun_ce = { save_scope_as = hdn_sh_sunce }
+			character:yuan_shu = { trigger_event = hdn_sh.2001 }
+		}
+		# 袁术 2 江淮经营：许粮诱吕布
+		if = {
+			limit = {
+				exists = global_var:hdn_huainan_base
+				NOT = { exists = global_var:hdn_sh_lvbu_wait }
+				NOT = { exists = global_var:hdn_sh_lvbu_done }
+				NOT = { exists = global_var:hdn_sh_proclaimed }
+				character:yuan_shu ?= { is_alive = yes is_landed = yes }
+				character:lv_bu ?= {
+					is_alive = yes
+					is_imprisoned = no
+					NOT = { is_at_war_with = character:yuan_shu }
+					NOT = { is_vassal_or_below_of = character:yuan_shu }
+					NOT = { is_courtier_of = character:yuan_shu }
+				}
+				character:liu_bei ?= {
+					is_alive = yes
+					is_landed = yes
+					any_realm_county = { kingdom = title:k_uuii_xuzhou }
+				}
+			}
+			set_global_variable = hdn_sh_lvbu_done
+			character:lv_bu = { save_scope_as = hdn_sh_lvbu }
+			character:liu_bei = { save_scope_as = hdn_sh_liubei }
+			character:yuan_shu = { trigger_event = hdn_sh.2002 }
+		}
+		# 袁术 4 天下共讨：袁术身死（或已不再僭号）则状态了结
+		if = {
+			limit = {
+				exists = global_var:hdn_sh_proclaimed
+				NOT = { exists = global_var:hdn_sh_state_ended }
+				NOT = { character:yuan_shu ?= { is_alive = yes has_character_modifier = hdn_sh_jianhao_modifier } }
+			}
+			set_global_variable = hdn_sh_state_ended
+		}
+		title:h_china = { trigger_event = { on_action = hdn_sh_pulse days = 91 } }
+	}
+}
+
+############################################################
+# 袁术 1 据寿春
+############################################################
+# 淮南基业成立。Scope：任意
+hdn_sh_huainan_base_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_huainan_base } }
+		set_global_variable = hdn_huainan_base
+		set_global_variable = { name = hdn_sh_shiyan_wait value = 5 }
+		set_global_variable = { name = hdn_sh_lvbu_wait value = 9 }
+		character:yuan_shu ?= {
+			if = {
+				limit = { is_alive = yes }
+				save_scope_as = hd_news_a
+				save_scope_as = hd_news_b
+				if = {
+					limit = { NOT = { has_character_modifier = hdn_sh_huainan_modifier } }
+					add_character_modifier = { modifier = hdn_sh_huainan_modifier }
+				}
+				# 电脑袁术迁都寿春；玩家自便
+				if = {
+					limit = {
+						is_ai = yes
+						title:d_huainan.title_capital_county.holder ?= this
+						NOT = { capital_county ?= title:d_huainan.title_capital_county }
+					}
+					set_realm_capital = title:d_huainan.title_capital_county
+				}
+				# 自领扬州
+				if = {
+					limit = { NOT = { has_claim_on = title:k_uuii_yangzhou } NOT = { has_title = title:k_uuii_yangzhou } }
+					add_pressed_claim = title:k_uuii_yangzhou
+				}
+				if = { limit = { is_ai = no } trigger_event = hdn_sh.1001 }
+				hd_world_news_send_effect = { EVENT = hdn_sh.1002 }
+			}
+		}
+		debug_log = "HDN SH HUAINAN_BASE"
+	}
+}
+
+# 兜底：授予九江（淮南）一郡并迁都。只给电脑袁术；郡或郡内各县有玩家（或玩家的封臣）持有时跳过。Scope：任意
+hdn_sh_fallback_effect = {
+	set_global_variable = hdn_sh_fallback_done
+	if = {
+		limit = {
+			character:yuan_shu ?= {
+				is_alive = yes
+				is_ai = yes
+				is_imprisoned = no
+				OR = {
+					NOT = { has_title = title:d_nanyang }
+					NOT = { any_realm_county = { hdn_sh_huainan_county_trigger = yes } }
+				}
+			}
+			title:d_huainan = {
+				NOT = { holder.top_liege ?= { is_ai = no } }
+				NOT = { any_de_jure_county = { holder.top_liege ?= { is_ai = no } } }
+			}
+		}
+		character:yuan_shu = { save_scope_as = hdn_sh_shu }
+		create_title_and_vassal_change = { type = conquest save_scope_as = hdn_sh_grant_change add_claim_on_loss = no }
+		title:d_huainan = {
+			if = {
+				limit = { NOT = { holder ?= scope:hdn_sh_shu } }
+				change_title_holder = { holder = scope:hdn_sh_shu change = scope:hdn_sh_grant_change }
+			}
+			every_de_jure_county = {
+				limit = { NOT = { holder.top_liege ?= scope:hdn_sh_shu } }
+				change_title_holder = { holder = scope:hdn_sh_shu change = scope:hdn_sh_grant_change take_baronies = yes }
+			}
+		}
+		resolve_title_and_vassal_change = scope:hdn_sh_grant_change
+		scope:hdn_sh_shu = { hd_force_celestial_effect = yes }
+		hdn_sh_huainan_base_effect = yes
+		debug_log = "HDN SH FALLBACK_GRANTED"
+	}
+	else = { debug_log = "HDN SH FALLBACK_SKIPPED" }
+}
+
+############################################################
+# 袁术 3 称帝之议
+############################################################
+# 由 hd184r_yuanshu_check_effect 在称帝条件成立时调用（197.3.1 起，每 90 天再查）。Scope：袁术
+hdn_sh_chengdi_yi_effect = {
+	if = {
+		limit = { is_ai = no }
+		set_global_variable = hd184r_yuanshu_done
+		trigger_event = hdn_sh.3001
+	}
+	else_if = {
+		# 随机档：持传国玺者十之八称帝，无玺者十之四；不称则 90 天后再议
+		limit = { hdn_ai_random_trigger = yes }
+		if = {
+			limit = { hd_asp_has_imperial_seal_trigger = yes }
+			random_list = {
+				80 = { hdn_sh_ai_proclaim_effect = yes }
+				20 = { hdn_sh_ai_defer_effect = yes }
+			}
+		}
+		else = {
+			random_list = {
+				40 = { hdn_sh_ai_proclaim_effect = yes }
+				60 = { hdn_sh_ai_defer_effect = yes }
+			}
+		}
+	}
+	else = { hdn_sh_ai_proclaim_effect = yes }
+}
+
+hdn_sh_ai_proclaim_effect = {
+	set_global_variable = hd184r_yuanshu_done
+	hd184r_yuanshu_proclaim_effect = yes
+}
+
+hdn_sh_ai_defer_effect = {
+	title:h_china = { hd184r_retry_effect = { KEY = hd184r_yuanshu_tries ON_ACTION = hd184r_sched_yuanshu } }
+	debug_log = "HDN SH PROCLAIM_DEFERRED"
+}
+
+# 称帝的后果，由 hd184r_yuanshu_proclaim_effect 末尾调用。Scope：袁术
+hdn_sh_proclaimed_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_sh_proclaimed } }
+		set_global_variable = hdn_sh_proclaimed
+		save_scope_as = hdn_sh_shu
+		# 由成长期转入衰退期：撤销成长加成
+		if = {
+			limit = { has_character_modifier = hdn_sh_huainan_modifier }
+			remove_character_modifier = hdn_sh_huainan_modifier
+		}
+		if = {
+			limit = { NOT = { has_character_flag = hd_rise_retired } }
+			add_character_flag = hd_rise_retired
+		}
+		if = {
+			limit = { has_character_modifier = hd_rise_boost }
+			remove_character_modifier = hd_rise_boost
+		}
+		# 袁术 4 天下共讨：僭号状态
+		add_character_modifier = { modifier = hdn_sh_jianhao_modifier }
+		every_independent_ruler = {
+			limit = {
+				NOT = { this = scope:hdn_sh_shu }
+				highest_held_title_tier >= tier_duchy
+			}
+			add_opinion = { target = scope:hdn_sh_shu modifier = hdn_sh_jianhao_opinion }
+		}
+		# 孙策与袁术决裂（孙家线实现）
+		hdn_sj_yuanshu_proclaimed_effect = yes
+		# 称帝后缺粮，求粮于陈（刘宠线）
+		hdn_lc_assassin_arm_effect = yes
+		debug_log = "HDN SH PROCLAIMED_STATE"
+	}
+}
+
+# 僭号状态了结（去帝号，或被讨平）。Scope：袁术
+hdn_sh_end_state_effect = {
+	save_scope_as = hdn_sh_shu
+	if = {
+		limit = { has_character_modifier = hdn_sh_jianhao_modifier }
+		remove_character_modifier = hdn_sh_jianhao_modifier
+	}
+	every_independent_ruler = {
+		limit = { has_opinion_modifier = { target = scope:hdn_sh_shu modifier = hdn_sh_jianhao_opinion } }
+		remove_opinion = { target = scope:hdn_sh_shu modifier = hdn_sh_jianhao_opinion }
+	}
+	set_global_variable = hdn_sh_state_ended
+}
+
+# 去帝号：销毁僭号帝国，降为寻常诸侯。Scope：袁术
+hdn_sh_quhao_effect = {
+	save_scope_as = hdn_sh_shu
+	every_held_title = {
+		limit = { hd_tb_pseudo_empire_trigger = { DEF = scope:hdn_sh_shu } }
+		add_to_temporary_list = hdn_sh_pseudo_empires
+	}
+	every_in_list = {
+		list = hdn_sh_pseudo_empires
+		save_temporary_scope_as = hdn_sh_pseudo_empire
+		scope:hdn_sh_shu = { destroy_title = scope:hdn_sh_pseudo_empire }
+	}
+	if = {
+		limit = { has_character_modifier = hd_court_pseudo_emperor_modifier }
+		remove_character_modifier = hd_court_pseudo_emperor_modifier
+	}
+	hdn_sh_end_state_effect = yes
+	set_global_variable = hdn_sh_quhao
+	debug_log = "HDN SH QUHAO"
+}
+
+# 讨逆得胜：尽取僭号者之地与直属封臣，僭号帝国销毁，僭号状态了结。不强制败亡、不致死。
+# Scope：宣战理由（scope:attacker / scope:defender）
+hdn_sh_taoni_victory_effect = {
+	scope:attacker = { show_pow_release_message_effect = yes }
+	create_title_and_vassal_change = { type = conquest save_scope_as = change add_claim_on_loss = yes }
+	scope:defender = {
+		every_held_title = {
+			limit = { tier >= tier_county tier < tier_hegemony is_landless_type_title = no is_noble_family_title = no }
+			if = {
+				limit = { hd_tb_pseudo_empire_trigger = { DEF = scope:defender } }
+				add_to_temporary_list = hdn_sh_tn_pseudo
+			}
+			else = { add_to_temporary_list = hdn_sh_tn_titles }
+		}
+		every_vassal = {
+			limit = {
+				this != scope:attacker
+				is_landed = yes
+				NOT = { government_has_flag = cannot_be_vassal_or_liege }
+			}
+			add_to_temporary_list = hdn_sh_tn_vassals
+		}
+	}
+	every_in_list = {
+		list = hdn_sh_tn_titles
+		change_title_holder = { holder = scope:attacker change = scope:change take_baronies = yes }
+	}
+	every_in_list = {
+		list = hdn_sh_tn_vassals
+		change_liege = { liege = scope:attacker change = scope:change }
+	}
+	resolve_title_and_vassal_change = scope:change
+	every_in_list = {
+		list = hdn_sh_tn_pseudo
+		save_temporary_scope_as = hdn_sh_tn_pseudo_empire
+		scope:attacker = { destroy_title = scope:hdn_sh_tn_pseudo_empire }
+	}
+	scope:defender = {
+		if = {
+			limit = { has_character_modifier = hd_court_pseudo_emperor_modifier }
+			remove_character_modifier = hd_court_pseudo_emperor_modifier
+		}
+		hdn_sh_end_state_effect = yes
+	}
+	scope:attacker = { add_prestige = major_prestige_gain }
+}
+
+# 2026-11-30 修：等待期改为按季度脉冲倒数的计数器。实测带 days 的全局变量约一半时间就过期
+#（730 天的约 410 天到期，2190 天的约 1125 天到期），不再使用。
+# 计数 K 表示「第 K 次脉冲时到期」，即设置后 (K-1)×91 到 K×91 天之间。Scope：任意
+hdn_sh_tick_wait_effect = {
+	if = {
+		limit = { exists = global_var:$VAR$ }
+		change_global_variable = { name = $VAR$ add = -1 }
+		if = {
+			limit = { global_var:$VAR$ <= 0 }
+			remove_global_variable = $VAR$
+		}
+	}
+}
+
+# 讨伐僭号决议：以讨逆理由对袁术宣战。直接 start_war，不靠 can_declare_war（挟天子的权臣过不了后者）。Scope：决议者
+hdn_sh_taoni_declare_effect = {
+	add_character_flag = hdn_sh_taoni_declared
+	save_scope_as = hdn_sh_tn_me
+	if = {
+		limit = {
+			character:yuan_shu ?= {
+				is_alive = yes
+				is_landed = yes
+				has_character_modifier = hdn_sh_jianhao_modifier
+				NOT = { is_at_war_with = scope:hdn_sh_tn_me }
+			}
+		}
+		start_war = {
+			cb = hdn_sh_taoni_cb
+			target = character:yuan_shu
+		}
+		if = {
+			limit = {
+				any_character_war = {
+					using_cb = hdn_sh_taoni_cb
+					primary_attacker = scope:hdn_sh_tn_me
+					primary_defender = character:yuan_shu
+				}
+			}
+			debug_log = "HDN SH TAONI WAR_STARTED"
+			debug_log_scopes = yes
+		}
+		else = {
+			debug_log = "HDN SH TAONI WAR_NOT_CREATED"
+			debug_log_scopes = yes
+		}
+	}
+}

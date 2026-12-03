@@ -47,7 +47,9 @@ hd184r_yuan_shao_death_check_effect = {
 			limit = {
 				is_alive = yes
 				is_ai = yes
-				has_character_flag = hd4_yuan_partition_armed
+				# 2026-11-30 历史节点：hd4_yuan_partition_armed 改为袁绍默认就带（未立嗣即身后平分），不再代表官渡战败；
+				# 官渡战败改看同时打上的 hd4_yuan_grief_applied
+				has_character_flag = hd4_yuan_grief_applied
 				NOT = { has_character_flag = hd184r_yuan_death_queued }
 			}
 			add_character_flag = hd184r_yuan_death_queued
@@ -170,6 +172,7 @@ hd184r_caosong_effect = {
 		}
 		character:cao_cao = {
 			if = { limit = { is_ai = no } trigger_event = hd184r.0207 }
+			else = { hdn_cc_xuzhou_ai_effect = yes }	# 2026-11-30（hdn_cc 节点3）：电脑曹操也会开战
 		}
 		debug_log = "HD184R P5 CAOSONG_KILLED_CLAIMS"
 	}
@@ -242,6 +245,7 @@ hd184r_caosong_player_war_effect = {
 		limit = { exists = scope:hd184r_target_duchy }
 		hd_tb_arm_effect = { KIND = historical }
 		start_war = { cb = hd_dc_tunbing_cb target = character:tao_qian target_title = scope:hd184r_target_duchy }
+		hdn_cc_xuzhou_war_started_effect = yes	# 2026-11-30（hdn_cc 节点3）：写 hdn_cc_xuzhou_war、通知刘备线、起算后方空虚
 		debug_log = "HD184R P5 CAO_FA_XU_PLAYER_WAR"
 	}
 	else = { debug_log = "HD184R P5 CAO_FA_XU_PLAYER_NO_FRONT" }
@@ -256,13 +260,21 @@ hd184r_yuanshu_check_effect = {
 			NOT = { exists = global_var:hd184r_yuanshu_done }
 			character:yuan_shu ?= { hd184r_yuanshu_can_proclaim_trigger = yes }
 		}
-		set_global_variable = hd184r_yuanshu_done
-		character:yuan_shu = {
-			if = {
-				limit = { is_ai = yes }
-				hd184r_yuanshu_proclaim_effect = yes
+		# 2026-11-30 历史节点（袁术 3 称帝之议）：历史节点开启时改由 hdn_sh_chengdi_yi_effect 裁决
+		#（随机档看有无传国玺；玩家可听阎象之谏）。旧流程保留给历史节点关闭的情形。
+		if = {
+			limit = { hdn_enabled_trigger = yes }
+			character:yuan_shu = { hdn_sh_chengdi_yi_effect = yes }
+		}
+		else = {
+			set_global_variable = hd184r_yuanshu_done
+			character:yuan_shu = {
+				if = {
+					limit = { is_ai = yes }
+					hd184r_yuanshu_proclaim_effect = yes
+				}
+				else = { trigger_event = hd184r.0202 }
 			}
-			else = { trigger_event = hd184r.0202 }
 		}
 	}
 	else_if = {
@@ -281,18 +293,68 @@ hd184r_yuanshu_proclaim_effect = {
 	save_scope_as = hd_news_a
 	save_scope_as = hd_news_b
 	hd_world_news_send_effect = { EVENT = hd184r.0203 }
+	# 2026-11-30 历史节点（袁术 4 天下共讨）：称帝的后果
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		hdn_sh_proclaimed_effect = yes
+	}
 	debug_log = "HD184R P5 YUANSHU_PROCLAIMED"
 }
 
 ############################################################
 # D44-3 李郭内讧、天子东归（195 前后）
 ############################################################
+# 天子东归雒阳（AI 天子；雒阳县由天子持有，或由非玩家的虚构人物持有时改归天子）。只执行一次。Scope：任意
+# 2026-11-30：从李郭内讧里抽出来，另由 196.7.1 的截止检查调用（hd184r_donggui_deadline_effect）。
+hd184r_emperor_return_east_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hd184r_emperor_returned_east } }
+		title:h_china.holder ?= {
+			if = {
+				limit = { is_ai = yes }
+				save_scope_as = hd184r_emperor
+				if = {
+					limit = {
+						NOT = { title:c_luoyang.holder ?= scope:hd184r_emperor }
+						title:c_luoyang.holder ?= { is_ai = yes has_character_flag = hd_hw_fict }
+					}
+					create_title_and_vassal_change = { type = granted save_scope_as = hd184r_donggui_change add_claim_on_loss = no }
+					title:c_luoyang = { change_title_holder = { holder = scope:hd184r_emperor change = scope:hd184r_donggui_change } }
+					resolve_title_and_vassal_change = scope:hd184r_donggui_change
+				}
+				if = {
+					limit = { title:c_luoyang.holder ?= scope:hd184r_emperor }
+					set_realm_capital = title:c_luoyang
+				}
+				set_location = { location = title:c_luoyang.title_province stick_to_location = yes }
+				set_global_variable = hd184r_emperor_returned_east
+				hdn_bb_donggui_effect = yes	# 2026-11-30 短事件：白波护驾；同时是张绣组的计时起点
+			}
+		}
+	}
+}
+
+# 2026-11-30：天子东归的截止。196.7.1（史实到雒阳的月份）天子仍未东归，则不管李傕、郭汜的状况，直接东归。
+# 李郭内讧原本 195.3.1 起每 90 天再查、最多 8 次，最晚会滑到 197 年，拖累 196 年的奉迎。Scope：任意
+hd184r_donggui_deadline_effect = {
+	if = {
+		limit = {
+			hd_history_events_enabled_trigger = yes
+			NOT = { exists = global_var:hd184r_emperor_returned_east }
+			hdn_cc_emperor_captive_trigger = yes	# 2026-11-30 用户定：长安已陷落、天子确在李傕或郭汜手里才东归；天子没落难就不动
+		}
+		hd184r_emperor_return_east_effect = yes
+		debug_log = "HD184R P5 DONGGUI_DEADLINE"
+	}
+}
+
 hd184r_lijue_guosi_effect = {
 	if = {
 		limit = {
 			NOT = { exists = global_var:hd184r_liguo_done }
 			character:li_jue ?= { is_alive = yes is_ai = yes is_landed = yes is_independent_ruler = yes }
 			character:guo_si ?= { is_alive = yes is_ai = yes }
+			hdn_cc_changan_fell_trigger = yes	# 2026-11-30 用户定：李傕没打下长安就没有李郭挟天子、也没有东归
 		}
 		set_global_variable = hd184r_liguo_done
 		character:li_jue = { save_scope_as = hd184r_li }
@@ -322,28 +384,7 @@ hd184r_lijue_guosi_effect = {
 		}
 		scope:hd184r_li = { add_opinion = { target = scope:hd184r_guo modifier = angry_opinion opinion = -80 } }
 		scope:hd184r_guo = { add_opinion = { target = scope:hd184r_li modifier = angry_opinion opinion = -80 } }
-		# 天子东归雒阳（AI 天子；雒阳县由天子持有，或由非玩家的虚构人物持有时改归天子）
-		title:h_china.holder ?= {
-			if = {
-				limit = { is_ai = yes }
-				save_scope_as = hd184r_emperor
-				if = {
-					limit = {
-						NOT = { title:c_luoyang.holder ?= scope:hd184r_emperor }
-						title:c_luoyang.holder ?= { is_ai = yes has_character_flag = hd_hw_fict }
-					}
-					create_title_and_vassal_change = { type = granted save_scope_as = hd184r_donggui_change add_claim_on_loss = no }
-					title:c_luoyang = { change_title_holder = { holder = scope:hd184r_emperor change = scope:hd184r_donggui_change } }
-					resolve_title_and_vassal_change = scope:hd184r_donggui_change
-				}
-				if = {
-					limit = { title:c_luoyang.holder ?= scope:hd184r_emperor }
-					set_realm_capital = title:c_luoyang
-				}
-				set_location = { location = title:c_luoyang.title_province stick_to_location = yes }
-				set_global_variable = hd184r_emperor_returned_east
-			}
-		}
+		hd184r_emperor_return_east_effect = yes
 		scope:hd184r_guo = { save_scope_as = hd_news_a }
 		scope:hd184r_li = { save_scope_as = hd_news_b }
 		hd_world_news_send_all_effect = { EVENT = hd184r.0204 }
@@ -365,38 +406,64 @@ hd184r_advisor_join_effect = {
 			character:$WHO$ ?= {
 				is_alive = yes is_adult = yes is_ai = yes is_landed = no is_imprisoned = no
 				NOT = { employer ?= { is_ai = no } } # D4：不从玩家宫廷挖人
+				NOT = { liege ?= { is_ai = no } }
 			}
 			exists = scope:hd184r_lord
 			scope:hd184r_lord = { is_alive = yes is_landed = yes }
 			NOT = { character:$WHO$ = { is_courtier_of = scope:hd184r_lord } }
+			NOT = { character:$WHO$ = { liege ?= scope:hd184r_lord } }
 		}
 		character:$WHO$ = {
-			set_employer = scope:hd184r_lord
+			# 2026-11-30：程昱、郭嘉、鲁肃是世族之主（持世族头衔），set_employer 对统治者无效。
+			# 世族之主改为把世族头衔挂到主公名下；主公须至少是郡一级，否则留待重试。
 			if = {
-				limit = { is_courtier_of = scope:hd184r_lord }
+				limit = { is_ruler = yes }
+				if = {
+					limit = {
+						highest_held_title_tier <= tier_county
+						scope:hd184r_lord = { highest_held_title_tier >= tier_duchy }
+					}
+					create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd184r_adv_change add_claim_on_loss = no }
+					change_liege = { liege = scope:hd184r_lord change = scope:hd184r_adv_change }
+					resolve_title_and_vassal_change = scope:hd184r_adv_change
+				}
+			}
+			else = { set_employer = scope:hd184r_lord }
+			if = {
+				limit = {
+					OR = {
+						is_courtier_of = scope:hd184r_lord
+						liege ?= scope:hd184r_lord
+					}
+				}
 				add_opinion = { target = scope:hd184r_lord modifier = grateful_opinion opinion = 30 }
 				save_scope_as = hd184r_advisor
 				scope:hd184r_lord = {
 					if = { limit = { is_ai = no } trigger_event = hd184r.0206 }
 				}
 				debug_log = "HD184R P5 ADVISOR_JOINED"
-				set_global_variable = hd_hev_190_adv_$WHO$
+				set_global_variable = hd_hev_190_adv_$TAG$
 				debug_log_scopes = yes
 			}
 		}
 	}
+	# 2026-11-30：没成（主公未立足、人还没到年纪等）就每 90 天再查，最多 8 次
+	if = {
+		limit = { NOT = { has_global_variable = hd_hev_190_adv_$TAG$ } }
+		title:h_china = { hd184r_retry_effect = { KEY = hd184r_adv_$TAG$_tries ON_ACTION = $SCHED$ } }
+	}
 }
-
+# 2026-11-30：WHO 是人物键，TAG 是事件表标记后缀（荀彧的人物键是 xun_yu_2，标记沿用 xun_yu），SCHED 是重试用的 on_action
 hd184r_advisor_cao_effect = {
+	clear_saved_scope = hd184r_lord
 	character:cao_cao ?= {
 		if = {
 			limit = { is_alive = yes is_landed = yes }
 			save_scope_as = hd184r_lord
-			hd184r_advisor_join_effect = { WHO = $WHO$ }
 		}
 	}
+	hd184r_advisor_join_effect = { WHO = $WHO$ TAG = $TAG$ SCHED = $SCHED$ }
 }
-
 hd184r_advisor_lusu_effect = {
 	clear_saved_scope = hd184r_lord
 	if = {
@@ -411,5 +478,5 @@ hd184r_advisor_lusu_effect = {
 			if = { limit = { is_alive = yes is_landed = yes } save_scope_as = hd184r_lord }
 		}
 	}
-	hd184r_advisor_join_effect = { WHO = lu_su }
+	hd184r_advisor_join_effect = { WHO = lu_su TAG = lu_su SCHED = hd184r_sched_lusu }
 }

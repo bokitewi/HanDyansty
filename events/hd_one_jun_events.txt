@@ -1,0 +1,98 @@
+﻿namespace = hd_one_jun
+
+# 一郡之制兜底（2026-12-03）：由 hd_one_jun_on_title_gain 延后 1 天触发
+# 保留 var:hd_one_jun_keep（经继承池新得的郡），其余实地郡连同郡内直辖头衔让出。
+# 接手人：该郡顺位候选人中按任命分最高、且不受一郡限制者（不含本人）；无人则交直属上级。
+# 转移类型用 stepped_down（与原版罢免总督同），不会再触发本兜底。
+hd_one_jun.0001 = {
+	type = character_event
+	hidden = yes
+
+	trigger = {
+		exists = var:hd_one_jun_keep
+		var:hd_one_jun_keep.holder ?= root
+		hd_one_jun_restricted_trigger = yes
+		hd_one_jun_holds_multiple_trigger = yes
+	}
+
+	on_trigger_fail = {
+		remove_variable ?= hd_one_jun_keep
+	}
+
+	immediate = {
+		var:hd_one_jun_keep = { save_scope_as = hd_one_jun_keep_title }
+		remove_variable = hd_one_jun_keep
+
+		every_held_title = {
+			limit = {
+				tier = tier_duchy
+				is_landless_type_title = no
+				is_noble_family_title = no
+				NOT = { this = scope:hd_one_jun_keep_title }
+			}
+			add_to_list = hd_one_jun_drop_titles
+		}
+
+		every_in_list = {
+			list = hd_one_jun_drop_titles
+			save_scope_as = hd_one_jun_drop
+
+			# 接手人：顺位里不受一郡限制的最高分者
+			ordered_title_heir = {
+				order_by = "appointment_candidate_score(scope:hd_one_jun_drop)"
+				limit = {
+					NOT = { this = root }
+					hd_one_jun_restricted_trigger = no
+				}
+				max = 1
+				check_range_bounds = no
+				save_scope_as = hd_one_jun_heir
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_one_jun_heir } }
+				root.liege = { save_scope_as = hd_one_jun_heir }
+			}
+
+			if = {
+				limit = { exists = scope:hd_one_jun_heir }
+				root = {
+					create_title_and_vassal_change = {
+						type = stepped_down
+						save_scope_as = hd_one_jun_change
+						add_claim_on_loss = no
+					}
+					# 郡内本人直辖的县、邑一并交出（先入列表再转移，先例 yearly_on_actions 年度交还）
+					every_held_title = {
+						limit = {
+							tier < tier_duchy
+							is_landless_type_title = no
+							is_noble_family_title = no
+							target_is_de_jure_liege_or_above = scope:hd_one_jun_drop
+						}
+						add_to_list = hd_one_jun_drop_sub
+					}
+				}
+				scope:hd_one_jun_drop = {
+					change_title_holder_include_vassals = {
+						holder = scope:hd_one_jun_heir
+						change = scope:hd_one_jun_change
+					}
+				}
+				# 列表跨郡累积，只取仍在本人手里、且属于当前这个郡的
+				every_in_list = {
+					list = hd_one_jun_drop_sub
+					limit = {
+						holder ?= root
+						target_is_de_jure_liege_or_above = scope:hd_one_jun_drop
+					}
+					change_title_holder_include_vassals = {
+						holder = scope:hd_one_jun_heir
+						change = scope:hd_one_jun_change
+					}
+				}
+				resolve_title_and_vassal_change = scope:hd_one_jun_change
+			}
+			clear_saved_scope = hd_one_jun_heir
+		}
+	}
+}

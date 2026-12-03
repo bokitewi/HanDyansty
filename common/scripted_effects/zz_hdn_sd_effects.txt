@@ -1,0 +1,348 @@
+﻿# 三国剧本·第三期主角决议（hdn_sd_，「决」块，2026-12-01）效果。
+# 决议只管「谁能点、条件、点了调用现有入口」；战争、事件、结算全部复用第一批文件里的效果。
+# 决议的 effect 只发隐藏事件（events/zz_hdn_sd_events.txt）给真正的发动者，实际工作在事件里做：
+# 一来 root 才是发动者（现有战争效果多写 ATTACKER = root），二来决议提示是模拟执行，不在提示里读刚存的作用域。
+
+############################################################
+# 小工具
+############################################################
+
+# 事不成（开战没开出来等）：点决议的人是玩家则收一封提示，电脑只记日志。
+# 点决议的人存在 scope:hdn_sd_decider（决议 effect 里存，随 trigger_event 带进执行事件；丞相点、蜀主执行时两者不同）
+hdn_sd_fail_effect = {
+	debug_log = "HDN_SD FAILED $KEY$"
+	if = {
+		limit = { exists = scope:hdn_sd_decider }
+		scope:hdn_sd_decider = {
+			if = {
+				limit = { is_alive = yes is_ai = no }
+				trigger_event = hdn_sd.0900
+			}
+		}
+	}
+	else_if = {
+		limit = { is_ai = no }
+		trigger_event = hdn_sd.0900
+	}
+}
+
+############################################################
+# 诛权臣·魏
+############################################################
+
+# 现有南阙之变（电脑天子、或玩家天子判定不过）：照自动入口选嗣君、记出讨的天子，再走 hd253_cao_mao_strike_effect。Root：天子
+hdn_sd_nanque_existing_effect = {
+	hd253_pick_cao_heir_effect = { FIRST = global_var:hd_sg_cao_huan VAR = hd253_cao_mao_heir }
+	if = {
+		limit = { exists = global_var:hd253_cao_mao_heir }
+		set_global_variable = { name = hd253_nanque_emp value = root }
+		set_global_variable = { name = hd253_cao_mao_pending value = 12 } # strike 效果开头会清掉
+		hd253_cao_mao_strike_effect = yes
+		debug_log = "HDN_SD NANQUE GO"
+	}
+	else = { hdn_sd_fail_effect = { KEY = nanque } }
+}
+
+# 判定成功：撤权臣之位、清权臣记录（先清记录，权臣死时不触发「权臣死亡由继承人接续」与司马氏接任钩子）、天子亲政。
+# 电脑权臣伏诛（剧情内的处死，不属强制死亡）；玩家权臣不杀，发 0211 自行应对。
+# 出口：global_var:hdn_sd_wei_regent_purged（值：伏诛或被逐的权臣）。另记 hd253_cao_mao_done，南阙之变不再自动发动。
+# Root：天子；需 scope:hdn_sd_wei_regent
+hdn_sd_wei_purge_success_effect = {
+	root = { save_scope_as = hdn_sd_wei_emp }
+	set_global_variable = { name = hdn_sd_wei_regent_purged value = scope:hdn_sd_wei_regent }
+	set_global_variable = hd253_cao_mao_done
+	if = {
+		limit = { exists = global_var:hd253_cao_mao_pending }
+		remove_global_variable = hd253_cao_mao_pending
+	}
+	scope:hdn_sd_wei_regent = { hd_court_strip_office_effect = yes }
+	hd_court_release_effect = yes
+	add_prestige = major_prestige_gain
+	scope:hdn_sd_wei_regent = {
+		if = {
+			limit = { is_ai = yes }
+			death = { death_reason = death_execution killer = root }
+			debug_log = "HDN_SD WEI_PURGE REGENT_EXECUTED"
+		}
+		else = {
+			trigger_event = hdn_sd.0211
+			debug_log = "HDN_SD WEI_PURGE PLAYER_REGENT_ASKED"
+		}
+	}
+}
+
+# 玩家权臣被擒：下天子之狱。Root：权臣；需 scope:hdn_sd_wei_emp
+hdn_sd_wei_regent_capture_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_imprisoned = no
+			scope:hdn_sd_wei_emp ?= { is_alive = yes }
+		}
+		save_scope_as = hdn_sd_wei_prisoner
+		imprison_character_effect = {
+			TARGET = scope:hdn_sd_wei_prisoner
+			IMPRISONER = scope:hdn_sd_wei_emp
+		}
+		debug_log = "HDN_SD WEI_PURGE PLAYER_REGENT_CAPTURED"
+	}
+}
+
+# 吴主应援起兵讨司马（照 hd253.0500）：电脑吴主不在战中直接加入攻方，玩家吴主收 0505 自择。
+# 需 scope:hd253_rebel_war、scope:hd253_rebel（hd253_rebel_effect 已存）
+hdn_sd_wu_aid_effect = {
+	title:e_jiangdong.holder ?= {
+		if = {
+			limit = {
+				is_ai = yes
+				is_at_war = no
+				NOT = { this = title:h_china.holder }
+			}
+			scope:hd253_rebel_war = { add_attacker = title:e_jiangdong.holder }
+		}
+		else_if = {
+			limit = {
+				is_ai = no
+				NOT = { this = title:h_china.holder }
+			}
+			trigger_event = hd253.0505
+		}
+	}
+}
+
+# 按人计任期：$WHO$（人物，可不存在）与上次记的人相同则 +1，换人则从 0 重计，没人则清掉。
+# 变量 global_var:hdn_sd_$KEY$_who、global_var:hdn_sd_$KEY$_months（单位：心跳，约 30 天）
+hdn_sd_tenure_tick_effect = {
+	if = {
+		limit = { exists = $WHO$ }
+		if = {
+			limit = {
+				exists = global_var:hdn_sd_$KEY$_who
+				$WHO$ = { this = global_var:hdn_sd_$KEY$_who }
+			}
+			change_global_variable = { name = hdn_sd_$KEY$_months add = 1 }
+		}
+		else = {
+			set_global_variable = { name = hdn_sd_$KEY$_who value = $WHO$ }
+			set_global_variable = { name = hdn_sd_$KEY$_months value = 0 }
+		}
+	}
+	else = {
+		if = {
+			limit = { exists = global_var:hdn_sd_$KEY$_who }
+			remove_global_variable = hdn_sd_$KEY$_who
+		}
+		if = {
+			limit = { exists = global_var:hdn_sd_$KEY$_months }
+			remove_global_variable = hdn_sd_$KEY$_months
+		}
+	}
+}
+
+# 已在计数的变量 +1
+hdn_sd_count_up_effect = {
+	if = {
+		limit = { exists = global_var:$NAME$ }
+		change_global_variable = { name = $NAME$ add = 1 }
+	}
+}
+
+# 218 北伐：某次北伐刚打完（第一次看到结局）时，「距上次北伐」从 0 重计
+hdn_sd_beifa_end_watch_effect = {
+	if = {
+		limit = {
+			hdn_sd_beifa_fought_trigger = { KIND = $KIND$ }
+			NOT = { exists = global_var:hdn_sd_bf_seen_$KIND$ }
+		}
+		set_global_variable = hdn_sd_bf_seen_$KIND$
+		set_global_variable = { name = hdn_sd_bf_cd value = 0 }
+	}
+}
+
+############################################################
+# 心跳（每 30 天，title:h_china 上排期；三国三个开局，到 290 年）
+############################################################
+hdn_sd_pulse_effect = {
+	# 1 权臣任期（废立「任权臣满一年」）
+	hdn_sd_tenure_tick_effect = { KEY = regent WHO = title:h_china.var:hd_court_regent }
+	# 2 魏王任期（受禅「嗣位满 240 天」，218）
+	if = {
+		limit = { game_start_date = 218.1.1 }
+		hdn_sd_tenure_tick_effect = { KEY = weiwang WHO = title:e_hd218_wei.holder }
+	}
+	# 3 218 北伐：距上次北伐了结的心跳数
+	hdn_sd_count_up_effect = { NAME = hdn_sd_bf_cd }
+	hdn_sd_beifa_end_watch_effect = { KIND = beifa }
+	hdn_sd_beifa_end_watch_effect = { KIND = beifa2 }
+	hdn_sd_beifa_end_watch_effect = { KIND = beifa3 }
+	hdn_sd_beifa_end_watch_effect = { KIND = beifa4 }
+	hdn_sd_beifa_end_watch_effect = { KIND = beifa5 }
+	# 4 253 北伐中原：距上次出师的心跳数（出师成功时由决议设 0）
+	hdn_sd_count_up_effect = { NAME = hdn_sd_bf253_cd }
+	# 4b 北伐淮南：距上次出师的心跳数（出师成功时由决议设 0）
+	hdn_sd_count_up_effect = { NAME = hdn_sd_huainan_cd }
+	# 5 关羽脱身后的心跳数（遣使修好「东征未起满两年」）
+	if = {
+		limit = { exists = global_var:hdn_ss_guanyu_escaped }
+		if = {
+			limit = { exists = global_var:hdn_sd_escaped_months }
+			change_global_variable = { name = hdn_sd_escaped_months add = 1 }
+		}
+		else = { set_global_variable = { name = hdn_sd_escaped_months value = 0 } }
+	}
+	# 6 蜀汉降将名单与蜀亡后的心跳数（复汉）：蜀亡之前每月记一份汉帝直属封臣，蜀亡即冻结
+	if = {
+		limit = { exists = global_var:hdn_sd_shu_fall_months }
+		change_global_variable = { name = hdn_sd_shu_fall_months add = 1 }
+	}
+	else_if = {
+		limit = { hdn_sd_shu_fallen_trigger = yes }
+		set_global_variable = { name = hdn_sd_shu_fall_months value = 0 }
+		debug_log = "HDN_SD SHU_FALLEN vassal_list_frozen"
+	}
+	else_if = {
+		limit = { title:e_bashu.holder ?= { is_alive = yes is_independent_ruler = yes } }
+		clear_global_variable_list = hdn_sd_shu_vassals
+		title:e_bashu.holder = {
+			set_global_variable = { name = hdn_sd_shu_old_lord value = this }
+			every_vassal = {
+				add_to_global_variable_list = { name = hdn_sd_shu_vassals target = this }
+			}
+		}
+	}
+	# 7 兜底计数
+	hdn_sd_open_counters_effect = yes
+}
+
+# 兜底计数：决议「开放」（发动者是电脑、到了史实时间、尚未完成）起每次心跳 +1。
+# 满 24（约两年）后 hdn_sd_fallback_ok_trigger 为真，供总控接到现有自动入口上。
+hdn_sd_open_counters_effect = {
+	# 218 北伐襄樊
+	if = {
+		limit = { exists = global_var:hdn_sd_open_xiangfan }
+		change_global_variable = { name = hdn_sd_open_xiangfan add = 1 }
+	}
+	else_if = {
+		limit = {
+			game_start_date = 218.1.1
+			current_date >= 219.7.1
+			NOT = { exists = global_var:hd_sg218_xiangfan_done }
+			title:k_uuii_jingzhou.holder ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_xiangfan value = 0 }
+	}
+	# 218 袭取荆州
+	if = {
+		limit = { exists = global_var:hdn_sd_open_baiyi }
+		change_global_variable = { name = hdn_sd_open_baiyi add = 1 }
+	}
+	else_if = {
+		limit = {
+			game_start_date = 218.1.1
+			current_date >= 219.10.1
+			NOT = { exists = global_var:hd_sg218_baiyi_done }
+			NOT = { exists = global_var:hdn_s18_jingzhou_held }
+			title:e_jiangdong.holder ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_baiyi value = 0 }
+	}
+	# 218 出师北伐（第一次）
+	if = {
+		limit = { exists = global_var:hdn_sd_open_beifa }
+		change_global_variable = { name = hdn_sd_open_beifa add = 1 }
+	}
+	else_if = {
+		limit = {
+			game_start_date = 218.1.1
+			current_date >= 227.3.1
+			NOT = { exists = global_var:hd_sg218_beifa_started }
+			global_var:hd218_hanzhong_title.holder ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_beifa value = 0 }
+	}
+	# 218 平定南中
+	if = {
+		limit = { exists = global_var:hdn_sd_open_nanzheng }
+		change_global_variable = { name = hdn_sd_open_nanzheng add = 1 }
+	}
+	else_if = {
+		limit = {
+			game_start_date = 218.1.1
+			current_date >= 225.3.1
+			exists = global_var:hd_sg218_nanzhong_done
+			NOT = { exists = global_var:hd_sg218_nanzheng_started }
+			global_var:hd218_hanzhong_title.holder ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_nanzheng value = 0 }
+	}
+	# 218 受禅
+	if = {
+		limit = { exists = global_var:hdn_sd_open_shouchan }
+		change_global_variable = { name = hdn_sd_open_shouchan add = 1 }
+	}
+	else_if = {
+		limit = {
+			game_start_date = 218.1.1
+			current_date >= 220.10.1
+			exists = global_var:hd_sg218_cao_cao_dead
+			NOT = { exists = global_var:hd_sg218_shouchan_done }
+			title:e_hd218_wei.holder ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_shouchan value = 0 }
+	}
+	# 253 废立
+	if = {
+		limit = { exists = global_var:hdn_sd_open_feifang }
+		change_global_variable = { name = hdn_sd_open_feifang add = 1 }
+	}
+	else_if = {
+		limit = {
+			hd253_chain_on_trigger = yes
+			current_date >= 254.10.1
+			NOT = { exists = global_var:hd253_feifang_done }
+			title:h_china.var:hd_court_regent ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_feifang value = 0 }
+	}
+	# 253 诛权臣·魏（南阙之变）
+	if = {
+		limit = { exists = global_var:hdn_sd_open_nanque }
+		change_global_variable = { name = hdn_sd_open_nanque add = 1 }
+	}
+	else_if = {
+		limit = {
+			hd253_chain_on_trigger = yes
+			current_date >= 260.6.1
+			NOT = { exists = global_var:hd253_cao_mao_done }
+			title:h_china.holder ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_nanque value = 0 }
+	}
+	# 伐蜀（253 链）
+	if = {
+		limit = { exists = global_var:hdn_sd_open_fashu }
+		change_global_variable = { name = hdn_sd_open_fashu add = 1 }
+	}
+	else_if = {
+		limit = {
+			hd253_chain_on_trigger = yes
+			current_date >= 263.9.1
+			NOT = { exists = global_var:hd253_fashu_won }
+			title:h_china.var:hd_court_regent ?= { is_ai = yes }
+		}
+		set_global_variable = { name = hdn_sd_open_fashu value = 0 }
+	}
+}
+
+# 开局（after_lobby）：先跑一次心跳记下蜀汉降将名单等；253 开局司马师已辅政数年，权臣任期记作已满一年（暂拟，见交接笔记）
+hdn_sd_after_lobby_effect = {
+	hdn_sd_pulse_effect = yes
+	if = {
+		limit = {
+			game_start_date = 253.3.1
+			exists = global_var:hdn_sd_regent_who
+		}
+		set_global_variable = { name = hdn_sd_regent_months value = 12 }
+	}
+	debug_log = "HDN_SD ON"
+}

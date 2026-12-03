@@ -1,0 +1,612 @@
+﻿# 历史节点·袁绍线：袁氏分家按郡分（hdn_ys_part_）。2026-12-01。
+# 取代旧的按县轮流分配（zzzzzz_hd4_yuan_partition_effects.txt 的 hd4_yuan_snapshot_death_legacy_effect 等，停用但保留）。
+# 入口：袁绍去世当刻 hd4_before_death → hd4_yuan_snapshot_death_effect → 历史节点开启时转到 hdn_ys_part_snapshot_effect。
+#
+# 分配规则（2026-12-01 第二版，按用户「实力均匀、连成块、不要飞地」重写；第一版「先整州再切」已删除）：
+#   一、每个受地人一个起点郡：主继承人（袁尚；不在则立为继承人的儿子，再不然最年长者）取邺（魏郡郡治）一侧，
+#       袁谭取青州首府一侧、袁熙取幽州首府一侧、高干取并州首府一侧，都取离该处最近、尚未分出的郡；其余受地人取离邺最远的郡。
+#   二、轮流扩张：每一轮由当前实力最弱、且还有相邻空郡的一支，取一个与自己已有地盘相邻（经由袁氏名单内县与县的相邻）、
+#       离自己起点最近的郡。实力 = 分得的郡里袁氏一方所持的县数（玩家持有的县不计、不参与）。
+#   三、与袁氏主体不相连的零散郡归离它最近的一支。
+#   每个郡整郡归一人：郡内袁氏一方持有的县都归此人；郡守一级的直属封臣按其首府所在郡改奉得郡者。
+#   州头衔归得了该州首府郡的人；袁绍主头衔和更高的头衔归主继承人。
+#
+# 对外接口（照旧）：完成时在 title:h_china 上设 hd4_yuan_partition_complete；没有受地人设 hd4_yuan_partition_no_adult_sons、
+# 受地人都已不在设 hd4_yuan_partition_no_surviving_sons（hdn_ys_succession_effect 据此接嗣位之争）；
+# 每个得地者收到 hd4_yuan.0003。不设 hd4_yuan_partition_active / _queued（否则旧的逐日按县分配会跑起来）。
+
+############################################################
+# 一、袁绍去世当刻：记录与分配（只写变量，不转头衔）。Scope：袁绍（临终，仍持有头衔）
+############################################################
+hdn_ys_part_snapshot_effect = {
+	if = {
+		limit = {
+			NOT = { title:h_china = { has_variable = hd4_yuan_death_snapshotted } }
+			NOT = { exists = global_var:hdn_ys_heir }	# 已立嗣：嗣子全得（hdn_ys_shao_death_effect），不分家
+		}
+		title:h_china = { set_variable = hd4_yuan_death_snapshotted }
+		save_scope_as = hdn_ys_part_shao
+		clear_global_variable_list = hdn_ys_part_heirs
+		clear_global_variable_list = hdn_ys_part_duchies
+		clear_global_variable_list = hdn_ys_part_counties
+		clear_global_variable_list = hdn_ys_part_vassals
+		clear_global_variable_list = hdn_ys_part_uppers
+		clear_global_variable_list = hdn_ys_part_own
+		# 袁绍亲自持有的县级及以上头衔：去世后不论按任命落到谁手里（只要仍在袁氏本家疆域内）都按分配转
+		every_held_title = {
+			limit = { tier >= tier_county is_landless_type_title = no is_noble_family_title = no }
+			add_to_global_variable_list = { name = hdn_ys_part_own target = this }
+		}
+		# 受地人：成年在世的儿子，加上在袁氏境内或宫廷的高干
+		every_child = {
+			limit = {
+				is_alive = yes
+				is_adult = yes
+				is_female = no
+				OR = {
+					is_courtier_of = scope:hdn_ys_part_shao
+					is_vassal_or_below_of = scope:hdn_ys_part_shao
+				}
+			}
+			add_to_global_variable_list = { name = hdn_ys_part_heirs target = this }
+			add_character_flag = { flag = hdn_ys_part_member days = 30 }
+		}
+		character:gao_gan ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_adult = yes
+					NOT = { is_target_in_global_variable_list = { name = hdn_ys_part_heirs target = this } }
+					OR = {
+						is_courtier_of = scope:hdn_ys_part_shao
+						is_vassal_or_below_of = scope:hdn_ys_part_shao
+					}
+				}
+				add_to_global_variable_list = { name = hdn_ys_part_heirs target = this }
+				add_character_flag = { flag = hdn_ys_part_member days = 30 }
+			}
+		}
+		if = {
+			limit = { NOT = { any_in_global_list = { variable = hdn_ys_part_heirs always = yes } } }
+			title:h_china = { set_variable = hd4_yuan_partition_no_adult_sons }
+			debug_log = "HDN YS PART NO_HEIRS"
+		}
+		else = {
+			# 主继承人
+			if = {
+				limit = { character:yuan_shang ?= { is_target_in_global_variable_list = { name = hdn_ys_part_heirs target = this } } }
+				character:yuan_shang = { save_scope_as = hdn_ys_part_main }
+			}
+			else_if = {
+				limit = { primary_heir ?= { is_target_in_global_variable_list = { name = hdn_ys_part_heirs target = this } } }
+				primary_heir = { save_scope_as = hdn_ys_part_main }
+			}
+			else = {
+				ordered_in_global_list = {
+					variable = hdn_ys_part_heirs
+					order_by = age
+					save_scope_as = hdn_ys_part_main
+				}
+			}
+			set_global_variable = { name = hdn_ys_part_main value = scope:hdn_ys_part_main }
+			primary_title ?= {
+				set_global_variable = { name = hdn_ys_part_primary value = this }
+			}
+			capital_county ?= {
+				save_scope_as = hdn_ys_part_cap_county
+				set_global_variable = { name = hdn_ys_part_capital value = this }
+				title_province = { save_scope_as = hdn_ys_part_cap_prov }
+			}
+			# 疆域内的县与所在的郡（官渡易手中的县照旧版排除）
+			every_realm_county = {
+				limit = {
+					NOT = { has_variable = hd4_guandu_land_ticket }
+					holder ?= { is_ai = yes }	# 玩家持有的县不参与重分
+				}
+				add_to_global_variable_list = { name = hdn_ys_part_counties target = this }
+				set_variable = { name = hdn_ys_part_c value = 1 }
+				duchy ?= {
+					if = {
+						limit = { NOT = { is_target_in_global_variable_list = { name = hdn_ys_part_duchies target = this } } }
+						add_to_global_variable_list = { name = hdn_ys_part_duchies target = this }
+					}
+				}
+			}
+			# 直属封臣；封臣及其下属打上袁氏一方的标记
+			every_vassal = {
+				limit = { is_landed = yes }
+				add_to_global_variable_list = { name = hdn_ys_part_vassals target = this }
+			}
+			every_vassal_or_below = {
+				add_character_flag = { flag = hdn_ys_part_member days = 30 }
+			}
+			# 州级及以上头衔
+			every_held_title = {
+				limit = { tier >= tier_kingdom is_landless_type_title = no is_noble_family_title = no }
+				add_to_global_variable_list = { name = hdn_ys_part_uppers target = this }
+			}
+			hdn_ys_part_allocate_effect = yes
+			title:h_china = { trigger_event = { on_action = hdn_ys_part_apply days = 1 } }
+			debug_log = "HDN YS PART SNAPSHOT"
+		}
+	}
+}
+
+# 分配：每个郡记 var:hdn_ys_part_to = 得郡者。Scope：任意（scope:hdn_ys_part_main 已存）
+# 2026-12-01 第二版：起点郡 + 由最弱一支轮流向相邻郡扩张。实力 = 分得的郡里袁氏一方（不含玩家）所持的县数。
+hdn_ys_part_allocate_effect = {
+	# 清旧标记，算每郡权重（郡内名单里的县数）
+	every_in_global_list = {
+		variable = hdn_ys_part_duchies
+		if = { limit = { has_variable = hdn_ys_part_to } remove_variable = hdn_ys_part_to }
+		set_variable = { name = hdn_ys_part_w value = 0 }
+	}
+	every_in_global_list = {
+		variable = hdn_ys_part_counties
+		duchy ?= {
+			if = {
+				limit = { has_variable = hdn_ys_part_w }
+				change_variable = { name = hdn_ys_part_w add = 1 }
+			}
+		}
+	}
+	every_in_global_list = {
+		variable = hdn_ys_part_heirs
+		set_variable = { name = hdn_ys_part_pw value = 0 }
+		if = { limit = { has_variable = hdn_ys_part_seedp } remove_variable = hdn_ys_part_seedp }
+	}
+	# 一、起点郡（按史实；起点不在袁氏手里时取离它最近的可用郡）
+	title:d_weijun.title_capital_county.title_province ?= { save_scope_as = hdn_ys_part_ye }
+	if = {
+		limit = { NOT = { exists = scope:hdn_ys_part_ye } }
+		scope:hdn_ys_part_cap_prov ?= { save_scope_as = hdn_ys_part_ye }
+	}
+	scope:hdn_ys_part_main = { save_scope_as = hdn_ys_part_who }
+	scope:hdn_ys_part_ye ?= { save_scope_as = hdn_ys_part_ref }
+	hdn_ys_part_seed_effect = yes
+	hdn_ys_part_seed_named_effect = { WHO = yuan_tan KINGDOM = k_uuii_qingzhou }
+	hdn_ys_part_seed_named_effect = { WHO = yuan_xi KINGDOM = k_uuii_youzhou }
+	hdn_ys_part_seed_named_effect = { WHO = gao_gan KINGDOM = k_uuii_bingzhou }
+	# 其余受地人（如袁买）：取离邺最远的可用郡
+	ordered_in_global_list = {
+		variable = hdn_ys_part_heirs
+		limit = { NOT = { has_variable = hdn_ys_part_seedp } }
+		order_by = age
+		max = 10
+		check_range_bounds = no
+		save_scope_as = hdn_ys_part_who
+		hdn_ys_part_seed_far_effect = yes
+	}
+	# 二、轮流扩张：每一轮由当前最弱、且还有相邻空郡可取的一支，取一个与自己已有地盘相邻、离自己起点最近的郡
+	while = {
+		count = 200
+		if = {
+			limit = {
+				any_in_global_list = {
+					variable = hdn_ys_part_heirs
+					hdn_ys_part_can_grow_trigger = yes
+				}
+			}
+			ordered_in_global_list = {
+				variable = hdn_ys_part_heirs
+				limit = { hdn_ys_part_can_grow_trigger = yes }
+				order_by = {
+					value = 0
+					subtract = var:hdn_ys_part_pw
+				}
+				save_scope_as = hdn_ys_part_f
+			}
+			scope:hdn_ys_part_f.var:hdn_ys_part_seedp = { save_scope_as = hdn_ys_part_ref }
+			ordered_in_global_list = {
+				variable = hdn_ys_part_duchies
+				limit = {
+					NOT = { has_variable = hdn_ys_part_to }
+					hdn_ys_part_touches_trigger = { WHO = scope:hdn_ys_part_f }
+				}
+				order_by = {
+					value = 0
+					title_capital_county = { add = "squared_distance(scope:hdn_ys_part_ref)" }
+					multiply = -1
+				}
+				hdn_ys_part_give_duchy_effect = { WHO = scope:hdn_ys_part_f }
+			}
+		}
+	}
+	# 三、与袁氏主体不相连的零散郡：归离它最近的一支（看已分出的郡）
+	every_in_global_list = {
+		variable = hdn_ys_part_duchies
+		limit = { NOT = { has_variable = hdn_ys_part_to } }
+		save_scope_as = hdn_ys_part_d
+		title_capital_county.title_province = { save_scope_as = hdn_ys_part_ref }
+		if = { limit = { exists = scope:hdn_ys_part_f } clear_saved_scope = hdn_ys_part_f }
+		ordered_in_global_list = {
+			variable = hdn_ys_part_duchies
+			limit = { has_variable = hdn_ys_part_to }
+			order_by = {
+				value = 0
+				title_capital_county = { add = "squared_distance(scope:hdn_ys_part_ref)" }
+				multiply = -1
+			}
+			var:hdn_ys_part_to = { save_scope_as = hdn_ys_part_f }
+		}
+		if = {
+			limit = { NOT = { exists = scope:hdn_ys_part_f } }
+			scope:hdn_ys_part_main = { save_scope_as = hdn_ys_part_f }
+		}
+		scope:hdn_ys_part_d = { hdn_ys_part_give_duchy_effect = { WHO = scope:hdn_ys_part_f } }
+	}
+	# 日志：每支的郡数、实力（县数）
+	every_in_global_list = {
+		variable = hdn_ys_part_heirs
+		save_scope_as = hdn_ys_part_log
+		set_variable = { name = hdn_ys_part_dn value = 0 }
+		every_in_global_list = {
+			variable = hdn_ys_part_duchies
+			limit = { var:hdn_ys_part_to ?= scope:hdn_ys_part_log }
+			scope:hdn_ys_part_log = { change_variable = { name = hdn_ys_part_dn add = 1 } }
+		}
+		save_scope_value_as = { name = hdn_ys_part_log_duchies value = var:hdn_ys_part_dn }
+		save_scope_value_as = { name = hdn_ys_part_log_power value = var:hdn_ys_part_pw }
+		debug_log = "HDN YS PART HEIR_SHARE this=heir hdn_ys_part_log_duchies=duchies hdn_ys_part_log_power=counties"
+		debug_log_scopes = yes
+	}
+	debug_log = "HDN YS PART ALLOCATED"
+}
+
+# 起点：给 scope:hdn_ys_part_who 取离 scope:hdn_ys_part_ref 最近的空郡。Scope：任意
+hdn_ys_part_seed_effect = {
+	if = {
+		limit = {
+			exists = scope:hdn_ys_part_who
+			exists = scope:hdn_ys_part_ref
+			scope:hdn_ys_part_who = { NOT = { has_variable = hdn_ys_part_seedp } }
+			any_in_global_list = {
+				variable = hdn_ys_part_duchies
+				NOT = { has_variable = hdn_ys_part_to }
+			}
+		}
+		ordered_in_global_list = {
+			variable = hdn_ys_part_duchies
+			limit = { NOT = { has_variable = hdn_ys_part_to } }
+			order_by = {
+				value = 0
+				title_capital_county = { add = "squared_distance(scope:hdn_ys_part_ref)" }
+				multiply = -1
+			}
+			hdn_ys_part_give_duchy_effect = { WHO = scope:hdn_ys_part_who }
+			title_capital_county.title_province = { save_scope_as = hdn_ys_part_seed_prov }
+			scope:hdn_ys_part_who = { set_variable = { name = hdn_ys_part_seedp value = scope:hdn_ys_part_seed_prov } }
+		}
+	}
+}
+
+# 史实起点：$WHO$ 在受地人名单里时，从 $KINGDOM$ 首府一侧起步。Scope：任意
+hdn_ys_part_seed_named_effect = {
+	if = {
+		limit = {
+			character:$WHO$ ?= { is_target_in_global_variable_list = { name = hdn_ys_part_heirs target = this } }
+			exists = title:$KINGDOM$.title_capital_county
+		}
+		character:$WHO$ = { save_scope_as = hdn_ys_part_who }
+		title:$KINGDOM$.title_capital_county.title_province = { save_scope_as = hdn_ys_part_ref }
+		hdn_ys_part_seed_effect = yes
+	}
+}
+
+# 没有史实起点的受地人：取离邺最远的空郡。Scope：受地人（scope:hdn_ys_part_who 即本人）
+hdn_ys_part_seed_far_effect = {
+	if = {
+		limit = {
+			exists = scope:hdn_ys_part_ye
+			any_in_global_list = {
+				variable = hdn_ys_part_duchies
+				NOT = { has_variable = hdn_ys_part_to }
+			}
+		}
+		ordered_in_global_list = {
+			variable = hdn_ys_part_duchies
+			limit = { NOT = { has_variable = hdn_ys_part_to } }
+			order_by = {
+				value = 0
+				title_capital_county = { add = "squared_distance(scope:hdn_ys_part_ye)" }
+			}
+			hdn_ys_part_give_duchy_effect = { WHO = scope:hdn_ys_part_who }
+			title_capital_county.title_province = { save_scope_as = hdn_ys_part_seed_prov }
+			scope:hdn_ys_part_who = { set_variable = { name = hdn_ys_part_seedp value = scope:hdn_ys_part_seed_prov } }
+		}
+	}
+}
+
+# 把本郡分给 $WHO$，并把郡的权重计入其实力。Scope：郡
+hdn_ys_part_give_duchy_effect = {
+	set_variable = { name = hdn_ys_part_to value = $WHO$ }
+	save_scope_value_as = { name = hdn_ys_part_wv value = var:hdn_ys_part_w }
+	$WHO$ = { change_variable = { name = hdn_ys_part_pw add = scope:hdn_ys_part_wv } }
+}
+
+############################################################
+# 二、袁绍去世一天后：照分配转头衔。Scope：任意
+############################################################
+hdn_ys_part_apply_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_ys_part_main
+			NOT = { title:h_china = { has_variable = hd4_yuan_partition_complete } }
+		}
+		# 主继承人已不在：换一个在世的受地人
+		if = { limit = { exists = scope:hdn_ys_part_main } clear_saved_scope = hdn_ys_part_main }
+		if = {
+			limit = { global_var:hdn_ys_part_main = { is_alive = yes } }
+			global_var:hdn_ys_part_main = { save_scope_as = hdn_ys_part_main }
+		}
+		else = {
+			ordered_in_global_list = {
+				variable = hdn_ys_part_heirs
+				limit = { is_alive = yes }
+				order_by = age
+				save_scope_as = hdn_ys_part_main
+			}
+		}
+		if = {
+			limit = { NOT = { exists = scope:hdn_ys_part_main } }
+			title:h_china = { set_variable = hd4_yuan_partition_no_surviving_sons }
+			hdn_ys_part_cleanup_effect = yes
+			debug_log = "HDN YS PART NO_SURVIVING_HEIRS"
+		}
+		else = {
+			# 已死受地人的郡归主继承人
+			every_in_global_list = {
+				variable = hdn_ys_part_duchies
+				limit = { var:hdn_ys_part_to ?= { is_alive = no } }
+				set_variable = { name = hdn_ys_part_to value = scope:hdn_ys_part_main }
+			}
+			# 接了袁绍主头衔的人（郡国制是任命继承，不一定是儿子）
+			if = { limit = { exists = scope:hdn_ys_part_succ } clear_saved_scope = hdn_ys_part_succ }
+			global_var:hdn_ys_part_primary.holder ?= { save_scope_as = hdn_ys_part_succ }
+			hdn_ys_part_transfer_titles_effect = yes
+			hdn_ys_part_transfer_vassals_effect = yes
+			# 非主继承人的受地人各自独立（照旧版）；主继承人若仍是兄弟或接位者的封臣也独立
+			every_in_global_list = {
+				variable = hdn_ys_part_heirs
+				limit = {
+					is_alive = yes
+					is_landed = yes
+					is_independent_ruler = no
+					OR = {
+						NOT = { this = scope:hdn_ys_part_main }
+						liege ?= { is_ai = yes hdn_ys_part_source_trigger = yes }
+					}
+				}
+				hd4_release_character_effect = yes
+			}
+			hdn_ys_part_capitals_effect = yes
+			every_in_global_list = {
+				variable = hdn_ys_part_heirs
+				limit = { is_alive = yes is_landed = yes }
+				trigger_event = hd4_yuan.0003
+			}
+			title:h_china = { set_variable = hd4_yuan_partition_complete }
+			hdn_ys_part_cleanup_effect = yes
+			debug_log = "HDN YS PART APPLIED"
+		}
+	}
+}
+
+# 第一次转移：接位者和受地人（电脑）手里的县、郡、州头衔，按分配转给得郡者。Scope：任意
+hdn_ys_part_transfer_titles_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_ys_part_change add_claim_on_loss = no }
+	# 县：郡内袁氏一方本家持有的县整郡归一人
+	every_in_global_list = {
+		variable = hdn_ys_part_counties
+		limit = {
+			duchy ?= { has_variable = hdn_ys_part_to }
+			hdn_ys_part_title_movable_trigger = yes
+			NOT = { holder = duchy.var:hdn_ys_part_to }
+		}
+		duchy.var:hdn_ys_part_to = { save_scope_as = hdn_ys_part_r }
+		change_title_holder = { holder = scope:hdn_ys_part_r change = scope:hdn_ys_part_change take_baronies = yes }
+	}
+	# 郡头衔
+	every_in_global_list = {
+		variable = hdn_ys_part_duchies
+		limit = {
+			hdn_ys_part_title_movable_trigger = yes
+			NOT = { holder = var:hdn_ys_part_to }
+		}
+		var:hdn_ys_part_to = { save_scope_as = hdn_ys_part_r }
+		change_title_holder = { holder = scope:hdn_ys_part_r change = scope:hdn_ys_part_change }
+	}
+	# 州级及以上：州头衔归得该州首府郡者；更高的和袁绍主头衔归主继承人
+	every_in_global_list = {
+		variable = hdn_ys_part_uppers
+		limit = { hdn_ys_part_title_movable_trigger = yes }
+		if = { limit = { exists = scope:hdn_ys_part_r } clear_saved_scope = hdn_ys_part_r }
+		if = {
+			limit = {
+				tier = tier_kingdom
+				NOT = { global_var:hdn_ys_part_primary ?= this }
+				title_capital_county.duchy ?= { has_variable = hdn_ys_part_to }
+			}
+			title_capital_county.duchy.var:hdn_ys_part_to = { save_scope_as = hdn_ys_part_r }
+		}
+		else = { scope:hdn_ys_part_main = { save_scope_as = hdn_ys_part_r } }
+		if = {
+			limit = { NOT = { holder = scope:hdn_ys_part_r } }
+			change_title_holder = { holder = scope:hdn_ys_part_r change = scope:hdn_ys_part_change }
+		}
+	}
+	# 主头衔不在 uppers 里（袁绍主头衔是郡）时也归主继承人
+	global_var:hdn_ys_part_primary ?= {
+		if = {
+			limit = {
+				NOT = { is_target_in_global_variable_list = { name = hdn_ys_part_uppers target = this } }
+				hdn_ys_part_title_movable_trigger = yes
+				NOT = { holder = scope:hdn_ys_part_main }
+			}
+			change_title_holder = { holder = scope:hdn_ys_part_main change = scope:hdn_ys_part_change }
+		}
+	}
+	# 无主的州头衔：得了该州首府郡的人（主继承人除外）领之。是现有头衔，不新建
+	every_in_global_list = {
+		variable = hdn_ys_part_duchies
+		limit = {
+			NOT = { var:hdn_ys_part_to ?= scope:hdn_ys_part_main }
+			de_jure_liege ?= {
+				tier = tier_kingdom
+				NOT = { exists = holder }
+				title_capital_county.duchy ?= prev
+			}
+		}
+		de_jure_liege = {
+			if = {
+				limit = { NOT = { is_in_list = hdn_ys_part_free_kingdoms } }
+				add_to_list = hdn_ys_part_free_kingdoms
+			}
+		}
+	}
+	every_in_list = {
+		list = hdn_ys_part_free_kingdoms
+		title_capital_county.duchy.var:hdn_ys_part_to = { save_scope_as = hdn_ys_part_r }
+		change_title_holder = { holder = scope:hdn_ys_part_r change = scope:hdn_ys_part_change }
+	}
+	resolve_title_and_vassal_change = scope:hdn_ys_part_change
+}
+
+# 第二次转移：直属封臣按首府所在郡改奉得郡者。玩家封臣出事件自选。Scope：任意
+hdn_ys_part_transfer_vassals_effect = {
+	# 先把电脑封臣在别人郡里的郡头衔交给得郡者（封臣与得郡者同为郡一级时改奉不了）
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_ys_part_strip add_claim_on_loss = no }
+	every_in_global_list = {
+		variable = hdn_ys_part_vassals
+		limit = {
+			is_alive = yes
+			is_ai = yes
+			is_landed = yes
+			NOT = { is_target_in_global_variable_list = { name = hdn_ys_part_heirs target = this } }
+			hdn_ys_part_vassal_target_trigger = yes
+		}
+		save_scope_as = hdn_ys_part_v
+		hdn_ys_part_vassal_r_effect = yes
+		if = {
+			limit = {
+				NOT = { liege ?= scope:hdn_ys_part_r }
+				highest_held_title_tier >= scope:hdn_ys_part_r.highest_held_title_tier
+			}
+			every_held_title = {
+				limit = {
+					tier = tier_duchy
+					var:hdn_ys_part_to ?= scope:hdn_ys_part_r
+				}
+				change_title_holder = { holder = scope:hdn_ys_part_r change = scope:hdn_ys_part_strip }
+			}
+		}
+	}
+	resolve_title_and_vassal_change = scope:hdn_ys_part_strip
+	# 再改奉
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_ys_part_fealty add_claim_on_loss = no }
+	every_in_global_list = {
+		variable = hdn_ys_part_vassals
+		limit = {
+			is_alive = yes
+			is_landed = yes
+			NOT = { is_target_in_global_variable_list = { name = hdn_ys_part_heirs target = this } }
+			hdn_ys_part_vassal_target_trigger = yes
+		}
+		save_scope_as = hdn_ys_part_v
+		hdn_ys_part_vassal_r_effect = yes
+		if = {
+			limit = {
+				NOT = { liege ?= scope:hdn_ys_part_r }
+				NOT = { this = scope:hdn_ys_part_r }
+			}
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hdn_ys.8002
+			}
+			else_if = {
+				limit = { highest_held_title_tier < scope:hdn_ys_part_r.highest_held_title_tier }
+				change_liege = { liege = scope:hdn_ys_part_r change = scope:hdn_ys_part_fealty }
+			}
+			else = { debug_log = "HDN YS PART VASSAL_TIER_BLOCKED" }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hdn_ys_part_fealty
+}
+
+# 封臣应归的得郡者：首府所在郡的得郡者，没有则主继承人。存 scope:hdn_ys_part_r。Scope：封臣
+hdn_ys_part_vassal_r_effect = {
+	if = { limit = { exists = scope:hdn_ys_part_r } clear_saved_scope = hdn_ys_part_r }
+	if = {
+		limit = { capital_county.duchy ?= { has_variable = hdn_ys_part_to } }
+		capital_county.duchy.var:hdn_ys_part_to = { save_scope_as = hdn_ys_part_r }
+	}
+	else = { scope:hdn_ys_part_main = { save_scope_as = hdn_ys_part_r } }
+}
+
+# 都城设在自己分得的郡里，优先郡治县。只动电脑。Scope：任意
+hdn_ys_part_capitals_effect = {
+	every_in_global_list = {
+		variable = hdn_ys_part_heirs
+		limit = { is_alive = yes is_ai = yes is_landed = yes }
+		save_scope_as = hdn_ys_part_r
+		if = {
+			limit = { NOT = { capital_county.duchy ?= { var:hdn_ys_part_to ?= scope:hdn_ys_part_r } } }
+			if = { limit = { exists = scope:hdn_ys_part_newcap } clear_saved_scope = hdn_ys_part_newcap }
+			if = {
+				limit = {
+					any_held_title = {
+						tier = tier_county
+						duchy ?= { var:hdn_ys_part_to ?= scope:hdn_ys_part_r }
+						duchy ?= { title_capital_county ?= prev }
+					}
+				}
+				random_held_title = {
+					limit = {
+						tier = tier_county
+						duchy ?= { var:hdn_ys_part_to ?= scope:hdn_ys_part_r }
+						duchy ?= { title_capital_county ?= prev }
+					}
+					save_scope_as = hdn_ys_part_newcap
+				}
+			}
+			else = {
+				random_held_title = {
+					limit = {
+						tier = tier_county
+						duchy ?= { var:hdn_ys_part_to ?= scope:hdn_ys_part_r }
+					}
+					save_scope_as = hdn_ys_part_newcap
+				}
+			}
+			if = {
+				limit = { exists = scope:hdn_ys_part_newcap }
+				set_realm_capital = scope:hdn_ys_part_newcap
+			}
+		}
+	}
+}
+
+# 清理。Scope：任意
+hdn_ys_part_cleanup_effect = {
+	every_in_global_list = {
+		variable = hdn_ys_part_duchies
+		if = { limit = { has_variable = hdn_ys_part_to } remove_variable = hdn_ys_part_to }
+		if = { limit = { has_variable = hdn_ys_part_w } remove_variable = hdn_ys_part_w }
+	}
+	every_in_global_list = {
+		variable = hdn_ys_part_counties
+		if = { limit = { has_variable = hdn_ys_part_c } remove_variable = hdn_ys_part_c }
+	}
+	every_in_global_list = {
+		variable = hdn_ys_part_heirs
+		limit = { is_alive = yes }
+		if = { limit = { has_variable = hdn_ys_part_pw } remove_variable = hdn_ys_part_pw }
+		if = { limit = { has_variable = hdn_ys_part_dn } remove_variable = hdn_ys_part_dn }
+		if = { limit = { has_variable = hdn_ys_part_seedp } remove_variable = hdn_ys_part_seedp }
+	}
+	clear_global_variable_list = hdn_ys_part_duchies
+	clear_global_variable_list = hdn_ys_part_counties
+	clear_global_variable_list = hdn_ys_part_vassals
+	clear_global_variable_list = hdn_ys_part_uppers
+	clear_global_variable_list = hdn_ys_part_own
+}

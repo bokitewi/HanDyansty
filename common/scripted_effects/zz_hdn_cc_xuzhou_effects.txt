@@ -1,0 +1,792 @@
+﻿# 历史节点·曹操线（hdn_cc_）：节点3 征徐州、节点4 兖州之变、分支「依附袁绍」。2026-11-30。
+# 设计见 docs/历史节点设计_2026-11-30/曹操线/。入口沿用现有的曹嵩遇害（zz_hd184r_story_effects.txt 的 hd184r_caosong_effect）。
+# 「后方空虚」存在 global_var:hdn_cc_rear，只在征徐州期间由每月脉冲累加，不向玩家显示；满 100 且开战已满 10 个月才触发兖州之变。
+# 2026-11-30 实测后调低：倾力东征 +10、屠城 +10，每月约 5–8，电脑按史实选择时大约开战后 10–16 个月越线。
+
+############################################################
+# 节点3 征徐州
+############################################################
+
+# 曹嵩遇害后，电脑曹操的抉择（hd184r_caosong_effect 调用；玩家走 hd184r.0207）。Scope：曹操
+hdn_cc_xuzhou_ai_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			is_ai = yes
+			character:tao_qian ?= {
+				is_alive = yes
+				is_landed = yes
+				NOT = { is_at_war_with = character:cao_cao }
+			}
+		}
+		random_list = {
+			0 = {
+				modifier = { add = hdn_hist_weight }
+				hdn_cc_xuzhou_ai_war_effect = yes
+			}
+			0 = {
+				modifier = { add = hdn_nonhist_weight }
+				set_global_variable = { name = hdn_cc_xuzhou_result value = flag:declined }
+				debug_log = "HDN CC XUZHOU AI_DECLINED"
+			}
+		}
+	}
+}
+
+# 电脑曹操东征：目标是陶谦在徐州的全部郡（经连通筛选）。Scope：曹操
+hdn_cc_xuzhou_ai_war_effect = {
+	hd_wct_clear_input_effect = yes
+	character:tao_qian = {
+		every_sub_realm_county = {
+			limit = { kingdom ?= title:k_uuii_xuzhou }
+			duchy ?= { hd_wct_add_input_effect = { TARGET = this } }
+		}
+	}
+	if = {
+		limit = { is_allied_to = character:tao_qian }
+		break_alliance = character:tao_qian
+	}
+	hd_tb_arm_effect = { KIND = historical }
+	hd_wct_start_war_effect = { CB = hd_dc_tunbing_cb ATTACKER = character:cao_cao DEFENDER = character:tao_qian }
+	hd_wct_clear_input_effect = yes
+	hd_tb_disarm_effect = yes
+	hdn_cc_xuzhou_war_started_effect = yes
+}
+
+# 征徐州已开战（电脑经上面的效果，玩家经 hd184r_caosong_player_war_effect）。Scope：曹操
+hdn_cc_xuzhou_war_started_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_xuzhou_war }
+			any_character_war = {
+				using_cb = hd_dc_tunbing_cb
+				primary_attacker = character:cao_cao
+				any_war_defender = { this = character:tao_qian }
+			}
+		}
+		random_character_war = {
+			limit = {
+				using_cb = hd_dc_tunbing_cb
+				primary_attacker = character:cao_cao
+				any_war_defender = { this = character:tao_qian }
+			}
+			set_variable = { name = hdn_cc_war value = flag:xuzhou }
+			if = {
+				# 电脑的仗按宣战理由直接结算；玩家的仗照旧走和约
+				limit = {
+					character:cao_cao = { is_ai = yes }
+					NOT = { has_variable = hd_world_war_kind }
+				}
+				set_variable = { name = hd_world_war_kind value = flag:hdn_cc_xuzhou }
+			}
+		}
+		set_global_variable = hdn_cc_xuzhou_war
+		set_global_variable = hdn_cc_xuzhou_war_on
+		set_global_variable = { name = hdn_cc_rear value = 0 }
+		set_global_variable = { name = hdn_cc_rear_months value = 0 }
+		hdn_busy_effect = { DAYS = 90 }
+		hdn_lb_cao_attack_xuzhou_effect = yes	# 刘备线：笮融独走、陶谦请刘备
+		if = {
+			limit = { is_ai = no }
+			trigger_event = { id = hdn_cc.3001 days = 3 }	# 东征方略
+		}
+		else = {
+			random_list = {
+				0 = {
+					modifier = { add = hdn_hist_weight }
+					hdn_cc_xuzhou_allout_effect = yes
+					hdn_cc_xuzhou_massacre_effect = yes
+				}
+				0 = {
+					modifier = { add = hdn_nonhist_weight }
+					hdn_cc_xuzhou_guard_effect = yes
+				}
+			}
+		}
+		debug_log = "HDN CC XUZHOU WAR_STARTED"
+	}
+}
+
+# 史实解：倾力东征。Scope：曹操
+hdn_cc_xuzhou_allout_effect = {
+	if = {
+		limit = { exists = global_var:hdn_cc_rear }
+		change_global_variable = { name = hdn_cc_rear add = 10 }
+	}
+}
+
+# 遗憾解：留重兵守鄄城、遣使安抚张邈。Scope：曹操
+hdn_cc_xuzhou_guard_effect = {
+	add_character_flag = hdn_cc_rear_guarded
+	character:zhang_miao ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_opinion = { modifier = grateful_opinion target = character:cao_cao opinion = 30 }
+		}
+	}
+}
+
+# 屠城。Scope：曹操
+hdn_cc_xuzhou_massacre_effect = {
+	if = {
+		limit = { exists = global_var:hdn_cc_rear }
+		change_global_variable = { name = hdn_cc_rear add = 10 }
+	}
+	set_global_variable = hdn_cc_xuzhou_massacre
+}
+
+# 每月：累加「后方空虚」。脉冲调用。Scope：任意
+hdn_cc_rear_tick_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_cc_xuzhou_war_on
+			exists = global_var:hdn_cc_rear
+		}
+		if = {
+			limit = {
+				character:cao_cao ?= {
+					is_alive = yes
+					any_character_war = { hdn_cc_war_is_trigger = { K = xuzhou } }
+				}
+			}
+			character:cao_cao = {
+				remove_character_flag = hdn_node_busy
+				hdn_busy_effect = { DAYS = 60 }
+				save_scope_value_as = { name = hdn_cc_rear_add value = hdn_cc_rear_monthly_value }
+			}
+			change_global_variable = { name = hdn_cc_rear add = scope:hdn_cc_rear_add }
+			if = {
+				limit = { NOT = { exists = global_var:hdn_cc_rear_months } }
+				set_global_variable = { name = hdn_cc_rear_months value = 0 }
+			}
+			change_global_variable = { name = hdn_cc_rear_months add = 1 }
+			if = {
+				# 开战满 10 个月之前不结算越线；越线后前提不齐（吕布未到陈留等）就逐月再看
+				limit = {
+					global_var:hdn_cc_rear >= 100
+					global_var:hdn_cc_rear_months >= 10
+				}
+				hdn_cc_yanbian_start_effect = yes
+			}
+		}
+		else = {
+			remove_global_variable = hdn_cc_xuzhou_war_on	# 战争已不在而结局钩子没走到：兜底关掉
+			hdn_cc_yanbian_averted_effect = yes
+		}
+	}
+}
+
+# 征徐州结束时兖州之变还没发生：记为未生变，兖州之变不再发动。Scope：任意
+hdn_cc_yanbian_averted_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_yanbian_started }
+			NOT = { exists = global_var:hdn_cc_yanbian_result }
+		}
+		set_global_variable = { name = hdn_cc_yanbian_result value = flag:averted }
+		debug_log = "HDN CC YANBIAN AVERTED"
+	}
+}
+
+# 征徐州结局（没被兖州之变打断）。Scope：战争；scope:hdn_cc_war_result
+hdn_cc_xuzhou_end_effect = {
+	remove_global_variable = hdn_cc_xuzhou_war_on
+	hdn_cc_yanbian_averted_effect = yes
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes }
+			remove_character_flag = hdn_node_busy
+			remove_character_flag = hdn_cc_rear_guarded
+		}
+	}
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cc_xuzhou_result } }
+		if = {
+			limit = { scope:hdn_cc_war_result = flag:att }
+			set_global_variable = { name = hdn_cc_xuzhou_result value = flag:won }
+			title:h_china = { trigger_event = { on_action = hdn_cc_sched_xuzhou_check days = 5 } }	# 等头衔过户后再看是否算「得徐州」
+		}
+		else = {
+			set_global_variable = { name = hdn_cc_xuzhou_result value = flag:draw }
+		}
+		debug_log = "HDN CC XUZHOU END"
+	}
+}
+
+# 分支「曹操得徐州」：持有徐州牧，或实控徐州半数以上的县。Scope：任意
+hdn_cc_xuzhou_check_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_took_xuzhou }
+			character:cao_cao ?= {
+				is_alive = yes
+				OR = {
+					has_title = title:k_uuii_xuzhou
+					title:k_uuii_xuzhou = {
+						any_de_jure_county = {
+							percent >= 0.5
+							hdn_cc_county_under_trigger = { WHO = character:cao_cao }
+						}
+					}
+				}
+			}
+		}
+		set_global_variable = hdn_cc_took_xuzhou
+		hdn_lb_cao_took_xuzhou_effect = yes	# 刘备线：让徐州作废后刘备的去处
+		every_player = { trigger_event = hdn_cc.3010 }
+		debug_log = "HDN CC TOOK_XUZHOU"
+	}
+}
+
+############################################################
+# 节点4 兖州之变
+# 2026-11-30 实测后重做：
+#   不再另立任何王国级头衔。兖州牧 k_uuii_yanzhou 始终在曹操手里，争夺战打输才易手。
+#   前提加严：吕布已到陈留寄居（hdn_cc_lubu_guest）、不在别的战争里；张邈在世且持有陈留县。不满足就继续等。
+#   曹操本人的直辖县一律不倒戈；都城所在郡的封臣也不倒戈；倒戈的只是好感不足的封臣。
+#   张邈为主（独立），让出一县给吕布立足（独立）；倒戈的封臣级别低于张邈的奉张邈，其余自立；
+#   曹操对张邈宣战，吕布与自立的各家一并入守方。倒戈名单存在全局列表 hdn_cc_yb_defector_list，战后据此收回。
+############################################################
+
+# 「后方空虚」越线后每月调用：前提齐了才发动，否则等。Scope：任意
+hdn_cc_yanbian_start_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_yanbian_started }
+			NOT = { exists = global_var:hdn_cc_yanbian_result }
+			hdn_cc_cao_ok_trigger = yes
+			hdn_cc_zhangmiao_ok_trigger = yes
+			hdn_cc_lubu_ok_trigger = yes
+			character:zhang_miao = { NOT = { is_at_war_with = character:cao_cao } }
+		}
+		set_global_variable = hdn_cc_yanbian_started
+		if = {
+			limit = { character:zhang_miao = { is_ai = no } }
+			character:zhang_miao = { trigger_event = hdn_cc.4001 }	# 张邈是玩家：迎不迎吕布由他定
+		}
+		else = { hdn_cc_yanbian_launch_effect = yes }
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_yanbian_started }
+			NOT = { exists = global_var:hdn_cc_yanbian_result }
+		}
+		debug_log = "HDN CC YANBIAN WAITING"	# 吕布未到陈留、张邈不在等：继续等
+	}
+}
+
+# 张邈迎吕布。Scope：任意
+hdn_cc_yanbian_launch_effect = {
+	# 徐州战争白和
+	hdn_cc_close_war_effect = { WHO = character:cao_cao K = xuzhou HOW = white_peace }
+	remove_global_variable = hdn_cc_xuzhou_war_on
+	set_global_variable = { name = hdn_cc_xuzhou_result value = flag:yanbian }
+
+	clear_saved_scope = hdn_cc_yb_seat
+	character:zhang_miao = {
+		save_scope_as = hdn_cc_yb_host
+		save_scope_as = hdn_cc_yb_leader	# 事件与战争里的「首领」即张邈
+	}
+	set_global_variable = { name = hdn_cc_yb_leader value = character:zhang_miao }
+	clear_global_variable_list = hdn_cc_yb_defector_list
+
+	# 先取名单：倒戈的电脑封臣、兖州的玩家封臣（另行询问）
+	character:cao_cao = {
+		every_vassal = {
+			limit = { hdn_cc_defector_trigger = yes }
+			add_to_list = hdn_cc_yb_defectors
+			add_to_global_variable_list = { name = hdn_cc_yb_defector_list target = this }
+		}
+		every_vassal = {
+			limit = {
+				is_ai = no
+				is_ruler = yes
+				capital_county ?= { kingdom ?= title:k_uuii_yanzhou }
+			}
+			add_to_list = hdn_cc_yb_players
+		}
+	}
+
+	# 一、张邈自立
+	scope:hdn_cc_yb_host = {
+		if = {
+			limit = { is_independent_ruler = no }
+			create_title_and_vassal_change = { type = independency save_scope_as = hdn_cc_yb_indep_change add_claim_on_loss = no }
+			becomes_independent = { change = scope:hdn_cc_yb_indep_change }
+			resolve_title_and_vassal_change = scope:hdn_cc_yb_indep_change
+		}
+	}
+
+	# 二、吕布立足：张邈让出一县（不是都城，也不是陈留县）
+	scope:hdn_cc_yb_host = {
+		random_held_title = {
+			limit = {
+				tier = tier_county
+				is_landless_type_title = no
+				is_noble_family_title = no
+				NOT = { this = scope:hdn_cc_yb_host.capital_county }
+				NOT = { this = title:c_uuii_p_591 }
+			}
+			save_scope_as = hdn_cc_yb_seat
+		}
+	}
+	if = {
+		limit = { exists = scope:hdn_cc_yb_seat }
+		character:lv_bu = {
+			if = { limit = { is_imprisoned = yes } release_from_prison = yes }
+		}
+		create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_yb_seat_change add_claim_on_loss = no }
+		scope:hdn_cc_yb_seat = {
+			change_title_holder = { holder = character:lv_bu change = scope:hdn_cc_yb_seat_change take_baronies = yes }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cc_yb_seat_change
+		character:lv_bu = {
+			if = {
+				limit = { is_independent_ruler = no }
+				create_title_and_vassal_change = { type = independency save_scope_as = hdn_cc_yb_indep_change2 add_claim_on_loss = no }
+				becomes_independent = { change = scope:hdn_cc_yb_indep_change2 }
+				resolve_title_and_vassal_change = scope:hdn_cc_yb_indep_change2
+			}
+			if = {
+				limit = { has_title = scope:hdn_cc_yb_seat }
+				set_realm_capital = scope:hdn_cc_yb_seat
+			}
+			add_character_flag = hdn_cc_lubu_yanbian	# 这块地是兖州之变得来的，战后要回到曹操手里
+		}
+	}
+
+	# 三、各郡倒戈：级别低于张邈的奉张邈，其余自立
+	create_title_and_vassal_change = { type = conquest save_scope_as = hdn_cc_yb_change add_claim_on_loss = yes }
+	every_in_list = {
+		list = hdn_cc_yb_defectors
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { this = scope:hdn_cc_yb_host }
+		}
+		if = {
+			limit = { highest_held_title_tier < scope:hdn_cc_yb_host.highest_held_title_tier }
+			change_liege = { liege = scope:hdn_cc_yb_host change = scope:hdn_cc_yb_change }
+		}
+		else = {
+			becomes_independent = { change = scope:hdn_cc_yb_change }
+			add_to_list = hdn_cc_yb_allies
+		}
+	}
+	resolve_title_and_vassal_change = scope:hdn_cc_yb_change
+
+	# 四、并州兵马
+	character:lv_bu = {
+		spawn_army = {
+			name = hdn_cc_yanbian_army
+			levies = 4000
+			men_at_arms = { type = armored_footmen stacks = 20 }
+			men_at_arms = { type = light_horsemen stacks = 20 }
+			location = scope:hdn_cc_yb_host.capital_province
+			uses_supply = yes
+			inheritable = no
+		}
+		add_opinion = { modifier = angry_opinion target = character:cao_cao opinion = -50 }
+	}
+	character:cao_cao = {
+		add_opinion = { modifier = angry_opinion target = character:lv_bu opinion = -50 }
+		add_opinion = { modifier = betrayed_me_opinion target = scope:hdn_cc_yb_host opinion = -40 }
+	}
+
+	# 五、兖州争夺战：曹操对张邈，吕布与自立各家入守方
+	hdn_cc_yanbian_war_effect = yes
+	set_global_variable = hdn_cc_yanbian_on
+
+	# 六、通报与抉择
+	every_in_list = {
+		list = hdn_cc_yb_players
+		trigger_event = hdn_cc.4003	# 兖州的玩家太守：守还是降
+	}
+	every_player = {
+		limit = {
+			NOT = { this = character:cao_cao }
+			NOT = { is_in_list = hdn_cc_yb_players }
+		}
+		trigger_event = hdn_cc.4002
+	}
+	character:cao_cao = {
+		remove_character_flag = hdn_node_busy
+		hdn_busy_effect = { DAYS = 365 }
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hdn_cc.4010	# 回师死战，还是举家迁邺
+		}
+		else = {
+			random_list = {
+				0 = {
+					modifier = { add = hdn_hist_weight }
+					debug_log = "HDN CC YANBIAN CAO_FIGHTS"
+				}
+				0 = {
+					# 随机档：也可能当即依附袁绍
+					modifier = { add = hdn_nonhist_weight }
+					modifier = { factor = 0.3 }
+					hdn_cc_yifu_effect = yes
+				}
+			}
+		}
+	}
+	debug_log = "HDN CC YANBIAN LAUNCHED"
+}
+
+# 曹操对张邈宣战，目标是张邈一方在兖州的各郡。Scope：任意；须有 scope:hdn_cc_yb_host，可有列表 hdn_cc_yb_allies
+hdn_cc_yanbian_war_effect = {
+	hd_wct_clear_input_effect = yes
+	scope:hdn_cc_yb_host = {
+		every_sub_realm_county = {
+			limit = { kingdom ?= title:k_uuii_yanzhou }
+			duchy ?= { hd_wct_add_input_effect = { TARGET = this } }
+		}
+	}
+	character:cao_cao = { hd_tb_arm_effect = { KIND = historical } }
+	hd_wct_start_war_effect = { CB = hd_dc_tunbing_cb ATTACKER = character:cao_cao DEFENDER = scope:hdn_cc_yb_host }
+	hd_wct_clear_input_effect = yes
+	character:cao_cao = { hd_tb_disarm_effect = yes }
+	clear_saved_scope = hdn_cc_new_war
+	hdn_cc_mark_war_effect = { K = yanbian ATT = character:cao_cao DEF = scope:hdn_cc_yb_host }
+	if = {
+		limit = { exists = scope:hdn_cc_new_war }
+		character:lv_bu ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_landed = yes
+					is_independent_ruler = yes
+					NOT = { is_at_war_with = character:cao_cao }
+				}
+				scope:hdn_cc_new_war = { add_defender = character:lv_bu }
+			}
+		}
+		every_in_list = {
+			list = hdn_cc_yb_allies
+			limit = {
+				is_alive = yes
+				is_independent_ruler = yes
+				NOT = { is_at_war_with = character:cao_cao }
+			}
+			save_scope_as = hdn_cc_yb_ally
+			scope:hdn_cc_new_war = { add_defender = scope:hdn_cc_yb_ally }
+		}
+	}
+	else = { debug_log = "HDN CC YANBIAN WAR_FAILED" }
+}
+
+# 兖州争夺战结局。Scope：战争；scope:hdn_cc_war_result
+hdn_cc_yanbian_end_effect = {
+	remove_global_variable = hdn_cc_yanbian_on
+	character:cao_cao ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_node_busy } }
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cc_yanbian_result } }
+		if = {
+			limit = { scope:hdn_cc_war_result = flag:att }
+			set_global_variable = { name = hdn_cc_yanbian_result value = flag:won }
+			title:h_china = { trigger_event = { on_action = hdn_cc_sched_yanbian_cleanup days = 3 } }
+		}
+		else = {
+			if = {
+				limit = { scope:hdn_cc_war_result = flag:def }
+				set_global_variable = { name = hdn_cc_yanbian_result value = flag:lost }
+				hdn_cc_yanbian_lost_effect = yes
+			}
+			else = {
+				set_global_variable = { name = hdn_cc_yanbian_result value = flag:draw }	# 白和或作废：各守其地，兖州牧仍在曹操手里
+			}
+			hdn_yc_stage_advance_effect = { TO = 2 }
+			character:cao_cao ?= {
+				if = {
+					limit = { is_alive = yes is_ai = no }
+					trigger_event = hdn_cc.4020	# 没能夺回：依附袁绍，或困守残地
+				}
+				else_if = {
+					# 电脑：只剩残地（不足 8 县）才去依附
+					limit = {
+						is_alive = yes
+						is_landed = yes
+						sub_realm_size < 8
+					}
+					hdn_cc_yifu_effect = yes
+				}
+			}
+		}
+		debug_log = "HDN CC YANBIAN END"
+	}
+}
+
+# 争夺战打输：兖州牧易手。吕布有地则归吕布，否则归张邈；原主是玩家曹操也照此结算（这是他自己打输的仗）。Scope：任意
+hdn_cc_yanbian_lost_effect = {
+	clear_saved_scope = hdn_cc_yb_winner
+	character:lv_bu ?= {
+		if = {
+			limit = { is_alive = yes is_landed = yes is_ai = yes has_character_flag = hdn_cc_lubu_yanbian }
+			save_scope_as = hdn_cc_yb_winner
+			remove_character_flag = hdn_cc_lubu_yanbian	# 地归他了，不再回收
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_yb_winner } }
+		character:zhang_miao ?= {
+			if = {
+				limit = { is_alive = yes is_landed = yes }
+				save_scope_as = hdn_cc_yb_winner
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hdn_cc_yb_winner
+			title:k_uuii_yanzhou.holder ?= character:cao_cao
+		}
+		create_title_and_vassal_change = { type = conquest save_scope_as = hdn_cc_yb_lost_change add_claim_on_loss = yes }
+		title:k_uuii_yanzhou = {
+			change_title_holder = { holder = scope:hdn_cc_yb_winner change = scope:hdn_cc_yb_lost_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cc_yb_lost_change
+		debug_log = "HDN CC YANBIAN YANZHOU_LOST"
+	}
+	clear_global_variable_list = hdn_cc_yb_defector_list
+}
+
+# 夺回兖州之后（战争结算 3 天后）：吕布在兖州得的地、倒戈各家、张邈的余地都回到曹操名下，吕布东奔徐州。Scope：任意
+hdn_cc_yanbian_cleanup_effect = {
+	if = {
+		limit = { hdn_cc_cao_ok_trigger = yes }
+		# 一、吕布在兖州之变里得的地
+		character:lv_bu ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					has_character_flag = hdn_cc_lubu_yanbian
+				}
+				every_held_title = {
+					limit = {
+						tier >= tier_county
+						is_landless_type_title = no
+						is_noble_family_title = no
+						NOT = { has_variable = adventurer_creation_reason }
+					}
+					add_to_list = hdn_cc_yb_spoils
+				}
+				every_vassal = {
+					limit = { is_ai = yes }
+					add_to_list = hdn_cc_yb_spoil_vassals
+				}
+			}
+		}
+		# 二、电脑张邈的余地与下属
+		character:zhang_miao ?= {
+			if = {
+				limit = { is_alive = yes is_ai = yes is_landed = yes }
+				every_held_title = {
+					limit = {
+						tier >= tier_county
+						tier < tier_kingdom
+						is_landless_type_title = no
+						is_noble_family_title = no
+					}
+					add_to_list = hdn_cc_yb_spoils
+				}
+				every_vassal = {
+					limit = { is_ai = yes }
+					add_to_list = hdn_cc_yb_spoil_vassals
+				}
+			}
+		}
+		# 三、倒戈后自立的各家
+		every_in_global_list = {
+			variable = hdn_cc_yb_defector_list
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_ruler = yes
+				NOT = { this = character:zhang_miao }
+				NOT = { is_vassal_or_below_of = character:cao_cao }
+				top_liege = {
+					OR = {
+						this = prev
+						this = character:zhang_miao
+						this = character:lv_bu
+					}
+				}
+			}
+			add_to_list = hdn_cc_yb_spoil_vassals
+		}
+		create_title_and_vassal_change = { type = conquest save_scope_as = hdn_cc_yb_spoil_change add_claim_on_loss = no }
+		every_in_list = {
+			list = hdn_cc_yb_spoils
+			limit = {
+				holder ?= {
+					OR = {
+						this = character:lv_bu
+						this = character:zhang_miao
+					}
+				}
+			}
+			change_title_holder = { holder = character:cao_cao change = scope:hdn_cc_yb_spoil_change take_baronies = yes }
+		}
+		every_in_list = {
+			list = hdn_cc_yb_spoil_vassals
+			limit = {
+				is_alive = yes
+				is_ruler = yes
+				NOT = { is_vassal_or_below_of = character:cao_cao }
+				highest_held_title_tier < character:cao_cao.highest_held_title_tier
+			}
+			change_liege = { liege = character:cao_cao change = scope:hdn_cc_yb_spoil_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cc_yb_spoil_change
+	}
+	clear_global_variable_list = hdn_cc_yb_defector_list
+	# 吕布东奔：重新成为无地的流亡之主，营地移往徐州，接上刘备线「吕布来投」的前提
+	character:lv_bu ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_landed = no
+				has_dlc_feature = roads_to_power
+				has_character_flag = hdn_cc_lubu_yanbian
+			}
+			if = { limit = { is_imprisoned = yes } release_from_prison = yes }
+			if = {
+				limit = {
+					OR = {
+						NOT = { has_government = landless_adventurer_government }
+						NOT = { any_held_title = { has_variable = adventurer_creation_reason } }
+					}
+				}
+				if = { limit = { is_ruler = no } move_to_pool = yes }
+				create_landless_adventurer_title_effect = {
+					REASON = flag:conquest
+					FLAVOR_CHAR = character:cao_cao
+				}
+			}
+			if = {
+				limit = {
+					exists = domicile
+					exists = title:k_uuii_xuzhou.title_capital_county
+				}
+				domicile = { move_domicile = title:k_uuii_xuzhou.title_capital_county.title_province }
+			}
+			remove_character_flag = hdn_cc_lubu_guest
+			remove_character_flag = hdn_cc_lubu_yanbian
+		}
+	}
+	hdn_yc_stage_advance_effect = { TO = 2 }	# 独力夺回兖州：袁曹仍是同盟
+	set_global_variable = hdn_cc_yanbian_done
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_prestige = major_prestige_gain
+			if = { limit = { is_ai = no } trigger_event = hdn_cc.4030 }
+		}
+	}
+	debug_log = "HDN CC YANBIAN CLEANUP"
+}
+
+# 旧档清理：2026-11-30 第一版给吕布另立过一个王国级「兖州」头衔（global_var:hdn_cc_yb_title）。每月脉冲见到即销毁。Scope：任意
+hdn_cc_yanbian_purge_title_effect = {
+	if = {
+		limit = { exists = global_var:hdn_cc_yb_title }
+		clear_saved_scope = hdn_cc_yb_old_holder
+		global_var:hdn_cc_yb_title = {
+			holder ?= { save_scope_as = hdn_cc_yb_old_holder }
+		}
+		if = {
+			limit = { scope:hdn_cc_yb_old_holder ?= { is_alive = yes } }
+			scope:hdn_cc_yb_old_holder = { destroy_title = global_var:hdn_cc_yb_title }
+			debug_log = "HDN CC YANBIAN OLD_TITLE_PURGED"
+		}
+		remove_global_variable = hdn_cc_yb_title
+	}
+}
+
+############################################################
+# 分支 依附袁绍
+############################################################
+
+# 举家迁邺。袁绍是玩家而曹操是电脑时先问袁绍。Scope：任意
+hdn_cc_yifu_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_yifu }
+			character:cao_cao ?= { is_alive = yes is_landed = yes is_imprisoned = no }
+			character:yuan_shao ?= {
+				is_alive = yes
+				is_landed = yes
+				is_independent_ruler = yes
+				NOT = { is_at_war_with = character:cao_cao }
+			}
+		}
+		if = {
+			limit = {
+				character:yuan_shao = { is_ai = no }
+				character:cao_cao = { is_ai = yes }
+			}
+			character:yuan_shao = { trigger_event = hdn_cc.4021 }
+		}
+		else = { hdn_cc_yifu_apply_effect = yes }
+	}
+}
+
+# 曹操成为袁绍的封臣：州牧名号交给袁绍，本人带余地称臣。Scope：任意
+hdn_cc_yifu_apply_effect = {
+	hdn_cc_close_war_effect = { WHO = character:cao_cao K = yanbian HOW = white_peace }
+	remove_global_variable = hdn_cc_yanbian_on
+	set_global_variable = { name = hdn_cc_yanbian_result value = flag:yifu }
+	character:cao_cao = {
+		every_held_title = {
+			limit = {
+				tier >= tier_kingdom
+				tier < tier_hegemony
+				is_landless_type_title = no
+				is_noble_family_title = no
+			}
+			add_to_list = hdn_cc_yf_titles
+		}
+	}
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_yf_change add_claim_on_loss = no }
+	every_in_list = {
+		list = hdn_cc_yf_titles
+		change_title_holder = { holder = character:yuan_shao change = scope:hdn_cc_yf_change }
+	}
+	resolve_title_and_vassal_change = scope:hdn_cc_yf_change
+	if = {
+		limit = {
+			character:cao_cao = {
+				is_landed = yes
+				highest_held_title_tier < character:yuan_shao.highest_held_title_tier
+			}
+		}
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_cc_yf_change2 add_claim_on_loss = no }
+		character:cao_cao = {
+			if = {
+				limit = { is_allied_to = character:yuan_shao }
+				break_alliance = character:yuan_shao
+			}
+			change_liege = { liege = character:yuan_shao change = scope:hdn_cc_yf_change2 }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cc_yf_change2
+		set_global_variable = hdn_cc_yifu
+		character:cao_cao = {
+			remove_character_flag = hdn_node_busy
+			add_opinion = { modifier = grateful_opinion target = character:yuan_shao opinion = 20 }
+			if = {
+				limit = { has_character_flag = hd190_cao_relay_active }
+				hd190_cao_relay_end_effect = { WHY = HDN_YIFU }
+			}
+		}
+		every_player = {
+			limit = { NOT = { this = character:cao_cao } }
+			trigger_event = hdn_cc.4022
+		}
+		debug_log = "HDN CC YIFU"
+	}
+	else = { debug_log = "HDN CC YIFU FAILED_TIER" }
+}

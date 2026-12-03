@@ -667,8 +667,10 @@ for c in order:
             fpost.append(f'\t\t{P}_try_marry_effect = yes\n')
         # 先按 _late 模板生成（原生人物存在或只沿用时不生成），再走 hd_hb_spawn_effect：
         # 原生人物照常沿用；已生成的人因 scope:hd_hb_person 已存在而不再生成，但同样走南北朝改文化。
-        fspawn = [f'\tif = {{ limit = {{ NOT = {{ exists = character:{cid} }} NOT = {{ has_global_variable = {P}_adopt_only }} }} '
-                  f'{P}_spawn_new_effect = {{ ID = {cid}_late }} }}\n',
+        # 2026-11-30：生成已暂停（hd_hb_spawn_new_effect 的 create_character 已注释，定义不再接受 ID），
+        # 只接管已存在人物（tests/historical_arrival_adoption.cjs），故这一行按注释输出；恢复生成时去掉 '# ' 与行尾说明。
+        fspawn = [f'\t# if = {{ limit = {{ NOT = {{ exists = character:{cid} }} NOT = {{ has_global_variable = {P}_adopt_only }} }} '
+                  f'{P}_spawn_new_effect = {{ ID = {cid}_late }} }}  # 2026-11-30 生成暂停（只接管已存在人物），见 gen_hbirth.py\n',
                   f'\t{P}_spawn_effect = {{ ID = {cid} }}\n']
         fbody = spawn_body(c, parents, fspawn, fpost)
         fguard = (f'NOR = {{ has_global_variable = {P}_p_{cid} has_global_variable = {P}_d_{cid} '

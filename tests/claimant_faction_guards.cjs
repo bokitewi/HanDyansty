@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const assert = require('node:assert/strict');
 const { parse, read, byName, one, runner } = require('./helpers/ck3_effect_harness');
 const defs = file => byName(parse(read(file)));

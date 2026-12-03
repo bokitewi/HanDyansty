@@ -86,7 +86,7 @@ for (const scroll of viewports) {
   assert.equal(value(n, 'autoresize'), 'yes', name);
   assert.ok(Number(value(n, 'max_width')) > 0, `${name}: text wraps to a bounded width`);
   assert.ok(!prop(n, 'layoutpolicy_vertical'), `${name}: native text height must not shrink to the viewport`);
-  if (n.key === 'text_multi') assert.equal(value(n, 'using'), 'Font_Size_Medium', name);
+  if (n.key === 'text_multi') assert.ok(n.children.some(child => child.key === 'using' && child.value === 'Font_Size_Medium'), name);
   if (['vbox', 'hbox'].includes(parents.at(-1)?.key)) assert.ok(!prop(n, 'position'), `${name}: flow text has no absolute offset`);
  });
  // Fixed button rectangles must never be covered by a result viewport.
@@ -113,6 +113,6 @@ for (const mode of ['province', 'division', 'treasury', 'salary', 'kaifu']) {
  for (const state of ['old', 'new']) assert.equal(all(named('WJ_ty_route_opinion_result'), n => value(n, 'text') === `WJ_ty_route_${state}_${mode}`).length, 1);
 }
 const opinion = all(tree, n => n.key === 'WJ_ty_opinion_consequences' && prop(n, 'text'))[0];
-assert.equal(value(opinion, 'using'), 'Font_Size_Medium');
+assert.ok(opinion.children.some(child => child.key === 'using' && child.value === 'Font_Size_Medium'));
 assert.ok(opinion.children.filter(n => n.key === 'format_override').every(n => n.children.length === 2));
 console.log(`PASS result scrolling: all 24 topic IDs, ${viewports.size} viewports, law/subitem/native data coverage, readable growing text and fixed confirmations (static source checks; native rendering remains pending).`);

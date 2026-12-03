@@ -1,0 +1,149 @@
+﻿# 凉州局势 第四期：触发器（docs/凉州局势_设计草案.md §8）
+
+# 不读作用域：尚未结算（全局变量 hd_lz_outcome 是第四、五期的约定接口，取值 flag:hu / han / neidi / zhendang）
+hd_lz_p4_no_outcome_trigger = {
+	NOT = { exists = global_var:hd_lz_outcome }
+}
+
+# 人物：首府在局势范围内
+hd_lz_p4_capital_in_scope_trigger = {
+	exists = capital_province
+	capital_province = { geographical_region = hd_rb_hexi_longyou_region }
+}
+
+# 人物：凉州的有地领主（县级及以上、首府在局势范围内；霸权领主本人与无地冒险者除外）。震荡结局独立用
+hd_lz_p4_zd_lord_trigger = {
+	is_alive = yes
+	is_landed = yes
+	highest_held_title_tier >= tier_county
+	NOT = { government_has_flag = government_is_landless_adventurer }
+	hd_lz_p4_capital_in_scope_trigger = yes
+	trigger_if = {
+		limit = { exists = title:h_china.holder }
+		NOT = { this = title:h_china.holder }
+	}
+}
+
+# 人物：凉州的胡人统治者（汉人胜利、内地化：「胡人领主对汉方 AI 侵略性下降」）
+hd_lz_p4_hu_ruler_in_scope_trigger = {
+	is_alive = yes
+	is_landed = yes
+	highest_held_title_tier >= tier_county
+	hd_lz_is_han_culture_trigger = no
+	hd_lz_p4_capital_in_scope_trigger = yes
+}
+
+# 省份：内地规则下该改堡垒的治所（§13.3：郡治、州治所在的首府男爵领）
+# 关隘无法从部落地产上辨认（关隘的现行判定就是「治所为城堡」），这里只认郡治与州治；已是城堡的地产本就不动
+hd_lz_p4_seat_province_trigger = {
+	is_county_capital = yes
+	exists = county
+	county = {
+		OR = {
+			duchy ?= { title_capital_county = prev }
+			kingdom ?= { title_capital_county = prev }
+		}
+	}
+}
+
+# 省份：内地化要改的部落、游牧地产（带特殊建筑的不动）
+hd_lz_p4_neidi_holding_trigger = {
+	has_special_district = no
+	OR = {
+		has_holding_type = tribal_holding
+		has_holding_type = nomad_holding
+		has_holding_type = herder_holding
+	}
+}
+
+# 省份：凉州震荡要改堡垒的地产（城市、寺庙，含县治；带特殊建筑的不动）
+hd_lz_p4_zhendang_holding_trigger = {
+	has_special_district = no
+	OR = {
+		has_holding_type = city_holding
+		has_holding_type = church_holding
+		has_holding_type = temple_citadel_holding
+	}
+}
+
+# 人物：可随结局搬走的凉州边将（§15.4）。无地、成年、在世、未下狱，不调走主人的近亲、配偶与继承人
+# $EMPLOYERS$ = 全局列表名（结算时记下的汉方领主）
+hd_lz_p4_movable_bianjiang_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_ruler = no
+	is_imprisoned = no
+	has_trait = hd_lz_bianjiang
+	exists = employer
+	employer = {
+		is_target_in_global_variable_list = {
+			name = $EMPLOYERS$
+			target = this
+		}
+	}
+	NOT = { is_close_family_of = employer }
+	NOT = { is_spouse_of = employer }
+	NOT = { is_primary_heir_of = employer }
+}
+
+############################################################
+# 胡汉和解（§17.1）
+############################################################
+
+# 不读作用域：胡人领袖的文化与凉州汉文化 liangzhou 的接受度 ≥ 30
+hd_lz_p4_hejie_acceptance_trigger = {
+	situation:hd_lz_liangzhou ?= {
+		any_situation_participant = {
+			has_variable = hd_lz_hu_leader
+			exists = culture
+			culture = {
+				cultural_acceptance = {
+					target = culture:liangzhou
+					value >= hd_lz_p4_hejie_acceptance_threshold
+				}
+			}
+		}
+	}
+}
+
+# 参与者作用域：是 root（发起者）的对方领袖，在世、与 root 不在交战
+hd_lz_p4_hejie_rival_of_root_trigger = {
+	NOT = { this = root }
+	is_alive = yes
+	OR = {
+		AND = {
+			has_variable = hd_lz_hu_leader
+			root = { has_variable = hd_lz_han_leader }
+		}
+		AND = {
+			has_variable = hd_lz_han_leader
+			root = { has_variable = hd_lz_hu_leader }
+		}
+	}
+	NOT = { is_at_war_with = root }
+}
+
+# root = 发起者：对方领袖存在且不与自己交战
+hd_lz_p4_hejie_rival_ok_trigger = {
+	situation:hd_lz_liangzhou ?= {
+		any_situation_participant = { hd_lz_p4_hejie_rival_of_root_trigger = yes }
+	}
+}
+
+# root = 发起者：不在被拒冷却（1 年）内，也没有一份等答复的提议（60 天内）
+hd_lz_p4_hejie_not_cooling_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_lz_p4_hejie_refused_date }
+		var:hd_lz_p4_hejie_refused_date <= {
+			value = current_date
+			subtract = hd_lz_p4_hejie_refuse_cooldown_days
+		}
+	}
+	trigger_if = {
+		limit = { has_variable = hd_lz_p4_hejie_pending_date }
+		var:hd_lz_p4_hejie_pending_date <= {
+			value = current_date
+			subtract = hd_lz_p4_hejie_pending_days
+		}
+	}
+}

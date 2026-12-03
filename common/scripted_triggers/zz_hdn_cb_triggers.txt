@@ -1,0 +1,230 @@
+﻿# 历史节点·赤壁（hdn_cb_）触发器。2026-12-01。设计见 docs/历史节点设计_2026-11-30/赤壁/。
+# 入口是曹操的决议「南征荆州」（common/decisions/zz_hdn_cb_decisions.txt），条件照官渡决议的写法。
+# 对手按位置认：荆州之主（k_uuii_jingzhou 的持有者）；荆州已在曹操领内时改为江东之主
+# （孙家线记下的 global_var:hdn_sj_jiangdong_lord，没有则取 k_uuii_yangzhou 的持有者）。
+
+############################################################
+# 认人
+############################################################
+
+# 某人在曹操领内（就是曹操，或在曹操之下）。Scope：人物
+hdn_cb_in_cao_realm_trigger = {
+	OR = {
+		this = character:cao_cao
+		is_vassal_or_below_of = character:cao_cao
+	}
+}
+
+# 荆州已在曹操领内（持有者是曹操或其封臣）。Scope：任意
+hdn_cb_jing_in_cao_trigger = {
+	title:k_uuii_jingzhou.holder ?= { hdn_cb_in_cao_realm_trigger = yes }
+}
+
+# 荆州之主可作对手：有主、在世、有地，不在曹操领内。Scope：任意
+hdn_cb_jing_foe_ok_trigger = {
+	exists = title:k_uuii_jingzhou.holder
+	title:k_uuii_jingzhou.holder = {
+		is_alive = yes
+		is_landed = yes
+		hdn_cb_in_cao_realm_trigger = no
+	}
+}
+
+# 孙家线记下的江东之主可用。Scope：任意
+hdn_cb_sj_lord_ok_trigger = {
+	exists = global_var:hdn_sj_jiangdong_lord
+	global_var:hdn_sj_jiangdong_lord = {
+		is_alive = yes
+		is_landed = yes
+		hdn_cb_in_cao_realm_trigger = no
+	}
+}
+
+# 扬州之主可作江东之主。Scope：任意
+hdn_cb_yang_lord_ok_trigger = {
+	exists = title:k_uuii_yangzhou.holder
+	title:k_uuii_yangzhou.holder = {
+		is_alive = yes
+		is_landed = yes
+		hdn_cb_in_cao_realm_trigger = no
+	}
+}
+
+# 有可作对手的江东之主。Scope：任意
+hdn_cb_jd_foe_ok_trigger = {
+	OR = {
+		hdn_cb_sj_lord_ok_trigger = yes
+		hdn_cb_yang_lord_ok_trigger = yes
+	}
+}
+
+# 决议此刻的对手：荆州不在曹操领内时是荆州之主，否则是江东之主。Scope：任意
+hdn_cb_dec_foe_ok_trigger = {
+	trigger_if = {
+		limit = { hdn_cb_jing_in_cao_trigger = no }
+		hdn_cb_jing_foe_ok_trigger = yes
+	}
+	trigger_else = {
+		hdn_cb_jd_foe_ok_trigger = yes
+	}
+}
+
+############################################################
+# 对某一对手的各项检查。$FOE$ 须已确认存在。Scope：曹操
+############################################################
+
+# 曹操实际控制的地盘（本人直辖加封臣）与对手的地盘接壤
+hdn_cb_adjacent_trigger = {
+	any_sub_realm_county = {
+		any_neighboring_county = {
+			holder ?= {
+				OR = {
+					this = $FOE$
+					is_vassal_or_below_of = $FOE$
+				}
+			}
+		}
+	}
+}
+
+hdn_cb_strength_trigger = {
+	current_military_strength >= $FOE$.current_military_strength
+}
+
+hdn_cb_no_war_trigger = {
+	NOT = { is_at_war_with = $FOE$ }
+}
+
+hdn_cb_no_truce_trigger = {
+	NOT = { has_truce = $FOE$ }
+}
+
+# 按此刻的对手分派。CHECK = adjacent / strength / no_war / no_truce。Scope：曹操
+hdn_cb_dec_check_trigger = {
+	trigger_if = {
+		limit = { hdn_cb_jing_in_cao_trigger = no hdn_cb_jing_foe_ok_trigger = yes }
+		hdn_cb_$CHECK$_trigger = { FOE = title:k_uuii_jingzhou.holder }
+	}
+	trigger_else_if = {
+		limit = { hdn_cb_jing_in_cao_trigger = yes hdn_cb_sj_lord_ok_trigger = yes }
+		hdn_cb_$CHECK$_trigger = { FOE = global_var:hdn_sj_jiangdong_lord }
+	}
+	trigger_else_if = {
+		limit = { hdn_cb_jing_in_cao_trigger = yes hdn_cb_yang_lord_ok_trigger = yes }
+		hdn_cb_$CHECK$_trigger = { FOE = title:k_uuii_yangzhou.holder }
+	}
+	trigger_else = { always = no }
+}
+
+############################################################
+# 决议条件
+############################################################
+
+# 官渡已了结且曹操得胜，或冀州已在曹操领内。Scope：任意
+hdn_cb_north_done_trigger = {
+	OR = {
+		AND = {
+			exists = global_var:hd_guandu_world_resolved
+			NOT = { exists = global_var:hd_guandu_world_active }
+			hd_guandu_cao_won_trigger = yes
+		}
+		title:k_uuii_jizhou.holder ?= { hdn_cb_in_cao_realm_trigger = yes }
+	}
+}
+
+# 赤壁尚未了结：链没在跑；且赤壁没结算过，或结算的只是「官渡没赢」的兜底（之后曹操另取了冀州），
+# 或上一次是划江而治且五年已过。Scope：曹操
+hdn_cb_not_done_trigger = {
+	NOT = { exists = global_var:hdn_cb_active }
+	NOT = { exists = global_var:hd_chibi_world_active }
+	OR = {
+		NOT = { exists = global_var:hd_chibi_world_resolved }
+		AND = {
+			exists = global_var:hd_chibi_skipped_no_guandu_victory
+			NOT = { exists = global_var:hdn_cb_used }
+		}
+		exists = global_var:hdn_cb_huajiang
+	}
+	NOT = { has_character_flag = hdn_cb_cooldown }
+}
+
+# 最高头衔在王国级以上（实封、官职头衔都算）。Scope：人物
+hdn_cb_kingdom_tier_trigger = {
+	highest_held_title_tier >= tier_kingdom
+}
+
+############################################################
+# 链中
+############################################################
+
+# 链在跑且曹操可用。Scope：任意
+hdn_cb_chain_ok_trigger = {
+	exists = global_var:hdn_cb_active
+	character:cao_cao ?= { is_alive = yes is_landed = yes }
+}
+
+# 第二拍资格：刘备在世、身在荆州（有地且治所在荆州，或无地冒险者的营地在荆州），
+# 不是荆州之主本人，不是曹操的封臣或客将。荆州降曹之前判。Scope：任意
+hdn_cb_lb_south_ok_trigger = {
+	exists = character:liu_bei
+	character:liu_bei = {
+		is_alive = yes
+		is_imprisoned = no
+		NOT = { title:k_uuii_jingzhou.holder ?= this }
+		NOT = { is_vassal_or_below_of = character:cao_cao }
+		hdn_lb_cao_host_trigger = no
+		OR = {
+			AND = {
+				is_landed = yes
+				capital_county ?= { target_is_de_jure_liege_or_above = title:k_uuii_jingzhou }
+			}
+			AND = {
+				is_landless_adventurer = yes
+				location ?= { county ?= { target_is_de_jure_liege_or_above = title:k_uuii_jingzhou } }
+			}
+		}
+	}
+}
+
+# 刘备可与江东结盟参战：在世、有地或有营地、不在曹操领内、未被囚。Scope：任意
+hdn_cb_lb_ally_ok_trigger = {
+	exists = character:liu_bei
+	character:liu_bei = {
+		is_alive = yes
+		is_imprisoned = no
+		OR = { is_landed = yes is_landless_adventurer = yes }
+		hdn_cb_in_cao_realm_trigger = no
+		hdn_lb_cao_host_trigger = no
+	}
+}
+
+# 某人在某主公帐下（廷臣或封臣）。$LORD$ 为主公。Scope：人物
+hdn_cb_serves_trigger = {
+	is_alive = yes
+	is_imprisoned = no
+	OR = {
+		is_courtier_of = $LORD$
+		liege ?= $LORD$
+	}
+}
+
+# 赤壁之战。Scope：战争
+hdn_cb_chibi_war_trigger = {
+	primary_attacker = character:cao_cao
+	var:hd_world_war_kind ?= flag:chibi
+}
+
+# 荆州之战。Scope：战争
+hdn_cb_jing_war_trigger = {
+	primary_attacker = character:cao_cao
+	var:hd_world_war_kind ?= flag:hdn_cb_jing
+}
+
+# 荆州之主是刘琦或刘备（或刘备扶立的人）：电脑必抗。Scope：荆州之主
+hdn_cb_jing_hardliner_trigger = {
+	OR = {
+		this = character:liu_qi_2
+		this = character:liu_bei
+		puppeteer ?= character:liu_bei
+	}
+}

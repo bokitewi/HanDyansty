@@ -1,0 +1,1134 @@
+﻿# 历史节点·袁绍线（hdn_ys_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/中原四线/袁绍线/。
+# 调度见 common/on_action/zz_hdn_ys_on_actions.txt；事件见 events/zz_hdn_ys_events.txt（namespace hdn_ys）。
+# 节点：1 取冀州（兵临不战，改在 zzzzzz_hd4_gongsun_effects.txt）、2 幽州之变、3 易京、4 迎天子之议（风味）、
+#       6 立嗣之议（决议）、7 南下之议、8 嗣位之争、9 兄弟阋墙；另有袁曹关系落实、二袁阵营。
+# 袁绍 5 大将军之争由曹操线实现，这里只读 global_var:hdn_cc_dajiangjun。
+# 三场战争都用吞并宣战理由（hd_tb_annex_start_war_effect），战争变量 hd_nbc_war_kind =
+#   flag:hdn_ys_youzhou / flag:hdn_ys_yijing / flag:hdn_ys_xiongdi；结局由 on_war_* 钩子记下，次日结算。
+
+############################################################
+# 入口（名字不能改）
+############################################################
+
+# 进入群雄割据当天。Scope：任意
+hdn_ys_era_begin_effect = {
+	set_global_variable = hdn_ys_era_seen
+	# 幽州之变的总兜底：进入群雄割据四年后仍未排期（袁绍始终没拿到冀州）则直接排期
+	set_global_variable = { name = hdn_ys_youzhou_grace value = 17 }
+	hdn_ys_camp_effect = yes
+	debug_log = "HDN YS ERA_BEGIN"
+}
+
+# 开局大厅结束后。Scope：任意
+hdn_ys_after_lobby_effect = {
+	# 两派谋士
+	character:guo_tu ?= { add_character_flag = hdn_ys_faction_tan }
+	character:xin_ping ?= { add_character_flag = hdn_ys_faction_tan }
+	character:shen_pei ?= { add_character_flag = hdn_ys_faction_shang }
+	character:pang_ji_3 ?= { add_character_flag = hdn_ys_faction_shang }
+	# 袁绍默认身后诸子平分（郡国制不能用均分继承法，用现有的袁氏分家脚本等效实现）
+	hdn_ys_default_partition_effect = yes
+	# 幽州之变之前公孙瓒不由导演层驱动（留给刘虞先动手）；了结时解除
+	character:gong_sun_zan ?= { hdn_busy_effect = { DAYS = 1500 } }
+	# 袁曹关系第一阶段
+	if = {
+		limit = { NOT = { exists = global_var:hdn_yc_stage } }
+		set_global_variable = { name = hdn_yc_stage value = 1 }
+	}
+	hdn_ys_yc_apply_effect = yes
+	if = {
+		limit = { NOT = { exists = global_var:hdn_ys_pulse_on } }
+		set_global_variable = hdn_ys_pulse_on
+		title:h_china = { trigger_event = { on_action = hdn_ys_pulse days = 30 } }
+	}
+	debug_log = "HDN YS AFTER_LOBBY"
+}
+
+############################################################
+# 季度脉冲：各节点的入口都在这里查。Scope：任意
+############################################################
+hdn_ys_pulse_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		hdn_ys_tick_wait_effect = { VAR = hdn_ys_youzhou_grace }
+		hdn_ys_tick_wait_effect = { VAR = hdn_ys_youzhou_wait }
+		hdn_ys_tick_wait_effect = { VAR = hdn_ys_yijing_wait }
+		hdn_ys_tick_wait_effect = { VAR = hdn_ys_nanxia_wait }
+		hdn_ys_tick_wait_effect = { VAR = hdn_ys_xiongdi_wait }
+		hdn_ys_tick_wait_effect = { VAR = hdn_ys_xiongdi_hold }
+		hdn_ys_default_partition_effect = yes
+		# 袁绍 1 出口：袁绍已得冀州（韩馥让州，或自己打下来）
+		if = {
+			limit = {
+				NOT = { exists = global_var:hdn_ys_jizhou_done }
+				character:yuan_shao ?= { is_alive = yes has_title = title:k_uuii_jizhou }
+			}
+			hdn_ys_jizhou_done_effect = yes
+		}
+		# 幽州之变总兜底
+		if = {
+			limit = {
+				exists = global_var:hdn_ys_era_seen
+				NOT = { exists = global_var:hdn_ys_youzhou_grace }
+				NOT = { exists = global_var:hdn_ys_youzhou_armed }
+			}
+			set_global_variable = hdn_ys_youzhou_armed
+			debug_log = "HDN YS YOUZHOU_ARMED_BY_GRACE"
+		}
+		# 袁绍 2 幽州之变
+		if = {
+			limit = {
+				exists = global_var:hdn_ys_youzhou_armed
+				NOT = { exists = global_var:hdn_ys_youzhou_wait }
+				NOT = { exists = global_var:hdn_ys_youzhou_started }
+				NOT = { exists = global_var:hdn_youzhou_open }
+			}
+			hdn_ys_youzhou_start_effect = yes
+		}
+		# 公孙瓒已不成一方势力：北方只剩两家
+		if = {
+			limit = {
+				exists = global_var:hdn_youzhou_open
+				NOT = { exists = global_var:hdn_ys_north_two }
+				NOT = { character:gong_sun_zan ?= { is_alive = yes is_landed = yes } }
+			}
+			hdn_ys_north_two_effect = yes
+		}
+		# 袁绍 3 易京
+		if = {
+			limit = {
+				exists = global_var:hdn_youzhou_open
+				NOT = { exists = global_var:hdn_ys_yijing_wait }
+				NOT = { exists = global_var:hdn_ys_yijing_started }
+				NOT = { exists = global_var:hdn_ys_north_two }
+			}
+			hdn_ys_yijing_start_effect = yes
+		}
+		# 袁曹同盟的保险：到 199 年年中关系仍停在同盟（曹操线没有推进），直接降到冷战，
+		# 免得同盟挡住官渡（官渡另有现有脚本「到 200 年」的兜底）
+		if = {
+			limit = {
+				current_date >= 199.6.1
+				exists = global_var:hdn_yc_stage
+				global_var:hdn_yc_stage < 4
+			}
+			hdn_yc_stage_advance_effect = { TO = 4 }
+		}
+		# 袁绍 4 迎天子之议（风味）：天子东归之后、有人奉迎之前
+		if = {
+			limit = {
+				NOT = { exists = global_var:hdn_ys_tianzi_yi_done }
+				exists = global_var:hd184r_emperor_returned_east
+				NOT = { exists = global_var:hdn_cc_tianzi }
+				character:yuan_shao ?= { hdn_ys_lord_trigger = yes }
+			}
+			set_global_variable = hdn_ys_tianzi_yi_done
+			character:yuan_shao = { trigger_event = hdn_ys.4001 }
+		}
+		# 袁绍 7 南下之议
+		if = {
+			limit = {
+				exists = global_var:hdn_ys_north_two
+				NOT = { exists = global_var:hdn_ys_nanxia_wait }
+				NOT = { exists = global_var:hdn_ys_nanxia_done }
+				NOT = { exists = global_var:hd_guandu_world_resolved }
+				character:yuan_shao ?= { hdn_ys_lord_trigger = yes }
+				character:cao_cao ?= { is_alive = yes is_landed = yes }
+			}
+			set_global_variable = hdn_ys_nanxia_done
+			character:yuan_shao = { trigger_event = hdn_ys.7001 }
+		}
+		# 袁绍 9 兄弟阋墙：曹操的抉择
+		if = {
+			limit = {
+				exists = global_var:hdn_ys_siwei_done
+				NOT = { exists = global_var:hdn_ys_xiongdi_wait }
+				NOT = { exists = global_var:hdn_ys_xiongdi_asked }
+				NOT = { exists = global_var:hdn_ys_xiongdi_done }
+			}
+			set_global_variable = hdn_ys_xiongdi_asked
+			if = {
+				limit = {
+					character:cao_cao ?= { hdn_ys_lord_trigger = yes }
+					hdn_ys_brothers_ready_trigger = yes
+				}
+				character:cao_cao = { trigger_event = hdn_ys.9001 }
+			}
+			else = { set_global_variable = hdn_ys_xiongdi_armed }
+		}
+		if = {
+			limit = {
+				exists = global_var:hdn_ys_xiongdi_armed
+				NOT = { exists = global_var:hdn_ys_xiongdi_hold }
+				NOT = { exists = global_var:hdn_ys_xiongdi_done }
+			}
+			hdn_ys_xiongdi_war_effect = yes
+		}
+		title:h_china = { trigger_event = { on_action = hdn_ys_pulse days = 91 } }
+	}
+}
+
+############################################################
+# 袁绍 1 取冀州：公孙瓒兵临，韩馥让州（不真打）
+# 由 hd4_jizhou_try_start_effect（zzzzzz_hd4_gongsun_effects.txt）在历史节点开启时改道到这里。Scope：任意
+############################################################
+hdn_ys_jizhou_bingling_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd_yuan_jizhou_handover_complete
+			NOT = { exists = global_var:hd4_jizhou_finished }
+		}
+		set_global_variable = hd4_jizhou_finished
+		hd_yuan_jizhou_end_effect = yes
+		hdn_ys_jizhou_done_effect = yes
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hd4_jizhou_finished }
+			NOT = { exists = global_var:hdn_ys_jizhou_pressed }
+			current_date >= 191.7.1
+			character:gong_sun_zan ?= { is_alive = yes is_landed = yes has_character_flag = hd4_jizhou_authorized }
+			character:yuan_shao ?= { is_alive = yes is_landed = yes }
+			character:han_fu ?= { is_alive = yes }
+			title:k_uuii_jizhou.holder ?= character:han_fu
+		}
+		set_global_variable = hdn_ys_jizhou_pressed
+		set_global_variable = hd_yuan_jizhou_pending	# 交接未完时导演层不让袁绍、公孙瓒另开战
+		if = {
+			limit = { NOT = { exists = global_var:hd4_jizhou_start_notified } }
+			set_global_variable = hd4_jizhou_start_notified
+			character:yuan_shao = { trigger_event = hd_yuan_jizhou.0010 }
+		}
+		character:han_fu = { trigger_event = { id = hdn_ys.1001 days = 30 } }
+		debug_log = "HDN YS JIZHOU_BINGLING"
+	}
+}
+
+# 韩馥让州。Scope：任意
+hdn_ys_jizhou_yield_effect = {
+	set_global_variable = hdn_ys_jizhou_yield
+	hd_yuan_jizhou_end_effect = yes
+	hd4_jizhou_handover_effect = yes
+	if = {
+		limit = { exists = global_var:hd_yuan_jizhou_handover_complete }
+		set_global_variable = hd4_jizhou_finished
+		hdn_ys_jizhou_done_effect = yes
+	}
+	debug_log = "HDN YS JIZHOU_YIELD"
+}
+
+# 韩馥不让：脚本到此为止，袁绍、公孙瓒各得冀州的宣称，之后由战争系统决定。Scope：任意
+hdn_ys_jizhou_refuse_effect = {
+	set_global_variable = hdn_ys_hanfu_refused
+	set_global_variable = hd4_jizhou_finished
+	hd_yuan_jizhou_end_effect = yes
+	character:yuan_shao ?= {
+		if = {
+			limit = { is_alive = yes NOT = { has_claim_on = title:k_uuii_jizhou } NOT = { has_title = title:k_uuii_jizhou } }
+			add_pressed_claim = title:k_uuii_jizhou
+		}
+	}
+	character:gong_sun_zan ?= {
+		if = {
+			limit = { is_alive = yes NOT = { has_claim_on = title:k_uuii_jizhou } NOT = { has_title = title:k_uuii_jizhou } }
+			add_pressed_claim = title:k_uuii_jizhou
+		}
+	}
+	debug_log = "HDN YS JIZHOU_REFUSED"
+}
+
+# 袁绍已得冀州：给幽州之变排期（12–36 个月）。Scope：任意
+hdn_ys_jizhou_done_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_ys_jizhou_done } }
+		set_global_variable = hdn_ys_jizhou_done
+		if = {
+			limit = { NOT = { exists = global_var:hdn_ys_youzhou_armed } }
+			set_global_variable = hdn_ys_youzhou_armed
+			random_list = {
+				1 = { set_global_variable = { name = hdn_ys_youzhou_wait value = 5 } }
+				1 = { set_global_variable = { name = hdn_ys_youzhou_wait value = 7 } }
+				1 = { set_global_variable = { name = hdn_ys_youzhou_wait value = 9 } }
+				1 = { set_global_variable = { name = hdn_ys_youzhou_wait value = 13 } }
+			}
+		}
+		# 公孙瓒发觉被利用：两家交恶（易京之前不开战，由 hdn_war_pair_allowed_trigger 管）
+		character:yuan_shao ?= {
+			if = {
+				limit = { is_alive = yes character:gong_sun_zan ?= { is_alive = yes } }
+				reverse_add_opinion = { target = character:gong_sun_zan modifier = hdn_ys_liyong_opinion }
+			}
+		}
+		debug_log = "HDN YS JIZHOU_DONE"
+	}
+}
+
+############################################################
+# 袁绍 2 幽州之变
+############################################################
+# Scope：任意
+hdn_ys_youzhou_start_effect = {
+	if = {
+		limit = {
+			character:liu_yu_3 ?= { hdn_ys_lord_trigger = yes is_imprisoned = no has_title = title:k_uuii_youzhou }
+			character:gong_sun_zan ?= { hdn_ys_lord_trigger = yes is_imprisoned = no }
+		}
+		if = {
+			# 两人已在交战（公孙瓒自己先动了手）：等这一仗打完，下个季度再看
+			limit = { character:liu_yu_3 = { is_at_war_with = character:gong_sun_zan } }
+			debug_log = "HDN YS YOUZHOU_WAIT_EXISTING_WAR"
+		}
+		else = {
+			set_global_variable = hdn_ys_youzhou_started
+			character:liu_yu_3 = {
+				if = {
+					limit = { is_ai = no }
+					trigger_event = hdn_ys.2001
+				}
+				else_if = {
+					limit = { hdn_ai_random_trigger = yes }
+					random_list = {
+						70 = { hdn_ys_youzhou_war_effect = yes }
+						30 = { hdn_ys_youzhou_open_effect = yes }
+					}
+				}
+				else = { hdn_ys_youzhou_war_effect = yes }
+			}
+		}
+	}
+	else = { hdn_ys_youzhou_passive_effect = yes }
+}
+
+# 入口条件不成立（刘虞已失幽州、一方已不在场等）：按现状了结。Scope：任意
+hdn_ys_youzhou_passive_effect = {
+	set_global_variable = hdn_ys_youzhou_started
+	if = {
+		limit = { character:gong_sun_zan ?= { is_alive = yes has_title = title:k_uuii_youzhou } }
+		character:gong_sun_zan = {
+			if = {
+				limit = { NOT = { has_character_modifier = hdn_ys_shirenxin_modifier } }
+				add_character_modifier = { modifier = hdn_ys_shirenxin_modifier years = 10 }
+			}
+		}
+		hdn_ys_yuan_claim_youzhou_effect = yes
+	}
+	hdn_ys_youzhou_open_effect = yes
+	debug_log = "HDN YS YOUZHOU_PASSIVE"
+}
+
+# 刘虞起兵。Scope：刘虞
+hdn_ys_youzhou_war_effect = {
+	save_scope_as = hd_news_a
+	character:gong_sun_zan = {
+		save_scope_as = hd_news_b
+		add_character_modifier = { modifier = hdn_ys_baima_modifier years = 3 }
+		if = {
+			limit = { is_ai = yes }
+			spawn_army = {
+				name = hdn_ys_baima_army
+				men_at_arms = { type = hd_baima_yicong men = 3000 }
+				location = capital_province
+			}
+		}
+		hdn_busy_effect = { DAYS = 365 }
+	}
+	if = {
+		limit = { is_ai = yes hdn_ai_strict_trigger = yes }
+		add_character_modifier = { modifier = hdn_ys_buxizhan_modifier years = 3 }
+	}
+	hdn_busy_effect = { DAYS = 365 }
+	hd_tb_annex_start_war_effect = { ATTACKER = character:liu_yu_3 DEFENDER = character:gong_sun_zan KIND = hdn_ys_youzhou }
+	if = {
+		limit = { exists = scope:hd_nbc_war_hdn_ys_youzhou }
+		hd_world_news_send_skip_both_effect = { EVENT = hdn_ys.2002 }
+		character:gong_sun_zan = {
+			if = { limit = { is_ai = no } trigger_event = hdn_ys.2002 }
+		}
+		debug_log = "HDN YS YOUZHOU_WAR_STARTED"
+	}
+	else_if = {
+		# 战争没开成：两边都是电脑就按史实直接了结，否则只放开
+		limit = { is_ai = yes character:gong_sun_zan = { is_ai = yes } }
+		hdn_ys_youzhou_gsz_wins_effect = yes
+	}
+	else = { hdn_ys_youzhou_open_effect = yes }
+}
+
+# 史实解：刘虞兵败被杀，公孙瓒尽得幽州。Scope：任意
+hdn_ys_youzhou_gsz_wins_effect = {
+	character:gong_sun_zan ?= { save_scope_as = hdn_ys_gsz }
+	character:liu_yu_3 ?= { save_scope_as = hdn_ys_liuyu }
+	if = {
+		limit = {
+			exists = scope:hdn_ys_gsz
+			exists = scope:hdn_ys_liuyu
+			scope:hdn_ys_gsz = { is_alive = yes is_landed = yes }
+			scope:hdn_ys_liuyu = { is_alive = yes }
+		}
+		scope:hdn_ys_gsz = { save_scope_as = hd_news_a }
+		scope:hdn_ys_liuyu = { save_scope_as = hd_news_b }
+		if = {
+			# 玩家刘虞：不夺地、不致死，公孙瓒只得幽州的宣称
+			limit = { scope:hdn_ys_liuyu = { is_ai = no } }
+			scope:hdn_ys_gsz = {
+				if = {
+					limit = { NOT = { has_claim_on = title:k_uuii_youzhou } NOT = { has_title = title:k_uuii_youzhou } }
+					add_pressed_claim = title:k_uuii_youzhou
+				}
+			}
+		}
+		else = {
+			create_title_and_vassal_change = { type = conquest save_scope_as = hdn_ys_yz_change add_claim_on_loss = no }
+			scope:hdn_ys_liuyu = {
+				every_held_title = {
+					limit = { tier >= tier_county is_landless_type_title = no is_noble_family_title = no }
+					add_to_temporary_list = hdn_ys_yz_titles
+				}
+			}
+			every_in_list = {
+				list = hdn_ys_yz_titles
+				change_title_holder_include_vassals = { holder = scope:hdn_ys_gsz change = scope:hdn_ys_yz_change }
+			}
+			resolve_title_and_vassal_change = scope:hdn_ys_yz_change
+			scope:hdn_ys_liuyu = {
+				if = {
+					limit = { is_alive = yes }
+					death = { death_reason = death_execution killer = scope:hdn_ys_gsz }
+				}
+			}
+			scope:hdn_ys_gsz = {
+				if = {
+					limit = { NOT = { has_character_modifier = hdn_ys_shirenxin_modifier } }
+					add_character_modifier = { modifier = hdn_ys_shirenxin_modifier years = 10 }
+				}
+			}
+			# 刘虞旧部投袁绍
+			character:yuan_shao ?= {
+				if = {
+					limit = { is_alive = yes is_landed = yes }
+					save_scope_as = hdn_ys_lord
+					hdn_ys_join_effect = { WHO = xian_yu_fu }
+					hdn_ys_join_effect = { WHO = yan_rou }
+					hdn_ys_join_effect = { WHO = qi_zhou }
+				}
+			}
+		}
+		hdn_ys_yuan_claim_youzhou_effect = yes
+		hd_world_news_send_all_effect = { EVENT = hdn_ys.2003 }
+		debug_log = "HDN YS YOUZHOU_GSZ_WINS"
+	}
+	hdn_ys_youzhou_open_effect = yes
+}
+
+# 可能解：刘虞获胜（吞并已把公孙瓒的地盘全数转给刘虞），公孙瓒败走。Scope：任意
+hdn_ys_youzhou_liuyu_wins_effect = {
+	character:liu_yu_3 ?= { save_scope_as = hd_news_a }
+	character:gong_sun_zan ?= { save_scope_as = hd_news_b }
+	if = {
+		limit = { exists = scope:hd_news_a exists = scope:hd_news_b }
+		hd_world_news_send_all_effect = { EVENT = hdn_ys.2004 }
+	}
+	hdn_ys_youzhou_open_effect = yes
+	hdn_ys_north_two_effect = yes
+	debug_log = "HDN YS YOUZHOU_LIUYU_WINS"
+}
+
+# 袁绍得幽州的宣称。Scope：任意
+hdn_ys_yuan_claim_youzhou_effect = {
+	character:yuan_shao ?= {
+		if = {
+			limit = { is_alive = yes NOT = { has_claim_on = title:k_uuii_youzhou } NOT = { has_title = title:k_uuii_youzhou } }
+			add_pressed_claim = title:k_uuii_youzhou
+		}
+	}
+}
+
+# 幽州之变了结：放开袁绍的幽州阶段和两家互攻；易京在 240 天后。Scope：任意
+hdn_ys_youzhou_open_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_youzhou_open } }
+		set_global_variable = hdn_youzhou_open
+		set_global_variable = { name = hdn_ys_yijing_wait value = 3 }
+		hdn_ys_clear_youzhou_buffs_effect = yes
+		debug_log = "HDN YS YOUZHOU_OPEN"
+	}
+}
+
+hdn_ys_clear_youzhou_buffs_effect = {
+	character:gong_sun_zan ?= {
+		if = {
+			limit = { is_alive = yes }
+			if = { limit = { has_character_flag = hdn_node_busy } remove_character_flag = hdn_node_busy }
+			if = { limit = { has_character_modifier = hdn_ys_baima_modifier } remove_character_modifier = hdn_ys_baima_modifier }
+		}
+	}
+	character:liu_yu_3 ?= {
+		if = {
+			limit = { is_alive = yes }
+			if = { limit = { has_character_flag = hdn_node_busy } remove_character_flag = hdn_node_busy }
+			if = { limit = { has_character_modifier = hdn_ys_buxizhan_modifier } remove_character_modifier = hdn_ys_buxizhan_modifier }
+		}
+	}
+}
+
+# $WHO$ 投 scope:hdn_ys_lord。世族之主（持世族头衔）改为把头衔挂到主公名下，照 hd184r_advisor_join_effect。Scope：任意
+hdn_ys_join_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes is_ai = yes is_adult = yes is_imprisoned = no
+				NOT = { employer ?= { is_ai = no } }
+				NOT = { liege ?= { is_ai = no } }
+				exists = scope:hdn_ys_lord
+				scope:hdn_ys_lord = { is_alive = yes is_landed = yes }
+				NOT = { this = scope:hdn_ys_lord }
+				NOT = { is_courtier_of = scope:hdn_ys_lord }
+				NOT = { liege ?= scope:hdn_ys_lord }
+			}
+			if = {
+				limit = { is_ruler = yes }
+				if = {
+					limit = {
+						highest_held_title_tier <= tier_county
+						NOT = { any_held_title = { is_noble_family_title = no is_landless_type_title = no } }
+						scope:hdn_ys_lord = { highest_held_title_tier >= tier_duchy }
+					}
+					create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_ys_join_change add_claim_on_loss = no }
+					change_liege = { liege = scope:hdn_ys_lord change = scope:hdn_ys_join_change }
+					resolve_title_and_vassal_change = scope:hdn_ys_join_change
+				}
+			}
+			else = { set_employer = scope:hdn_ys_lord }
+		}
+	}
+}
+
+############################################################
+# 袁绍 3 易京
+############################################################
+# Scope：任意
+hdn_ys_yijing_start_effect = {
+	if = {
+		limit = {
+			character:yuan_shao ?= { hdn_ys_lord_trigger = yes is_imprisoned = no has_title = title:k_uuii_jizhou }
+			character:gong_sun_zan ?= { hdn_ys_lord_trigger = yes }
+		}
+		if = {
+			limit = { character:yuan_shao = { is_at_war_with = character:gong_sun_zan } }
+			debug_log = "HDN YS YIJING_WAIT_EXISTING_WAR"
+		}
+		else = {
+			set_global_variable = hdn_ys_yijing_started
+			character:yuan_shao = {
+				if = {
+					limit = { is_ai = no }
+					trigger_event = hdn_ys.3001
+				}
+				else_if = {
+					limit = { hdn_ai_random_trigger = yes }
+					random_list = {
+						80 = { hdn_ys_yijing_war_effect = yes }
+						20 = { debug_log = "HDN YS YIJING_AI_DECLINED" }
+					}
+				}
+				else = { hdn_ys_yijing_war_effect = yes }
+			}
+		}
+	}
+}
+
+# 袁绍北讨公孙瓒。Scope：袁绍
+hdn_ys_yijing_war_effect = {
+	save_scope_as = hd_news_a
+	add_character_modifier = { modifier = hdn_ys_xiandeng_modifier years = 5 }
+	hdn_busy_effect = { DAYS = 180 }
+	character:gong_sun_zan = {
+		save_scope_as = hd_news_b
+		add_character_modifier = { modifier = hdn_ys_yijing_modifier years = 5 }
+	}
+	hd_tb_annex_start_war_effect = { ATTACKER = character:yuan_shao DEFENDER = character:gong_sun_zan KIND = hdn_ys_yijing }
+	if = {
+		limit = { exists = scope:hd_nbc_war_hdn_ys_yijing }
+		hd_world_news_send_skip_both_effect = { EVENT = hdn_ys.3002 }
+		character:gong_sun_zan = {
+			if = { limit = { is_ai = no } trigger_event = hdn_ys.3002 }
+		}
+		debug_log = "HDN YS YIJING_WAR_STARTED"
+	}
+	else = {
+		hdn_ys_clear_yijing_buffs_effect = yes
+		debug_log = "HDN YS YIJING_WAR_NOT_CREATED"
+	}
+}
+
+hdn_ys_clear_yijing_buffs_effect = {
+	character:yuan_shao ?= {
+		if = { limit = { is_alive = yes has_character_modifier = hdn_ys_xiandeng_modifier } remove_character_modifier = hdn_ys_xiandeng_modifier }
+	}
+	character:gong_sun_zan ?= {
+		if = { limit = { is_alive = yes has_character_modifier = hdn_ys_yijing_modifier } remove_character_modifier = hdn_ys_yijing_modifier }
+	}
+}
+
+# 易京破：公孙瓒自焚（全线唯一会死的地方；玩家公孙瓒不致死）。吞并已把他的地盘转给袁绍。Scope：任意
+hdn_ys_yijing_won_effect = {
+	hdn_ys_clear_yijing_buffs_effect = yes
+	character:yuan_shao ?= { save_scope_as = hd_news_a }
+	character:gong_sun_zan ?= {
+		save_scope_as = hd_news_b
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = death_suicide }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_news_a exists = scope:hd_news_b }
+		hd_world_news_send_all_effect = { EVENT = hdn_ys.3003 }
+	}
+	hdn_ys_north_two_effect = yes
+	debug_log = "HDN YS YIJING_WON"
+}
+
+# 北方只剩两家：袁曹关系至少到冷战；60 天后南下之议。Scope：任意
+hdn_ys_north_two_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_ys_north_two } }
+		set_global_variable = hdn_ys_north_two
+		set_global_variable = { name = hdn_ys_nanxia_wait value = 1 }
+		hdn_yc_stage_advance_effect = { TO = 4 }
+		debug_log = "HDN YS NORTH_TWO"
+	}
+}
+
+############################################################
+# 战争结局：钩子只记结果，次日结算（等宣战理由自己的转地做完）
+############################################################
+# Scope：战争。RESULT = won / lost / white / invalid
+hdn_ys_war_end_effect = {
+	if = {
+		limit = { var:hd_nbc_war_kind ?= flag:hdn_ys_youzhou }
+		set_global_variable = { name = hdn_ys_res_youzhou value = flag:$RESULT$ }
+	}
+	else_if = {
+		limit = { var:hd_nbc_war_kind ?= flag:hdn_ys_yijing }
+		set_global_variable = { name = hdn_ys_res_yijing value = flag:$RESULT$ }
+	}
+	else_if = {
+		limit = { var:hd_nbc_war_kind ?= flag:hdn_ys_xiongdi }
+		set_global_variable = { name = hdn_ys_res_xiongdi value = flag:$RESULT$ }
+	}
+	title:h_china = { trigger_event = { on_action = hdn_ys_war_resolve days = 1 } }
+}
+
+# Scope：任意
+hdn_ys_war_resolve_effect = {
+	if = {
+		limit = { exists = global_var:hdn_ys_res_youzhou }
+		if = {
+			limit = { global_var:hdn_ys_res_youzhou = flag:lost }
+			hdn_ys_youzhou_gsz_wins_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hdn_ys_res_youzhou = flag:won }
+			hdn_ys_youzhou_liuyu_wins_effect = yes
+		}
+		else = { hdn_ys_youzhou_open_effect = yes }
+		remove_global_variable = hdn_ys_res_youzhou
+		if = { limit = { exists = global_var:hd_nbc_hdn_ys_youzhou_active } remove_global_variable = hd_nbc_hdn_ys_youzhou_active }
+	}
+	if = {
+		limit = { exists = global_var:hdn_ys_res_yijing }
+		if = {
+			limit = { global_var:hdn_ys_res_yijing = flag:won }
+			hdn_ys_yijing_won_effect = yes
+		}
+		else = {
+			# 公孙瓒守住了易京（或和局、作废）：河北两分，之后两家照常由战争系统决定
+			hdn_ys_clear_yijing_buffs_effect = yes
+			if = {
+				limit = { global_var:hdn_ys_res_yijing = flag:lost }
+				character:gong_sun_zan ?= { save_scope_as = hd_news_a }
+				character:yuan_shao ?= { save_scope_as = hd_news_b }
+				if = {
+					limit = { exists = scope:hd_news_a exists = scope:hd_news_b }
+					hd_world_news_send_all_effect = { EVENT = hdn_ys.3004 }
+				}
+			}
+			debug_log = "HDN YS YIJING_NOT_WON"
+		}
+		remove_global_variable = hdn_ys_res_yijing
+		if = { limit = { exists = global_var:hd_nbc_hdn_ys_yijing_active } remove_global_variable = hd_nbc_hdn_ys_yijing_active }
+	}
+	if = {
+		limit = { exists = global_var:hdn_ys_res_xiongdi }
+		set_global_variable = hdn_ys_xiongdi_done
+		remove_global_variable = hdn_ys_res_xiongdi
+		if = { limit = { exists = global_var:hd_nbc_hdn_ys_xiongdi_active } remove_global_variable = hd_nbc_hdn_ys_xiongdi_active }
+		debug_log = "HDN YS XIONGDI_WAR_ENDED"
+	}
+}
+
+############################################################
+# 袁绍 6 立嗣之议
+############################################################
+# 默认不立嗣：带上袁氏分家的标记（hd4_before_death 在袁绍去世时据此把领地平分给成年诸子）。Scope：任意
+hdn_ys_default_partition_effect = {
+	character:yuan_shao ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				NOT = { has_character_flag = hdn_ys_heir_named }
+				NOT = { has_character_flag = hd4_yuan_partition_armed }
+			}
+			add_character_flag = hd4_yuan_partition_armed
+		}
+	}
+}
+
+# 立嗣。Scope：袁绍；先 save_scope_as = hdn_ys_heir
+hdn_ys_name_heir_effect = {
+	add_character_flag = hdn_ys_heir_named
+	if = { limit = { has_character_flag = hd4_yuan_partition_armed } remove_character_flag = hd4_yuan_partition_armed }
+	set_global_variable = { name = hdn_ys_heir value = scope:hdn_ys_heir }
+	# 改单一继承并指定继承人（法律换不成也不要紧：去世时另有脚本把遗产归到嗣子名下）
+	if = {
+		limit = {
+			is_independent_ruler = yes
+			NOT = { has_realm_law = single_heir_succession_law }
+			can_have_single_heir_succession_law_trigger = yes
+		}
+		add_realm_law_skip_effects = single_heir_succession_law
+	}
+	if = {
+		limit = { has_realm_law = single_heir_succession_law }
+		set_designated_heir = scope:hdn_ys_heir
+	}
+}
+
+# 立长。Scope：袁绍
+hdn_ys_name_tan_effect = {
+	character:yuan_tan = { save_scope_as = hdn_ys_heir }
+	hdn_ys_name_heir_effect = yes
+	hdn_ys_faction_opinion_effect = { WHO = guo_tu MOD = hdn_ys_lisi_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = xin_ping MOD = hdn_ys_lisi_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = shen_pei MOD = hdn_ys_lisi_angry_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = pang_ji_3 MOD = hdn_ys_lisi_angry_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = yuan_tan MOD = hdn_ys_lisi_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = yuan_shang MOD = hdn_ys_lisi_angry_opinion }
+}
+
+# 立幼。Scope：袁绍
+hdn_ys_name_shang_effect = {
+	character:yuan_shang = { save_scope_as = hdn_ys_heir }
+	hdn_ys_name_heir_effect = yes
+	hdn_ys_faction_opinion_effect = { WHO = shen_pei MOD = hdn_ys_lisi_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = pang_ji_3 MOD = hdn_ys_lisi_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = guo_tu MOD = hdn_ys_lisi_angry_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = xin_ping MOD = hdn_ys_lisi_angry_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = yuan_shang MOD = hdn_ys_lisi_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = yuan_tan MOD = hdn_ys_lisi_angry_opinion }
+}
+
+# Scope：袁绍
+hdn_ys_faction_opinion_effect = {
+	if = {
+		limit = { character:$WHO$ ?= { is_alive = yes } }
+		reverse_add_opinion = { target = character:$WHO$ modifier = $MOD$ }
+	}
+}
+
+############################################################
+# 袁绍 7 南下之议。Scope：袁绍。结果写在 global_var:hdn_ys_nanxia（flag:suzhan / xixu / chijiu），供官渡读
+############################################################
+hdn_ys_nanxia_suzhan_effect = {
+	save_scope_as = hdn_ys_shao
+	set_global_variable = { name = hdn_ys_nanxia value = flag:suzhan }
+	add_character_modifier = { modifier = hdn_ys_nanxia_suzhan_modifier years = 5 }
+	character:tian_feng ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_character_flag = hdn_ys_tianfeng_jailed
+			add_opinion = { target = scope:hdn_ys_shao modifier = hdn_ys_nanxia_angry_opinion }
+			if = {
+				limit = { is_ai = yes is_imprisoned = no is_courtier_of = scope:hdn_ys_shao }
+				save_scope_as = hdn_ys_tianfeng
+				scope:hdn_ys_shao = { imprison = { target = scope:hdn_ys_tianfeng type = dungeon } }
+			}
+		}
+	}
+	hdn_ys_faction_opinion_effect = { WHO = ju_shou MOD = hdn_ys_nanxia_angry_opinion }
+	character:xu_you ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_character_flag = hdn_ys_xuyou_buman
+			add_opinion = { target = scope:hdn_ys_shao modifier = hdn_ys_nanxia_angry_opinion }
+		}
+	}
+	hdn_ys_faction_opinion_effect = { WHO = guo_tu MOD = hdn_ys_nanxia_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = shen_pei MOD = hdn_ys_nanxia_pleased_opinion }
+	hdn_yc_stage_advance_effect = { TO = 5 }
+}
+
+hdn_ys_nanxia_xixu_effect = {
+	set_global_variable = { name = hdn_ys_nanxia value = flag:xixu }
+	add_character_modifier = { modifier = hdn_ys_nanxia_xixu_modifier years = 3 }
+	hdn_ys_faction_opinion_effect = { WHO = tian_feng MOD = hdn_ys_nanxia_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = ju_shou MOD = hdn_ys_nanxia_pleased_opinion }
+	hdn_yc_stage_advance_effect = { TO = 5 }
+}
+
+hdn_ys_nanxia_chijiu_effect = {
+	set_global_variable = { name = hdn_ys_nanxia value = flag:chijiu }
+	add_character_modifier = { modifier = hdn_ys_nanxia_chijiu_modifier years = 3 }
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_character_modifier = { modifier = hdn_ys_cao_beizhan_modifier years = 3 }
+		}
+	}
+	hdn_ys_faction_opinion_effect = { WHO = tian_feng MOD = hdn_ys_nanxia_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = ju_shou MOD = hdn_ys_nanxia_pleased_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = guo_tu MOD = hdn_ys_nanxia_angry_opinion }
+	hdn_ys_faction_opinion_effect = { WHO = shen_pei MOD = hdn_ys_nanxia_angry_opinion }
+}
+
+############################################################
+# 袁绍 8 嗣位之争
+############################################################
+# 袁绍去世当下（on_death）。Scope：袁绍
+hdn_ys_shao_death_effect = {
+	set_global_variable = hdn_ys_shao_dead
+	if = {
+		limit = { exists = global_var:hdn_ys_heir }
+		# 已立嗣：记下遗产，两天后归到嗣子名下
+		every_held_title = {
+			limit = { tier >= tier_county is_landless_type_title = no is_noble_family_title = no }
+			add_to_global_variable_list = { name = hdn_ys_estate target = this }
+		}
+		title:h_china = { trigger_event = { on_action = hdn_ys_succession days = 2 } }
+	}
+	else = {
+		# 未立嗣：分地由按郡分的袁氏分家完成（hdn_ys_part_*，去世一天后转头衔），五天后接嗣位之争
+		title:h_china = { trigger_event = { on_action = hdn_ys_succession days = 5 } }
+	}
+	debug_log = "HDN YS SHAO_DEAD"
+}
+
+# Scope：任意
+hdn_ys_succession_effect = {
+	if = {
+		limit = { exists = global_var:hdn_ys_siwei_done }
+		debug_log = "HDN YS SUCCESSION_ALREADY_DONE"
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_ys_heir }
+		global_var:hdn_ys_heir = { save_scope_as = hdn_ys_heir }
+		if = {
+			limit = { scope:hdn_ys_heir = { is_alive = yes } }
+			create_title_and_vassal_change = { type = granted save_scope_as = hdn_ys_estate_change add_claim_on_loss = no }	# 2026-11-30 修：inheritance 不能从脚本用
+			every_in_global_list = {
+				variable = hdn_ys_estate
+				limit = {
+					exists = holder
+					NOT = { holder = scope:hdn_ys_heir }
+					holder = {
+						is_ai = yes
+						OR = {
+							father ?= character:yuan_shao
+							house ?= scope:hdn_ys_heir.house
+						}
+					}
+				}
+				change_title_holder_include_vassals = { holder = scope:hdn_ys_heir change = scope:hdn_ys_estate_change }
+			}
+			resolve_title_and_vassal_change = scope:hdn_ys_estate_change
+			scope:hdn_ys_heir = {
+				if = {
+					limit = { is_landed = yes is_independent_ruler = no liege ?= { house ?= scope:hdn_ys_heir.house } }
+					hd_force_independent_celestial_effect = yes
+				}
+			}
+		}
+		clear_global_variable_list = hdn_ys_estate
+		set_global_variable = hdn_ys_siwei_done
+		set_global_variable = hdn_ys_xiongdi_done	# 嗣子全得，不分裂，没有兄弟阋墙
+		debug_log = "HDN YS HEIR_TAKES_ALL"
+	}
+	else_if = {
+		limit = {
+			OR = {
+				title:h_china = {
+					OR = {
+						has_variable = hd4_yuan_partition_complete
+						has_variable = hd4_yuan_partition_no_adult_sons
+						has_variable = hd4_yuan_partition_no_surviving_sons
+					}
+				}
+				AND = { exists = global_var:hdn_ys_succession_tries global_var:hdn_ys_succession_tries >= 24 }
+			}
+		}
+		hdn_ys_siwei_effect = yes
+	}
+	else = {
+		if = {
+			limit = { NOT = { exists = global_var:hdn_ys_succession_tries } }
+			set_global_variable = { name = hdn_ys_succession_tries value = 0 }
+		}
+		change_global_variable = { name = hdn_ys_succession_tries add = 1 }
+		title:h_china = { trigger_event = { on_action = hdn_ys_succession days = 5 } }
+	}
+}
+
+# 分地之后：两派谋士各归其主，袁谭得到对袁尚主头衔的强宣称，兄弟互为对手。Scope：任意
+hdn_ys_siwei_effect = {
+	set_global_variable = hdn_ys_siwei_done
+	if = {
+		limit = { hdn_ys_brothers_ready_trigger = yes }
+		character:yuan_tan = { save_scope_as = hd_news_a }
+		character:yuan_shang = { save_scope_as = hd_news_b }
+		character:yuan_shang = {
+			save_scope_as = hdn_ys_lord
+			hdn_ys_join_effect = { WHO = shen_pei }
+			hdn_ys_join_effect = { WHO = pang_ji_3 }
+		}
+		character:yuan_tan = {
+			save_scope_as = hdn_ys_lord
+			hdn_ys_join_effect = { WHO = guo_tu }
+			hdn_ys_join_effect = { WHO = xin_ping }
+			character:yuan_shang.primary_title ?= {
+				if = {
+					limit = { tier >= tier_county is_noble_family_title = no is_landless_type_title = no }
+					save_scope_as = hdn_ys_shang_title
+				}
+			}
+			if = {
+				limit = { exists = scope:hdn_ys_shang_title NOT = { has_claim_on = scope:hdn_ys_shang_title } }
+				add_pressed_claim = scope:hdn_ys_shang_title
+			}
+			if = {
+				limit = { NOT = { has_relation_rival = character:yuan_shang } }
+				set_relation_rival = { target = character:yuan_shang reason = rival_historical }
+			}
+			add_opinion = { target = character:yuan_shang modifier = hdn_ys_siwei_opinion }
+			reverse_add_opinion = { target = character:yuan_shang modifier = hdn_ys_siwei_opinion }
+		}
+		set_global_variable = { name = hdn_ys_xiongdi_wait value = 5 }
+		hd_world_news_send_all_effect = { EVENT = hdn_ys.8001 }
+		debug_log = "HDN YS SIWEI_SPLIT"
+	}
+	else = {
+		set_global_variable = hdn_ys_xiongdi_done
+		debug_log = "HDN YS SIWEI_NO_FEUD"
+	}
+}
+
+############################################################
+# 袁绍 9 兄弟阋墙
+############################################################
+# 曹操缓图：与二袁各停战一年，坐观其变；兄弟当季开打。Scope：曹操
+hdn_ys_cao_huantu_effect = {
+	save_scope_as = hdn_ys_cao
+	character:yuan_tan ?= {
+		if = {
+			limit = { is_alive = yes is_landed = yes NOT = { is_at_war_with = scope:hdn_ys_cao } }
+			scope:hdn_ys_cao = { add_truce_both_ways = { character = character:yuan_tan years = 1 name = TRUCE_COLLABORATION } }
+		}
+	}
+	character:yuan_shang ?= {
+		if = {
+			limit = { is_alive = yes is_landed = yes NOT = { is_at_war_with = scope:hdn_ys_cao } }
+			scope:hdn_ys_cao = { add_truce_both_ways = { character = character:yuan_shang years = 1 name = TRUCE_COLLABORATION } }
+		}
+	}
+	add_character_modifier = { modifier = hdn_ys_cao_huantu_modifier years = 3 }
+	set_global_variable = hdn_ys_xiongdi_armed
+	set_global_variable = { name = hdn_ys_cao_choice value = flag:huantu }
+}
+
+# 曹操急攻：兄弟合力拒守，两年内不相攻。Scope：曹操
+hdn_ys_cao_jigong_effect = {
+	character:yuan_tan ?= {
+		if = {
+			limit = { hdn_ys_brothers_ready_trigger = yes }
+			add_character_modifier = { modifier = hdn_ys_heli_modifier years = 2 }
+			character:yuan_shang = { add_character_modifier = { modifier = hdn_ys_heli_modifier years = 2 } }
+			if = {
+				limit = { NOT = { is_allied_to = character:yuan_shang } NOT = { is_at_war_with = character:yuan_shang } }
+				create_alliance = { target = character:yuan_shang allied_through_owner = character:yuan_tan allied_through_target = character:yuan_shang }
+			}
+		}
+	}
+	set_global_variable = hdn_ys_xiongdi_armed
+	set_global_variable = { name = hdn_ys_xiongdi_hold value = 9 }
+	set_global_variable = { name = hdn_ys_cao_choice value = flag:jigong }
+}
+
+# 袁谭攻袁尚（吞并：胜者尽得对方，袁氏重归一人）。玩家袁谭不由脚本代为宣战。Scope：任意
+hdn_ys_xiongdi_war_effect = {
+	if = {
+		limit = {
+			hdn_ys_brothers_ready_trigger = yes
+			character:yuan_tan = { is_ai = yes is_imprisoned = no NOT = { is_at_war_with = character:yuan_shang } }
+		}
+		character:yuan_tan = { save_scope_as = hd_news_a }
+		character:yuan_shang = { save_scope_as = hd_news_b }
+		hd_tb_annex_start_war_effect = { ATTACKER = character:yuan_tan DEFENDER = character:yuan_shang KIND = hdn_ys_xiongdi }
+		if = {
+			limit = { exists = scope:hd_nbc_war_hdn_ys_xiongdi }
+			set_global_variable = hdn_ys_xiongdi_war_started
+			hd_world_news_send_skip_both_effect = { EVENT = hdn_ys.9002 }
+			character:yuan_shang = {
+				if = { limit = { is_ai = no } trigger_event = hdn_ys.9002 }
+			}
+			debug_log = "HDN YS XIONGDI_WAR_STARTED"
+		}
+		else = { set_global_variable = hdn_ys_xiongdi_done }
+	}
+	else = { set_global_variable = hdn_ys_xiongdi_done }
+	if = {
+		limit = { exists = global_var:hdn_ys_xiongdi_war_started }
+		remove_global_variable = hdn_ys_xiongdi_armed
+	}
+}
+
+############################################################
+# 袁曹关系：阶段变化后的外交后果（名字不能改）。读 global_var:hdn_yc_stage。阶段不向玩家显示。Scope：任意
+#   1 庇护：同盟，袁绍对曹操高好感      2 同盟：同盟，互有好感
+#   3 名分之争：同盟解除，互有减益      4 冷战：互有更重的减益      5 决裂：互为对手
+# 190 开局袁曹之间到 200 年的停战不动。
+############################################################
+hdn_ys_yc_apply_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_yc_stage
+			character:yuan_shao ?= { is_alive = yes }
+			character:cao_cao ?= { is_alive = yes }
+		}
+		character:yuan_shao = {
+			# 先撤掉上一阶段的好感
+			hdn_ys_yc_clear_opinion_effect = { MOD = hdn_ys_yc_bihu_opinion }
+			hdn_ys_yc_clear_opinion_effect = { MOD = hdn_ys_yc_tongmeng_opinion }
+			hdn_ys_yc_clear_opinion_effect = { MOD = hdn_ys_yc_mingfen_opinion }
+			hdn_ys_yc_clear_opinion_effect = { MOD = hdn_ys_yc_lengzhan_opinion }
+			hdn_ys_yc_clear_opinion_effect = { MOD = hdn_ys_yc_juelie_opinion }
+			if = {
+				limit = { global_var:hdn_yc_stage <= 2 }
+				if = {
+					limit = { global_var:hdn_yc_stage = 1 }
+					add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_bihu_opinion }
+					reverse_add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_tongmeng_opinion }
+				}
+				else = {
+					add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_tongmeng_opinion }
+					reverse_add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_tongmeng_opinion }
+				}
+				if = {
+					limit = {
+						is_landed = yes
+						character:cao_cao = { is_landed = yes }
+						NOT = { is_allied_to = character:cao_cao }
+						NOT = { is_at_war_with = character:cao_cao }
+						NOT = { is_vassal_or_below_of = character:cao_cao }
+						NOT = { character:cao_cao = { is_vassal_or_below_of = character:yuan_shao } }
+					}
+					create_alliance = { target = character:cao_cao allied_through_owner = character:yuan_shao allied_through_target = character:cao_cao }
+				}
+			}
+			else = {
+				if = {
+					limit = { is_allied_to = character:cao_cao }
+					break_alliance = character:cao_cao
+				}
+				if = {
+					limit = { global_var:hdn_yc_stage = 3 }
+					add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_mingfen_opinion }
+					reverse_add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_mingfen_opinion }
+				}
+				else_if = {
+					limit = { global_var:hdn_yc_stage = 4 }
+					add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_lengzhan_opinion }
+					reverse_add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_lengzhan_opinion }
+				}
+				else = {
+					add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_juelie_opinion }
+					reverse_add_opinion = { target = character:cao_cao modifier = hdn_ys_yc_juelie_opinion }
+					if = {
+						limit = { NOT = { has_relation_rival = character:cao_cao } }
+						set_relation_rival = { target = character:cao_cao reason = rival_historical }
+					}
+				}
+			}
+		}
+	}
+	debug_log = "HDN YS YC_APPLY"
+}
+
+# Scope：袁绍
+hdn_ys_yc_clear_opinion_effect = {
+	if = {
+		limit = { has_opinion_modifier = { target = character:cao_cao modifier = $MOD$ } }
+		remove_opinion = { target = character:cao_cao modifier = $MOD$ }
+	}
+	character:cao_cao = {
+		if = {
+			limit = { has_opinion_modifier = { target = character:yuan_shao modifier = $MOD$ } }
+			remove_opinion = { target = character:yuan_shao modifier = $MOD$ }
+		}
+	}
+}
+
+############################################################
+# 二袁阵营：进入群雄割据时写入倾向（好感，不是硬同盟）。Scope：任意
+#   袁绍阵营：袁绍、曹操、刘表　　袁术阵营：袁术、公孙瓒、陶谦、孙坚
+############################################################
+hdn_ys_camp_effect = {
+	hdn_ys_camp_pair_effect = { A = yuan_shao B = cao_cao MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shao B = liu_biao MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = cao_cao B = liu_biao MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shu B = gong_sun_zan MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shu B = tao_qian MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shu B = sun_jian MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = gong_sun_zan B = tao_qian MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = gong_sun_zan B = sun_jian MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = tao_qian B = sun_jian MOD = hdn_ys_camp_ally_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shao B = yuan_shu MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shao B = gong_sun_zan MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shao B = tao_qian MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = yuan_shao B = sun_jian MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = cao_cao B = yuan_shu MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = cao_cao B = gong_sun_zan MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = cao_cao B = tao_qian MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = cao_cao B = sun_jian MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = liu_biao B = yuan_shu MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = liu_biao B = gong_sun_zan MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = liu_biao B = tao_qian MOD = hdn_ys_camp_foe_opinion }
+	hdn_ys_camp_pair_effect = { A = liu_biao B = sun_jian MOD = hdn_ys_camp_foe_opinion }
+	debug_log = "HDN YS CAMPS_SET"
+}
+
+hdn_ys_camp_pair_effect = {
+	if = {
+		limit = {
+			character:$A$ ?= { is_alive = yes }
+			character:$B$ ?= { is_alive = yes }
+		}
+		character:$A$ = {
+			add_opinion = { target = character:$B$ modifier = $MOD$ }
+			reverse_add_opinion = { target = character:$B$ modifier = $MOD$ }
+		}
+	}
+}
+
+# 2026-11-30 修：等待期改为按季度脉冲倒数的计数器。实测带 days 的全局变量约一半时间就过期
+#（730 天的约 410 天到期，2190 天的约 1125 天到期），不再使用。
+# 计数 K 表示「第 K 次脉冲时到期」，即设置后 (K-1)×91 到 K×91 天之间。Scope：任意
+hdn_ys_tick_wait_effect = {
+	if = {
+		limit = { exists = global_var:$VAR$ }
+		change_global_variable = { name = $VAR$ add = -1 }
+		if = {
+			limit = { global_var:$VAR$ <= 0 }
+			remove_global_variable = $VAR$
+		}
+	}
+}

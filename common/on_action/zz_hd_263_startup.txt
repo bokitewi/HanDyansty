@@ -41,6 +41,7 @@ hd263_after_lobby = {
 		hd_sg_ptr_refresh_effect = yes
 		set_global_variable = hd263_after_lobby_done
 		hd263_after_lobby_effect = yes
+		set_global_variable = hd263_pulse_running
 		title:h_china = { trigger_event = { on_action = hd263_pulse days = 30 } }
 		title:h_china = { trigger_event = { on_action = hd263_miewu_watch days = 30 } }
 	}
@@ -87,7 +88,8 @@ hd263_miewu_watch = {
 	}
 }
 
-# 每 30 天一次，到 266.6.1 为止：伐蜀至禅代的史实主线（253 局接力时到 270.1.1，见 zz_hd_263_relay.txt）
+# 每 30 天一次：伐蜀至禅代的史实主线。263 开局到 266.6.1，禅代未完成则续到 270.1.1（2026-12-01：S5、S7、S8 失败重试、
+# 仪式中止半年后再议都靠心跳）；253 局接力时到 270.1.1（见 zz_hd_263_relay.txt）
 hd263_pulse = {
 	trigger = {
 		hd_history_events_enabled_trigger = yes
@@ -100,34 +102,95 @@ hd263_pulse = {
 			limit = {
 				OR = {
 					AND = { NOT = { hd263_relay_trigger = yes } current_date < 266.6.1 }
+					AND = { NOT = { exists = global_var:hd263_s8_done } current_date < 270.1.1 }
 					AND = { hd263_relay_trigger = yes current_date < 270.1.1 }
+					AND = { exists = global_var:hd253_fashu_active current_date < 290.1.1 } # 「伐蜀」决议在截止后重宣的仗，打完为止
 				}
 			}
+			set_global_variable = hd263_pulse_running
 			title:h_china = { trigger_event = { on_action = hd263_pulse days = 30 } }
+		}
+		else_if = {
+			limit = { exists = global_var:hd263_pulse_running }
+			remove_global_variable = hd263_pulse_running # 心跳已停；hd263_s1_war_effect 重宣时据此补点
 		}
 	}
 }
 
-# 司马昭死后第 3 天：晋国与河内交司马炎，司马炎接任权臣（S7 的通用路径）。Root：死者
+# 司马氏权臣死后第 3 天：晋国与河内交接任者，接任者接任权臣（S7 的通用路径）。Root：死者
+# 2026-12-01 按位置认人：死者是现任权臣（或晋国、晋王国持有者）且是司马氏即开接任；263 开局的司马昭照旧认
 hd263_on_death = {
 	trigger = {
+		hd263_is_sima_trigger = yes # 放最前：on_death 全局都跑
 		hd_history_events_enabled_trigger = yes
 		hd263_chain_on_trigger = yes
-		this = character:si_ma_zhao
 		NOT = { exists = global_var:hd263_s8_done }
-		# 253 局接力：司马昭须是天子封臣兼权臣才由司马炎接任（玩家司马师仍为权臣时不顶替）
+		NOT = { AND = { this = character:si_ma_zhao exists = global_var:hd263_zhao_dead } } # S7 接力分支已自行交接
+		OR = {
+			title:h_china.var:hd_court_regent ?= this
+			AND = { exists = global_var:hd263_jin_fief global_var:hd263_jin_fief.holder ?= this }
+			AND = { exists = global_var:hd263_jin_wang global_var:hd263_jin_wang.holder ?= this }
+			AND = { NOT = { hd263_relay_trigger = yes } this = character:si_ma_zhao }
+		}
+		# 253 局接力：须是天子封臣兼权臣才接任（玩家司马师仍为权臣时不顶替）
 		OR = {
 			NOT = { hd263_relay_trigger = yes }
 			AND = {
-				NOT = { exists = global_var:hd263_zhao_dead } # S7 接力分支已自行交接
 				title:h_china.var:hd_court_regent ?= this
 				liege ?= title:h_china.holder
 			}
 		}
 	}
 	effect = {
-		set_global_variable = hd263_zhao_dead
-		title:h_china = { trigger_event = { on_action = hd263_yan_succession days = 3 } }
+		if = {
+			limit = { this = character:si_ma_zhao }
+			set_global_variable = hd263_zhao_dead
+		}
+		hd263_succession_open_effect = yes
+	}
+}
+
+# 伐蜀之战魏胜后第 1 天立即跑出降判定（hd263_fashu_victory_effect 排起，由 CB on_victory 调用）
+hd263_fashu_settle = {
+	trigger = {
+		hd_history_events_enabled_trigger = yes
+		hd263_chain_on_trigger = yes
+	}
+	effect = {
+		hd_sg_ptr_refresh_effect = yes
+		hd263_s2_check_effect = yes
+	}
+}
+
+# 接力：出降后 150、240 天关 S3、S4 窗口（2026-12-01：原用限时全局变量，实测约一半时间到期）
+hd263_relay_s3_close = {
+	effect = {
+		set_global_variable = hd263_relay_s3_closed
+		debug_log = "HD263 RELAY S3_WINDOW_CLOSED"
+	}
+}
+hd263_relay_s4_close = {
+	effect = {
+		set_global_variable = hd263_relay_s4_closed
+		debug_log = "HD263 RELAY S4_WINDOW_CLOSED"
+	}
+}
+
+# 灭吴：暂缓一年、玩家询问 60 天的到期（2026-12-01：原用限时全局变量）
+hd263_miewu_wait_end = {
+	effect = {
+		if = {
+			limit = { exists = global_var:hd263_miewu_wait }
+			remove_global_variable = hd263_miewu_wait
+		}
+	}
+}
+hd263_miewu_ask_end = {
+	effect = {
+		if = {
+			limit = { exists = global_var:hd263_miewu_asked }
+			remove_global_variable = hd263_miewu_asked
+		}
 	}
 }
 
@@ -136,6 +199,10 @@ hd263_yan_succession = {
 		hd263_chain_on_trigger = yes
 	}
 	effect = {
+		if = {
+			limit = { exists = global_var:hd263_s7_first_wait }
+			remove_global_variable = hd263_s7_first_wait
+		}
 		hd263_yan_succession_route_effect = yes
 	}
 }

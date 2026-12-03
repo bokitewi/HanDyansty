@@ -1,0 +1,195 @@
+﻿# 三国剧本·第四期「晋」块（hdn_sj3_，2026-12-01）触发器。
+# 节点：王凌之叛（淮南起兵模板第一叛）、伐吴之议。设计见 docs/历史节点设计_2026-12-01_三国剧本/王凌之叛.md、伐吴之议.md。
+# 只读的别块定义：hd253_sima_clan_trigger、hd253_sima_regent_trigger（修253）、hd263_chain_on_trigger、hd263_miewu_ready_trigger（修263）、
+#   hdn_sd_shu_fallen_trigger（决）、hd_hi_started_shujineng / story_hd_hi_invasion（历史入侵）。
+
+############################################################
+# 闸门
+############################################################
+
+# 心跳只在三国三个开局里跑。Scope：任意
+hdn_sj3_scenario_trigger = {
+	OR = {
+		game_start_date = 218.1.1
+		game_start_date = 253.3.1
+		game_start_date = 263.9.20
+	}
+}
+
+############################################################
+# 认人：出场系统指针 global_var:hd_hb_p_<键>（开局后出生、由按年出场造出来的人）优先，开局原生的 character:<键> 兜底。
+# 两路都没有即视为未出场。Scope：人物
+############################################################
+hdn_sj3_is_person_trigger = {
+	OR = {
+		global_var:hd_hb_p_$ID$ ?= this
+		character:$ID$ ?= this
+	}
+}
+
+############################################################
+# 淮南起兵模板（王凌之叛是第一叛）
+# 条件按位置：权臣是司马氏，淮南的统治者不是司马氏党。
+############################################################
+
+# 司马氏掌权：桥的接口变量已设，并且现任天子权臣确是司马氏族人（接口变量设了不清，只读它不够）。Scope：任意
+hdn_sj3_sima_in_power_trigger = {
+	exists = global_var:hdn_sq_sima_power
+	hd253_sima_regent_trigger = yes
+}
+
+# 能作淮南起兵者：在世成年、有地、未被囚、非独立、在天子治下；不是司马氏族人，不是天子，不是权臣；不在战中。Scope：人物
+hdn_sj3_huainan_rebel_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_landed = yes
+	is_imprisoned = no
+	is_independent_ruler = no
+	is_at_war = no
+	NOT = { hd253_sima_clan_trigger = yes }
+	NOT = { has_title = title:h_china }
+	NOT = { title:h_china.var:hd_court_regent ?= this }
+	top_liege ?= title:h_china.holder
+}
+
+# 淮南仍在魏境、不在司马氏手里。Scope：任意
+hdn_sj3_huainan_in_wei_trigger = {
+	title:d_huainan.holder ?= {
+		top_liege ?= title:h_china.holder
+		NOT = { hd253_sima_clan_trigger = yes }
+	}
+}
+
+# 起兵效果 hd253_rebel_effect 打的是本人主君：须直属天子才打得对人。Scope：起兵者
+hdn_sj3_can_raise_trigger = {
+	is_independent_ruler = no
+	liege ?= title:h_china.holder
+	exists = capital_province
+}
+
+# 王凌之叛的窗口：218 开局，251.1.1 起，253.3.1 接力到 253 链之前。Scope：任意
+hdn_sj3_wl_window_trigger = {
+	game_start_date = 218.1.1
+	current_date >= 251.1.1
+	current_date < 253.3.1
+}
+
+# 曹彪、令狐愚这类同谋可被处置：在世、在魏天子治下（或无地在魏境宫中）、不是天子。Scope：人物
+hdn_sj3_wl_accomplice_ok_trigger = {
+	is_alive = yes
+	NOT = { has_title = title:h_china }
+	OR = {
+		top_liege ?= title:h_china.holder
+		AND = {
+			is_ruler = no
+			liege ?= { top_liege ?= title:h_china.holder }
+		}
+	}
+}
+
+# 立曹彪为号召：曹彪在世、无地、未被囚、在魏境内。Scope：任意
+hdn_sj3_wl_caobiao_banner_ok_trigger = {
+	OR = {
+		global_var:hd_hb_p_cao_biao ?= { hdn_sj3_wl_banner_person_ok_trigger = yes }
+		AND = {
+			NOT = { exists = global_var:hd_hb_p_cao_biao }
+			character:cao_biao ?= { hdn_sj3_wl_banner_person_ok_trigger = yes }
+		}
+	}
+}
+
+# 上一条的人物条件。Scope：人物
+hdn_sj3_wl_banner_person_ok_trigger = {
+	is_alive = yes
+	is_ruler = no
+	is_imprisoned = no
+	liege ?= { top_liege ?= title:h_china.holder }
+}
+
+############################################################
+# 伐吴之议
+############################################################
+
+# 西北有大乱：树机能之乱真正起过兵，且树机能本人在世、入侵故事还在（故事在本人死或入侵完成时结束）。Scope：任意
+hdn_sj3_northwest_unrest_trigger = {
+	has_global_variable = hd_hi_started_shujineng
+	global_var:hd_hb_p_tufa_004 ?= {
+		is_alive = yes
+		any_owned_story = { story_type = story_hd_hi_invasion }
+	}
+}
+
+# 西北无大乱（给「决」的 hdn_sd_fawu_northwest_calm_trigger 调用）。规则关掉、从未起兵、已平定都算无乱。Scope：任意
+hdn_sj3_northwest_calm_trigger = {
+	NOT = { hdn_sj3_northwest_unrest_trigger = yes }
+}
+
+# 孙皓在位：吴块接口变量，或吴主就是孙皓本人（出场指针或原生人物；吴块未实装或变量缺时兜底）。Scope：任意
+hdn_sj3_sunhao_reign_trigger = {
+	OR = {
+		exists = global_var:hdn_sw_sunhao
+		title:e_jiangdong.holder ?= { hdn_sj3_is_person_trigger = { ID = sun_hao } }
+	}
+}
+
+# 廷议开着：史实度开启、263 主线在跑（263 开局，或 218/253 局接力到 263）、276 年起、蜀已亡、吴可伐、尚未定议也未开战。Scope：任意
+hdn_sj3_fw_gate_trigger = {
+	hd_history_events_enabled_trigger = yes
+	hd263_chain_on_trigger = yes
+	current_date >= 276.1.1
+	hdn_sd_shu_fallen_trigger = yes
+	NOT = { exists = global_var:hd263_miewu_done }
+	NOT = { exists = global_var:hd263_miewu_started }
+	hd263_miewu_ready_trigger = yes
+}
+
+# 天子可即刻伐吴（玩家天子在上疏事件里准奏用；与「决」伐吴决议同一条件）：西北无大乱，或天子兵力达吴主两倍。Scope：任意
+hdn_sj3_fw_can_force_trigger = {
+	OR = {
+		hdn_sj3_northwest_calm_trigger = yes
+		title:h_china.holder ?= { current_military_strength >= hdn_sd_wu_strength_x2 }
+	}
+}
+
+# 上疏人可用：在世成年、未被囚、在天子治下、不是天子。Scope：人物
+hdn_sj3_fw_speaker_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { has_title = title:h_china }
+	top_liege ?= title:h_china.holder
+}
+
+# 主伐派：羊祜、杜预、王濬、张华本人。Scope：人物
+hdn_sj3_fw_pro_person_trigger = {
+	OR = {
+		hdn_sj3_is_person_trigger = { ID = taishan_yang_032 }
+		hdn_sj3_is_person_trigger = { ID = du_yu }
+		hdn_sj3_is_person_trigger = { ID = wang_jun }
+		hdn_sj3_is_person_trigger = { ID = zhang_hua }
+	}
+}
+
+# 定议时刻到了没有。$VALUE$ 为偏移量（单位半年，负为提前）的具名 script value：
+#   0 = 279.11.1（史实），每 ±1 前后移半年；夹在 -4（277.11.1）到 12（285.11.1）之间。Scope：任意
+hdn_sj3_fw_due_trigger = {
+	OR = {
+		AND = { $VALUE$ <= -4 current_date >= 277.11.1 }
+		AND = { $VALUE$ > -4 $VALUE$ <= -3 current_date >= 278.5.1 }
+		AND = { $VALUE$ > -3 $VALUE$ <= -2 current_date >= 278.11.1 }
+		AND = { $VALUE$ > -2 $VALUE$ <= -1 current_date >= 279.5.1 }
+		AND = { $VALUE$ > -1 $VALUE$ <= 0 current_date >= 279.11.1 }
+		AND = { $VALUE$ > 0 $VALUE$ <= 1 current_date >= 280.5.1 }
+		AND = { $VALUE$ > 1 $VALUE$ <= 2 current_date >= 280.11.1 }
+		AND = { $VALUE$ > 2 $VALUE$ <= 3 current_date >= 281.5.1 }
+		AND = { $VALUE$ > 3 $VALUE$ <= 4 current_date >= 281.11.1 }
+		AND = { $VALUE$ > 4 $VALUE$ <= 5 current_date >= 282.5.1 }
+		AND = { $VALUE$ > 5 $VALUE$ <= 6 current_date >= 282.11.1 }
+		AND = { $VALUE$ > 6 $VALUE$ <= 7 current_date >= 283.5.1 }
+		AND = { $VALUE$ > 7 $VALUE$ <= 8 current_date >= 283.11.1 }
+		AND = { $VALUE$ > 8 $VALUE$ <= 9 current_date >= 284.5.1 }
+		AND = { $VALUE$ > 9 $VALUE$ <= 10 current_date >= 284.11.1 }
+		AND = { $VALUE$ > 10 $VALUE$ <= 11 current_date >= 285.5.1 }
+		AND = { $VALUE$ > 11 current_date >= 285.11.1 }
+	}
+}

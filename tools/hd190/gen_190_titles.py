@@ -191,7 +191,7 @@ LEADERS = [
     # 非联盟史实势力（独立，开局脚本补朝贡汉）
     ('liu_yu_3', ['d_guangyang', 'd_zhuojun', 'd_shanggu'], 'k_uuii_youzhou'),
     ('gong_sun_du', ['d_liaodong', 'd_xuantu', 'd_lelang'], '0'),
-    ('zhang_yan_7', ['d_changshan', 'd_leping_jizhou'], '0'),
+    ('zhang_yan_7', ['d_changshan', 'd_leping_jizhou', 'd_zhaoguo', 'd_xiangguo'], '0'),   # 2026-11-30 boki：赵国、襄国、乐平归张燕；真实人物的县作其县级封臣
     ('liu_chong_4', ['d_chenguo'], '0'),   # 陈王：王号由开局封爵（宗室王爵）提供
     ('huang_juan', ['d_wuwei', 'd_zhangye'], '0'),
     ('han_sui', ['d_jincheng', 'd_xiping', 'd_longxi'], '0'),
@@ -252,6 +252,20 @@ COUNTY_GRANTS = {
     'c_uuii_p_377': ('zang_ba', 'd_langya', CEL),          # 开阳：臧霸
     # 2026-10-24：鄀（法理竟陵）底板挂在襄阳郡下，襄阳整郡归张虎后会成他的飞地（与襄阳诸县不接壤）；改挂黄祖江夏（同郡云杜、竟陵也在江夏下）
     'c_uuii_p_1861': ('wj_184_county_c_uuii_p_1861', 'd_jiangxia', None),
+    # 2026-11-30 boki：赵国、襄国归张燕后，新划来的 12 县分给黑山渠帅作县级封臣（张燕直辖仍为常山、乐平 12 县）。
+    # 白绕不给地：黑山入东郡（zz_hdn_cc_effects.txt）要他是张燕廷臣才能领兵。
+    'c_uuii_p_1191': ('yu_du', 'd_xiangguo', None),           # 邯郸：于毒
+    'c_uuii_p_4351': ('yu_du', 'd_xiangguo', None),           # 武安：于毒
+    'c_uuii_p_1201': ('sui_gu', 'd_xiangguo', None),          # 襄：眭固
+    'c_uuii_p_2535': ('sui_gu', 'd_xiangguo', None),          # 南和：眭固
+    'c_uuii_p_7111': ('sun_qing', 'd_xiangguo', None),        # 平乡：孙轻
+    'c_uuii_p_7007': ('wang_dang', 'd_zhaoguo', None),        # 柏人：王当
+    'c_uuii_p_4041': ('zuo_zi_zhang_ba', 'd_zhaoguo', None),  # 内丘：左髭丈八
+    'c_uuii_p_3546': ('li_da_mu', 'd_zhaoguo', None),         # 平棘：李大目
+    'c_uuii_p_282': ('yu_di_gen', 'd_zhaoguo', None),         # 房子：于氐根
+    'c_uuii_p_4258': ('zhang_lei_gong', 'd_zhaoguo', None),   # 高邑：张雷公
+    'c_uuii_p_287': ('du_zhang', 'd_zhaoguo', None),          # 奕城：杜长
+    'c_uuii_p_3536': ('liu_shi', 'd_zhaoguo', None),          # 下曲阳：刘石
 }
 
 # 2026-10-23：州牧的首都县（州牧本人在州内没有县时补一个）

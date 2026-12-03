@@ -78,23 +78,104 @@ hd263_lost_realm_trigger = {
 	}
 }
 
-# S3 截止：263 开局按 264.6.1；接力按 S2 后 150 天的限时变量
+# S3 截止：263 开局按 264.6.1；接力按出降后 150 天（排期 on_action hd263_relay_s3_close 设 hd263_relay_s3_closed，2026-12-01 改：不用限时全局变量）
 hd263_s3_expired_trigger = {
 	OR = {
 		AND = { NOT = { hd263_relay_trigger = yes } current_date >= 264.6.1 }
-		AND = { hd263_relay_trigger = yes NOT = { exists = global_var:hd263_relay_s3_window } }
+		AND = { hd263_relay_trigger = yes exists = global_var:hd263_relay_s3_closed }
 	}
 }
 
-# S4 截止：263 开局按 264.9.1；接力按 S2 后 240 天的限时变量
+# S4 截止：263 开局按 264.9.1；接力按出降后 240 天（排期 on_action hd263_relay_s4_close 设 hd263_relay_s4_closed）
 hd263_s4_expired_trigger = {
 	OR = {
 		AND = { NOT = { hd263_relay_trigger = yes } current_date >= 264.9.1 }
-		AND = { hd263_relay_trigger = yes NOT = { exists = global_var:hd263_relay_s4_window } }
+		AND = { hd263_relay_trigger = yes exists = global_var:hd263_relay_s4_closed }
+	}
+}
+
+############################################################
+# 按位置认人（2026-12-01 第一期乙）：不写死曹奂、司马昭、司马炎
+############################################################
+
+# 司马氏：河内司马氏家族（出场生成器造的司马氏同属此家族），或 218 开局司马懿的分家 hd218_house_si_ma_yi（218 局接力时司马昭、司马炎在此分家）。Scope：人物
+hd263_is_sima_trigger = {
+	OR = {
+		house ?= house:hd218_house_si_ma_yi
+		house ?= house:henei_sima
+	}
+}
+
+# 司马懿一支（司马懿本人的子孙，不含司马孚等旁支）。218 局按分家认；其余开局按血缘认（祖先中有司马懿：
+# 史书人物 character:si_ma_yi，或出场生成器造的司马懿 global_var:hd_zs_p_si_ma_yi）。Scope：人物
+hd263_sima_yi_line_trigger = {
+	OR = {
+		house ?= house:hd218_house_si_ma_yi
+		AND = {
+			hd263_is_sima_trigger = yes
+			any_ancestor = {
+				OR = {
+					this = character:si_ma_yi
+					global_var:hd_zs_p_si_ma_yi ?= this
+				}
+			}
+		}
+	}
+}
+
+# 在位魏帝：霸权持有者在世、有地、不是司马氏。Scope：人物
+hd263_wei_emperor_trigger = {
+	is_alive = yes
+	this = title:h_china.holder
+	NOT = { hd263_is_sima_trigger = yes }
+}
+
+# 现任司马氏权臣：霸权的权臣记录在世、有地、是司马氏、直属在位魏帝。
+# 接力局另认「司马氏掌权」（global_var:hdn_sq_sima_power，由「桥」设）：权臣记录缺失时，司马氏的丞相也算。Scope：人物
+hd263_sima_regent_trigger = {
+	is_alive = yes
+	is_landed = yes
+	hd263_is_sima_trigger = yes
+	title:h_china.holder ?= { hd263_wei_emperor_trigger = yes }
+	liege ?= title:h_china.holder
+	OR = {
+		title:h_china.var:hd_court_regent ?= this
+		AND = {
+			exists = global_var:hdn_sq_sima_power
+			NOT = { exists = title:h_china.var:hd_court_regent }
+			has_title = title:e_WJ_minister_cheng_xiang
+		}
+	}
+}
+
+# 有现任司马氏权臣（无作用域要求）
+hd263_has_sima_regent_trigger = {
+	OR = {
+		title:h_china.var:hd_court_regent ?= { hd263_sima_regent_trigger = yes }
+		AND = {
+			exists = global_var:hdn_sq_sima_power
+			title:e_WJ_minister_cheng_xiang.holder ?= { hd263_sima_regent_trigger = yes }
+		}
+	}
+}
+
+# 吴已亡（按位置认，不看记下的吴主是否在世）：吴帝国无主、在天子手里或其治下，或记下的吴主在世而已失国。无作用域要求
+hd263_wu_fallen_trigger = {
+	OR = {
+		NOT = { exists = title:e_jiangdong.holder }
+		title:e_jiangdong.holder ?= {
+			OR = {
+				this = title:h_china.holder
+				top_liege ?= title:h_china.holder
+				hd263_lost_realm_trigger = yes
+			}
+		}
+		global_var:hd263_wu_lord ?= { is_alive = yes hd263_lost_realm_trigger = yes }
 	}
 }
 
 # 接力：伐蜀已了结（战争不在进行，且 S4 已了／S3–S4 作罢，或从未出降而 253 已发满三次或过了 268.1.1 最晚发兵日）
+# hd263_s34_skip 自 2026-12-01 起不再写入（S3 被拒不再连带 S4），只为旧存档保留读取
 hd263_relay_fashu_settled_trigger = {
 	NOT = { exists = global_var:hd253_fashu_active }
 	OR = {
@@ -127,7 +208,7 @@ hd263_relay_grantable_duchy_trigger = {
 		is_ai = yes
 		NOT = { global_var:hd_sg_$WHO$ ?= this }
 		NOT = { title:h_china.var:hd_court_regent ?= this }
-		NOT = { dynasty ?= character:si_ma_zhao.dynasty }
+		NOT = { hd263_is_sima_trigger = yes }
 		OR = {
 			this = title:h_china.holder
 			top_liege ?= title:h_china.holder
@@ -149,4 +230,16 @@ hd263_relay_grantable_duchy_trigger = {
 		tier = tier_county
 		holder ?= prev.holder
 	}
+}
+
+# 接任第三顺位候选：司马懿一支、在世成年男丁、未被囚、不是死者与天子本人、在魏境内。Scope：人物；需 scope:hd263_heir_of（死者）
+hd263_heir_candidate_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_male = yes
+	is_imprisoned = no
+	NOT = { this = scope:hd263_heir_of }
+	NOT = { this = title:h_china.holder }
+	hd263_sima_yi_line_trigger = yes
+	hd253_relay_in_wei_trigger = yes
 }

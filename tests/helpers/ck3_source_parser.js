@@ -24,8 +24,12 @@ function parse(source) {
       const first = tokens[cursor++];
       assert.notEqual(first.text, '{', 'Expected a statement or list value');
       const node = { key: first.text, start: first.start, end: first.end, op: null };
-      if (/^(=|\?=|!=|>=|<=|>|<)$/.test(tokens[cursor]?.text ?? '')) {
-        node.op = tokens[cursor++].text;
+      const guiTemplate = first.text === 'template' && tokens[cursor + 1]?.text === '{';
+      if (guiTemplate || /^(=|\?=|!=|>=|<=|>|<)$/.test(tokens[cursor]?.text ?? '')) {
+        if (guiTemplate) {
+          node.declaration = first.text;
+          node.key = tokens[cursor++].text;
+        } else node.op = tokens[cursor++].text;
         const value = tokens[cursor++];
         assert.ok(value && value.text !== '}', 'Missing statement value');
         const colorBlock = ['hsv', 'hsv360', 'rgb', 'rgba'].includes(value.text) && tokens[cursor]?.text === '{';

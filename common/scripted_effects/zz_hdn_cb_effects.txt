@@ -1,0 +1,730 @@
+﻿# 历史节点·赤壁（hdn_cb_）效果。2026-12-01。设计见 docs/历史节点设计_2026-11-30/赤壁/。
+# 取代旧的自动入口（zz_hd_historical_war_on_actions.txt 里每月 hd_chibi_world_ready_trigger → hd_open_chibi_world_opportunity_effect，
+# 及其后的 hd_historical_world.0210 / .0200），旧代码停用但保留。
+#
+# 流程（各拍都是排在曹操身上的事件，曹操死则链断，由现有的「曹操已死」兜底记为已了结）：
+#   决议 hdn_cb_nanzheng_decision → hdn_cb.0001 南征（曹操）
+#   赤壁1 hdn_cb.0100 刘表之死 → hdn_cb.0110 等蔡氏之谋落定 → hdn_cb.0120 荆州之主降或抗
+#         降：hdn_cb_submit_effect；抗：曹操对荆州之主开战（战争标 hd_world_war_kind = hdn_cb_jing）
+#   赤壁2 hdn_cb.0200 刘备南走（荆州降曹、刘备身在荆州时）
+#   赤壁3 hdn_cb.0300 认江东之主 → hdn_cb.0310 战或降
+#   赤壁4 hdn_cb_chibi_war_effect 开战（战争标 hd_world_war_kind = chibi，结算沿用现有分支）→ 90 天后 hdn_cb.0400 / .0410 火攻
+#   结局 hdn_cb_end_effect：北军退却 / 江防已破 / 划江而治（及荆州之战失败、无江东之主）
+#
+# 全局变量（都不带时限）：
+#   hdn_cb_active          链在跑（点决议起，到结局止）
+#   hdn_cb_used            决议用过（历史事件列表用）
+#   hdn_cb_wait            第一拍等蔡氏之谋的复查次数
+#   hdn_cb_jing_lord       荆州之主（降或抗的那个人）
+#   hdn_cb_jing_result     flag:surrendered / conquered / none
+#   hdn_cb_lb_south        第二拍有资格；hdn_cb_lb_done 值 flag:carry / light / submit
+#   hdn_cb_jd_lord         江东之主；hdn_cb_jd_tries 认人复查次数
+#   hdn_cb_jd_choice       flag:fight / yield
+#   hdn_cb_fire            flag:success / fail / declined
+#   hdn_cb_result          flag:beijun / jiangfang / huajiang / jing_failed / no_jd / no_war
+#   hdn_cb_huajiang        上一次是划江而治（配合曹操身上 5 年的 hdn_cb_cooldown 旗标放开决议）
+
+############################################################
+# 起链
+############################################################
+
+# 点决议后。Scope：曹操
+hdn_cb_start_effect = {
+	set_global_variable = hdn_cb_active
+	set_global_variable = hdn_cb_used
+	set_global_variable = hd_chibi_world_open	# 现有兜底（官渡没赢、220 年未开）都看它，链在跑时不再把赤壁记为已了结
+	remove_global_variable = hdn_cb_huajiang
+	remove_global_variable = hdn_cb_result
+	remove_global_variable = hdn_cb_jing_result
+	remove_global_variable = hdn_cb_jing_lord
+	remove_global_variable = hdn_cb_jd_lord
+	remove_global_variable = hdn_cb_jd_choice
+	remove_global_variable = hdn_cb_fire
+	remove_global_variable = hdn_cb_lb_south
+	remove_global_variable = hdn_cb_lb_done
+	remove_global_variable = hdn_cb_wait
+	remove_global_variable = hdn_cb_jd_tries
+	if = {
+		limit = { hdn_cb_jing_in_cao_trigger = yes }
+		# 荆州早已在曹操领内（如划江而治之后再南征）：直接到江东
+		set_global_variable = { name = hdn_cb_jing_result value = flag:surrendered }
+		trigger_event = { id = hdn_cb.0300 days = 15 }
+	}
+	else = {
+		trigger_event = { id = hdn_cb.0100 days = 7 }
+	}
+	debug_log = "HDN CB START"
+}
+
+############################################################
+# 赤壁1 荆州去就
+############################################################
+
+# 刘表之死。Scope：曹操
+hdn_cb_liubiao_step_effect = {
+	if = {
+		limit = {
+			character:liu_biao ?= {
+				is_alive = yes
+				is_ai = yes
+				has_title = title:k_uuii_jingzhou
+			}
+		}
+		# 刘备在荆州而托孤尚未开启：照刘备线原有的托孤走一遍（入口在刘备线文件里）
+		character:liu_bei ?= {
+			if = {
+				limit = { is_alive = yes }
+				hd_lbxz_chibi_tuogu_entry_effect = yes
+			}
+		}
+		# 玩家刘备要在托孤事件里作答，给他留出时间
+		if = {
+			limit = {
+				character:liu_bei ?= { is_alive = yes is_ai = no }
+				exists = global_var:hd_lbxz_tuogu_opened
+				NOR = {
+					exists = global_var:hd_lbxz_tuogu_accept
+					exists = global_var:hd_lbxz_tuogu_refuse
+				}
+			}
+			trigger_event = { id = hdn_cb.0101 days = 15 }
+		}
+		else = {
+			hdn_cb_liubiao_die_effect = yes
+		}
+	}
+	else = {
+		trigger_event = { id = hdn_cb.0110 days = 1 }
+	}
+}
+
+# 电脑刘表病逝；之后蔡氏之谋由刘备线原有的死亡钩子接手。Scope：曹操
+hdn_cb_liubiao_die_effect = {
+	if = {
+		limit = { character:liu_biao ?= { is_alive = yes is_ai = yes } }
+		character:liu_biao = { death = { death_reason = death_natural_causes } }
+		set_global_variable = hdn_cb_liubiao_died
+		debug_log = "HDN CB LIU_BIAO_DIED"
+	}
+	trigger_event = { id = hdn_cb.0110 days = 5 }
+}
+
+# 等蔡氏之谋落定，再把「降或抗」发给荆州之主。Scope：曹操
+hdn_cb_jing_dispatch_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cb_wait } }
+		set_global_variable = { name = hdn_cb_wait value = 0 }
+	}
+	if = {
+		limit = {
+			global_var:hdn_cb_wait < 12
+			OR = {
+				has_global_variable_list = hd_lbxz_jing_estate	# 蔡氏之谋还没落定（玩家刘备未作答等）
+				exists = global_var:hd_lbxz_jing_civil_war		# 荆州内战未了
+			}
+		}
+		change_global_variable = { name = hdn_cb_wait add = 1 }
+		trigger_event = { id = hdn_cb.0110 days = 15 }
+		debug_log = "HDN CB JING_WAIT"
+	}
+	else_if = {
+		limit = { hdn_cb_jing_in_cao_trigger = yes }
+		# 荆州已在曹操领内（蔡氏之谋里有人先降了，或别的缘故）
+		set_global_variable = { name = hdn_cb_jing_result value = flag:surrendered }
+		hdn_cb_after_jing_effect = yes
+	}
+	else_if = {
+		limit = { hdn_cb_jing_foe_ok_trigger = yes }
+		set_global_variable = { name = hdn_cb_jing_lord value = title:k_uuii_jingzhou.holder }
+		title:k_uuii_jingzhou.holder = { trigger_event = hdn_cb.0120 }
+	}
+	else = {
+		# 荆州无主：径直往江东
+		set_global_variable = { name = hdn_cb_jing_result value = flag:none }
+		debug_log = "HDN CB JING_NO_LORD"
+		hdn_cb_after_jing_effect = yes
+	}
+}
+
+# 荆州之主举州降曹。Scope：荆州之主
+hdn_cb_jing_surrender_effect = {
+	save_scope_as = hdn_cb_jl_s
+	# 第二拍的资格在转移之前判；刘备若在其下，先让他脱身，不随荆州一并归曹
+	if = {
+		limit = { hdn_cb_lb_south_ok_trigger = yes }
+		set_global_variable = hdn_cb_lb_south
+		character:liu_bei = {
+			if = {
+				limit = { is_landed = yes is_vassal_or_below_of = scope:hdn_cb_jl_s }
+				create_title_and_vassal_change = { type = independency save_scope_as = hdn_cb_lb_free_change add_claim_on_loss = no }
+				becomes_independent = { change = scope:hdn_cb_lb_free_change }
+				resolve_title_and_vassal_change = scope:hdn_cb_lb_free_change
+			}
+		}
+	}
+	hdn_cb_submit_effect = { K = k_uuii_jingzhou }
+	set_global_variable = { name = hdn_cb_jing_result value = flag:surrendered }
+	remove_global_variable = hd_chibi_risk_jingzhou_loyalty	# 降来的荆州，人心之患较轻（沿用旧 0210 的做法）
+	character:cao_cao = {
+		if = { limit = { is_ai = no } trigger_event = hdn_cb.0121 }
+		hdn_cb_after_jing_effect = yes
+	}
+	debug_log = "HDN CB JING_SURRENDERED"
+}
+
+# 某人连同封臣成为曹操的封臣。曹操最高只到王国级时，先把此人的王国级头衔交给曹操
+# （封臣的最高头衔须低于主君）；改奉失败则退回旧「荆州去就」的做法，把 $K$ 连同属下封臣交给曹操。Scope：归附者
+hdn_cb_submit_effect = {
+	save_scope_as = hdn_cb_sub_s
+	if = {
+		limit = {
+			character:cao_cao = { highest_held_title_tier < tier_empire }
+			any_held_title = { tier >= tier_kingdom is_landless_type_title = no }
+		}
+		create_title_and_vassal_change = { type = granted save_scope_as = hdn_cb_sub_title_change add_claim_on_loss = no }
+		every_held_title = {
+			limit = { tier >= tier_kingdom is_landless_type_title = no }
+			change_title_holder = { holder = character:cao_cao change = scope:hdn_cb_sub_title_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cb_sub_title_change
+	}
+	if = {
+		limit = { is_landed = yes NOT = { is_vassal_or_below_of = character:cao_cao } }
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_cb_sub_change add_claim_on_loss = no }
+		change_liege = { liege = character:cao_cao change = scope:hdn_cb_sub_change }
+		resolve_title_and_vassal_change = scope:hdn_cb_sub_change
+	}
+	if = {
+		limit = { is_landed = yes NOT = { is_vassal_or_below_of = character:cao_cao } }
+		debug_log = "HDN CB SUBMIT LIEGE_FAILED"
+		debug_log_scopes = yes
+		if = {
+			limit = { title:$K$.holder ?= scope:hdn_cb_sub_s }
+			create_title_and_vassal_change = { type = conquest save_scope_as = hdn_cb_sub_fallback_change add_claim_on_loss = no }
+			title:$K$ = {
+				change_title_holder_include_vassals = {
+					holder = character:cao_cao
+					change = scope:hdn_cb_sub_fallback_change
+				}
+			}
+			resolve_title_and_vassal_change = scope:hdn_cb_sub_fallback_change
+		}
+	}
+	else = {
+		debug_log = "HDN CB SUBMIT OK"
+	}
+}
+
+# 荆州之主据州抵抗：曹操对其开战。Scope：荆州之主
+hdn_cb_jing_resist_effect = {
+	save_scope_as = hdn_cb_foe_s
+	character:cao_cao = {
+		if = {
+			limit = { is_allied_to = scope:hdn_cb_foe_s }
+			break_alliance = scope:hdn_cb_foe_s
+		}
+		clear_saved_scope = hdn_cb_target
+		if = {
+			limit = { title:k_uuii_jingzhou.holder ?= scope:hdn_cb_foe_s }
+			title:k_uuii_jingzhou = { save_scope_as = hdn_cb_target }
+		}
+		else = {
+			scope:hdn_cb_foe_s.primary_title = { save_scope_as = hdn_cb_target }
+		}
+		hd_tb_arm_effect = { KIND = historical }
+		start_war = {
+			cb = hd_dc_tunbing_cb
+			target = scope:hdn_cb_foe_s
+			target_title = scope:hdn_cb_target
+		}
+		hd_tb_disarm_effect = yes
+		random_character_war = {
+			limit = {
+				using_cb = hd_dc_tunbing_cb
+				primary_attacker = character:cao_cao
+				primary_defender = scope:hdn_cb_foe_s
+				NOT = { has_variable = hd_world_war_kind }
+			}
+			set_variable = { name = hd_world_war_kind value = flag:hdn_cb_jing }
+			save_scope_as = hdn_cb_new_war
+		}
+	}
+	if = {
+		limit = { exists = scope:hdn_cb_new_war }
+		set_global_variable = hdn_cb_jing_war
+		debug_log = "HDN CB JING_WAR_STARTED"
+		debug_log_scopes = yes
+	}
+	else = {
+		debug_log = "HDN CB JING_WAR_START_FAILED"
+		debug_log_scopes = yes
+		hdn_cb_end_effect = { RESULT = no_war }
+	}
+}
+
+# 荆州之战结束。Scope：战争（CB 结算里调用）；RESULT = won / lost
+hdn_cb_jing_war_end_effect = {
+	remove_global_variable = hdn_cb_jing_war
+	if = {
+		limit = { always = $RESULT$ }
+		set_global_variable = { name = hdn_cb_jing_result value = flag:conquered }
+		# 电脑的荆州之主兵败后归附；玩家不强制
+		global_var:hdn_cb_jing_lord ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_landed = yes
+					is_independent_ruler = yes
+				}
+				hdn_cb_submit_effect = { K = k_uuii_jingzhou }
+			}
+		}
+		character:cao_cao ?= {
+			if = {
+				limit = { is_alive = yes }
+				hdn_cb_after_jing_effect = yes
+			}
+		}
+		debug_log = "HDN CB JING_WAR_WON"
+	}
+	else = {
+		hdn_cb_end_effect = { RESULT = jing_failed }
+		debug_log = "HDN CB JING_WAR_LOST"
+	}
+}
+
+# 曹操已得荆州（或荆州无主）：第二拍 / 第三拍排期。Scope：曹操
+hdn_cb_after_jing_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_cb_lb_south
+			character:liu_bei ?= { is_alive = yes }
+		}
+		character:liu_bei = { trigger_event = { id = hdn_cb.0200 days = 5 } }
+		trigger_event = { id = hdn_cb.0300 days = 25 }
+	}
+	else = {
+		trigger_event = { id = hdn_cb.0300 days = 20 }
+	}
+}
+
+############################################################
+# 赤壁2 刘备南走。Scope：刘备
+############################################################
+
+# 南走的共同部分：脱离曹操、徐庶去留、与刘琦合兵。
+hdn_cb_lb_flee_common_effect = {
+	if = {
+		limit = { is_landed = yes is_vassal_or_below_of = character:cao_cao }
+		create_title_and_vassal_change = { type = independency save_scope_as = hdn_cb_lb_flee_change add_claim_on_loss = no }
+		becomes_independent = { change = scope:hdn_cb_lb_flee_change }
+		resolve_title_and_vassal_change = scope:hdn_cb_lb_flee_change
+	}
+	# 刘备6 徐庶去留：曹军追及，判一次（刘备线的判定入口认 scope:hdn_cb_xs_hegemon 为追兵之主）
+	character:cao_cao = { save_scope_as = hdn_cb_xs_hegemon }
+	hdn_lb_xs_fate_effect = yes
+	# 退到江夏：刘琦在世、有地、不在曹操领内，则与之合兵
+	if = {
+		limit = {
+			character:liu_qi_2 ?= {
+				is_alive = yes
+				is_landed = yes
+				hdn_cb_in_cao_realm_trigger = no
+			}
+		}
+		hd_lbxz_alliance_effect = { A = character:liu_bei B = character:liu_qi_2 }
+	}
+}
+
+hdn_cb_lb_carry_effect = {
+	set_global_variable = { name = hdn_cb_lb_done value = flag:carry }
+	add_prestige = medium_prestige_gain
+	add_character_modifier = { modifier = hdn_cb_renwang_modifier years = 5 }
+	add_character_modifier = { modifier = hdn_cb_zhebing_modifier years = 1 }
+	every_maa_regiment = {
+		change_maa_troops_count = hdn_cb_maa_loss_heavy_value
+	}
+	hidden_effect = { hdn_cb_lb_flee_common_effect = yes }
+	debug_log = "HDN CB LB_CARRY"
+}
+
+hdn_cb_lb_light_effect = {
+	set_global_variable = { name = hdn_cb_lb_done value = flag:light }
+	add_prestige = medium_prestige_loss
+	hidden_effect = { hdn_cb_lb_flee_common_effect = yes }
+	debug_log = "HDN CB LB_LIGHT"
+}
+
+# 只给玩家：随荆州一并归曹。
+hdn_cb_lb_submit_effect = {
+	set_global_variable = { name = hdn_cb_lb_done value = flag:submit }
+	if = {
+		limit = { is_landed = yes NOT = { is_vassal_or_below_of = character:cao_cao } }
+		hdn_cb_submit_effect = { K = k_uuii_jingzhou }
+	}
+	debug_log = "HDN CB LB_SUBMIT"
+}
+
+############################################################
+# 赤壁3 江东决计
+############################################################
+
+# 认江东之主并发事件。Scope：曹操
+hdn_cb_jd_dispatch_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cb_jd_tries } }
+		set_global_variable = { name = hdn_cb_jd_tries value = 0 }
+	}
+	change_global_variable = { name = hdn_cb_jd_tries add = 1 }
+	remove_global_variable = hdn_cb_jd_lord
+	if = {
+		limit = { hdn_cb_sj_lord_ok_trigger = yes }
+		set_global_variable = { name = hdn_cb_jd_lord value = global_var:hdn_sj_jiangdong_lord }
+	}
+	else_if = {
+		limit = { hdn_cb_yang_lord_ok_trigger = yes }
+		set_global_variable = { name = hdn_cb_jd_lord value = title:k_uuii_yangzhou.holder }
+	}
+	if = {
+		limit = { exists = global_var:hdn_cb_jd_lord }
+		if = {
+			limit = { is_at_war_with = global_var:hdn_cb_jd_lord }
+			# 已在交战（别的战争）：等那场打完
+			if = {
+				limit = { global_var:hdn_cb_jd_tries < 12 }
+				trigger_event = { id = hdn_cb.0300 days = 30 }
+				debug_log = "HDN CB JD_ALREADY_AT_WAR_WAIT"
+			}
+			else = {
+				hdn_cb_end_effect = { RESULT = no_war }
+			}
+		}
+		else = {
+			global_var:hdn_cb_jd_lord = { trigger_event = hdn_cb.0310 }
+		}
+	}
+	else_if = {
+		limit = {
+			OR = {
+				global_var:hdn_sj_jiangdong_lord ?= { hdn_cb_in_cao_realm_trigger = yes }
+				title:k_uuii_yangzhou.holder ?= { hdn_cb_in_cao_realm_trigger = yes }
+			}
+		}
+		# 江东早已归曹
+		hdn_cb_end_effect = { RESULT = jiangfang }
+	}
+	else = {
+		hdn_cb_end_effect = { RESULT = no_jd }
+	}
+}
+
+# 江东之主决意一战：孙刘结盟，曹操开战。Scope：江东之主
+hdn_cb_jd_fight_effect = {
+	set_global_variable = { name = hdn_cb_jd_choice value = flag:fight }
+	save_scope_as = hdn_cb_jd_s
+	if = {
+		limit = {
+			hdn_cb_lb_ally_ok_trigger = yes
+			NOT = { this = character:liu_bei }
+			NOT = { is_at_war_with = character:liu_bei }
+		}
+		hd_lbxz_alliance_effect = { A = scope:hdn_cb_jd_s B = character:liu_bei }
+	}
+	character:cao_cao = { hdn_cb_chibi_war_effect = yes }
+}
+
+# 江东之主降曹（只给玩家）。Scope：江东之主
+hdn_cb_jd_yield_effect = {
+	set_global_variable = { name = hdn_cb_jd_choice value = flag:yield }
+	hdn_cb_submit_effect = { K = k_uuii_yangzhou }
+	character:cao_cao = {
+		if = { limit = { is_ai = no } trigger_event = hdn_cb.0311 }
+	}
+	hdn_cb_end_effect = { RESULT = jiangfang }
+}
+
+############################################################
+# 赤壁4 赤壁鏖兵
+############################################################
+
+# 挂上现有的赤壁风险修正（不设时限，战争结束时由 hd_clear_chibi_risks_effect 撤）。Scope：曹操
+hdn_cb_apply_risks_effect = {
+	set_global_variable = hd_chibi_risk_disease
+	set_global_variable = hd_chibi_risk_expedition
+	set_global_variable = hd_chibi_risk_naval
+	set_global_variable = hd_chibi_risk_tied_ships
+	set_global_variable = hd_chibi_risk_logistics
+	add_character_modifier = { modifier = hd_chibi_risk_disease_modifier }
+	add_character_modifier = { modifier = hd_chibi_risk_expedition_modifier }
+	add_character_modifier = { modifier = hd_chibi_risk_naval_modifier }
+	add_character_modifier = { modifier = hd_chibi_risk_tied_ships_modifier }
+	add_character_modifier = { modifier = hd_chibi_risk_logistics_modifier }
+	if = {
+		limit = { NOT = { global_var:hdn_cb_jing_result ?= flag:surrendered } }
+		set_global_variable = hd_chibi_risk_jingzhou_loyalty
+		add_character_modifier = { modifier = hd_chibi_risk_jingzhou_loyalty_modifier }
+	}
+	if = {
+		limit = { global_var:hdn_cb_jing_result ?= flag:conquered }
+		add_character_modifier = { modifier = hdn_cb_jing_unrest_modifier }	# 打下来的荆州，人心加重
+	}
+	if = {
+		limit = {
+			character:huang_gai ?= { hdn_cb_serves_trigger = { LORD = global_var:hdn_cb_jd_lord } }
+		}
+		set_global_variable = hd_chibi_risk_huang_gai
+		add_character_modifier = { modifier = hd_chibi_risk_huang_gai_modifier }
+	}
+}
+
+# 曹操对江东之主开战。Scope：曹操
+hdn_cb_chibi_war_effect = {
+	global_var:hdn_cb_jd_lord = { save_scope_as = hdn_cb_jd_s }
+	clear_saved_scope = hdn_cb_target
+	# 目标郡：与曹操接壤的一个江东之主的郡；没有就取江东之主的主头衔
+	random_sub_realm_county = {
+		limit = {
+			any_neighboring_county = {
+				holder ?= {
+					OR = {
+						this = scope:hdn_cb_jd_s
+						is_vassal_or_below_of = scope:hdn_cb_jd_s
+					}
+				}
+			}
+		}
+		random_neighboring_county = {
+			limit = {
+				holder ?= {
+					OR = {
+						this = scope:hdn_cb_jd_s
+						is_vassal_or_below_of = scope:hdn_cb_jd_s
+					}
+				}
+			}
+			duchy ?= { save_scope_as = hdn_cb_target }
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cb_target } }
+		scope:hdn_cb_jd_s.primary_title = { save_scope_as = hdn_cb_target }
+	}
+	if = {
+		limit = { is_allied_to = scope:hdn_cb_jd_s }
+		break_alliance = scope:hdn_cb_jd_s
+	}
+	hd_tb_arm_effect = { KIND = historical }
+	start_war = {
+		cb = hd_dc_tunbing_cb
+		target = scope:hdn_cb_jd_s
+		target_title = scope:hdn_cb_target
+	}
+	hd_tb_disarm_effect = yes
+	random_character_war = {
+		limit = {
+			using_cb = hd_dc_tunbing_cb
+			primary_attacker = character:cao_cao
+			primary_defender = scope:hdn_cb_jd_s
+			NOT = { has_variable = hd_world_war_kind }
+		}
+		set_variable = { name = hd_world_war_kind value = flag:chibi }
+		save_scope_as = hdn_cb_war
+	}
+	if = {
+		limit = { exists = scope:hdn_cb_war }
+		hidden_effect = { hdn_cb_apply_risks_effect = yes }
+		# 刘备已与江东结盟，则作为江东一方参战
+		if = {
+			limit = {
+				hdn_cb_lb_ally_ok_trigger = yes
+				NOT = { scope:hdn_cb_jd_s = character:liu_bei }
+				character:liu_bei = { is_allied_to = scope:hdn_cb_jd_s }
+				NOT = { character:liu_bei = { is_at_war_with = scope:hdn_cb_jd_s } }
+			}
+			scope:hdn_cb_war = {
+				if = {
+					limit = { NOT = { is_participant = character:liu_bei } }
+					add_defender = character:liu_bei
+				}
+			}
+		}
+		set_global_variable = hd_chibi_world_active
+		remove_global_variable = hd_chibi_world_open
+		set_global_variable = hd_hev_184_chibi	# 历史事件列表旧行「赤壁」
+		# 全局通报：大军南下（沿用旧通报）
+		save_scope_as = hd_news_a
+		scope:hdn_cb_jd_s = {
+			save_scope_as = hd_news_b
+			capital_province ?= { save_scope_as = hd_news_place }
+		}
+		hd_world_news_send_effect = { EVENT = hd_world_news.0016 }
+		trigger_event = { id = hdn_cb.0400 days = 90 }	# 火攻
+		debug_log = "HDN CB CHIBI_WAR_STARTED"
+		debug_log_scopes = yes
+	}
+	else = {
+		debug_log = "HDN CB CHIBI_WAR_START_FAILED"
+		debug_log_scopes = yes
+		hdn_cb_end_effect = { RESULT = no_war }
+	}
+}
+
+# 火攻：开战满三个月，赤壁之战仍在打，就发给江东之主。Scope：曹操
+hdn_cb_fire_dispatch_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cb_fire }
+			any_character_war = { hdn_cb_chibi_war_trigger = yes }
+		}
+		random_character_war = {
+			limit = { hdn_cb_chibi_war_trigger = yes }
+			primary_defender = { trigger_event = hdn_cb.0410 }
+		}
+	}
+}
+
+# 选火攻的统帅：周瑜在帐下由周瑜，否则取帐下（廷臣与直属封臣）军事最高者，都没有就由江东之主自己。
+# 存成 scope:hdn_cb_cmdr。Scope：江东之主
+hdn_cb_pick_commander_effect = {
+	save_scope_as = hdn_cb_lord_s
+	if = {
+		limit = { character:zhou_yu ?= { hdn_cb_serves_trigger = { LORD = scope:hdn_cb_lord_s } } }
+		character:zhou_yu = { save_scope_as = hdn_cb_cmdr }
+	}
+	else = {
+		every_courtier = {
+			limit = { is_adult = yes is_imprisoned = no }
+			add_to_temporary_list = hdn_cb_cmdr_pool
+		}
+		every_vassal = {
+			limit = { is_adult = yes is_imprisoned = no }
+			add_to_temporary_list = hdn_cb_cmdr_pool
+		}
+		ordered_in_list = {
+			list = hdn_cb_cmdr_pool
+			order_by = martial
+			save_scope_as = hdn_cb_cmdr
+		}
+		if = {
+			limit = { NOT = { exists = scope:hdn_cb_cmdr } }
+			save_scope_as = hdn_cb_cmdr
+		}
+	}
+}
+
+# 火攻得手：曹操重创。Scope：任意
+hdn_cb_fire_success_effect = {
+	set_global_variable = { name = hdn_cb_fire value = flag:success }
+	character:cao_cao = {
+		add_character_modifier = { modifier = hdn_cb_huogong_modifier }	# 挂到战争结束
+		every_maa_regiment = {
+			change_maa_troops_count = hdn_cb_maa_loss_heavy_value
+		}
+		if = { limit = { is_ai = no } trigger_event = hdn_cb.0411 }
+	}
+	debug_log = "HDN CB FIRE_SUCCESS"
+}
+
+# 火攻失手：江东折兵。Scope：江东之主
+hdn_cb_fire_fail_effect = {
+	set_global_variable = { name = hdn_cb_fire value = flag:fail }
+	every_maa_regiment = {
+		change_maa_troops_count = hdn_cb_maa_loss_light_value
+	}
+	debug_log = "HDN CB FIRE_FAIL"
+}
+
+############################################################
+# 结局
+############################################################
+
+# 赤壁之战结束（现有 hd_historical_world_war_* 的赤壁分支调用）。Scope：战争；RESULT = beijun / jiangfang / huajiang
+hdn_cb_chibi_war_end_effect = {
+	save_scope_value_as = { name = hdn_cb_r value = flag:$RESULT$ }
+	if = {
+		limit = { exists = global_var:hdn_cb_active }
+		# 江防已破：电脑江东之主兵败归附；玩家不强制
+		if = {
+			limit = { scope:hdn_cb_r = flag:jiangfang }
+			global_var:hdn_cb_jd_lord ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						is_ai = yes
+						is_landed = yes
+						hdn_cb_in_cao_realm_trigger = no
+					}
+					hdn_cb_submit_effect = { K = k_uuii_yangzhou }
+				}
+			}
+		}
+		# 北军退却：刘备得取荆南之机——在曹操领内的荆南诸郡上得到宣称
+		if = {
+			limit = {
+				scope:hdn_cb_r = flag:beijun
+				character:liu_bei ?= {
+					is_alive = yes
+					is_landed = yes
+					hdn_cb_in_cao_realm_trigger = no
+				}
+			}
+			hdn_cb_lb_jingnan_claim_effect = { D = d_changsha }
+			hdn_cb_lb_jingnan_claim_effect = { D = d_wuling }
+			hdn_cb_lb_jingnan_claim_effect = { D = d_guiyang }
+			hdn_cb_lb_jingnan_claim_effect = { D = d_lingling }
+		}
+		hdn_cb_end_effect = { RESULT = $RESULT$ }
+	}
+}
+
+hdn_cb_lb_jingnan_claim_effect = {
+	if = {
+		limit = {
+			title:$D$.holder ?= { hdn_cb_in_cao_realm_trigger = yes }
+		}
+		character:liu_bei = {
+			if = {
+				limit = { NOT = { has_claim_on = title:$D$ } }
+				add_pressed_claim = title:$D$
+			}
+		}
+	}
+}
+
+# 链的收尾。写入现有的「赤壁已了结」，撤风险修正与火攻减益。Scope：任意
+hdn_cb_end_effect = {
+	set_global_variable = { name = hdn_cb_result value = flag:$RESULT$ }
+	remove_global_variable = hdn_cb_active
+	remove_global_variable = hdn_cb_jing_war
+	remove_global_variable = hdn_cb_wait
+	remove_global_variable = hd_chibi_world_open
+	remove_global_variable = hd_chibi_world_active
+	set_global_variable = hd_chibi_world_resolved
+	hd_clear_chibi_risks_effect = yes
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes }
+			remove_character_modifier = hdn_cb_jing_unrest_modifier
+			remove_character_modifier = hdn_cb_huogong_modifier
+		}
+	}
+	if = {
+		limit = { global_var:hdn_cb_result = flag:huajiang }
+		set_global_variable = hdn_cb_huajiang
+		character:cao_cao ?= {
+			if = {
+				limit = { is_alive = yes }
+				add_character_flag = { flag = hdn_cb_cooldown years = 5 }
+			}
+		}
+		# 两边是玩家的，各发一则「划江而治」
+		character:cao_cao ?= { if = { limit = { is_alive = yes is_ai = no } trigger_event = hdn_cb.0510 } }
+		global_var:hdn_cb_jd_lord ?= { if = { limit = { is_alive = yes is_ai = no } trigger_event = hdn_cb.0510 } }
+	}
+	if = {
+		limit = { global_var:hdn_cb_result = flag:jing_failed }
+		character:cao_cao ?= { if = { limit = { is_alive = yes is_ai = no } trigger_event = hdn_cb.0520 } }
+	}
+	debug_log = "HDN CB END $RESULT$"
+}

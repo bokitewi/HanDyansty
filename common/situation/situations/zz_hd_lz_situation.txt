@@ -1,0 +1,653 @@
+﻿# 凉州局势（docs/凉州局势_设计草案.md）
+# 蓝本：原版 1.21 gdp_guelph_ghibelline_situation.txt（归尔甫派与吉伯林派）。
+# 第一期骨架：范围（§2）、六个参与者组（§3）、七个阶段与切换积点（§4、§10.1）、阶段修正（§10.4）、窗口（§13.1）。
+# 第二期已接：诱因触发（钩子见 zz_hd_lz_on_actions.txt）、占优自动切换（on_monthly）、一方归零标记、相攻/占优年数（on_yearly）。
+# 尚未接（后续各期）：决议实效、处置事件、结局、丝路与五胡联动。
+#
+# 原版 → 凉州 键名对照
+#   组：ghibelline_leader → hd_lz_hu_leader（胡人领袖）  guelph_leader → hd_lz_han_leader（汉人领袖）
+#       ghibelline_member → hd_lz_hu_warlord（胡人军阀）  guelph_member → hd_lz_han_warlord（汉人军阀）
+#       undecided → hd_lz_neifu（内附胡人）  outsider → hd_lz_court（朝廷力量）
+#   阶段：in_nomine_domini → hd_lz_zachu（羌胡杂处）  dictatus_papae → hd_lz_qinyu（吏民侵渔）
+#         ad_interim → hd_lz_bianxin（边衅将开）  repose → hd_lz_xiangan（羁縻相安）
+#         agitation → hd_lz_xianggong（胡汉相攻）  guelph_advantage → hd_lz_han_advantage（汉人占优）
+#         ghibelline_advantage → hd_lz_hu_advantage（胡人占优）
+#   入组顺序按 §3.2（先满足者入组）：胡人领袖 → 汉人领袖 → 朝廷力量 → 内附胡人 → 胡人军阀 → 汉人军阀；
+#   判定见 common/scripted_triggers/zz_hd_lz_triggers.txt。
+#
+# 周期逻辑：月度（领袖缺位补选、朝廷力量解锁刷新、参与度变量补设）在本局势 on_monthly；
+#           年度（领袖换位，挑战者须超现任两成）在 yearly_global_pulse 的独立子 on_action（zz_hd_lz_on_actions.txt）。
+
+hd_lz_liangzhou = {
+	situation_group_type = minor
+	is_unique = yes
+	keep_full_history = yes
+	map_mode = participant_groups_inside_realm
+	illustration = "gfx/interface/illustrations/event_scenes/ep3_constantinople_riot.dds"	# 美术后换
+
+	icon = {
+		reference = "gfx/interface/icons/situation_types/guelph_ghibelline.dds"	# 美术后换
+	}
+
+	##################################################
+	# 分区：汉凉州全境（k_uuii_liangzhou，河西 + 陇右），单一分区
+	##################################################
+	sub_regions = {
+		hd_lz_core = {
+			icon = "gfx/interface/icons/situation_types/guelph_ghibelline.dds"
+			map_color = { 0.7 0.55 0.3 }
+			geographical_regions = { hd_rb_hexi_longyou_region }
+			center_province = 1564	# 姑臧（武威郡治，凉州州治）
+		}
+	}
+
+	##################################################
+	# 钩子
+	##################################################
+
+	# root = 局势
+	on_start = {
+		save_scope_as = hd_lz_sit
+		set_variable = { name = hd_lz_months_running value = 0 }	# 第二期：开局闸门计数
+		hd_lz_refresh_court_active_effect = yes
+		hd_lz_select_leaders_effect = { CHALLENGE = no SIT = scope:hd_lz_sit }
+	}
+
+	on_end = {
+		every_situation_participant = {
+			remove_variable = hd_lz_hu_leader
+			remove_variable = hd_lz_han_leader
+			remove_variable = hd_lz_involvement
+		}
+		remove_global_variable = hd_lz_court_active
+		remove_global_variable = hd_lz_court_abandoned	# 第三期「弃凉之议」
+	}
+
+	# 第二期：相攻年数、占优年数（照原版 on_yearly）
+	on_yearly = {
+		hd_lz_yearly_years_effect = yes
+	}
+
+	on_monthly = {
+		save_scope_as = hd_lz_sit
+		hd_lz_refresh_court_active_effect = yes
+		# 领袖缺位就补（§3.3 必定补选）；换位挑战在年度
+		hd_lz_select_leaders_effect = { CHALLENGE = no SIT = scope:hd_lz_sit }
+		# 因获得头衔而入局的人不走 on_join（照原版）
+		every_situation_participant = {
+			limit = { NOT = { has_variable = hd_lz_involvement } }
+			set_variable = {
+				name = hd_lz_involvement
+				value = hd_lz_involvement_base_value
+			}
+		}
+		# 第二期：开局闸门计数（诱因钩子 1 个月、自动切换与归零判定 12 个月）
+		if = {
+			limit = {
+				NOT = { has_variable = hd_lz_months_running }
+			}
+			set_variable = { name = hd_lz_months_running value = 0 }
+		}
+		if = {
+			limit = { var:hd_lz_months_running < hd_lz_phase_grace_months }
+			change_variable = { name = hd_lz_months_running add = 1 }
+		}
+		# 第二期：占优 70% / 维持 60% 自动切换（照原版 on_monthly）
+		hd_lz_monthly_phase_check_effect = yes
+		# 第二期：某一方参与者归零 → 全局标记 hd_lz_side_wiped（第四期结算读）
+		hd_lz_monthly_side_wiped_check_effect = yes
+	}
+
+	on_join = {
+		set_variable = {
+			name = hd_lz_involvement
+			value = hd_lz_involvement_base_value
+		}
+	}
+
+	on_leave = {
+		if = {
+			limit = {
+				is_alive = yes
+				has_variable = hd_lz_involvement
+			}
+			remove_variable = hd_lz_involvement
+		}
+	}
+
+	##################################################
+	# 参与者组（按读取顺序，先满足者入组）
+	##################################################
+	participant_groups = {
+		hd_lz_hu_leader = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/ghibelline_leader_group.dds"
+			map_color = { 200 90 30 }
+			auto_add_rulers = yes
+			auto_add_landless_rulers = no
+			require_realm_in_sub_region = yes
+			opposite_participant_group = {
+				hd_lz_han_leader hd_lz_han_warlord hd_lz_court
+			}
+			opposite_participant_group_opinion = -30
+			is_character_valid = {
+				has_variable = hd_lz_hu_leader
+				hd_lz_hu_warlord_base_trigger = yes
+			}
+		}
+		hd_lz_han_leader = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_leader_group.dds"
+			map_color = { 150 30 30 }
+			auto_add_rulers = yes
+			auto_add_landless_rulers = no
+			require_realm_in_sub_region = yes
+			opposite_participant_group = {
+				hd_lz_hu_leader hd_lz_hu_warlord
+			}
+			opposite_participant_group_opinion = -30
+			is_character_valid = {
+				has_variable = hd_lz_han_leader
+				hd_lz_han_leader_still_valid_trigger = yes
+			}
+		}
+		hd_lz_court = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/outsider_group.dds"
+			map_color = { 220 180 60 }
+			auto_add_rulers = yes
+			auto_add_landless_rulers = no
+			require_realm_in_sub_region = yes
+			opposite_participant_group = {
+				hd_lz_hu_leader hd_lz_hu_warlord
+			}
+			opposite_participant_group_opinion = -10
+			is_character_valid = {
+				hd_lz_court_member_base_trigger = yes
+			}
+		}
+		hd_lz_neifu = {
+			icon = "gfx/interface/icons/flat_icons/election_preference_over_my_candidate.dds"
+			map_color = { 120 160 90 }
+			auto_add_rulers = yes
+			auto_add_landless_rulers = no
+			require_realm_in_sub_region = yes
+			is_character_valid = {
+				hd_lz_neifu_base_trigger = yes
+			}
+		}
+		hd_lz_hu_warlord = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/ghibelline_member_group.dds"
+			map_color = { 240 150 60 }
+			auto_add_rulers = yes
+			auto_add_landless_rulers = no
+			require_realm_in_sub_region = yes
+			opposite_participant_group = {
+				hd_lz_han_leader hd_lz_han_warlord hd_lz_court
+			}
+			opposite_participant_group_opinion = -30
+			is_character_valid = {
+				hd_lz_hu_warlord_base_trigger = yes
+			}
+		}
+		hd_lz_han_warlord = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_member_group.dds"
+			map_color = { 200 70 70 }
+			auto_add_rulers = yes
+			auto_add_landless_rulers = no
+			require_realm_in_sub_region = yes
+			opposite_participant_group = {
+				hd_lz_hu_leader hd_lz_hu_warlord
+			}
+			opposite_participant_group_opinion = -30
+			is_character_valid = {
+				hd_lz_han_warlord_base_trigger = yes
+			}
+		}
+	}
+
+	##################################################
+	# 阶段（§4；积点门槛 §10.1；修正 §10.4）
+	# 主循环（相攻 ↔ 占优 ↔ 相攻）由脚本按 70% / 60% 切换，属第二期；这里同原版只写空的 future_phases。
+	# 诱因积点各阶段相同（§10.3 只给了一套）
+	##################################################
+	start_phase = hd_lz_zachu
+
+	phases = {
+		# 前奏一：羌胡杂处 → 吏民侵渔（40 点）
+		hd_lz_zachu = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_ghibelline_in_nomine_domini.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/pam_cathedral_construction.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_zachu }
+			}
+			parameters = {
+				hd_lz_precursor_phase = yes
+				hd_lz_involvement_gain_is_half = yes
+			}
+			modifier_sets = {
+				hd_lz_zachu_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_in_nomine_domini.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain_is_half = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_qinyu = {
+					takeover_type = points
+					takeover_points = 40
+					catalysts = {
+						catalyst_hd_lz_massacre = 5
+						catalyst_hd_lz_leader_killed = 3
+						catalyst_hd_lz_capital_taken = 3
+						catalyst_hd_lz_war_won = 2
+						catalyst_hd_lz_forced_relocation = 2
+						catalyst_hd_lz_levy_burden = 2
+						catalyst_hd_lz_title_seized = 2
+						catalyst_hd_lz_leader_imprisoned = 1
+						catalyst_hd_lz_war_declared = 1
+						catalyst_hd_lz_pay_arrears = 1
+						catalyst_hd_lz_famine = 1
+						catalyst_hd_lz_silk_hardship = 1
+						catalyst_hd_lz_alliance = -2
+						catalyst_hd_lz_pacified = -2
+						catalyst_hd_lz_petition_accepted = -2
+						catalyst_hd_lz_marriage = -1
+						catalyst_hd_lz_appoint_hu = -1
+						catalyst_hd_lz_relief = -1
+						catalyst_hd_lz_release_leader = -1
+						catalyst_hd_lz_silk_prosper = -1
+						catalyst_hd_lz_hostility_decay = -1
+					}
+				}
+			}
+		}
+		# 前奏二：吏民侵渔 → 边衅将开（75 点）
+		hd_lz_qinyu = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_ghibelline_dictatus_papae.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/pam_gothic_cathedral_interior.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_qinyu }
+			}
+			parameters = {
+				hd_lz_precursor_phase = yes
+				hd_lz_involvement_gain_is_half = yes
+			}
+			modifier_sets = {
+				hd_lz_qinyu_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_dictatus_papae.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain_is_half = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_bianxin = {
+					takeover_type = points
+					takeover_points = 75
+					catalysts = {
+						catalyst_hd_lz_massacre = 5
+						catalyst_hd_lz_leader_killed = 3
+						catalyst_hd_lz_capital_taken = 3
+						catalyst_hd_lz_war_won = 2
+						catalyst_hd_lz_forced_relocation = 2
+						catalyst_hd_lz_levy_burden = 2
+						catalyst_hd_lz_title_seized = 2
+						catalyst_hd_lz_leader_imprisoned = 1
+						catalyst_hd_lz_war_declared = 1
+						catalyst_hd_lz_pay_arrears = 1
+						catalyst_hd_lz_famine = 1
+						catalyst_hd_lz_silk_hardship = 1
+						catalyst_hd_lz_alliance = -2
+						catalyst_hd_lz_pacified = -2
+						catalyst_hd_lz_petition_accepted = -2
+						catalyst_hd_lz_marriage = -1
+						catalyst_hd_lz_appoint_hu = -1
+						catalyst_hd_lz_relief = -1
+						catalyst_hd_lz_release_leader = -1
+						catalyst_hd_lz_silk_prosper = -1
+						catalyst_hd_lz_hostility_decay = -1
+					}
+				}
+			}
+		}
+		# 前奏三：边衅将开 → 胡汉相攻（75 点）；或由领袖抉择进入羁縻相安（第三期决议）
+		hd_lz_bianxin = {
+			icon = "gfx/interface/icons/situation_types/guelph_ghibelline.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/ep3_constantinople_riot.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_bianxin }
+			}
+			parameters = {
+				hd_lz_precursor_phase = yes
+				hd_lz_involvement_gain_is_half = yes
+			}
+			modifier_sets = {
+				hd_lz_bianxin_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_dictatus_papae.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain_is_half = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_xiangan = {}	# 无积点：由领袖抉择
+				hd_lz_xianggong = {
+					takeover_type = points
+					takeover_points = 75
+					catalysts = {
+						catalyst_hd_lz_massacre = 5
+						catalyst_hd_lz_leader_killed = 3
+						catalyst_hd_lz_capital_taken = 3
+						catalyst_hd_lz_war_won = 2
+						catalyst_hd_lz_forced_relocation = 2
+						catalyst_hd_lz_levy_burden = 2
+						catalyst_hd_lz_title_seized = 2
+						catalyst_hd_lz_leader_imprisoned = 1
+						catalyst_hd_lz_war_declared = 1
+						catalyst_hd_lz_pay_arrears = 1
+						catalyst_hd_lz_famine = 1
+						catalyst_hd_lz_silk_hardship = 1
+						catalyst_hd_lz_alliance = -2
+						catalyst_hd_lz_pacified = -2
+						catalyst_hd_lz_petition_accepted = -2
+						catalyst_hd_lz_marriage = -1
+						catalyst_hd_lz_appoint_hu = -1
+						catalyst_hd_lz_relief = -1
+						catalyst_hd_lz_release_leader = -1
+						catalyst_hd_lz_silk_prosper = -1
+						catalyst_hd_lz_hostility_decay = -1
+					}
+				}
+			}
+		}
+		# 主循环：胡汉相攻（战争阶段）
+		hd_lz_xianggong = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_ghibelline_agitation.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/ep3_constantinople_riot.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_xianggong }
+				hd_lz_phase_years_reset_effect = { RESET_AGITATION = no }	# 第二期
+			}
+			parameters = {
+				hd_lz_involvement_gain_is_double = yes
+			}
+			modifier_sets = {
+				hd_lz_military_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_military.dds"
+					all = {
+						parameters = {
+							hd_lz_cheaper_wars_against_opposite_side = yes	# 宣战花费降低：只声明，CB 未接
+						}
+						character_modifier = {
+							army_maintenance_mult = -0.3
+							men_at_arms_recruitment_cost = -0.5	# 常备兵团招募花费 -50%（第二期改正：原误写为雇佣兵费用）
+						}
+					}
+				}
+				hd_lz_character_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_character.dds"
+					all = {
+						character_modifier = {
+							prosperity_growth_factor = -0.1
+						}
+					}
+				}
+				hd_lz_xianggong_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_agitation.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain_is_double = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_han_advantage = {}	# 脚本切换（on_monthly，hd_lz_monthly_phase_check_effect）
+				hd_lz_hu_advantage = {}
+				hd_lz_xiangan = {}			# 罢兵休养（第三期）
+			}
+		}
+		# 主循环：汉人占优
+		hd_lz_han_advantage = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_advantage.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/pam_gothic_cathedral_interior.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_han_advantage }
+				hd_lz_phase_years_reset_effect = { RESET_AGITATION = no }	# 第二期
+			}
+			parameters = {
+				hd_lz_involvement_gain_is_double = yes
+			}
+			modifier_sets = {
+				hd_lz_military_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_military.dds"
+					hd_lz_hu_leader = {
+						parameters = {
+							hd_lz_cheaper_wars_against_han = yes	# 只声明，CB 未接
+						}
+					}
+					hd_lz_hu_warlord = {
+						parameters = {
+							hd_lz_cheaper_wars_against_han = yes
+						}
+					}
+				}
+				hd_lz_character_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_character.dds"
+					hd_lz_han_leader = {
+						character_modifier = {
+							monthly_prestige_gain_mult = 0.1
+							monthly_control_change = 0.1
+							prosperity_growth = 0.1
+						}
+					}
+					hd_lz_han_warlord = {
+						character_modifier = {
+							monthly_prestige_gain_mult = 0.1
+							monthly_control_change = 0.1
+							prosperity_growth = 0.1
+						}
+					}
+					hd_lz_neifu = {
+						character_modifier = {
+							monthly_prestige_gain_mult = 0.1
+							monthly_control_change = 0.1
+							prosperity_growth = 0.1
+						}
+					}
+					hd_lz_court = {
+						character_modifier = {
+							monthly_prestige_gain_mult = 0.1
+							monthly_control_change = 0.1
+							prosperity_growth = 0.1
+						}
+					}
+				}
+				hd_lz_han_advantage_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_guelph_advantage.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain_is_double = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_xianggong = {}
+				hd_lz_hu_advantage = {}
+				hd_lz_xiangan = {}
+			}
+		}
+		# 主循环：胡人占优
+		hd_lz_hu_advantage = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/ghibelline_advantage.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/throneroom_west.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_hu_advantage }
+				hd_lz_phase_years_reset_effect = { RESET_AGITATION = no }	# 第二期
+			}
+			parameters = {
+				hd_lz_involvement_gain_is_double = yes
+			}
+			modifier_sets = {
+				hd_lz_military_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_military.dds"
+					hd_lz_han_leader = {
+						parameters = {
+							hd_lz_cheaper_wars_against_hu = yes	# 只声明，CB 未接
+						}
+					}
+					hd_lz_han_warlord = {
+						parameters = {
+							hd_lz_cheaper_wars_against_hu = yes
+						}
+					}
+					hd_lz_neifu = {
+						parameters = {
+							hd_lz_cheaper_wars_against_hu = yes
+						}
+					}
+					hd_lz_court = {
+						parameters = {
+							hd_lz_cheaper_wars_against_hu = yes
+						}
+					}
+				}
+				hd_lz_character_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_character.dds"
+					hd_lz_hu_leader = {
+						character_modifier = {
+							monthly_prestige_gain_mult = 0.1
+							levy_reinforcement_rate = 0.15
+							max_loot_mult = 0.3
+						}
+					}
+					hd_lz_hu_warlord = {
+						character_modifier = {
+							monthly_prestige_gain_mult = 0.1
+							levy_reinforcement_rate = 0.15
+							max_loot_mult = 0.3
+						}
+					}
+					# 汉方税收 -15%、控制度每月 -0.1：人物修正会作用到本人全部直辖地，
+					# 所以不给朝廷力量（霸权领主的直辖地多在凉州之外）
+					hd_lz_han_leader = {
+						character_modifier = {
+							domain_tax_mult = -0.15
+							monthly_control_change = -0.1
+						}
+					}
+					hd_lz_han_warlord = {
+						character_modifier = {
+							domain_tax_mult = -0.15
+							monthly_control_change = -0.1
+						}
+					}
+					hd_lz_neifu = {
+						character_modifier = {
+							domain_tax_mult = -0.15
+							monthly_control_change = -0.1
+						}
+					}
+				}
+				hd_lz_hu_advantage_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_ghibelline_advantage.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain_is_double = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_xianggong = {}
+				hd_lz_han_advantage = {}
+				hd_lz_xiangan = {}
+			}
+		}
+		# 主循环：羁縻相安（和平阶段）→ 胡汉相攻（15 点）
+		hd_lz_xiangan = {
+			icon = "gfx/interface/icons/situations/guelph_ghibelline/guelph_ghibelline_repose.dds"
+			illustration = "gfx/interface/illustrations/event_scenes/gdp_italian_market.dds"
+			on_start = {
+				hd_lz_phase_entry_effect = { PHASE = hd_lz_xiangan }
+				hd_lz_phase_years_reset_effect = { RESET_AGITATION = yes }	# 第二期
+			}
+			parameters = {
+				hd_lz_involvement_gain = yes
+			}
+			modifier_sets = {
+				hd_lz_character_effects = {
+					icon = "gfx/interface/icons/situations/situation_modifier_character.dds"
+					all = {
+						character_modifier = {
+							prosperity_growth_factor = 0.1
+						}
+						parameters = {
+							hd_lz_acceptance_growth_bonus = yes	# 文化接受度增长 +10%：引擎只有文化修正，局势修正给不了，第二期脚本读此参数
+						}
+					}
+				}
+				hd_lz_xiangan_effects = {
+					icon = "gfx/interface/icons/situations/guelph_ghibelline/situation_modifier_repose.dds"
+					all = {
+						parameters = {
+							hd_lz_involvement_gain = yes
+						}
+					}
+				}
+			}
+			future_phases = {
+				hd_lz_xianggong = {
+					takeover_type = points
+					takeover_points = 15
+					catalysts = {
+						catalyst_hd_lz_massacre = 5
+						catalyst_hd_lz_leader_killed = 3
+						catalyst_hd_lz_capital_taken = 3
+						catalyst_hd_lz_war_won = 2
+						catalyst_hd_lz_forced_relocation = 2
+						catalyst_hd_lz_levy_burden = 2
+						catalyst_hd_lz_title_seized = 2
+						catalyst_hd_lz_leader_imprisoned = 1
+						catalyst_hd_lz_war_declared = 1
+						catalyst_hd_lz_pay_arrears = 1
+						catalyst_hd_lz_famine = 1
+						catalyst_hd_lz_silk_hardship = 1
+						catalyst_hd_lz_alliance = -2
+						catalyst_hd_lz_pacified = -2
+						catalyst_hd_lz_petition_accepted = -2
+						catalyst_hd_lz_marriage = -1
+						catalyst_hd_lz_appoint_hu = -1
+						catalyst_hd_lz_relief = -1
+						catalyst_hd_lz_release_leader = -1
+						catalyst_hd_lz_silk_prosper = -1
+						catalyst_hd_lz_hostility_decay = -1
+					}
+				}
+			}
+		}
+	}
+
+	##################################################
+	# 决议（窗口读 ending_decisions / situation_decisions）
+	# 第一期三个都是占位（is_shown = always = no），见 common/decisions/zz_hd_lz_decisions.txt
+	##################################################
+	ending_decisions = {
+		hd_lz_han_victory_decision
+		hd_lz_hu_victory_decision
+	}
+	situation_decisions = {
+		hd_lz_change_phase_decision
+	}
+
+	##################################################
+	# 窗口（§13.1：复制原版窗口逐处换键）
+	##################################################
+	gui_window_name = window_hd_lz
+}

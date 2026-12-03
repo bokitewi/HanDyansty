@@ -148,6 +148,7 @@ r=runner({effects,triggers,values,primitives:{
   return true;
  }
  if(n.key==='debug_log'||n.key==='add_opinion'||n.key==='add_truce_both_ways')return true;
+ if(n.key==='remove_short_term_gold'){c.gold-=val();return true;}
  if(['add_gold','add_treasury','add_legitimacy','add_stress','add_tyranny','add_prestige','change_influence','add_prestige_level'].includes(n.key)){const key={add_gold:'gold',add_treasury:'treasury',add_legitimacy:'legitimacy',add_stress:'stress',add_tyranny:'tyranny',add_prestige:'prestige',change_influence:'influence',add_prestige_level:'prestigeLevel'}[n.key];c[key]=(c[key]||0)+val();return true;}
  if(n.key.startsWith('every_')){const previous=s.prev;try{for(const x of [...list(c,n.key)]){s.prev=c;if(r.check(n.children.find(x=>x.key==='limit')?.children||[],x,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),x,s,p);}}finally{s.prev=previous;}return true;}
  if(n.key==='ordered_child'||n.key==='random_child'||n.key==='random_consort'||n.key==='random_vassal_or_below'||n.key==='random_courtier'){

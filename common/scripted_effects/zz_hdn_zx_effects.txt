@@ -1,0 +1,403 @@
+﻿# 历史节点·短事件·张绣（hdn_zx_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/短事件/张绣1、张绣2。
+# 调度见 common/on_action/zz_hdn_zx_on_actions.txt；事件见 events/zz_hdn_zx_events.txt（namespace hdn_zx）。
+#
+# 入口：天子东归成功时（hd184r_emperor_return_east_effect → hdn_bb_donggui_effect → hdn_zx_start_effect）。
+# 一拍 张济南下（东归后 180–365 天）→ 二拍 屯宛（7–20 天后）。
+# 张济（zhang_ji_4）190 开局无地，只持世族头衔「武威张氏」（c_hd_nf_famous_h_house_111010024046013，宗主为天子）。
+# 他与张绣（zhang_xiu_3）同家族，自己没有子女；张绣是他的族子。死前世族头衔先转给张绣（张绣由此成为世族之主），
+# 名下若另有有地头衔（开局后才得的），交还其宗主；没有宗主则归张绣。
+# 宛城一带：宛 c_uuii_p_1733（南阳郡治）、穰 c_uuii_p_1763、育阳 c_uuii_p_1738、涅阳 c_uuii_p_1742，外加南阳郡头衔 d_nanyang。
+# 状态：global_var:hdn_zx_stage（1 待张济南下 / 2 待屯宛）、hdn_zx_settled（有了结果，历史事件列表用）、hdn_zx_void（作废）。
+
+############################################################
+# 入口与调度
+############################################################
+
+# 天子东归时调用：排一拍。Scope：任意
+hdn_zx_start_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_zx_started }
+		}
+		set_global_variable = hdn_zx_started
+		set_global_variable = { name = hdn_zx_stage value = 1 }
+		title:h_china = { trigger_event = { on_action = hdn_zx_sched days = { 180 365 } } }
+		debug_log = "HDN ZX STARTED"
+	}
+}
+
+# Scope：任意
+hdn_zx_sched_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			exists = global_var:hdn_zx_stage
+		}
+		if = {
+			limit = { global_var:hdn_zx_stage = 1 }
+			hdn_zx_nanxia_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hdn_zx_stage = 2 }
+			hdn_zx_tunwan_effect = yes
+		}
+	}
+}
+
+# 整组作废。Scope：任意
+hdn_zx_void_effect = {
+	if = {
+		limit = { exists = global_var:hdn_zx_stage }
+		remove_global_variable = hdn_zx_stage
+	}
+	set_global_variable = hdn_zx_void
+	debug_log = "HDN ZX VOID $WHY$"
+}
+
+# 本组了结。Scope：任意
+hdn_zx_end_effect = {
+	if = {
+		limit = { exists = global_var:hdn_zx_stage }
+		remove_global_variable = hdn_zx_stage
+	}
+	set_global_variable = hdn_zx_settled
+	debug_log = "HDN ZX SETTLED $HOW$"
+}
+
+############################################################
+# 张绣 1 张济南下
+############################################################
+# Scope：任意
+hdn_zx_nanxia_effect = {
+	if = {
+		limit = { NOT = { character:zhang_xiu_3 ?= { hdn_zx_xiu_ok_trigger = yes } } }
+		hdn_zx_void_effect = { WHY = NO_XIU }
+	}
+	else_if = {
+		limit = { character:zhang_ji_4 ?= { is_alive = yes is_ai = no } }
+		hdn_zx_void_effect = { WHY = JI_PLAYER }
+	}
+	else = {
+		character:zhang_xiu_3 = { save_scope_as = hdn_zx_xiu }
+		if = {
+			limit = { character:zhang_ji_4 ?= { is_alive = yes } }
+			character:zhang_ji_4 = { hdn_zx_ji_fall_effect = yes }
+		}
+		else = { debug_log = "HDN ZX JI_ALREADY_DEAD" }
+		scope:hdn_zx_xiu = { hdn_zx_troops_effect = yes }
+		set_global_variable = { name = hdn_zx_stage value = 2 }
+		title:h_china = { trigger_event = { on_action = hdn_zx_sched days = { 7 20 } } }
+	}
+}
+
+# 张济中流矢身亡：世族头衔归张绣，有地头衔交还宗主。Scope：张济；须有 scope:hdn_zx_xiu
+hdn_zx_ji_fall_effect = {
+	save_scope_as = hdn_zx_ji
+	every_held_title = {
+		limit = { is_noble_family_title = yes }
+		add_to_list = hdn_zx_ji_family
+	}
+	every_held_title = {
+		limit = {
+			tier >= tier_county
+			tier <= tier_kingdom
+			is_noble_family_title = no
+			is_landless_type_title = no
+		}
+		add_to_list = hdn_zx_ji_land
+	}
+	if = {
+		limit = { exists = liege }
+		liege = { save_scope_as = hdn_zx_ji_liege }
+	}
+	if = {
+		limit = {
+			OR = {
+				any_in_list = { list = hdn_zx_ji_family always = yes }
+				any_in_list = { list = hdn_zx_ji_land always = yes }
+			}
+		}
+		create_title_and_vassal_change = { type = granted save_scope_as = hdn_zx_ji_change add_claim_on_loss = no }
+		every_in_list = {
+			list = hdn_zx_ji_family
+			change_title_holder = { holder = scope:hdn_zx_xiu change = scope:hdn_zx_ji_change }
+		}
+		every_in_list = {
+			list = hdn_zx_ji_land
+			if = {
+				limit = { exists = scope:hdn_zx_ji_liege }
+				change_title_holder = { holder = scope:hdn_zx_ji_liege change = scope:hdn_zx_ji_change }
+			}
+			else = {
+				change_title_holder = { holder = scope:hdn_zx_xiu change = scope:hdn_zx_ji_change }
+			}
+		}
+		resolve_title_and_vassal_change = scope:hdn_zx_ji_change
+	}
+	scope:hdn_zx_xiu = { save_scope_as = hd_news_a }
+	save_scope_as = hd_news_b
+	title:c_uuii_p_1763.title_province = { save_scope_as = hd_news_place }
+	hd_world_news_send_all_effect = { EVENT = hdn_zx.1001 }
+	death = { death_reason = death_battle }
+	debug_log = "HDN ZX JI_FELL"
+}
+
+# 部众归张绣：一支事件兵（屯穰城）。须是统治者才能领兵；不是则留到屯宛有地后再给。Scope：张绣
+hdn_zx_troops_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { has_character_flag = hdn_zx_troops_paid }
+		}
+		add_character_flag = hdn_zx_troops_paid
+		spawn_army = {
+			name = hdn_zx_army
+			men_at_arms = { type = light_horsemen men = 1500 }
+			men_at_arms = { type = light_footmen men = 2500 }
+			location = title:c_uuii_p_1763.title_province
+			uses_supply = yes
+			inheritable = yes
+		}
+		debug_log = "HDN ZX TROOPS"
+	}
+}
+
+############################################################
+# 张绣 2 屯宛
+############################################################
+# 按宛城当时的持有者分三种；袁术未东迁或宛城在第三家手里则每 91 天再查，到 198 年仍不成就投刘表。Scope：任意
+hdn_zx_tunwan_effect = {
+	if = {
+		limit = { NOT = { character:zhang_xiu_3 ?= { hdn_zx_xiu_ok_trigger = yes } } }
+		hdn_zx_void_effect = { WHY = NO_XIU_AT_WAN }
+	}
+	else = {
+		character:zhang_xiu_3 = { save_scope_as = hdn_zx_xiu }
+		if = { limit = { exists = scope:hdn_zx_wan_holder } clear_saved_scope = hdn_zx_wan_holder }
+		if = { limit = { exists = scope:hdn_zx_grantor } clear_saved_scope = hdn_zx_grantor }
+		if = { limit = { exists = scope:hdn_zx_player } clear_saved_scope = hdn_zx_player }
+		title:c_uuii_p_1733.holder ?= { save_scope_as = hdn_zx_wan_holder }
+		if = {
+			limit = { NOT = { exists = scope:hdn_zx_wan_holder } }
+			hdn_zx_wait_effect = yes
+		}
+		# 玩家或玩家的封臣：张绣只在当地立营，由玩家定夺
+		else_if = {
+			limit = { scope:hdn_zx_wan_holder = { hdn_zx_player_side_trigger = yes } }
+			scope:hdn_zx_wan_holder = {
+				if = {
+					limit = { is_ai = no }
+					save_scope_as = hdn_zx_player
+				}
+				else = {
+					random_liege_or_above = {
+						limit = { is_ai = no }
+						save_scope_as = hdn_zx_player
+					}
+				}
+			}
+			if = {
+				limit = { exists = scope:hdn_zx_player }
+				hdn_zx_camp_effect = yes
+			}
+			else = { hdn_zx_wait_effect = yes }
+		}
+		# 袁术已据寿春：视为放弃南阳
+		else_if = {
+			limit = {
+				exists = global_var:hdn_huainan_base
+				character:yuan_shu ?= { is_alive = yes }
+				scope:hdn_zx_wan_holder = { hdn_zx_under_trigger = { WHO = character:yuan_shu } }
+			}
+			character:yuan_shu = { save_scope_as = hdn_zx_grantor }
+			hdn_zx_grant_effect = yes
+		}
+		# 刘表或其封臣：分封
+		else_if = {
+			limit = {
+				character:liu_biao ?= { is_alive = yes }
+				scope:hdn_zx_wan_holder = { hdn_zx_under_trigger = { WHO = character:liu_biao } }
+			}
+			character:liu_biao = { save_scope_as = hdn_zx_grantor }
+			hdn_zx_grant_effect = yes
+		}
+		else = { hdn_zx_wait_effect = yes }
+	}
+}
+
+# 等：198 年前每 91 天再查；到期投刘表做廷臣（世族之主则改挂刘表名下）。Scope：任意；须有 scope:hdn_zx_xiu
+hdn_zx_wait_effect = {
+	if = {
+		limit = { current_date < 198.1.1 }
+		title:h_china = { trigger_event = { on_action = hdn_zx_sched days = 91 } }
+		debug_log = "HDN ZX WAIT"
+	}
+	else = {
+		hdn_zx_to_liubiao_effect = yes
+		hdn_zx_end_effect = { HOW = TO_LIUBIAO }
+	}
+}
+
+# 张绣投刘表（刘表不在则留在原处）。Scope：任意；须有 scope:hdn_zx_xiu
+hdn_zx_to_liubiao_effect = {
+	if = {
+		limit = {
+			character:liu_biao ?= { is_alive = yes is_landed = yes }
+			scope:hdn_zx_xiu = { is_ai = yes }	# 玩家张绣自己定去留
+		}
+		scope:hdn_zx_xiu = { hdn_zx_join_lord_effect = { LORD = character:liu_biao } }
+	}
+}
+
+# 刘表分封 / 袁术弃地：宛城一带转给张绣；刘表在则以军阀契约为其封臣，否则独立。贾诩来投。
+# Scope：任意；须有 scope:hdn_zx_xiu、scope:hdn_zx_grantor
+hdn_zx_grant_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_zx_grant_change add_claim_on_loss = no }
+	hdn_zx_grant_county_effect = { C = c_uuii_p_1733 }
+	hdn_zx_grant_county_effect = { C = c_uuii_p_1763 }
+	hdn_zx_grant_county_effect = { C = c_uuii_p_1738 }
+	hdn_zx_grant_county_effect = { C = c_uuii_p_1742 }
+	# 南阳郡头衔：抬到郡一级，贾诩（世族之主）才挂得到他名下
+	title:d_nanyang = {
+		if = {
+			limit = {
+				holder ?= {
+					is_ai = yes
+					hdn_zx_under_trigger = { WHO = scope:hdn_zx_grantor }
+				}
+			}
+			change_title_holder = { holder = scope:hdn_zx_xiu change = scope:hdn_zx_grant_change }
+		}
+	}
+	if = {
+		limit = {
+			hdn_zx_liubiao_lord_trigger = yes
+			scope:hdn_zx_xiu = { is_ai = yes }	# 玩家张绣自己定去留
+			NOT = { scope:hdn_zx_xiu = { liege ?= character:liu_biao } }
+		}
+		scope:hdn_zx_xiu = { change_liege = { liege = character:liu_biao change = scope:hdn_zx_grant_change } }
+	}
+	resolve_title_and_vassal_change = scope:hdn_zx_grant_change
+	if = {
+		limit = { scope:hdn_zx_xiu = { is_landed = yes } }
+		scope:hdn_zx_xiu = {
+			if = {
+				limit = {
+					hdn_zx_liubiao_lord_trigger = yes
+					liege ?= character:liu_biao
+				}
+				hd_force_celestial_effect = yes
+				hd190_warlord_one_effect = { WHO = zhang_xiu_3 }
+			}
+			else_if = {
+				limit = { is_ai = yes }
+				hd_force_independent_celestial_effect = yes
+			}
+			else = { hd_force_celestial_effect = yes }
+			if = {
+				limit = { has_title = title:c_uuii_p_1733 }
+				set_realm_capital = title:c_uuii_p_1733
+			}
+			hdn_zx_troops_effect = yes
+			hdn_busy_effect = { DAYS = 365 }
+		}
+		hdn_zx_jiaxu_effect = yes
+		scope:hdn_zx_xiu = { save_scope_as = hd_news_a }
+		scope:hdn_zx_grantor = { save_scope_as = hd_news_b }
+		title:c_uuii_p_1733.title_province = { save_scope_as = hd_news_place }
+		hd_world_news_send_all_effect = { EVENT = hdn_zx.2001 }
+		hdn_zx_end_effect = { HOW = GRANTED }
+	}
+	# 一县也没转成（各县都已不在让地者手里）：照「到期未成」处理
+	else = {
+		debug_log = "HDN ZX GRANT_FAILED"
+		hdn_zx_to_liubiao_effect = yes
+		hdn_zx_end_effect = { HOW = GRANT_FAILED }
+	}
+}
+
+# 一县转给张绣：持有者须是电脑，且是让地者本人或其封臣。Scope：任意
+hdn_zx_grant_county_effect = {
+	title:$C$ = {
+		if = {
+			limit = {
+				holder ?= {
+					is_ai = yes
+					NOT = { this = scope:hdn_zx_xiu }
+					hdn_zx_under_trigger = { WHO = scope:hdn_zx_grantor }
+				}
+			}
+			change_title_holder = { holder = scope:hdn_zx_xiu change = scope:hdn_zx_grant_change take_baronies = yes }
+		}
+	}
+}
+
+# 贾诩入张绣帐下（史实从段煨处来投）。世族之主改挂张绣名下（张绣须至少是郡一级），否则入宫廷。Scope：任意；须有 scope:hdn_zx_xiu
+hdn_zx_jiaxu_effect = {
+	character:jia_xu ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_adult = yes
+				is_imprisoned = no
+				is_landed = no
+				NOT = { liege ?= { is_ai = no } }
+				NOT = { liege ?= scope:hdn_zx_xiu }
+				scope:hdn_zx_xiu = { is_landed = yes }
+			}
+			hdn_zx_join_lord_effect = { LORD = scope:hdn_zx_xiu }
+			if = {
+				limit = { liege ?= scope:hdn_zx_xiu }
+				add_opinion = { target = scope:hdn_zx_xiu modifier = grateful_opinion opinion = 30 }
+				save_scope_as = hdn_zx_jiaxu
+				set_global_variable = hdn_zx_jiaxu_joined
+				debug_log = "HDN ZX JIAXU_JOINED"
+			}
+			else = { debug_log = "HDN ZX JIAXU_FAILED" }
+		}
+	}
+}
+
+# 玩家持宛城：张绣在当地立营，玩家决定收不收。Scope：任意；须有 scope:hdn_zx_xiu、scope:hdn_zx_player
+hdn_zx_camp_effect = {
+	if = { limit = { exists = global_var:hdn_zx_stage } remove_global_variable = hdn_zx_stage }
+	scope:hdn_zx_xiu = {
+		set_location = title:c_uuii_p_1733.title_province
+		hdn_zx_troops_effect = yes
+	}
+	scope:hdn_zx_player = { trigger_event = hdn_zx.2010 }
+	debug_log = "HDN ZX CAMP_AT_PLAYER_WAN"
+}
+
+############################################################
+# 共用：投主（三组短事件都用）
+############################################################
+# 此人投 LORD：世族之主（持世族头衔、无地）改挂主公名下，主公须至少是郡一级；其余入宫廷。
+# 照 hd184r_advisor_join_effect 的写法。调用方事后用 liege ?= LORD 判断成没成。Scope：投靠者
+hdn_zx_join_lord_effect = {
+	$LORD$ = { save_scope_as = hdn_zx_lord }
+	if = {
+		limit = { NOT = { this = scope:hdn_zx_lord } }
+		if = {
+			limit = { is_ruler = yes }
+			if = {
+				limit = {
+					is_landed = no
+					highest_held_title_tier <= tier_county
+					NOT = { liege ?= scope:hdn_zx_lord }
+					scope:hdn_zx_lord = { highest_held_title_tier >= tier_duchy }
+				}
+				create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_zx_join_change add_claim_on_loss = no }
+				change_liege = { liege = scope:hdn_zx_lord change = scope:hdn_zx_join_change }
+				resolve_title_and_vassal_change = scope:hdn_zx_join_change
+			}
+		}
+		else_if = {
+			limit = { NOT = { is_courtier_of = scope:hdn_zx_lord } }
+			set_employer = scope:hdn_zx_lord
+		}
+	}
+}
