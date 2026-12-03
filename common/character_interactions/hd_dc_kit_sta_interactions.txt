@@ -2,6 +2,7 @@
 # - hd_dc_sta_border_market_interaction：互市（与接壤的独立统治者签约 10 年：双方收入 +10%、好感 +10）
 # - hd_dc_sta_cede_land_interaction：割地求和（战争中割一郡给敌方首领，换取白和 + 停战 10 年）
 # - hd_dc_sta_incite_independence_interaction / _defection_ / _faction_：发起三种“策反”阴谋
+#   （2026-12-02 起不限对峙期，天下之内全期可用；策反投靠并入原“招纳叛将”的许以重金/封地）
 
 ##################################################
 # 互市
@@ -394,7 +395,7 @@ hd_dc_sta_incite_independence_interaction = {
 		is_independent_ruler = yes
 		is_adult = yes
 		is_imprisoned = no
-		hd_dc_kit_sta_tools_trigger = yes
+		hd_dc_sta_subversion_owner_trigger = yes
 		trigger_if = {
 			limit = { is_ai = yes }
 			hd_dc_sta_has_subversion_scheme_trigger = no
@@ -449,12 +450,13 @@ hd_dc_sta_incite_independence_interaction = {
 	}
 	ai_will_do = {
 		base = 0
-		hd_dc_sta_subversion_ai_will_do_modifier = yes
 		# 独立：目标须有一战之力
 		modifier = {
 			add = 20
 			scope:recipient.max_military_strength >= scope:recipient.liege.max_military_strength
 		}
+		# 共用修正含阶段权重与各项置 0，放在加分项之后
+		hd_dc_sta_subversion_ai_will_do_modifier = yes
 	}
 }
 
@@ -467,11 +469,17 @@ hd_dc_sta_incite_defection_interaction = {
 	ignores_pending_interaction_block = yes
 	desc = hd_dc_sta_incite_defection_interaction_desc
 
+	# 可选：许以封地时从自己的直辖县中挑一县（非首都县），成功后授予对方（原“招纳叛将”写法）
+	target_type = title
+	target_source = actor
+	target_filter = domain_titles
+	show_all_targets = no
+
 	is_available = {
 		is_independent_ruler = yes
 		is_adult = yes
 		is_imprisoned = no
-		hd_dc_kit_sta_tools_trigger = yes
+		hd_dc_sta_subversion_owner_trigger = yes
 		trigger_if = {
 			limit = { is_ai = yes }
 			hd_dc_sta_has_subversion_scheme_trigger = no
@@ -485,6 +493,12 @@ hd_dc_sta_incite_defection_interaction = {
 		}
 	}
 
+	can_be_picked_title = {
+		scope:target = {
+			hd_dc_sta_defection_title_trigger = { OWNER = scope:actor }
+		}
+	}
+
 	is_valid_showing_failures_only = {
 		scope:actor = {
 			can_start_scheme = {
@@ -492,6 +506,42 @@ hd_dc_sta_incite_defection_interaction = {
 				target_character = scope:recipient
 			}
 		}
+	}
+
+	localization_values = {
+		HD_DC_DEFECTION_GOLD = scope:actor.hd_dc_sta_defection_gold_value
+	}
+
+	# 报酬（互斥，可都不选）：许以重金 / 许以封地
+	send_options_exclusive = yes
+	options_heading = hd_dc_sta_defection_options_heading
+
+	send_option = {
+		flag = hd_dc_sta_offer_gold
+		localization = hd_dc_sta_defection_option_gold
+		current_description = hd_dc_sta_defection_option_gold_desc
+		is_valid = {
+			scope:actor = {
+				custom_description = {
+					text = hd_dc_sta_defection_not_enough_gold_tt
+					gold >= hd_dc_sta_defection_gold_value
+				}
+			}
+		}
+		scheme_preview_success_chance = hd_dc_sta_defection_gold_bonus
+	}
+
+	send_option = {
+		flag = hd_dc_sta_offer_title
+		localization = hd_dc_sta_defection_option_title
+		current_description = hd_dc_sta_defection_option_title_desc
+		is_valid = {
+			custom_description = {
+				text = hd_dc_sta_defection_needs_title_tt
+				exists = scope:target
+			}
+		}
+		scheme_preview_success_chance = hd_dc_sta_defection_title_bonus
 	}
 
 	on_accept = {
@@ -505,6 +555,41 @@ hd_dc_sta_incite_defection_interaction = {
 					SCHEME_TYPE = hd_dc_sta_incite_defection
 					TARGET_TYPE = target_character
 					TARGET_SCOPE = scope:recipient
+				}
+			}
+			if = {
+				limit = { scope:hd_dc_sta_offer_gold ?= yes }
+				custom_tooltip = hd_dc_sta_defection_gold_promise_tt
+			}
+			else_if = {
+				limit = {
+					scope:hd_dc_sta_offer_title ?= yes
+					exists = scope:target
+				}
+				custom_tooltip = hd_dc_sta_defection_title_promise_tt
+			}
+			# 把所许报酬记到计谋上（照原版 start_dispute_border_interaction：发起后 random_scheme 写变量）
+			hidden_effect = {
+				random_scheme = {
+					type = hd_dc_sta_incite_defection
+					limit = { scheme_target_character = scope:recipient }
+					if = {
+						limit = { scope:hd_dc_sta_offer_gold ?= yes }
+						set_variable = {
+							name = hd_dc_sta_offer_gold
+							value = scope:actor.hd_dc_sta_defection_gold_value
+						}
+					}
+					else_if = {
+						limit = {
+							scope:hd_dc_sta_offer_title ?= yes
+							exists = scope:target
+						}
+						set_variable = {
+							name = hd_dc_sta_offer_title
+							value = scope:target
+						}
+					}
 				}
 			}
 		}
@@ -526,6 +611,16 @@ hd_dc_sta_incite_defection_interaction = {
 	}
 	ai_will_do = {
 		base = 0
+		modifier = {
+			add = 20
+			max_military_strength > scope:recipient.top_liege.max_military_strength
+		}
+		# 许以重金：AI 只在余钱有金额 2 倍时选用（见下方置 0），选了则略增意愿
+		modifier = {
+			add = 10
+			scope:hd_dc_sta_offer_gold ?= yes
+		}
+		# 共用修正含阶段权重与各项置 0，放在加分项之后
 		hd_dc_sta_subversion_ai_will_do_modifier = yes
 		# 投靠：只拉与己接壤者
 		modifier = {
@@ -538,9 +633,15 @@ hd_dc_sta_incite_defection_interaction = {
 				}
 			}
 		}
+		# AI 不许封地
 		modifier = {
-			add = 20
-			max_military_strength > scope:recipient.top_liege.max_military_strength
+			factor = 0
+			scope:hd_dc_sta_offer_title ?= yes
+		}
+		modifier = {
+			factor = 0
+			scope:hd_dc_sta_offer_gold ?= yes
+			gold < hd_dc_sta_defection_gold_ai_reserve_value
 		}
 	}
 }
@@ -558,7 +659,7 @@ hd_dc_sta_incite_faction_interaction = {
 		is_independent_ruler = yes
 		is_adult = yes
 		is_imprisoned = no
-		hd_dc_kit_sta_tools_trigger = yes
+		hd_dc_sta_subversion_owner_trigger = yes
 		trigger_if = {
 			limit = { is_ai = yes }
 			hd_dc_sta_has_subversion_scheme_trigger = no
@@ -613,12 +714,13 @@ hd_dc_sta_incite_faction_interaction = {
 	}
 	ai_will_do = {
 		base = 5
-		hd_dc_sta_subversion_ai_will_do_modifier = yes
 		modifier = {
 			add = 15
 			scope:recipient = {
 				joined_faction ?= { faction_target = scope:recipient.liege }
 			}
 		}
+		# 共用修正含阶段权重与各项置 0，放在加分项之后
+		hd_dc_sta_subversion_ai_will_do_modifier = yes
 	}
 }

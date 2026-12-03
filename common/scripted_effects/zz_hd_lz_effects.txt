@@ -1,0 +1,1438 @@
+﻿# 凉州局势：效果（docs/凉州局势_设计草案.md）
+# 第一期：开局启动、领袖选举（§3.2 第 1、2 条，§10.2）、朝廷力量解锁刷新。
+# 约定（照黄河/衣冠南渡先例）：刚建的局势未必能经 situation:hd_lz_liangzhou 取到，
+#   开局初始化在局势 on_start 里做（root = 局势）；之后各处经 situation:hd_lz_liangzhou ?= 取局势。
+
+############################################################
+# 开局（on_game_start，root 无）：按剧本日期启动并落到 §4.1 的阶段
+############################################################
+# 22 羌胡杂处 / 89 吏民侵渔 / 190 胡汉相攻 / 218 汉人占优 / 253、263 羁縻相安 / 304、346、370 汉人占优 / 404 胡人占优
+# 184（已废弃）不启动；439 截止线之后（531、617）不启动
+hd_lz_game_start_effect = {
+	if = {
+		limit = {
+			NOT = { exists = situation:hd_lz_liangzhou }
+			NOT = { exists = global_var:hd_lz_started }
+			hd_wuhu_before_cutoff_trigger = yes
+			OR = {
+				current_date < 184.1.1
+				current_date >= 190.1.1
+			}
+		}
+		set_global_variable = { name = hd_lz_started value = 1 }
+		if = {
+			limit = { current_date < 89.1.1 }	# 22 舂陵起兵
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_zachu
+			}
+		}
+		else_if = {
+			limit = { current_date < 184.1.1 }	# 89 燕然勒石
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_qinyu
+			}
+		}
+		else_if = {
+			limit = { current_date < 218.1.1 }	# 190 讨董
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_xianggong
+			}
+		}
+		else_if = {
+			limit = { current_date < 253.1.1 }	# 218
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_han_advantage
+			}
+		}
+		else_if = {
+			limit = { current_date < 304.1.1 }	# 253、263
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_xiangan
+			}
+		}
+		else_if = {
+			limit = { current_date < 404.1.1 }	# 304、346、370
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_han_advantage
+			}
+		}
+		else = {	# 404
+			start_situation = {
+				type = hd_lz_liangzhou
+				start_phase = hd_lz_hu_advantage
+			}
+		}
+	}
+}
+
+############################################################
+# 朝廷力量解锁（§3.2 第 3 条）：霸权领主控制关中。不读作用域
+############################################################
+hd_lz_refresh_court_active_effect = {
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			title:h_china.holder = { hd_lz_controls_guanzhong_trigger = yes }
+		}
+		set_global_variable = { name = hd_lz_court_active value = 1 }
+	}
+	else = {
+		set_global_variable = { name = hd_lz_court_active value = 0 }
+	}
+}
+
+############################################################
+# 领袖选举（局势作用域；$SIT$ = 局势作用域，用于 recalculate_participant_group）
+############################################################
+
+# 候选名单：凉州各县持有人及其各级宗主（不依赖参与者是否已入局，开局当天也能用）
+# 写入临时名单 hd_lz_cand
+hd_lz_build_candidate_list_effect = {
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = { exists = holder }
+		holder = {
+			if = {
+				limit = { NOT = { is_in_list = hd_lz_cand } }
+				add_to_temporary_list = hd_lz_cand
+			}
+			every_liege_or_above = {
+				limit = { NOT = { is_in_list = hd_lz_cand } }
+				add_to_temporary_list = hd_lz_cand
+			}
+		}
+	}
+}
+
+# 胡人领袖。$CHALLENGE$ = yes：现任有效时也比较（年度）；= no：只在现任无效时补选（开局、月度）
+hd_lz_select_hu_leader_effect = {
+	# 现任
+	if = {
+		limit = {
+			exists = var:hd_lz_hu_leader_char
+			var:hd_lz_hu_leader_char = {
+				is_alive = yes
+				has_variable = hd_lz_hu_leader
+				hd_lz_hu_leader_candidate_trigger = yes
+			}
+		}
+		var:hd_lz_hu_leader_char = { save_scope_as = hd_lz_hu_incumbent }
+	}
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = scope:hd_lz_hu_incumbent }
+				always = $CHALLENGE$
+			}
+		}
+		hd_lz_build_candidate_list_effect = yes
+		ordered_in_list = {
+			list = hd_lz_cand
+			limit = { hd_lz_hu_leader_candidate_trigger = yes }
+			order_by = max_military_strength
+			save_scope_as = hd_lz_hu_best
+		}
+		if = {
+			limit = {
+				exists = scope:hd_lz_hu_best
+				trigger_if = {
+					limit = { exists = scope:hd_lz_hu_incumbent }
+					NOT = { scope:hd_lz_hu_best = scope:hd_lz_hu_incumbent }
+					scope:hd_lz_hu_best.max_military_strength > scope:hd_lz_hu_incumbent.hd_lz_leader_challenge_threshold_value
+				}
+			}
+			hd_lz_set_leader_effect = { SIDE = hu NEW = scope:hd_lz_hu_best SIT = $SIT$ }
+		}
+		else_if = {
+			limit = {
+				NOT = { exists = scope:hd_lz_hu_incumbent }
+				NOT = { exists = scope:hd_lz_hu_best }
+			}
+			hd_lz_clear_leader_effect = { SIDE = hu SIT = $SIT$ }
+		}
+	}
+}
+
+# 汉人领袖：正选在汉人军阀中取总兵力最强者（霸权领主除外）；没有汉人军阀时由朝廷在凉州的最高官员补位
+hd_lz_select_han_leader_effect = {
+	if = {
+		limit = {
+			exists = var:hd_lz_han_leader_char
+			var:hd_lz_han_leader_char = {
+				is_alive = yes
+				has_variable = hd_lz_han_leader
+				hd_lz_han_leader_still_valid_trigger = yes
+			}
+		}
+		var:hd_lz_han_leader_char = { save_scope_as = hd_lz_han_incumbent }
+	}
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = scope:hd_lz_han_incumbent }
+				always = $CHALLENGE$
+				# 补位领袖遇到出现了汉人军阀，也重新比较
+				scope:hd_lz_han_incumbent ?= { hd_lz_han_leader_candidate_trigger = no }
+			}
+		}
+		hd_lz_build_candidate_list_effect = yes
+		ordered_in_list = {
+			list = hd_lz_cand
+			limit = { hd_lz_han_leader_candidate_trigger = yes }
+			order_by = max_military_strength
+			save_scope_as = hd_lz_han_best
+		}
+		if = {
+			limit = { NOT = { exists = scope:hd_lz_han_best } }
+			ordered_in_list = {
+				list = hd_lz_cand
+				limit = { hd_lz_han_leader_fallback_trigger = yes }
+				order_by = highest_held_title_tier
+				save_scope_as = hd_lz_han_best
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_lz_han_best
+				trigger_if = {
+					limit = { exists = scope:hd_lz_han_incumbent }
+					NOT = { scope:hd_lz_han_best = scope:hd_lz_han_incumbent }
+					OR = {
+						# 补位领袖让给正选
+						AND = {
+							scope:hd_lz_han_incumbent = { hd_lz_han_leader_candidate_trigger = no }
+							scope:hd_lz_han_best = { hd_lz_han_leader_candidate_trigger = yes }
+						}
+						scope:hd_lz_han_best.max_military_strength > scope:hd_lz_han_incumbent.hd_lz_leader_challenge_threshold_value
+					}
+				}
+			}
+			hd_lz_set_leader_effect = { SIDE = han NEW = scope:hd_lz_han_best SIT = $SIT$ }
+		}
+		else_if = {
+			limit = {
+				NOT = { exists = scope:hd_lz_han_incumbent }
+				NOT = { exists = scope:hd_lz_han_best }
+			}
+			hd_lz_clear_leader_effect = { SIDE = han SIT = $SIT$ }
+		}
+	}
+}
+
+# 换人：清掉旧领袖标记，新人加标记，局势记下现任。局势作用域
+hd_lz_set_leader_effect = {
+	if = {
+		limit = { exists = var:hd_lz_$SIDE$_leader_char }
+		var:hd_lz_$SIDE$_leader_char = {
+			if = {
+				limit = {
+					is_alive = yes
+					has_variable = hd_lz_$SIDE$_leader
+				}
+				remove_variable = hd_lz_$SIDE$_leader
+				recalculate_participant_group = $SIT$
+			}
+		}
+	}
+	$NEW$ = {
+		set_variable = { name = hd_lz_$SIDE$_leader value = 1 }
+		recalculate_participant_group = $SIT$
+	}
+	set_variable = { name = hd_lz_$SIDE$_leader_char value = $NEW$ }
+}
+
+# 无人可当：清掉旧标记（§3.3「必定补选」由月度检查继续补；某方归零判胜利属第二期）
+hd_lz_clear_leader_effect = {
+	if = {
+		limit = { exists = var:hd_lz_$SIDE$_leader_char }
+		var:hd_lz_$SIDE$_leader_char = {
+			if = {
+				limit = {
+					is_alive = yes
+					has_variable = hd_lz_$SIDE$_leader
+				}
+				remove_variable = hd_lz_$SIDE$_leader
+				recalculate_participant_group = $SIT$
+			}
+		}
+		remove_variable = hd_lz_$SIDE$_leader_char
+	}
+}
+
+# 两边都选一次。局势作用域
+hd_lz_select_leaders_effect = {
+	hd_lz_select_hu_leader_effect = { CHALLENGE = $CHALLENGE$ SIT = $SIT$ }
+	hd_lz_select_han_leader_effect = { CHALLENGE = $CHALLENGE$ SIT = $SIT$ }
+}
+
+############################################################
+# 年度（yearly_global_pulse 的独立子 on_action 调用；root 无）
+############################################################
+hd_lz_yearly_effect = {
+	situation:hd_lz_liangzhou ?= {
+		save_scope_as = hd_lz_sit
+		hd_lz_select_leaders_effect = { CHALLENGE = yes SIT = scope:hd_lz_sit }
+	}
+}
+
+############################################################
+# 阶段进入：记一条局势历史（照原版 record_situation_special_event）；$PHASE$ = 阶段键
+# 局势刚建时 situation:hd_lz_liangzhou 可能取不到，此时跳过（开局阶段不记）
+############################################################
+hd_lz_phase_entry_effect = {
+	situation:hd_lz_liangzhou ?= {
+		if = {
+			limit = {
+				trigger_if = {
+					limit = { exists = var:hd_lz_last_phase }
+					var:hd_lz_last_phase != flag:$PHASE$
+				}
+				trigger_else = { always = yes }
+			}
+			record_situation_special_event = {
+				key = $PHASE$_entry
+				phase = $PHASE$
+			}
+			set_variable = {
+				name = hd_lz_last_phase
+				value = flag:$PHASE$
+			}
+		}
+	}
+}
+
+############################################################################################
+# 第二期（docs/凉州局势_设计草案.md §5、§6、§10.1~§10.4、§3.3、§15.1、§15.2）
+############################################################################################
+# 约定：
+#   - 「凉州汉文化」固定取 culture:liangzhou（所有剧本都有；hd_xibei 在 304 以后基本消失）。
+#     诱因改接受度一律改「liangzhou ↔ 胡人文化」这一对，倒戈判定读的也是这一对；
+#     汉方人物自身若是另一种汉文化（如 hd_xibei），同时改「该文化 ↔ 胡人文化」。
+#   - 接受度引擎里是双向共用的一个值，每对只改一次。
+#   - 接受度变化在任何阶段都执行；诱因积点只在当前阶段带该诱因时记（胡汉相攻、两个占优阶段没有诱因）。
+#   - 计时一律用计数器/标记 + 年度清零，不用带天数的变量（§12）。
+#
+# 本期写入的局势变量（situation:hd_lz_liangzhou）：
+#   hd_lz_months_running        开局后月数（月度 +1）；诱因钩子 ≥1、占优切换/归零判定 ≥12 才生效
+#   hd_lz_recent_hostility      本年内发生过激化诱因（年度检查后删）
+#   hd_lz_agitation_years       胡汉相攻累计年数（进入羁縻相安清零）——第三期「罢兵休养」读
+#   hd_lz_advantage_years       当前占优已持续年数（换阶段清零）——第四期 AI 自动结算读
+#   hd_lz_once_<键>             AI 对 AI 的缓和诱因本年已记（年度清除）
+#   hd_lz_title_seized_count    本年夺地诱因次数（年度清除）
+#   hd_lz_settle_init / hd_lz_appoint_init  内附、任用胡人扫描已做过首轮（开局已有的不算新诱因）
+# 全局变量：
+#   hd_lz_side_wiped            某一方参与者归零：flag:han = 汉方归零（胡方胜），flag:hu = 胡方归零（汉方胜）。第四期结算读
+# 人物变量：
+#   hd_lz_rebelled              自动倒戈写 flag:auto（第三期决议另写）
+#   hd_lz_bj_xp                 凉州边将：得特质前的积累经验；hd_lz_bj_l3_given 三级附赠指挥官特质已给
+#   局势变量列表 hd_lz_acc_ok_cultures：接受度曾 ≥20 的内附胡人文化（倒戈按「跌破」判定）
+#   hd_lz_appoint_counted；县变量 hd_lz_relief_counted；人物变量 hd_lz_settle_counted：只计一次的标记
+
+############################################################
+# 接口一：触发诱因（三期共用，签名不可改）
+# hd_lz_fire_catalyst_effect = { KEY = <诱因键去掉 catalyst_hd_lz_ 前缀> HAN = <汉方人物> HU = <胡方人物> }
+# 内部不校验阵营（第三期招抚、处置事件调用时 HU 可能已转入内附或无地）；局势不存在时静默跳过。
+############################################################
+hd_lz_fire_catalyst_effect = {
+	if = {
+		limit = { exists = situation:hd_lz_liangzhou }
+		clear_saved_scope = hd_lz_fc_han
+		clear_saved_scope = hd_lz_fc_hu
+		$HAN$ ?= { save_scope_as = hd_lz_fc_han }
+		$HU$ ?= { save_scope_as = hd_lz_fc_hu }
+		hd_lz_fire_points_effect = { KEY = $KEY$ }
+		if = {
+			limit = {
+				exists = scope:hd_lz_fc_hu
+				scope:hd_lz_fc_hu = {
+					exists = culture
+					hd_lz_is_han_culture_trigger = no
+				}
+			}
+			if = {
+				limit = {
+					exists = scope:hd_lz_fc_han
+					scope:hd_lz_fc_han = { exists = culture }
+				}
+				hd_lz_change_acceptance_effect = {
+					KEY = $KEY$
+					HU_CUL = scope:hd_lz_fc_hu.culture
+					HAN_CUL = scope:hd_lz_fc_han.culture
+				}
+			}
+			else = {
+				hd_lz_change_acceptance_effect = {
+					KEY = $KEY$
+					HU_CUL = scope:hd_lz_fc_hu.culture
+					HAN_CUL = culture:liangzhou
+				}
+			}
+		}
+	}
+}
+
+# 记诱因积点（不读阵营）。scope:hd_lz_fc_han 若存在，读其顶级宗主的异族政策法律：
+#   禁止出仕 hd_yizu_policy_0（严苛）激化 ×1.5；无限制 hd_yizu_policy_2（怀柔）缓和 ×1.5（再记一次，概率 50%）
+hd_lz_fire_points_effect = {
+	situation:hd_lz_liangzhou ?= {
+		if = {
+			limit = { situation_top_has_catalyst = catalyst_hd_lz_$KEY$ }
+			custom_tooltip = {
+				text = catalyst_hd_lz_$KEY$_triggered_tt
+				hd_lz_p5_dc_fire_scaled_effect = { KEY = $KEY$ }	# 第五期：原为 trigger_situation_catalyst = catalyst_hd_lz_$KEY$；「吏民侵渔」类按王朝兴衰少记/多记
+			}
+			hidden_effect = {
+				if = {
+					limit = {
+						hd_lz_pts_$KEY$ > 0
+						scope:hd_lz_fc_han ?= {
+							top_liege ?= { has_realm_law = hd_yizu_policy_0 }
+						}
+					}
+					random = {
+						chance = 50
+						trigger_situation_catalyst = catalyst_hd_lz_$KEY$
+					}
+				}
+				else_if = {
+					limit = {
+						hd_lz_pts_$KEY$ < 0
+						scope:hd_lz_fc_han ?= {
+							top_liege ?= { has_realm_law = hd_yizu_policy_2 }
+						}
+					}
+					random = {
+						chance = 50
+						trigger_situation_catalyst = catalyst_hd_lz_$KEY$
+					}
+				}
+			}
+		}
+		# 敌意记录（照原版 gg_record_hostility_effect；改用标记，年度检查后删）
+		if = {
+			limit = { hd_lz_pts_$KEY$ > 0 }
+			hidden_effect = {
+				set_variable = { name = hd_lz_recent_hostility value = 1 }
+			}
+		}
+	}
+}
+
+# 改接受度：$HU_CUL$ = 胡人文化；$HAN_CUL$ = 汉方人物的文化（不是汉文化或就是 liangzhou 时只改 liangzhou 那一对）
+hd_lz_change_acceptance_effect = {
+	if = {
+		limit = {
+			NOT = { hd_lz_acc_$KEY$ = 0 }
+			exists = culture:liangzhou
+			$HU_CUL$ = { hd_lz_culture_is_han_trigger = no }
+		}
+		save_scope_value_as = {
+			name = hd_lz_acc_amount
+			value = hd_lz_acc_$KEY$
+		}
+		if = {
+			limit = {
+				hd_lz_acc_$KEY$ > 0
+				situation:hd_lz_liangzhou ?= { situation_current_phase = hd_lz_xiangan }
+			}
+			save_scope_value_as = {
+				name = hd_lz_acc_amount
+				value = {
+					value = hd_lz_acc_$KEY$
+					multiply = hd_lz_acceptance_growth_bonus_mult
+				}
+			}
+		}
+		$HU_CUL$ = { save_scope_as = hd_lz_acc_hu_cul }
+		culture:liangzhou = {
+			change_cultural_acceptance = {
+				target = scope:hd_lz_acc_hu_cul
+				value = scope:hd_lz_acc_amount
+				desc = hd_lz_acceptance_desc
+			}
+		}
+		$HAN_CUL$ ?= {
+			if = {
+				limit = {
+					hd_lz_culture_is_han_trigger = yes
+					NOT = { this = culture:liangzhou }
+				}
+				change_cultural_acceptance = {
+					target = scope:hd_lz_acc_hu_cul
+					value = scope:hd_lz_acc_amount
+					desc = hd_lz_acceptance_desc
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 接口二：参与度（三期共用，签名不可改）
+# hd_lz_add_involvement_effect = { AMOUNT = <数值> }，root 为人物；前奏减半、相攻与占优翻倍；上限 100
+############################################################
+hd_lz_add_involvement_effect = {
+	if = {
+		limit = {
+			exists = situation:hd_lz_liangzhou
+			has_variable = hd_lz_involvement
+		}
+		save_temporary_scope_value_as = {
+			name = hd_lz_inv_raw
+			value = $AMOUNT$
+		}
+		change_variable = {
+			name = hd_lz_involvement
+			add = {
+				value = scope:hd_lz_inv_raw
+				multiply = hd_lz_involvement_mult_value
+			}
+		}
+		if = {
+			limit = { var:hd_lz_involvement > hd_lz_involvement_capped_value }
+			set_variable = {
+				name = hd_lz_involvement
+				value = hd_lz_involvement_capped_value
+			}
+		}
+		else_if = {
+			limit = { var:hd_lz_involvement < 0 }
+			set_variable = {
+				name = hd_lz_involvement
+				value = 0
+			}
+		}
+	}
+}
+
+############################################################
+# 钩子辅助
+############################################################
+
+# 一对人物按阵营排好汉/胡后触发诱因；$ACTOR$ 得参与度。不分属两方时什么都不做
+hd_lz_fire_pair_effect = {
+	if = {
+		limit = {
+			$A$ = { hd_lz_loose_han_side_trigger = yes }
+			$B$ = { hd_lz_loose_hu_side_trigger = yes }
+		}
+		hd_lz_fire_catalyst_effect = { KEY = $KEY$ HAN = $A$ HU = $B$ }
+		$ACTOR$ = { hd_lz_add_involvement_effect = { AMOUNT = $INV$ } }
+	}
+	else_if = {
+		limit = {
+			$A$ = { hd_lz_loose_hu_side_trigger = yes }
+			$B$ = { hd_lz_loose_han_side_trigger = yes }
+		}
+		hd_lz_fire_catalyst_effect = { KEY = $KEY$ HAN = $B$ HU = $A$ }
+		$ACTOR$ = { hd_lz_add_involvement_effect = { AMOUNT = $INV$ } }
+	}
+}
+
+# 缓和对（联姻、结盟、释俘）：分属两方时按阵营排；汉方 ↔ 内附胡人时内附者当 HU。
+# 两人都是 AI 时，每个诱因每年只记一次（照原版 ONCE_A_YEAR；接受度也一并限次）
+hd_lz_fire_recon_pair_effect = {
+	if = {
+		limit = {
+			trigger_if = {
+				limit = {
+					$A$ = { is_ai = yes }
+					$B$ = { is_ai = yes }
+				}
+				situation:hd_lz_liangzhou ?= { NOT = { has_variable = hd_lz_once_$KEY$ } }
+			}
+			trigger_else = { always = yes }
+		}
+		if = {
+			limit = {
+				$A$ = { is_ai = yes }
+				$B$ = { is_ai = yes }
+			}
+			situation:hd_lz_liangzhou ?= {
+				set_variable = { name = hd_lz_once_$KEY$ value = 1 }
+			}
+		}
+		if = {
+			limit = { hd_lz_opposite_sides_trigger = { A = $A$ B = $B$ } }
+			hd_lz_fire_pair_effect = { KEY = $KEY$ A = $A$ B = $B$ ACTOR = $A$ INV = hd_lz_involvement_catalyst_value }
+		}
+		else_if = {
+			limit = { $B$ = { hd_lz_is_neifu_trigger = yes } }
+			hd_lz_fire_catalyst_effect = { KEY = $KEY$ HAN = $A$ HU = $B$ }
+		}
+		else = {
+			hd_lz_fire_catalyst_effect = { KEY = $KEY$ HAN = $B$ HU = $A$ }
+		}
+	}
+}
+
+# 人物作用域 → 其在局势里的代表（本人是参与者则本人，否则其宗主/雇主是参与者则宗主）。存为 $NAME$
+hd_lz_save_representative_effect = {
+	if = {
+		limit = { has_variable = hd_lz_involvement }
+		save_scope_as = $NAME$
+	}
+	else_if = {
+		limit = {
+			liege ?= { has_variable = hd_lz_involvement }
+		}
+		liege = { save_scope_as = $NAME$ }
+	}
+}
+
+############################################################
+# 事件钩子效果（各自由独立子 on_action 调用，见 zz_hd_lz_on_actions.txt）
+############################################################
+
+# 宣战（on_war_started，scope:attacker / scope:defender）
+hd_lz_on_war_started_effect = {
+	if = {
+		limit = {
+			scope:attacker ?= { has_variable = hd_lz_involvement }
+			scope:defender ?= { has_variable = hd_lz_involvement }
+			hd_lz_opposite_sides_trigger = { A = scope:attacker B = scope:defender }
+		}
+		hd_lz_fire_pair_effect = { KEY = war_declared A = scope:attacker B = scope:defender ACTOR = scope:attacker INV = hd_lz_involvement_catalyst_value }
+	}
+}
+
+# 战胜（on_war_won_attacker / defender）。$WINNER$、$LOSER$ 为 scope:attacker / scope:defender
+hd_lz_on_war_won_effect = {
+	if = {
+		limit = {
+			$WINNER$ ?= { has_variable = hd_lz_involvement }
+			$LOSER$ ?= { has_variable = hd_lz_involvement }
+			hd_lz_opposite_sides_trigger = { A = $WINNER$ B = $LOSER$ }
+		}
+		hd_lz_fire_pair_effect = { KEY = war_won A = $WINNER$ B = $LOSER$ ACTOR = $WINNER$ INV = hd_lz_involvement_war_won_value }
+		hd_lz_p5_dc_war_won_effect = { WINNER = $WINNER$ LOSER = $LOSER$ }	# 第五期：汉方胜 → 王朝兴衰「边功」
+	}
+}
+
+# 屠城：原版焚毁地产（on_holding_razed，root = 焚毁方，scope:province）
+hd_lz_on_holding_razed_effect = {
+	if = {
+		limit = {
+			scope:province ?= { hd_lz_province_in_scope_trigger = yes }
+			has_variable = hd_lz_involvement
+		}
+		save_scope_as = hd_lz_razer
+		scope:province.county.holder ?= { save_scope_as = hd_lz_razed_victim }
+		if = {
+			limit = {
+				exists = scope:hd_lz_razed_victim
+				NOT = { scope:hd_lz_razed_victim = scope:hd_lz_razer }
+				hd_lz_opposite_sides_trigger = { A = scope:hd_lz_razer B = scope:hd_lz_razed_victim }
+			}
+			hd_lz_fire_pair_effect = { KEY = massacre A = scope:hd_lz_razer B = scope:hd_lz_razed_victim ACTOR = scope:hd_lz_razer INV = hd_lz_involvement_catalyst_value }
+			hd_lz_p5_dc_massacre_effect = { RAZER = scope:hd_lz_razer VICTIM = scope:hd_lz_razed_victim }	# 第五期：胡方屠城 → 王朝兴衰「四夷寇边」
+		}
+	}
+}
+
+# 屠城：本 mod「焦土/屠城掠财」（军队作用域；由 hd_scorched_earth_loot_gold_effect 调用，玩家与 AI 两个入口都经过它）
+hd_lz_on_scorched_earth_effect = {
+	if = {
+		limit = {
+			hd_lz_hooks_open_trigger = yes
+			location ?= { hd_lz_province_in_scope_trigger = yes }
+			army_owner ?= { has_variable = hd_lz_involvement }
+			location.county.holder ?= { has_variable = hd_lz_involvement }
+		}
+		army_owner = { save_scope_as = hd_lz_razer }
+		location.county.holder = { save_scope_as = hd_lz_razed_victim }
+		if = {
+			limit = {
+				NOT = { scope:hd_lz_razed_victim = scope:hd_lz_razer }
+				hd_lz_opposite_sides_trigger = { A = scope:hd_lz_razer B = scope:hd_lz_razed_victim }
+			}
+			hd_lz_fire_pair_effect = { KEY = massacre A = scope:hd_lz_razer B = scope:hd_lz_razed_victim ACTOR = scope:hd_lz_razer INV = hd_lz_involvement_catalyst_value }
+			hd_lz_p5_dc_massacre_effect = { RAZER = scope:hd_lz_razer VICTIM = scope:hd_lz_razed_victim }	# 第五期：胡方屠城 → 王朝兴衰「四夷寇边」
+		}
+	}
+}
+
+# 攻城（on_siege_completion，root = 占领方，scope:barony / scope:county / scope:previous_controller）
+#   攻占对方领袖首府 → 诱因；汉方攻下胡方据点 → 城下汉军主将得凉州边将经验
+hd_lz_on_siege_completion_effect = {
+	save_scope_as = hd_lz_occupant
+	situation:hd_lz_liangzhou ?= {
+		if = {
+			limit = {
+				exists = var:hd_lz_hu_leader_char
+				scope:hd_lz_occupant = { hd_lz_loose_han_side_trigger = yes }
+				var:hd_lz_hu_leader_char = {
+					is_alive = yes
+					is_landed = yes
+					capital_province ?= scope:barony.title_province
+				}
+			}
+			var:hd_lz_hu_leader_char = { save_scope_as = hd_lz_capital_loser }
+		}
+		else_if = {
+			limit = {
+				exists = var:hd_lz_han_leader_char
+				scope:hd_lz_occupant = { hd_lz_loose_hu_side_trigger = yes }
+				var:hd_lz_han_leader_char = {
+					is_alive = yes
+					is_landed = yes
+					capital_province ?= scope:barony.title_province
+				}
+			}
+			var:hd_lz_han_leader_char = { save_scope_as = hd_lz_capital_loser }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_capital_loser }
+		hd_lz_fire_pair_effect = { KEY = capital_taken A = scope:hd_lz_occupant B = scope:hd_lz_capital_loser ACTOR = scope:hd_lz_occupant INV = hd_lz_involvement_catalyst_value }
+	}
+	# 边将经验：汉方攻下胡方控制的据点，该县里本方军队的主将
+	if = {
+		limit = {
+			hd_lz_is_han_side_trigger = yes
+			scope:previous_controller ?= { hd_lz_loose_hu_side_trigger = yes }
+		}
+		every_army = {
+			limit = {
+				location.county ?= scope:county
+				exists = army_commander
+			}
+			army_commander = { hd_lz_bj_add_xp_effect = { XP = hd_lz_bj_xp_siege } }
+		}
+	}
+}
+
+# 诱杀、处决（on_death，root = 死者，scope:killer）。只算局势参与者（有地首领），由子 on_action 的 trigger 先筛
+hd_lz_on_death_effect = {
+	if = {
+		limit = {
+			OR = {
+				death_reason = death_execution
+				death_reason = death_execution_blood_eagle
+				death_reason = death_execution_blot
+				death_reason = death_hostage_execution
+				death_reason = death_murder
+				death_reason = death_murder_known
+				death_reason = death_murder_feast
+			}
+			hd_lz_opposite_sides_trigger = { A = scope:killer B = root }
+		}
+		save_scope_as = hd_lz_dead_leader
+		hd_lz_fire_pair_effect = { KEY = leader_killed A = scope:killer B = scope:hd_lz_dead_leader ACTOR = scope:killer INV = hd_lz_involvement_catalyst_value }
+	}
+}
+
+# 囚禁（on_imprison，root = 囚犯，scope:imprisoner）
+hd_lz_on_imprison_effect = {
+	if = {
+		limit = { hd_lz_opposite_sides_trigger = { A = scope:imprisoner B = root } }
+		save_scope_as = hd_lz_prisoner
+		hd_lz_fire_pair_effect = { KEY = leader_imprisoned A = scope:imprisoner B = scope:hd_lz_prisoner ACTOR = scope:imprisoner INV = hd_lz_involvement_catalyst_value }
+	}
+}
+
+# 释俘（on_release_from_prison，root = 获释者，scope:imprisoner）。越狱、赎回也会走到这里，引擎分不出
+hd_lz_on_release_effect = {
+	if = {
+		limit = {
+			scope:imprisoner = { is_alive = yes }
+			hd_lz_opposite_sides_trigger = { A = scope:imprisoner B = root }
+		}
+		save_scope_as = hd_lz_released
+		hd_lz_fire_recon_pair_effect = { KEY = release_leader A = scope:imprisoner B = scope:hd_lz_released }
+	}
+}
+
+# 夺地（on_title_gain，root = 新持有人，scope:title 为局势内的县，scope:previous_holder 在世）
+# 每年最多 hd_lz_title_seized_yearly_cap 次（一次吞并会转手多个县）
+hd_lz_on_title_gain_effect = {
+	save_scope_as = hd_lz_seizer
+	if = {
+		limit = {
+			hd_lz_opposite_sides_trigger = { A = scope:hd_lz_seizer B = scope:previous_holder }
+			situation:hd_lz_liangzhou = {
+				trigger_if = {
+					limit = { has_variable = hd_lz_title_seized_count }
+					var:hd_lz_title_seized_count < hd_lz_title_seized_yearly_cap
+				}
+				trigger_else = { always = yes }
+			}
+		}
+		situation:hd_lz_liangzhou = {
+			change_variable = { name = hd_lz_title_seized_count add = 1 }
+		}
+		hd_lz_fire_pair_effect = { KEY = title_seized A = scope:hd_lz_seizer B = scope:previous_holder ACTOR = scope:hd_lz_seizer INV = hd_lz_involvement_catalyst_value }
+	}
+}
+
+# 联姻（on_marriage，root、scope:spouse）。两人各取其在局势里的代表（本人或宗主）
+hd_lz_on_marriage_effect = {
+	clear_saved_scope = hd_lz_rep_a
+	clear_saved_scope = hd_lz_rep_b
+	hd_lz_save_representative_effect = { NAME = hd_lz_rep_a }
+	scope:spouse = { hd_lz_save_representative_effect = { NAME = hd_lz_rep_b } }
+	if = {
+		limit = {
+			exists = scope:hd_lz_rep_a
+			exists = scope:hd_lz_rep_b
+			NOT = { scope:hd_lz_rep_a = scope:hd_lz_rep_b }
+			hd_lz_huhan_pair_trigger = { A = scope:hd_lz_rep_a B = scope:hd_lz_rep_b }
+		}
+		hd_lz_fire_recon_pair_effect = { KEY = marriage A = scope:hd_lz_rep_a B = scope:hd_lz_rep_b }
+	}
+}
+
+# 结盟（on_alliance_added，root、scope:second）
+hd_lz_on_alliance_effect = {
+	save_scope_as = hd_lz_ally_a
+	if = {
+		limit = { hd_lz_huhan_pair_trigger = { A = scope:hd_lz_ally_a B = scope:second } }
+		hd_lz_fire_recon_pair_effect = { KEY = alliance A = scope:hd_lz_ally_a B = scope:second }
+	}
+}
+
+############################################################
+# 年度扫描（yearly_global_pulse 的各自子 on_action；root 无）
+############################################################
+
+# 凉州饥荒 + 敌意衰减 + 年度计数器清除
+hd_lz_yearly_catalyst_effect = {
+	situation:hd_lz_liangzhou ?= {
+		# 凉州饥荒（每年一次）：受灾县的胡人文化各与凉州汉文化 -1
+		if = {
+			limit = {
+				any_county_in_region = {
+					region = hd_rb_hexi_longyou_region
+					has_county_modifier = hd_famine_county_modifier
+				}
+			}
+			clear_saved_scope = hd_lz_fc_han
+			hd_lz_fire_points_effect = { KEY = famine }
+			every_county_in_region = {
+				region = hd_rb_hexi_longyou_region
+				limit = {
+					has_county_modifier = hd_famine_county_modifier
+					culture = { hd_lz_culture_is_han_trigger = no }
+				}
+				culture = {
+					if = {
+						limit = { NOT = { is_in_list = hd_lz_famine_cul } }
+						add_to_temporary_list = hd_lz_famine_cul
+					}
+				}
+			}
+			every_in_list = {
+				list = hd_lz_famine_cul
+				save_scope_as = hd_lz_yr_cul
+				hd_lz_change_acceptance_effect = { KEY = famine HU_CUL = scope:hd_lz_yr_cul HAN_CUL = culture:liangzhou }
+			}
+		}
+		# 敌意衰减（照原版 on_yearly：一整年无激化诱因，且下一阶段积点 > 0 时；饥荒本身也算激化，不再衰减）
+		else_if = {
+			limit = {
+				NOT = { has_variable = hd_lz_recent_hostility }
+				OR = {
+					AND = {
+						situation_current_phase = hd_lz_zachu
+						situation_top_sub_region = { phase_takeover_points:hd_lz_qinyu > 0 }
+					}
+					AND = {
+						situation_current_phase = hd_lz_qinyu
+						situation_top_sub_region = { phase_takeover_points:hd_lz_bianxin > 0 }
+					}
+					AND = {
+						situation_current_phase = hd_lz_bianxin
+						situation_top_sub_region = { phase_takeover_points:hd_lz_xianggong > 0 }
+					}
+					AND = {
+						situation_current_phase = hd_lz_xiangan
+						situation_top_sub_region = { phase_takeover_points:hd_lz_xianggong > 0 }
+					}
+				}
+			}
+			clear_saved_scope = hd_lz_fc_han
+			hd_lz_fire_points_effect = { KEY = hostility_decay }
+			# 境内各胡人文化与凉州汉文化 +1（羁縻相安时 ×1.1）
+			every_county_in_region = {
+				region = hd_rb_hexi_longyou_region
+				limit = { culture = { hd_lz_culture_is_han_trigger = no } }
+				culture = {
+					if = {
+						limit = { NOT = { is_in_list = hd_lz_decay_cul } }
+						add_to_temporary_list = hd_lz_decay_cul
+					}
+				}
+			}
+			every_in_list = {
+				list = hd_lz_decay_cul
+				save_scope_as = hd_lz_yr_cul
+				hd_lz_change_acceptance_effect = { KEY = hostility_decay HU_CUL = scope:hd_lz_yr_cul HAN_CUL = culture:liangzhou }
+			}
+		}
+		# 年度清除
+		remove_variable = hd_lz_recent_hostility
+		remove_variable = hd_lz_title_seized_count
+		remove_variable = hd_lz_once_marriage
+		remove_variable = hd_lz_once_alliance
+		remove_variable = hd_lz_once_release_leader
+		remove_variable = hd_lz_once_appoint_hu
+	}
+}
+
+# 赈济异族辖县：局势内胡人文化、带赈灾县修正（hd_dc_col_relief_county_modifier）的县，每次赈灾只计一次
+hd_lz_yearly_relief_effect = {
+	situation:hd_lz_liangzhou ?= {
+		# 修正已消失的县，清掉计数标记
+		every_county_in_region = {
+			region = hd_rb_hexi_longyou_region
+			limit = {
+				has_variable = hd_lz_relief_counted
+				NOT = { has_county_modifier = hd_dc_col_relief_county_modifier }
+			}
+			remove_variable = hd_lz_relief_counted
+		}
+		every_county_in_region = {
+			region = hd_rb_hexi_longyou_region
+			limit = {
+				has_county_modifier = hd_dc_col_relief_county_modifier
+				NOT = { has_variable = hd_lz_relief_counted }
+				culture = { hd_lz_culture_is_han_trigger = no }
+			}
+			set_variable = { name = hd_lz_relief_counted value = 1 }
+			culture = {
+				if = {
+					limit = { NOT = { is_in_list = hd_lz_relief_cul } }
+					add_to_temporary_list = hd_lz_relief_cul
+				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_lz_relief_giver } }
+				holder.top_liege ?= { save_scope_as = hd_lz_relief_giver }
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_lz_relief_giver }
+			clear_saved_scope = hd_lz_fc_han
+			scope:hd_lz_relief_giver = { save_scope_as = hd_lz_fc_han }
+			hd_lz_fire_points_effect = { KEY = relief }
+			every_in_list = {
+				list = hd_lz_relief_cul
+				save_scope_as = hd_lz_yr_cul
+				hd_lz_change_acceptance_effect = { KEY = relief HU_CUL = scope:hd_lz_yr_cul HAN_CUL = scope:hd_lz_relief_giver.culture }
+			}
+		}
+	}
+}
+
+# 内附请求被接受：局势内新出现的五胡内附安置首领（hd_wuhu_settled），其顶级宗主属汉方。
+# 首轮只登记不触发（开局已有的不算）
+hd_lz_yearly_petition_effect = {
+	situation:hd_lz_liangzhou ?= {
+		save_scope_as = hd_lz_sit
+		every_county_in_region = {
+			region = hd_rb_hexi_longyou_region
+			limit = {
+				holder ?= {
+					is_alive = yes
+					has_variable = hd_wuhu_settled
+					NOT = { has_variable = hd_lz_settle_counted }
+				}
+			}
+			holder = {
+				set_variable = { name = hd_lz_settle_counted value = 1 }
+				if = {
+					limit = {
+						scope:hd_lz_sit = { has_variable = hd_lz_settle_init }
+						is_independent_ruler = no
+						top_liege = { hd_lz_loose_han_side_trigger = yes }
+					}
+					save_scope_as = hd_lz_new_settler
+					top_liege = { save_scope_as = hd_lz_settler_liege }
+					hd_lz_fire_catalyst_effect = { KEY = petition_accepted HAN = scope:hd_lz_settler_liege HU = scope:hd_lz_new_settler }
+				}
+			}
+		}
+		set_variable = { name = hd_lz_settle_init value = 1 }
+	}
+}
+
+# 任用胡人为官、为将：汉方参与者的议事官或骑士中出现新的胡人。
+# AI 每年合计只记一次（照原版 ONCE_A_YEAR）；玩家每人每年一次。首轮只登记不触发（开局已在任的不算）
+hd_lz_yearly_appoint_effect = {
+	situation:hd_lz_liangzhou ?= {
+		save_scope_as = hd_lz_sit
+		every_situation_participant = {
+			limit = {
+				hd_lz_is_han_side_trigger = yes
+				OR = {
+					any_councillor = {
+						hd_lz_is_han_culture_trigger = no
+						NOT = { has_variable = hd_lz_appoint_counted }
+					}
+					any_knight = {
+						hd_lz_is_han_culture_trigger = no
+						NOT = { has_variable = hd_lz_appoint_counted }
+					}
+				}
+			}
+			save_scope_as = hd_lz_appointer
+			clear_saved_scope = hd_lz_appointee
+			every_councillor = {
+				limit = {
+					hd_lz_is_han_culture_trigger = no
+					NOT = { has_variable = hd_lz_appoint_counted }
+				}
+				set_variable = { name = hd_lz_appoint_counted value = 1 }
+				save_scope_as = hd_lz_appointee
+			}
+			every_knight = {
+				limit = {
+					hd_lz_is_han_culture_trigger = no
+					NOT = { has_variable = hd_lz_appoint_counted }
+				}
+				set_variable = { name = hd_lz_appoint_counted value = 1 }
+				save_scope_as = hd_lz_appointee
+			}
+			if = {
+				limit = {
+					exists = scope:hd_lz_appointee
+					scope:hd_lz_sit = { has_variable = hd_lz_appoint_init }
+					OR = {
+						is_ai = no
+						situation:hd_lz_liangzhou = { NOT = { has_variable = hd_lz_once_appoint_hu } }
+					}
+				}
+				if = {
+					limit = { is_ai = yes }
+					situation:hd_lz_liangzhou = { set_variable = { name = hd_lz_once_appoint_hu value = 1 } }
+				}
+				hd_lz_fire_catalyst_effect = { KEY = appoint_hu HAN = scope:hd_lz_appointer HU = scope:hd_lz_appointee }
+			}
+		}
+		set_variable = { name = hd_lz_appoint_init value = 1 }
+	}
+}
+
+# 内附胡人自动倒戈（§5、§10.3）：按「跌破」判定。引擎里不同传承文化的接受度开局多为 0，
+# 若直接判「< 20」，开局第一年就会把凉州内附胡人整批转走。所以：
+#   每年先把接受度 ≥ 20 的胡人文化记进局势变量列表 hd_lz_acc_ok_cultures；
+#   只有在列表里、这次跌到 20 以下的文化才倒戈（该文化的内附胡人写 hd_lz_rebelled 并重算入组），随后移出列表。
+# 回升到 35 以上不自动回归（回归靠第三期招抚）；回升到 20 以上只会重新进入列表，等下一次跌破。
+hd_lz_yearly_neifu_rebel_effect = {
+	situation:hd_lz_liangzhou ?= {
+		save_scope_as = hd_lz_sit
+		if = {
+			limit = { exists = culture:liangzhou }
+			# 内附胡人的文化
+			every_situation_participant = {
+				limit = {
+					is_alive = yes
+					hd_lz_is_neifu_trigger = yes
+					culture ?= { hd_lz_culture_is_han_trigger = no }
+				}
+				culture = {
+					if = {
+						limit = { NOT = { is_in_list = hd_lz_neifu_cul } }
+						add_to_temporary_list = hd_lz_neifu_cul
+					}
+				}
+			}
+			every_in_list = {
+				list = hd_lz_neifu_cul
+				save_scope_as = hd_lz_rb_cul
+				if = {
+					limit = {
+						cultural_acceptance = {
+							target = culture:liangzhou
+							value >= hd_lz_neifu_rebel_threshold
+						}
+					}
+					scope:hd_lz_sit = {
+						if = {
+							limit = {
+								NOT = {
+									is_target_in_variable_list = {
+										name = hd_lz_acc_ok_cultures
+										target = scope:hd_lz_rb_cul
+									}
+								}
+							}
+							add_to_variable_list = {
+								name = hd_lz_acc_ok_cultures
+								target = scope:hd_lz_rb_cul
+							}
+						}
+					}
+				}
+				else_if = {
+					limit = {
+						scope:hd_lz_sit = {
+							is_target_in_variable_list = {
+								name = hd_lz_acc_ok_cultures
+								target = scope:hd_lz_rb_cul
+							}
+						}
+					}
+					scope:hd_lz_sit = {
+						remove_list_variable = {
+							name = hd_lz_acc_ok_cultures
+							target = scope:hd_lz_rb_cul
+						}
+						every_situation_participant = {
+							limit = {
+								is_alive = yes
+								hd_lz_is_neifu_trigger = yes
+								NOT = { has_variable = hd_lz_rebelled }
+								culture ?= scope:hd_lz_rb_cul
+							}
+							hd_lz_neifu_rebel_one_effect = yes
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# 人物（内附胡人）：倒戈。写 hd_lz_rebelled 并重算入组，通知玩家本人与玩家宗主
+hd_lz_neifu_rebel_one_effect = {
+	set_variable = { name = hd_lz_rebelled value = flag:auto }
+	recalculate_participant_group = scope:hd_lz_sit
+	save_scope_as = hd_lz_rebel
+	if = {
+		limit = { is_ai = no }
+		send_interface_message = {
+			type = msg_ghibelline_neutral_with_text
+			title = hd_lz_neifu_rebel_msg
+			desc = hd_lz_neifu_rebel_msg_self_desc
+		}
+	}
+	liege ?= {
+		if = {
+			limit = {
+				is_ai = no
+				NOT = { this = scope:hd_lz_rebel }
+			}
+			send_interface_message = {
+				type = msg_ghibelline_neutral_with_text
+				title = hd_lz_neifu_rebel_msg
+				desc = hd_lz_neifu_rebel_msg_liege_desc
+			}
+		}
+	}
+}
+
+############################################################
+# 主循环（局势 on_monthly / on_yearly 调用；局势作用域）
+############################################################
+
+# 切换阶段并通知玩家参与者。$PHASE$ = 新阶段，$MSG$ = 原版消息类型（复用归尔甫/吉伯林那一组）
+hd_lz_switch_phase_effect = {
+	every_situation_participant = {
+		limit = { is_ai = no }
+		send_interface_message = {
+			type = $MSG$
+			title = $PHASE$_msg
+			desc = $PHASE$_msg_desc
+		}
+	}
+	every_situation_sub_region = { change_phase = $PHASE$ }
+}
+
+# 占优 70% / 维持 60% 自动切换（照原版 on_monthly）；开局 12 个月内不切
+hd_lz_monthly_phase_check_effect = {
+	if = {
+		limit = {
+			hd_lz_phase_grace_over_trigger = yes
+			hd_lz_score_total > 0	# 总分为 0 时 0 >= 0 会误切
+		}
+		if = {
+			limit = { situation_current_phase = hd_lz_xianggong }
+			if = {
+				limit = { hd_lz_hu_score >= hd_lz_score_advantage_threshold }
+				hd_lz_switch_phase_effect = { PHASE = hd_lz_hu_advantage MSG = msg_ghibelline_advantage_neutral_text }
+			}
+			else_if = {
+				limit = { hd_lz_han_score >= hd_lz_score_advantage_threshold }
+				hd_lz_switch_phase_effect = { PHASE = hd_lz_han_advantage MSG = msg_guelph_advantage_neutral_text }
+			}
+		}
+		else_if = {
+			limit = {
+				situation_current_phase = hd_lz_hu_advantage
+				OR = {
+					hd_lz_hu_score < hd_lz_score_advantage_keep_threshold
+					hd_lz_han_score >= hd_lz_score_advantage_threshold
+				}
+			}
+			if = {
+				limit = { hd_lz_han_score >= hd_lz_score_advantage_threshold }
+				hd_lz_switch_phase_effect = { PHASE = hd_lz_han_advantage MSG = msg_guelph_advantage_neutral_text }
+			}
+			else = {
+				hd_lz_switch_phase_effect = { PHASE = hd_lz_xianggong MSG = msg_guelph_ghibelline_agitation_neutral_text }
+			}
+		}
+		else_if = {
+			limit = {
+				situation_current_phase = hd_lz_han_advantage
+				OR = {
+					hd_lz_han_score < hd_lz_score_advantage_keep_threshold
+					hd_lz_hu_score >= hd_lz_score_advantage_threshold
+				}
+			}
+			if = {
+				limit = { hd_lz_hu_score >= hd_lz_score_advantage_threshold }
+				hd_lz_switch_phase_effect = { PHASE = hd_lz_hu_advantage MSG = msg_ghibelline_advantage_neutral_text }
+			}
+			else = {
+				hd_lz_switch_phase_effect = { PHASE = hd_lz_xianggong MSG = msg_guelph_ghibelline_agitation_neutral_text }
+			}
+		}
+	}
+}
+
+# 某一方参与者归零（§3.3）：设全局标记 hd_lz_side_wiped，第四期结算读。只设一次；开局 12 个月内不判
+hd_lz_monthly_side_wiped_check_effect = {
+	if = {
+		limit = {
+			hd_lz_phase_grace_over_trigger = yes
+			NOT = { exists = global_var:hd_lz_side_wiped }
+		}
+		if = {
+			limit = {
+				NOT = { any_situation_participant = { hd_lz_is_han_side_trigger = yes } }
+				any_situation_participant = { hd_lz_is_hu_side_trigger = yes }
+			}
+			set_global_variable = { name = hd_lz_side_wiped value = flag:han }
+		}
+		else_if = {
+			limit = {
+				NOT = { any_situation_participant = { hd_lz_is_hu_side_trigger = yes } }
+				any_situation_participant = { hd_lz_is_han_side_trigger = yes }
+			}
+			set_global_variable = { name = hd_lz_side_wiped value = flag:hu }
+		}
+	}
+}
+
+# 局势 on_yearly：相攻年数、占优年数（照原版 gg_agitation_years / gg_advantage_years）
+hd_lz_yearly_years_effect = {
+	if = {
+		limit = { situation_current_phase = hd_lz_xianggong }
+		change_variable = { name = hd_lz_agitation_years add = 1 }
+	}
+	if = {
+		limit = {
+			OR = {
+				situation_current_phase = hd_lz_han_advantage
+				situation_current_phase = hd_lz_hu_advantage
+			}
+		}
+		change_variable = { name = hd_lz_advantage_years add = 1 }
+	}
+}
+
+# 阶段进入时清年数（各阶段 on_start 调用；局势刚建时取不到局势，此时变量本就不存在）
+#   进入任一占优、胡汉相攻：占优年数清零；进入羁縻相安：两者都清零（$RESET_AGITATION$ = yes）
+hd_lz_phase_years_reset_effect = {
+	situation:hd_lz_liangzhou ?= {
+		if = {
+			limit = { always = $RESET_AGITATION$ }
+			remove_variable = hd_lz_agitation_years
+		}
+		remove_variable = hd_lz_advantage_years
+	}
+}
+
+############################################################
+# 凉州边将（§15.1）
+############################################################
+
+# 人物：加边将经验；还没有特质的先积累，满 hd_lz_bj_trait_gain_threshold 得一级
+hd_lz_bj_add_xp_effect = {
+	if = {
+		limit = { is_alive = yes }
+		if = {
+			limit = { has_trait = hd_lz_bianjiang }
+			add_trait_xp = {
+				trait = hd_lz_bianjiang
+				value = $XP$
+			}
+			# 三级另给一条追击或坚守类指挥官特质（§15.1）：原版「猛攻者」或「坚守者」，只给一次
+			if = {
+				limit = {
+					hd_lz_bianjiang_max_trigger = yes
+					NOT = { has_variable = hd_lz_bj_l3_given }
+				}
+				set_variable = { name = hd_lz_bj_l3_given value = 1 }
+				if = {
+					limit = {
+						NOT = { has_trait = aggressive_attacker }
+						NOT = { has_trait = unyielding_defender }
+					}
+					random_list = {
+						50 = { add_trait = aggressive_attacker }
+						50 = { add_trait = unyielding_defender }
+					}
+				}
+			}
+		}
+		else = {
+			change_variable = { name = hd_lz_bj_xp add = $XP$ }
+			if = {
+				limit = { var:hd_lz_bj_xp >= hd_lz_bj_trait_gain_threshold }
+				remove_variable = hd_lz_bj_xp
+				add_trait = hd_lz_bianjiang
+			}
+		}
+	}
+}
+
+# 交战一方作用域：本方主将与骑士得经验。$CMD$、$KNIGHT$ = 经验值
+hd_lz_bj_combat_xp_effect = {
+	every_side_commander = {
+		hd_lz_bj_add_xp_effect = { XP = $CMD$ }
+	}
+	every_side_knight = {
+		limit = { is_commanding_army = no }
+		hd_lz_bj_add_xp_effect = { XP = $KNIGHT$ }
+	}
+}
+
+############################################################
+# 行伍拔擢（§15.2）：交战一方作用域；本方主将方为汉人军阀（含汉人领袖），对胡方，非羁縻相安
+############################################################
+hd_lz_bj_promote_effect = {
+	if = {
+		limit = {
+			combat ?= { num_total_troops >= hd_lz_bj_promote_min_troops }
+			side_primary_participant ?= { hd_lz_is_han_warlord_or_leader_trigger = yes }
+			situation:hd_lz_liangzhou ?= { NOT = { situation_current_phase = hd_lz_xiangan } }
+		}
+		random = {
+			chance = hd_lz_bj_promote_chance_value
+			save_scope_value_as = {
+				name = hd_lz_bj_quality
+				value = hd_lz_bj_quality_value
+			}
+			side_primary_participant = {
+				hd_lz_bj_create_recruit_effect = yes
+			}
+		}
+	}
+}
+
+# 人物（汉人军阀）：生成一名西北文化新人入廷；15% 谋士型。玩家弹事件，AI 直接入廷
+hd_lz_bj_create_recruit_effect = {
+	save_scope_as = hd_lz_bj_lord
+	random_list = {
+		85 = {
+			hd_lz_bj_create_martial_effect = yes
+		}
+		15 = {
+			hd_lz_bj_create_advisor_effect = yes
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_bj_recruit }
+		scope:hd_lz_bj_recruit = {
+			add_trait = hd_lz_bianjiang
+		}
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hd_lz_bj.1
+		}
+	}
+}
+
+# 武将型：军事、武勇高，随烈度提高
+hd_lz_bj_create_martial_effect = {
+	if = {
+		limit = { scope:hd_lz_bj_quality >= 3 }
+		hd_lz_bj_create_character_effect = { MAR_MIN = 14 MAR_MAX = 20 PRO_MIN = 14 PRO_MAX = 22 OTH_MIN = 4 OTH_MAX = 10 STW_MIN = 4 STW_MAX = 10 }
+	}
+	else_if = {
+		limit = { scope:hd_lz_bj_quality >= 1 }
+		hd_lz_bj_create_character_effect = { MAR_MIN = 11 MAR_MAX = 17 PRO_MIN = 11 PRO_MAX = 18 OTH_MIN = 3 OTH_MAX = 9 STW_MIN = 3 STW_MAX = 9 }
+	}
+	else = {
+		hd_lz_bj_create_character_effect = { MAR_MIN = 9 MAR_MAX = 14 PRO_MIN = 9 PRO_MAX = 15 OTH_MIN = 3 OTH_MAX = 8 STW_MIN = 3 STW_MAX = 8 }
+	}
+}
+
+# 谋士型：计略或学识高、军事平平
+hd_lz_bj_create_advisor_effect = {
+	if = {
+		limit = { scope:hd_lz_bj_quality >= 3 }
+		hd_lz_bj_create_character_effect = { MAR_MIN = 6 MAR_MAX = 10 PRO_MIN = 5 PRO_MAX = 10 OTH_MIN = 14 OTH_MAX = 20 STW_MIN = 10 STW_MAX = 16 }
+	}
+	else_if = {
+		limit = { scope:hd_lz_bj_quality >= 1 }
+		hd_lz_bj_create_character_effect = { MAR_MIN = 5 MAR_MAX = 9 PRO_MIN = 4 PRO_MAX = 9 OTH_MIN = 11 OTH_MAX = 17 STW_MIN = 8 STW_MAX = 14 }
+	}
+	else = {
+		hd_lz_bj_create_character_effect = { MAR_MIN = 4 MAR_MAX = 8 PRO_MIN = 4 PRO_MAX = 8 OTH_MIN = 9 OTH_MAX = 14 STW_MIN = 7 STW_MAX = 12 }
+	}
+}
+
+# 寒门（无家族）六成、边郡豪强子弟（新家族）四成；OTH = 计略与学识，STW = 管理与外交
+# create_character 不能同时写 location 与 employer：只写 employer
+hd_lz_bj_create_character_effect = {
+	random_list = {
+		60 = {
+			create_character = {
+				age = { 18 28 }
+				gender_female_chance = 0
+				culture = culture:hd_xibei
+				faith = scope:hd_lz_bj_lord.faith
+				dynasty = none
+				employer = scope:hd_lz_bj_lord
+				martial = { $MAR_MIN$ $MAR_MAX$ }
+				prowess = { $PRO_MIN$ $PRO_MAX$ }
+				intrigue = { $OTH_MIN$ $OTH_MAX$ }
+				learning = { $OTH_MIN$ $OTH_MAX$ }
+				stewardship = { $STW_MIN$ $STW_MAX$ }
+				diplomacy = { $STW_MIN$ $STW_MAX$ }
+				save_scope_as = hd_lz_bj_recruit
+			}
+		}
+		40 = {
+			create_character = {
+				age = { 18 28 }
+				gender_female_chance = 0
+				culture = culture:hd_xibei
+				faith = scope:hd_lz_bj_lord.faith
+				dynasty = generate
+				employer = scope:hd_lz_bj_lord
+				martial = { $MAR_MIN$ $MAR_MAX$ }
+				prowess = { $PRO_MIN$ $PRO_MAX$ }
+				intrigue = { $OTH_MIN$ $OTH_MAX$ }
+				learning = { $OTH_MIN$ $OTH_MAX$ }
+				stewardship = { $STW_MIN$ $STW_MAX$ }
+				diplomacy = { $STW_MIN$ $STW_MAX$ }
+				save_scope_as = hd_lz_bj_recruit
+			}
+		}
+	}
+}
+
+# 凉州边将传承（on_16th_birthday，root = 刚成年者）：父或母为三级边将时，有机会直接带一级
+hd_lz_bj_inherit_effect = {
+	if = {
+		limit = {
+			NOT = { has_trait = hd_lz_bianjiang }
+			any_parent = { hd_lz_bianjiang_max_trigger = yes }
+		}
+		random = {
+			chance = hd_lz_bj_inherit_chance
+			add_trait = hd_lz_bianjiang
+		}
+	}
+}

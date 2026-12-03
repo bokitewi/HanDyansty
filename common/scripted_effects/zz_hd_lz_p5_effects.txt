@@ -1,0 +1,439 @@
+﻿# 凉州局势 第五期：与丝路、五胡、国库的联动，史实边将（docs/凉州局势_设计草案.md §9、§10.4、§15.3）
+# 调用的第二期接口：hd_lz_fire_catalyst_effect = { KEY HAN HU }（局势不存在时静默跳过）。
+# 读第四期写的永久全局变量 hd_lz_outcome（flag:hu / han / neidi / zhendang）。结局后局势已结束，参与者组判定全部失效，
+#   故结局后的分支只看文化、头衔与全局变量。
+# 本期写入：全局变量 hd_lz_p5_relation（-n~+n，民族关系总态势，每年刷新）；人物变量 hd_lz_p5_hist_done（史实边将已处理）。
+# 不写第三期的 title:h_china.var:hd_lz_p3_deficit_years（第三期年度按 treasury < 0 自己计数）。
+
+############################################################
+# 丝路东段（§9.1）。年度，无 root
+############################################################
+
+# 往丝路东段子区域发一个诱因（当前阶段未引用该诱因时不生效）
+hd_lz_p5_silk_east_catalyst_effect = {
+	situation:silk_road_situation ?= {
+		situation_sub_region:region_silk_road_eastern_section ?= {
+			trigger_sub_region_catalyst = { catalyst = $CATALYST$ }
+		}
+	}
+}
+
+hd_lz_p5_silk_yearly_effect = {
+	if = {
+		limit = { exists = situation:silk_road_situation }
+		# 一、凉州 → 丝路（强）
+		if = {
+			limit = { exists = situation:hd_lz_liangzhou }
+			if = {
+				limit = { hd_lz_p5_lz_phase_trigger = { PHASE = hd_lz_xianggong } }
+				hd_lz_p5_silk_east_catalyst_effect = { CATALYST = catalyst_hd_lz_p5_silk_war }
+			}
+			else_if = {
+				limit = { hd_lz_p5_lz_phase_trigger = { PHASE = hd_lz_xiangan } }
+				hd_lz_p5_silk_east_catalyst_effect = { CATALYST = catalyst_hd_lz_p5_silk_peace }
+			}
+			# 二、丝路 → 凉州（弱）：东段艰难激化、繁荣缓和。HAN/HU 取两方现任领袖（缺位时接口只记积点不改接受度）
+			if = {
+				limit = { hd_lz_p5_silk_east_phase_trigger = { PHASE = phase_hardship } }
+				hd_lz_fire_catalyst_effect = {
+					KEY = silk_hardship
+					HAN = situation:hd_lz_liangzhou.var:hd_lz_han_leader_char
+					HU = situation:hd_lz_liangzhou.var:hd_lz_hu_leader_char
+				}
+			}
+			else_if = {
+				limit = { hd_lz_p5_silk_east_phase_trigger = { PHASE = phase_exceptional_bounty } }
+				hd_lz_fire_catalyst_effect = {
+					KEY = silk_prosper
+					HAN = situation:hd_lz_liangzhou.var:hd_lz_han_leader_char
+					HU = situation:hd_lz_liangzhou.var:hd_lz_hu_leader_char
+				}
+			}
+		}
+		# 结局之后：汉人胜利、内地化、胡汉和解持续推向繁荣（胡人胜利、凉州震荡不推）
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = han } }
+			hd_lz_p5_silk_east_catalyst_effect = { CATALYST = catalyst_hd_lz_p5_silk_peace_han }
+		}
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = neidi } }
+			hd_lz_p5_silk_east_catalyst_effect = { CATALYST = catalyst_hd_lz_p5_silk_peace_neidi }
+		}
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = hejie } }
+			hd_lz_p5_silk_east_catalyst_effect = { CATALYST = catalyst_hd_lz_p5_silk_peace_hejie }
+		}
+		# 三、东段繁荣时的商税
+		if = {
+			limit = { hd_lz_p5_silk_east_phase_trigger = { PHASE = phase_exceptional_bounty } }
+			hd_lz_p5_silk_tax_effect = yes
+		}
+	}
+}
+
+# 商税：默认按县付给该县顶级宗主（不分胡汉）；
+#   胡人胜利 → 只付给胡人文化的顶级宗主；内地化 → 全部归霸权领主（有国库入国库）；
+#   凉州震荡 → 各独立领主按占县数分（即默认规则）；汉人胜利、胡汉和解 → 默认规则。
+hd_lz_p5_silk_tax_effect = {
+	if = {
+		limit = {
+			hd_lz_p5_outcome_is_trigger = { OUTCOME = neidi }
+			exists = title:h_china.holder
+		}
+		title:h_china.holder = {
+			if = {
+				limit = { has_treasury = yes }
+				add_treasury = hd_lz_p5_silk_tax_all_value
+			}
+			else = {
+				add_gold = hd_lz_p5_silk_tax_all_value
+			}
+		}
+	}
+	else = {
+		every_county_in_region = {
+			region = hd_rb_hexi_longyou_region
+			limit = {
+				hd_lz_p5_silk_overlap_county_trigger = yes
+				exists = holder
+			}
+			holder.top_liege = {
+				if = {
+					limit = { NOT = { is_in_list = hd_lz_p5_taxees } }
+					add_to_temporary_list = hd_lz_p5_taxees
+				}
+			}
+		}
+		every_in_list = {
+			list = hd_lz_p5_taxees
+			limit = {
+				is_alive = yes
+				trigger_if = {
+					limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = hu } }
+					hd_lz_is_han_culture_trigger = no
+				}
+			}
+			add_gold = hd_lz_p5_silk_tax_realm_value
+		}
+	}
+}
+
+############################################################
+# 朝廷军费（§10.4 末行）。年度，无 root
+# 朝廷力量已解锁、局势处于胡汉相攻或任一占优：霸权领主按治下凉州县数付军费。
+# 付不起（国库不足以付清）时发凉州诱因「朝廷欠饷」；照样扣（国库可为负，第三期年度按 treasury < 0 计亏空年数）。
+# 霸权领主无国库（非郡国制）时改扣私库。
+############################################################
+hd_lz_p5_court_cost_yearly_effect = {
+	if = {
+		limit = {
+			exists = situation:hd_lz_liangzhou
+			hd_lz_court_active_trigger = yes
+			hd_lz_p5_lz_war_or_advantage_trigger = yes
+		}
+		title:h_china.holder = {
+			save_scope_value_as = {
+				name = hd_lz_p5_cost
+				value = hd_lz_p5_court_cost_value
+			}
+			if = {
+				limit = { scope:hd_lz_p5_cost > 0 }
+				if = {
+					limit = { has_treasury = yes }
+					if = {
+						limit = { treasury < scope:hd_lz_p5_cost }
+						hd_lz_fire_catalyst_effect = {
+							KEY = pay_arrears
+							HAN = title:h_china.holder
+							HU = situation:hd_lz_liangzhou.var:hd_lz_hu_leader_char
+						}
+					}
+					remove_treasury = scope:hd_lz_p5_cost
+				}
+				else = {
+					if = {
+						limit = { gold < scope:hd_lz_p5_cost }
+						hd_lz_fire_catalyst_effect = {
+							KEY = pay_arrears
+							HAN = title:h_china.holder
+							HU = situation:hd_lz_liangzhou.var:hd_lz_hu_leader_char
+						}
+					}
+					remove_short_term_gold = scope:hd_lz_p5_cost
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 五胡联动（§9.2）：民族关系总态势。年度，无 root
+# 凉州范围内每个胡人文化县：与 culture:liangzhou 接受度 ≥ 35（第二期回归线）记 +1，< 20（第二期倒戈线）记 -1。
+# 结果存 hd_lz_p5_relation，五胡钩子只看正负（见 zz_hd_lz_p5_values.txt）。接受度不依赖局势存在，结局后照样刷新。
+############################################################
+hd_lz_p5_relation_yearly_effect = {
+	if = {
+		limit = { exists = culture:liangzhou }
+		set_global_variable = { name = hd_lz_p5_relation value = 0 }
+		every_county_in_region = {
+			region = hd_rb_hexi_longyou_region
+			limit = { hd_lz_p5_hu_county_trigger = yes }
+			if = {
+				limit = {
+					culture = {
+						cultural_acceptance = { target = culture:liangzhou value >= hd_lz_neifu_return_threshold }
+					}
+				}
+				change_global_variable = { name = hd_lz_p5_relation add = 1 }
+			}
+			else_if = {
+				limit = {
+					culture = {
+						cultural_acceptance = { target = culture:liangzhou value < hd_lz_neifu_rebel_threshold }
+					}
+				}
+				change_global_variable = { name = hd_lz_p5_relation add = -1 }
+			}
+		}
+	}
+}
+
+############################################################
+# 史实边将预带特质（§15.3）。开局（局势启动之后）与每年各扫一次，无 root
+# 出场时凉州局势进行中：前奏与羁縻相安一级；胡汉相攻、任一占优二级。每人只处理一次。
+############################################################
+hd_lz_p5_hist_bj_one_effect = {
+	$CHAR$ ?= {
+		if = {
+			limit = {
+				hd_lz_p5_hist_bj_eligible_trigger = yes
+				hd_lz_is_han_culture_trigger = yes
+			}
+			set_variable = { name = hd_lz_p5_hist_done value = yes }
+			add_trait = hd_lz_bianjiang
+			if = {
+				limit = { hd_lz_p5_lz_war_or_advantage_trigger = yes }
+				add_trait_xp = {
+					trait = hd_lz_bianjiang
+					value = hd_lz_p5_bj_level2_xp_value
+				}
+			}
+		}
+	}
+}
+
+# 名单（ID 均已在 history/characters 核对存在；同名异人已排除：duan_jiong 为扶余人、dong_zhuo 为董擢、zhang_huan 为张唤）
+hd_lz_p5_hist_bj_scan_effect = {
+	if = {
+		limit = { exists = situation:hd_lz_liangzhou }
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:duan_jiong_2 }		# 段颎，武威姑臧
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:huang_fu_song }		# 皇甫嵩，安定朝那
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:zhang_huan_2 }		# 张奂，敦煌渊泉
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:gai_xun }			# 盖勋，敦煌广至
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:dong_zhuo_2 }		# 董卓，陇西临洮
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:hu_zhen }			# 胡轸，凉州大人
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:li_jue }				# 李傕，北地
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:guo_si }				# 郭汜，张掖
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:fan_chou }			# 樊稠，金城
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:zhang_ji_4 }			# 张济，武威祖厉
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:zhang_xiu_3 }		# 张绣，武威祖厉
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:duan_wei }			# 段煨，武威
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:jia_xu }				# 贾诩，武威姑臧
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:ma_teng }			# 马腾，凉州起家
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:han_sui }			# 韩遂，金城
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:yan_xing }			# 阎行，金城
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:ma_chao }			# 马超，凉州起家
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:pang_de }			# 庞德，南安狟道
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:yang_qiu }			# 杨秋，安定
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:jiang_xu }			# 姜叙，天水
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:zhao_ang }			# 赵昂，天水
+		# 姜维生于 202，190 开局时由按年出场系统（hd_hb）于 218 年生成，history ID 不再指向他，改读出场指针
+		hd_lz_p5_hist_bj_one_effect = { CHAR = character:jiang_wei }			# 姜维，天水冀县（218、253 等开局原生）
+		hd_lz_p5_hist_bj_one_effect = { CHAR = global_var:hd_hb_p_jiang_wei }	# 同上（按年出场生成者）
+	}
+}
+
+############################################################
+# 王朝兴衰联动（§17.3，12-02 追加）
+# 只发兴衰已有诱因，照 hd_dc_kit_effects.txt 的两种入口：
+#   hd_dc_kit_fire_effect = { CATALYST ACTOR }（行为人须 VIP，霸权领主即是；同诱因 3 年冷却、年上限 10）
+#   hd_dc_kit_fire_global_effect = { CATALYST }（局势级事件，只受年上限）
+# 当前兴衰阶段不含该诱因时两入口都静默跳过（situation_top_has_catalyst）。
+############################################################
+
+# 凉州 → 兴衰：汉方对胡战争获胜（第二期 hd_lz_on_war_won_effect 里一行调用；已在调用处判过分属两方）
+hd_lz_p5_dc_war_won_effect = {
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			$WINNER$ = { hd_lz_loose_han_side_trigger = yes }
+			$LOSER$ = { hd_lz_loose_hu_side_trigger = yes }
+		}
+		hd_dc_kit_fire_effect = { CATALYST = catalyst_hd_frontier_victory ACTOR = title:h_china.holder }
+	}
+}
+
+# 凉州 → 兴衰：胡方屠城（第二期两个屠城钩子里各一行调用）
+hd_lz_p5_dc_massacre_effect = {
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			$RAZER$ = { hd_lz_loose_hu_side_trigger = yes }
+			$VICTIM$ = { hd_lz_loose_han_side_trigger = yes }
+		}
+		hd_dc_kit_fire_effect = { CATALYST = catalyst_hd_barbarian_raid ACTOR = title:h_china.holder }
+	}
+}
+
+# 凉州 → 兴衰：胡方寇掠三辅（第三期决议 hd_lz_p3_kouluo_decision 里一行调用；关中属朝廷时才算寇边）
+hd_lz_p5_dc_kouluo_effect = {
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			scope:hd_lz_p3_kl_county ?= { holder.top_liege ?= title:h_china.holder }
+		}
+		hd_dc_kit_fire_effect = { CATALYST = catalyst_hd_barbarian_raid ACTOR = title:h_china.holder }
+	}
+}
+
+# 凉州 → 兴衰：弃凉之议选弃（第三期 hd_lz_p3_qiliang_abandon_effect 里一行调用）
+hd_lz_p5_dc_qiliang_effect = {
+	hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_lost_to_barbarians }
+	hd_lz_p5_dc_push_effect = { DIR = decline AMOUNT = 1000 }
+}
+
+# 凉州 → 兴衰：胡汉相攻且朝廷在场，每年（独立子 on_action）
+hd_lz_p5_dc_yearly_war_effect = {
+	if = {
+		limit = {
+			hd_lz_p5_lz_phase_trigger = { PHASE = hd_lz_xianggong }
+			hd_lz_court_active_trigger = yes
+		}
+		hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_endless_war }
+		hd_lz_p5_dc_push_effect = { DIR = decline AMOUNT = 100 }
+	}
+}
+
+# 凉州 → 兴衰：结局（读 hd_lz_outcome，只发一次；年度检查，结局后最迟一年内发出）
+hd_lz_p5_dc_outcome_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd_lz_outcome
+			NOT = { exists = global_var:hd_lz_p5_dc_outcome_done }
+		}
+		set_global_variable = { name = hd_lz_p5_dc_outcome_done value = 1 }
+		if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = hu } }
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_lost_to_barbarians }
+			hd_lz_p5_dc_push_effect = { DIR = decline AMOUNT = 2000 }
+		}
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = zhendang } }
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_overmighty_vassal }
+			hd_lz_p5_dc_push_effect = { DIR = decline AMOUNT = 2000 }
+		}
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = han } }
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_frontier_victory }
+			hd_lz_p5_dc_push_effect = { DIR = stable AMOUNT = 1000 }
+		}
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = neidi } }
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_frontier_victory }
+			hd_lz_p5_dc_push_effect = { DIR = stable AMOUNT = 2000 }
+		}
+		else_if = {
+			limit = { hd_lz_p5_outcome_is_trigger = { OUTCOME = hejie } }
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_reconciliation }
+			hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_peace_with_foreign }
+			hd_lz_p5_dc_push_effect = { DIR = stable AMOUNT = 1500 }
+		}
+	}
+}
+
+# 兴衰 → 凉州：「吏民侵渔」类诱因按兴衰阶段少记 / 多记（第二期 hd_lz_fire_points_effect 的主记点行改为调用本效果）
+# 作用域 = 凉州局势。稳定：50% 记一次（期望 ×0.5）；衰退：记一次后再 50% 多记一次（期望 ×1.5）；其余与原来相同记一次。
+hd_lz_p5_dc_fire_scaled_effect = {
+	if = {
+		limit = {
+			hd_lz_p5_qinyu_$KEY$ > 0
+			hd_lz_p5_dc_stable_trigger = yes
+		}
+		random = {
+			chance = 50
+			trigger_situation_catalyst = catalyst_hd_lz_$KEY$
+		}
+	}
+	else = {
+		trigger_situation_catalyst = catalyst_hd_lz_$KEY$
+		if = {
+			limit = {
+				hd_lz_p5_qinyu_$KEY$ > 0
+				hd_lz_p5_dc_declining_trigger = yes
+			}
+			random = {
+				chance = 50
+				trigger_situation_catalyst = catalyst_hd_lz_$KEY$
+			}
+		}
+	}
+}
+
+# 凉州 → 兴衰：直接加阶段点数（12-02 boki 确认：结局与大事给大额点数）
+# DIR = decline（推向更乱的出口）/ stable（推向更稳的出口）；AMOUNT = 点数（兴衰出口门槛 10000）
+# 目标只取当前阶段在 z_kuzhu_modified_dynastic_cycle.txt 里实际有的 future_phases；
+# 该方向没有出口（decline：stability 枢纽（出口门槛仅 1 点）、chaos、hd_standoff；stable：stability 三阶段、chaos、hd_standoff）或兴衰不存在时静默跳过
+hd_lz_p5_dc_push_effect = {
+	situation:dynastic_cycle ?= {
+		every_situation_sub_region = {
+			hd_lz_p5_dc_push_$DIR$_effect = { AMOUNT = $AMOUNT$ }
+		}
+	}
+}
+
+# 以下两个只在 hd_lz_p5_dc_push_effect 的子区域作用域里调用
+hd_lz_p5_dc_push_decline_effect = {
+		if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_stability_expansion }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_instability points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_stability_advancement }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_instability points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_instability }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_hd_collapse points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_instability_conquest }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_hd_collapse points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_hd_recovery }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_instability points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_hd_collapse }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_chaos points = $AMOUNT$ }
+		}
+}
+
+hd_lz_p5_dc_push_stable_effect = {
+		if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_instability }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_hd_recovery points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_instability_conquest }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_hd_recovery points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_hd_collapse }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_instability points = $AMOUNT$ }
+		}
+		else_if = {
+			limit = { sub_region_current_phase = situation_dynastic_cycle_phase_hd_recovery }
+			add_takeover_phase_points = { phase = situation_dynastic_cycle_phase_stability_advancement points = $AMOUNT$ }
+		}
+}

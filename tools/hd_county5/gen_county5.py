@@ -519,7 +519,9 @@ for p in problems[:30]:
 print('问题总数', len(problems))
 if CHECK_ONLY:
     sys.exit(0)
-open(ROOT + '/history/titles/' + OUT_TITLES, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
-open(ROOT + '/history/characters/' + OUT_CHARS, 'w', encoding='utf-8', newline='\n').write('\n'.join(clines))
-open(ROOT + '/docs/开局县持有上限5_生成报告.md', 'w', encoding='utf-8', newline='\n').write('\n'.join(rep) + '\n')
+# 2026-11-30：环境变量 HD_COUNTY5_OUT 指定输出目录（只算不写 mod，用于比对后定点并回）
+_OD = os.environ.get('HD_COUNTY5_OUT')
+open((_OD or ROOT + '/history/titles') + '/' + OUT_TITLES, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
+open((_OD or ROOT + '/history/characters') + '/' + OUT_CHARS, 'w', encoding='utf-8', newline='\n').write('\n'.join(clines))
+open((_OD or ROOT + '/docs') + '/开局县持有上限5_生成报告.md', 'w', encoding='utf-8', newline='\n').write('\n'.join(rep) + '\n')
 print('written')

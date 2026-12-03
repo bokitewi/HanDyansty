@@ -95,9 +95,10 @@ def main():
         return int(re.sub(r'\D', '', c) or 0)
 
     lines = ['# 生成器产物：tools/hd_hh/gen_hd_hh_regions.py，勿手改。黄河局势设计见 docs/黄河局势_设计.md', '']
-    lines.append('# 黄泛区：三段并集（%d 县）' % len(union))
+    # 三段原版区域互有重叠县，直接引用 regions 会报 multiple entries for the province，故展开成去重县表
+    lines.append('# 黄泛区：%s 三段并集（%d 县，已去重）' % (' '.join(SEGMENTS), len(union)))
     lines.append('hd_hh_area_region = {')
-    lines.append('\tregions = { %s }' % ' '.join(SEGMENTS))
+    lines.append('\tcounties = { %s }' % ' '.join(sorted(union, key=key)))
     lines.append('}')
     lines.append('')
     for n, tag in zip(SEGMENTS, ['north', 'mid', 'south']):

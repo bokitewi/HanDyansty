@@ -1,0 +1,1018 @@
+﻿# 2026-12-02 远征（hd_yz_）：宗主遣将率营出征邻州。变量约定见 common/scripted_triggers/hd_yz_triggers.txt。
+# 开战一律走吞并 CB（hd_dc_tunbing_cb）的 annex 情境：攻方可为无地营地、只在守方无地时作废、胜即全取守方。
+# （任务书原指定的绑人物吞并 hd_dc_tunbing_ren_cb 已于 2026-11-29 删除。）
+
+############################################################
+# 发起
+############################################################
+
+# 发起远征。调用方已扣钱，并存好：
+#   scope:hd_yz_s 宗主  scope:hd_yz_l 远征将  scope:hd_yz_t 首个目标
+#   值 hd_yz_money（交给远征将的金钱）、hd_yz_troops（事件兵人数 0/1000/3000/5000）、hd_yz_paid（宗主已付总额，失败时退回）
+hd_yz_launch_effect = {
+	scope:hd_yz_t.capital_county.kingdom ?= { save_scope_as = hd_yz_k }
+	if = {
+		limit = {
+			exists = scope:hd_yz_k
+			scope:hd_yz_l = { is_alive = yes }
+		}
+		scope:hd_yz_l = { hd_yz_setup_leader_effect = yes }
+	}
+	if = {
+		limit = { scope:hd_yz_l = { var:hd_yz_suzerain ?= scope:hd_yz_s } }
+		scope:hd_yz_l = {
+			set_variable = { name = hd_yz_first_target value = scope:hd_yz_t }
+			if = {
+				limit = { scope:hd_yz_money > 0 }
+				add_gold = scope:hd_yz_money
+			}
+			if = {
+				limit = { scope:hd_yz_troops = 1000 }
+				hd_yz_spawn_troops_effect = { FOOT = 600 BOW = 250 HORSE = 150 }
+			}
+			else_if = {
+				limit = { scope:hd_yz_troops = 3000 }
+				hd_yz_spawn_troops_effect = { FOOT = 1800 BOW = 750 HORSE = 450 }
+			}
+			else_if = {
+				limit = { scope:hd_yz_troops = 5000 }
+				hd_yz_spawn_troops_effect = { FOOT = 3000 BOW = 1250 HORSE = 750 }
+			}
+			hd_yz_start_war_effect = { DEF = scope:hd_yz_t }
+		}
+		debug_log = "HD_YZ LAUNCHED"
+	}
+	else = {
+		# 远征将没能立营（极少见）：退钱，不开冷却
+		scope:hd_yz_s = {
+			if = {
+				limit = { scope:hd_yz_paid > 0 }
+				add_gold = scope:hd_yz_paid
+			}
+		}
+		debug_log = "HD_YZ LAUNCH_FAILED"
+	}
+}
+
+# 远征将交地立营、建立宗主关系。Scope：远征将。
+# 需 scope:hd_yz_s（宗主）、scope:hd_yz_k（目标王国）；scope:hd_yz_t（目标人物）可无（中途换将时）。
+# 交地照孙策出走先例（hds_sun_return_land_effect，交完仍有地再交一次）；营地头衔用原版 create_landless_adventurer_title_effect。
+hd_yz_setup_leader_effect = {
+	save_temporary_scope_as = hd_yz_setup_l
+	# 营地县：宗主境内与目标接壤的县 > 与目标王国接壤的县 > 宗主首府
+	if = {
+		limit = { exists = scope:hd_yz_t }
+		scope:hd_yz_s = {
+			random_realm_county = {
+				limit = { any_neighboring_county = { holder.top_liege ?= scope:hd_yz_t } }
+				save_temporary_scope_as = hd_yz_stage
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_yz_stage } }
+		scope:hd_yz_s = {
+			random_realm_county = {
+				limit = { any_neighboring_county = { kingdom ?= scope:hd_yz_k } }
+				save_temporary_scope_as = hd_yz_stage
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_yz_stage } }
+		scope:hd_yz_s.capital_county ?= { save_temporary_scope_as = hd_yz_stage }
+	}
+	# 有地封臣：先记下廷臣，再把封地、封臣交还宗主
+	if = {
+		limit = { is_landed = yes }
+		save_temporary_scope_value_as = { name = hd_yz_was_landed value = 1 }
+		every_courtier = {
+			limit = { is_alive = yes is_ruler = no is_imprisoned = no }
+			add_to_temporary_list = hd_yz_followers
+		}
+		save_scope_as = hds_sc_settlement_actor
+		scope:hd_yz_s = { save_scope_as = hds_sc_settlement_liege }
+		hds_sun_return_land_effect = yes
+		if = {
+			limit = { is_alive = yes is_landed = yes }
+			hds_sun_return_land_effect = yes
+		}
+	}
+	# 立营
+	if = {
+		limit = {
+			is_alive = yes
+			is_landed = no
+			NOT = { government_has_flag = government_is_landless_adventurer }
+		}
+		if = {
+			limit = { exists = scope:hd_yz_stage }
+			set_location = { location = scope:hd_yz_stage.title_province stick_to_location = no }
+		}
+		# 天朝政体的家族头衔（庄园）照孙家线先例销毁后立营
+		hds_estate_to_camp_effect = { DONE_FLAG = hd_yz_estate_done }
+		if = {
+			limit = { has_character_flag = hd_yz_estate_done }
+			remove_character_flag = hd_yz_estate_done
+		}
+		if = {
+			limit = { is_alive = yes is_landed = no is_ruler = no }
+			create_landless_adventurer_title_effect = {
+				REASON = flag:voluntary
+				FLAVOR_CHAR = this
+			}
+		}
+		if = {
+			limit = {
+				government_has_flag = government_is_landless_adventurer
+				exists = domicile
+				exists = scope:hd_yz_stage
+				NOT = { domicile.domicile_location ?= scope:hd_yz_stage.title_province }
+			}
+			domicile = { move_domicile = scope:hd_yz_stage.title_province }
+		}
+	}
+	hds_release_effect = yes
+	# 原廷臣随营
+	if = {
+		limit = {
+			exists = scope:hd_yz_was_landed
+			government_has_flag = government_is_landless_adventurer
+		}
+		every_in_list = {
+			list = hd_yz_followers
+			limit = {
+				is_alive = yes
+				is_ruler = no
+				is_imprisoned = no
+				NOT = { is_courtier_of = scope:hd_yz_setup_l }
+			}
+			set_employer = scope:hd_yz_setup_l
+		}
+	}
+	# 成了独立的无地冒险者才算立营成功，建立关系
+	if = {
+		limit = {
+			is_alive = yes
+			is_landed = no
+			is_independent_ruler = yes
+			government_has_flag = government_is_landless_adventurer
+		}
+		set_variable = { name = hd_yz_suzerain value = scope:hd_yz_s }
+		set_variable = { name = hd_yz_suzerain_title value = scope:hd_yz_s.primary_title }
+		set_variable = { name = hd_yz_kingdom value = scope:hd_yz_k }
+		# 客将出征：带原营地，不交地、不另立营，客将关系保留
+		if = {
+			limit = { has_relation_hd_adv_zhugong = scope:hd_yz_s }
+			set_variable = { name = hd_yz_is_kejiang value = 1 }
+		}
+		if = {
+			limit = { primary_title ?= { is_landless_type_title = yes } }
+			set_variable = { name = hd_yz_camp_title value = primary_title }
+		}
+		if = {
+			limit = {
+				NOT = { has_title = scope:hd_yz_k }
+				NOT = { has_claim_on = scope:hd_yz_k }
+			}
+			add_pressed_claim = scope:hd_yz_k
+		}
+		add_opinion = { target = scope:hd_yz_s modifier = hd_yz_bond_opinion }
+		hds_qxzl_protect_effect = yes
+		if = {
+			limit = { NOT = { is_target_in_global_variable_list = { name = hd_yz_leaders target = scope:hd_yz_setup_l } } }
+			add_to_global_variable_list = { name = hd_yz_leaders target = scope:hd_yz_setup_l }
+		}
+		scope:hd_yz_s = {
+			set_variable = { name = hd_yz_active_leader value = scope:hd_yz_setup_l }
+			add_opinion = { target = scope:hd_yz_setup_l modifier = hd_yz_bond_opinion }
+		}
+	}
+}
+
+# 事件兵，归远征将，生在营地（无营地时生在首府/所在地）。Scope：远征将
+hd_yz_spawn_troops_effect = {
+	if = {
+		limit = { exists = domicile.domicile_location }
+		domicile.domicile_location = { save_temporary_scope_as = hd_yz_army_loc }
+	}
+	else_if = {
+		limit = { exists = capital_province }
+		capital_province = { save_temporary_scope_as = hd_yz_army_loc }
+	}
+	else_if = {
+		limit = { exists = location }
+		location = { save_temporary_scope_as = hd_yz_army_loc }
+	}
+	if = {
+		limit = { exists = scope:hd_yz_army_loc }
+		spawn_army = {
+			name = hd_yz_army
+			men_at_arms = { type = light_footmen men = $FOOT$ }
+			men_at_arms = { type = bowmen men = $BOW$ }
+			men_at_arms = { type = light_horsemen men = $HORSE$ }
+			location = scope:hd_yz_army_loc
+			uses_supply = yes
+			inheritable = yes
+		}
+	}
+}
+
+# 远征开战。Scope：远征将；$DEF$ = 守方（独立统治者）。
+# 照 hd_tb_annex_start_war_effect 写法：annex 情境、占位目标头衔（守方主头衔，不合用时取首府县），
+# 但不写 hd_nbc_war_kind、不立全局变量；战争上打 hd_yz_war（值 = 远征将）。
+hd_yz_start_war_effect = {
+	save_temporary_scope_as = hd_yz_wme
+	$DEF$ = { save_temporary_scope_as = hd_yz_wdef }
+	scope:hd_yz_wdef.primary_title ?= {
+		if = {
+			limit = { hd_tb_primary_title_target_trigger = { DEF = scope:hd_yz_wdef } }
+			save_temporary_scope_as = hd_yz_wtgt
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_yz_wtgt } }
+		scope:hd_yz_wdef.capital_county ?= { save_temporary_scope_as = hd_yz_wtgt }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_yz_wtgt
+			scope:hd_yz_wdef = { is_alive = yes is_landed = yes }
+			NOT = { scope:hd_yz_wme = scope:hd_yz_wdef }
+			NOT = { is_at_war_with = scope:hd_yz_wdef }
+		}
+		if = {
+			limit = { is_allied_to = scope:hd_yz_wdef }
+			break_alliance_due_to_attack_effect = { TARGET = scope:hd_yz_wdef }
+		}
+		hd_tb_arm_effect = { KIND = annex }
+		start_war = {
+			cb = hd_dc_tunbing_cb
+			target = scope:hd_yz_wdef
+			target_title = scope:hd_yz_wtgt
+		}
+		hd_tb_disarm_effect = yes
+		random_character_war = {
+			limit = {
+				using_cb = hd_dc_tunbing_cb
+				primary_attacker = scope:hd_yz_wme
+				primary_defender = scope:hd_yz_wdef
+				NOT = { has_variable = hd_yz_war }
+			}
+			set_variable = { name = hd_yz_war value = scope:hd_yz_wme }
+		}
+	}
+	# 开战成败（start_war 可能被 CB 组的禁战条件拦下，进游戏在 debug.log 查这两个词）
+	if = {
+		limit = {
+			any_character_war = {
+				primary_attacker = scope:hd_yz_wme
+				var:hd_yz_war ?= scope:hd_yz_wme
+			}
+		}
+		debug_log = "HD_YZ WAR_CONFIRMED"
+	}
+	else = {
+		debug_log = "HD_YZ WAR_START_FAILED"
+	}
+}
+
+############################################################
+# 远征循环（季度心跳 quarterly_playable_pulse，只对带 hd_yz_suzerain 的人）
+############################################################
+
+# Scope：远征将
+hd_yz_pulse_effect = {
+	if = {
+		limit = { is_alive = yes has_variable = hd_yz_suzerain }
+		# 宗主已故：改认宗主主头衔的现持有人
+		if = {
+			limit = { NOT = { var:hd_yz_suzerain ?= { is_alive = yes } } }
+			hd_yz_suzerain_succession_effect = yes
+		}
+		if = {
+			limit = { NOT = { var:hd_yz_suzerain ?= { is_alive = yes is_landed = yes } } }
+			hd_yz_end_bond_effect = yes
+		}
+		else = {
+			if = {
+				limit = {
+					is_landed = yes
+					government_has_flag = government_is_landless_adventurer
+					NOT = { has_character_flag = hd_lmc_pending }	# 等旧部改编事件兵做完
+				}
+				hd_yz_landed_effect = yes
+			}
+			if = {
+				limit = {
+					NOT = { has_character_flag = hd_yz_finishing }
+					is_at_war = no
+					is_imprisoned = no
+				}
+				hd_yz_next_target_effect = yes
+			}
+		}
+	}
+}
+
+# 宗主身故后的接替：宗主主头衔的现持有人（在世、有地、不是远征将本人、手上没有别的远征）。Scope：远征将
+hd_yz_suzerain_succession_effect = {
+	save_temporary_scope_as = hd_yz_succ_l
+	if = {
+		limit = {
+			exists = var:hd_yz_suzerain_title
+			var:hd_yz_suzerain_title = {
+				exists = holder
+				holder = {
+					is_alive = yes
+					is_landed = yes
+					NOT = { this = scope:hd_yz_succ_l }
+					NOT = { has_variable = hd_yz_suzerain }
+					NOT = { has_variable = hd_yz_active_leader }
+				}
+			}
+		}
+		var:hd_yz_suzerain_title.holder = { save_temporary_scope_as = hd_yz_succ_s }
+		if = {
+			limit = {
+				exists = var:hd_yz_suzerain
+				has_opinion_modifier = { modifier = hd_yz_bond_opinion target = var:hd_yz_suzerain }
+			}
+			remove_opinion = { target = var:hd_yz_suzerain modifier = hd_yz_bond_opinion }
+		}
+		set_variable = { name = hd_yz_suzerain value = scope:hd_yz_succ_s }
+		set_variable = { name = hd_yz_suzerain_title value = scope:hd_yz_succ_s.primary_title }
+		add_opinion = { target = scope:hd_yz_succ_s modifier = hd_yz_bond_opinion }
+		scope:hd_yz_succ_s = {
+			set_variable = { name = hd_yz_active_leader value = scope:hd_yz_succ_l }
+			add_opinion = { target = scope:hd_yz_succ_l modifier = hd_yz_bond_opinion }
+		}
+		debug_log = "HD_YZ SUZERAIN_SUCCEEDED"
+	}
+}
+
+# 找下一个目标。没有合格的县 → 告成；有合格的县但都被停战/交战挡着 → 等下季度。Scope：远征将
+hd_yz_next_target_effect = {
+	save_temporary_scope_as = hd_yz_nt_l
+	var:hd_yz_suzerain ?= { save_temporary_scope_as = hd_yz_nt_s }
+	if = {
+		limit = {
+			exists = scope:hd_yz_nt_s
+			exists = var:hd_yz_kingdom
+		}
+		var:hd_yz_kingdom = {
+			if = {
+				limit = {
+					any_de_jure_county = { hd_yz_target_county_trigger = { L = scope:hd_yz_nt_l S = scope:hd_yz_nt_s } }
+				}
+				random_de_jure_county = {
+					limit = {
+						hd_yz_target_county_trigger = { L = scope:hd_yz_nt_l S = scope:hd_yz_nt_s }
+						hd_yz_target_county_ready_trigger = { L = scope:hd_yz_nt_l }
+					}
+					weight = {
+						base = 1
+						modifier = {
+							add = 50
+							exists = scope:hd_yz_nt_l.var:hd_yz_first_target
+							holder = scope:hd_yz_nt_l.var:hd_yz_first_target
+						}
+						modifier = {
+							add = 20
+							any_neighboring_county = { holder.top_liege ?= scope:hd_yz_nt_l }
+						}
+					}
+					holder = { save_temporary_scope_as = hd_yz_nt_def }
+				}
+			}
+			else = {
+				save_temporary_scope_value_as = { name = hd_yz_nt_done value = 1 }
+			}
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_yz_nt_done }
+		hd_yz_finish_effect = yes
+	}
+	else_if = {
+		limit = { exists = scope:hd_yz_nt_def }
+		hd_yz_start_war_effect = { DEF = scope:hd_yz_nt_def }
+	}
+}
+
+# 目标王国已无独立势力可打：宗主收到结局事件。旗标 180 天内不重发。Scope：远征将
+hd_yz_finish_effect = {
+	add_character_flag = { flag = hd_yz_finishing days = 180 }
+	var:hd_yz_suzerain ?= { trigger_event = hd_yz.0100 }
+}
+
+# 远征将得地：销毁营地（原版 destroy_laamp_effect），政体照宗主（宗主为冒险者/游牧/牧民时用天朝政体）。Scope：远征将
+hd_yz_landed_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_landed = yes
+			government_has_flag = government_is_landless_adventurer
+		}
+		save_temporary_scope_as = hd_yz_land_l
+		if = {
+			limit = {
+				var:hd_yz_suzerain ?= {
+					is_alive = yes
+					is_landed = yes
+					NOT = { government_has_flag = government_is_landless_adventurer }
+					NOT = { government_has_flag = government_is_nomadic }
+					NOT = { government_has_flag = government_is_herder }
+				}
+			}
+			var:hd_yz_suzerain.government_type ?= { save_temporary_scope_as = hd_yz_land_gov }
+		}
+		destroy_laamp_effect = { ADVENTURER = scope:hd_yz_land_l }
+		if = {
+			limit = { exists = scope:hd_yz_land_gov }
+			change_government = scope:hd_yz_land_gov
+		}
+		else = {
+			change_government = celestial_government
+		}
+		if = {
+			limit = {
+				exists = var:hd_yz_camp_title
+				var:hd_yz_camp_title = {
+					is_landless_type_title = yes
+					holder ?= scope:hd_yz_land_l
+				}
+			}
+			destroy_title = var:hd_yz_camp_title
+		}
+		if = {
+			limit = { has_variable = hd_yz_camp_title }
+			remove_variable = hd_yz_camp_title
+		}
+		debug_log = "HD_YZ LEADER_LANDED"
+	}
+}
+
+############################################################
+# 结束与清理
+############################################################
+
+# 解除宗主—远征将关系，宗主冷却起算。Scope：远征将（在世）
+hd_yz_end_bond_effect = {
+	save_temporary_scope_as = hd_yz_end_l
+	var:hd_yz_suzerain ?= { save_temporary_scope_as = hd_yz_end_s }
+	if = {
+		limit = { exists = scope:hd_yz_end_s }
+		scope:hd_yz_end_s = {
+			if = {
+				limit = { is_alive = yes }
+				if = {
+					limit = { var:hd_yz_active_leader ?= scope:hd_yz_end_l }
+					remove_variable = hd_yz_active_leader
+				}
+				if = {
+					limit = { has_opinion_modifier = { modifier = hd_yz_bond_opinion target = scope:hd_yz_end_l } }
+					remove_opinion = { target = scope:hd_yz_end_l modifier = hd_yz_bond_opinion }
+				}
+				set_variable = { name = hd_yz_cd_year value = current_year }
+			}
+		}
+		if = {
+			limit = { has_opinion_modifier = { modifier = hd_yz_bond_opinion target = scope:hd_yz_end_s } }
+			remove_opinion = { target = scope:hd_yz_end_s modifier = hd_yz_bond_opinion }
+		}
+	}
+	if = { limit = { has_variable = hd_yz_suzerain } remove_variable = hd_yz_suzerain }
+	if = { limit = { has_variable = hd_yz_suzerain_title } remove_variable = hd_yz_suzerain_title }
+	if = { limit = { has_variable = hd_yz_kingdom } remove_variable = hd_yz_kingdom }
+	if = { limit = { has_variable = hd_yz_first_target } remove_variable = hd_yz_first_target }
+	if = { limit = { has_variable = hd_yz_camp_title } remove_variable = hd_yz_camp_title }
+	if = { limit = { has_variable = hd_yz_is_kejiang } remove_variable = hd_yz_is_kejiang }
+	if = { limit = { has_character_flag = hd_yz_finishing } remove_character_flag = hd_yz_finishing }
+	if = {
+		limit = { is_target_in_global_variable_list = { name = hd_yz_leaders target = scope:hd_yz_end_l } }
+		remove_list_global_variable = { name = hd_yz_leaders target = scope:hd_yz_end_l }
+	}
+	debug_log = "HD_YZ BOND_ENDED"
+}
+
+# 决裂（途中背叛 / 告成后拒绝收编）：宗主对其减好感，并得到对其主头衔的强宣称（其已据地时），作为宣战理由。
+# Scope：远征将；需 scope:hd_yz_s。$EVENT$ = 宗主收到的通知事件，$OPINION$ = 宗主对其的好感修正
+hd_yz_break_effect = {
+	save_scope_as = hd_yz_l
+	scope:hd_yz_s = {
+		if = {
+			limit = { is_alive = yes }
+			add_opinion = { target = scope:hd_yz_l modifier = $OPINION$ }
+			if = {
+				limit = {
+					scope:hd_yz_l = { is_landed = yes }
+					scope:hd_yz_l.primary_title ?= {
+						is_landless_type_title = no
+						tier >= tier_county
+					}
+					NOT = { has_title = scope:hd_yz_l.primary_title }
+					NOT = { has_claim_on = scope:hd_yz_l.primary_title }
+				}
+				add_pressed_claim = scope:hd_yz_l.primary_title
+			}
+			trigger_event = $EVENT$
+		}
+	}
+	# 客将决裂：主公—客将关系一并解除
+	if = {
+		limit = {
+			has_variable = hd_yz_is_kejiang
+			has_relation_hd_adv_zhugong = scope:hd_yz_s
+		}
+		hd_adv_kejiang_end_effect = yes
+	}
+	hd_yz_end_bond_effect = yes
+	debug_log = "HD_YZ BROKEN"
+}
+
+# 宗主选择收编：AI 远征将按野心/好感/兵力检定，可能拒绝并自立。Root：宗主；需 scope:hd_yz_s、scope:hd_yz_l
+hd_yz_offer_vassal_effect = {
+	scope:hd_yz_l = {
+		save_temporary_scope_value_as = {
+			name = hd_yz_roll
+			value = { integer_range = { min = 1 max = 100 } }
+		}
+		if = {
+			limit = {
+				is_ai = yes
+				scope:hd_yz_roll <= hd_yz_refuse_chance_value
+			}
+			hd_yz_break_effect = { EVENT = hd_yz.0110 OPINION = hd_yz_refused_opinion }
+		}
+		else = {
+			hds_join_liege_effect = { LIEGE = scope:hd_yz_s }
+			hd_yz_end_bond_effect = yes
+			scope:hd_yz_s = { trigger_event = hd_yz.0105 }
+		}
+	}
+}
+
+# 宗主选择留为朝贡傀儡。Root：宗主；需 scope:hd_yz_l
+hd_yz_make_puppet_effect = {
+	start_tributary_interaction_effect = { TRIBUTARY = scope:hd_yz_l SUZERAIN = root }
+	if = {
+		limit = { scope:hd_yz_l = { is_tributary = yes } }
+		debug_log = "HD_YZ PUPPET_OK"
+	}
+	else = {
+		debug_log = "HD_YZ PUPPET_FAILED"
+	}
+	scope:hd_yz_l = { hd_yz_end_bond_effect = yes }
+}
+
+# 远征将仍无地时告成（目标被别家打光）：召还，营地解散，人马归宗主。Scope：远征将；需 scope:hd_yz_s
+hd_yz_recall_camp_effect = {
+	save_temporary_scope_as = hd_yz_rc_l
+	# 客将：只解除远征之约，仍以原营地做客将
+	if = {
+		limit = { has_variable = hd_yz_is_kejiang }
+		save_temporary_scope_value_as = { name = hd_yz_rc_kejiang value = 1 }
+	}
+	hd_yz_end_bond_effect = yes
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_yz_rc_kejiang }
+			is_alive = yes
+			is_landed = no
+			government_has_flag = government_is_landless_adventurer
+		}
+		every_courtier = {
+			limit = { is_alive = yes is_ruler = no is_imprisoned = no }
+			add_to_temporary_list = hd_yz_rc_people
+		}
+		destroy_laamp_effect = { ADVENTURER = scope:hd_yz_rc_l }
+		if = {
+			limit = { is_ruler = no }
+			add_to_temporary_list = hd_yz_rc_people
+		}
+		every_in_list = {
+			list = hd_yz_rc_people
+			limit = {
+				is_alive = yes
+				is_ruler = no
+				is_imprisoned = no
+				NOT = { is_courtier_of = scope:hd_yz_s }
+			}
+			set_employer = scope:hd_yz_s
+		}
+	}
+}
+
+# 途中背叛检定（每年一次）。Scope：远征将
+hd_yz_betray_check_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ai = yes
+			NOT = { has_character_flag = hd_yz_finishing }
+			var:hd_yz_suzerain ?= { is_alive = yes is_landed = yes }
+		}
+		var:hd_yz_suzerain = { save_scope_as = hd_yz_s }
+		# 千分制掷骰：忠诚/忠顺者只看兵力，概率固定为 hd_yz_loyal_betray_permille_value（0.5%）；
+		# 其余仍须野心/傲慢/好感为负才掷，概率 hd_yz_betray_chance_value（%）×10
+		if = {
+			limit = { current_military_strength > scope:hd_yz_s.current_military_strength }
+			save_temporary_scope_value_as = {
+				name = hd_yz_roll
+				value = { integer_range = { min = 1 max = 1000 } }
+			}
+			if = {
+				limit = { hd_yz_loyal_to_trigger = { S = scope:hd_yz_s } }
+				if = {
+					limit = { scope:hd_yz_roll <= hd_yz_loyal_betray_permille_value }
+					hd_yz_break_effect = { EVENT = hd_yz.0120 OPINION = hd_yz_betrayed_opinion }
+				}
+			}
+			else_if = {
+				limit = {
+					OR = {
+						has_trait = ambitious
+						has_trait = arrogant
+						opinion = { target = scope:hd_yz_s value < 0 }
+					}
+					scope:hd_yz_roll <= {
+						value = hd_yz_betray_chance_value
+						multiply = 10
+					}
+				}
+				hd_yz_break_effect = { EVENT = hd_yz.0120 OPINION = hd_yz_betrayed_opinion }
+			}
+		}
+	}
+}
+
+############################################################
+# 身故
+############################################################
+
+# on_death。Root：死者。只往宗主身上写快照、移出全局列表，不动死者本人的旗标和变量。
+hd_yz_on_death_effect = {
+	if = {
+		limit = { has_variable = hd_yz_suzerain }
+		if = {
+			limit = { is_target_in_global_variable_list = { name = hd_yz_leaders target = root } }
+			remove_list_global_variable = { name = hd_yz_leaders target = root }
+		}
+		if = {
+			limit = {
+				var:hd_yz_suzerain ?= {
+					is_alive = yes
+					var:hd_yz_active_leader ?= root
+				}
+			}
+			var:hd_yz_suzerain = {
+				remove_variable = hd_yz_active_leader
+				if = {
+					limit = { has_opinion_modifier = { modifier = hd_yz_bond_opinion target = root } }
+					remove_opinion = { target = root modifier = hd_yz_bond_opinion }
+				}
+				set_variable = { name = hd_yz_pending value = 1 }
+				set_variable = { name = hd_yz_dead_leader value = root }
+				if = {
+					limit = { exists = root.var:hd_yz_kingdom }
+					set_variable = { name = hd_yz_dead_kingdom value = root.var:hd_yz_kingdom }
+				}
+				if = {
+					limit = { root = { has_variable = hd_yz_is_kejiang } }
+					set_variable = { name = hd_yz_dead_was_kejiang value = 1 }
+				}
+				if = {
+					limit = {
+						root = { is_landed = yes }
+						root.primary_title ?= { is_landless_type_title = no }
+					}
+					# 已据地：地按常例传给继承人，次日由继承人定去留
+					set_variable = { name = hd_yz_dead_title value = root.primary_title }
+					trigger_event = { id = hd_yz.0300 days = 1 }
+				}
+				else = {
+					# 仍在营中：次日宗主定夺收回或换将
+					if = {
+						limit = { exists = root.var:hd_yz_camp_title }
+						set_variable = { name = hd_yz_dead_camp value = root.var:hd_yz_camp_title }
+					}
+					else_if = {
+						limit = { root.primary_title ?= { is_landless_type_title = yes } }
+						set_variable = { name = hd_yz_dead_camp value = root.primary_title }
+					}
+					trigger_event = { id = hd_yz.0200 days = 1 }
+				}
+			}
+		}
+	}
+}
+
+# 清掉宗主身上的身故快照。Root：宗主
+hd_yz_clear_dead_snapshot_effect = {
+	if = { limit = { has_variable = hd_yz_pending } remove_variable = hd_yz_pending }
+	if = { limit = { has_variable = hd_yz_dead_leader } remove_variable = hd_yz_dead_leader }
+	if = { limit = { has_variable = hd_yz_dead_kingdom } remove_variable = hd_yz_dead_kingdom }
+	if = { limit = { has_variable = hd_yz_dead_camp } remove_variable = hd_yz_dead_camp }
+	if = { limit = { has_variable = hd_yz_dead_title } remove_variable = hd_yz_dead_title }
+	if = { limit = { has_variable = hd_yz_dead_was_kejiang } remove_variable = hd_yz_dead_was_kejiang }
+}
+
+# 解散亡将营地：营地继承人（AI、仍为无地冒险者）的远征战争白和，营地销毁，人马投 $TO$。Root：宗主
+hd_yz_dissolve_dead_camp_effect = {
+	if = {
+		limit = {
+			exists = var:hd_yz_dead_camp
+			var:hd_yz_dead_camp = { exists = holder }
+		}
+		var:hd_yz_dead_camp.holder = { save_temporary_scope_as = hd_yz_camp_heir }
+		scope:hd_yz_camp_heir = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_landed = no
+					government_has_flag = government_is_landless_adventurer
+				}
+				every_character_war = {
+					limit = {
+						primary_attacker = scope:hd_yz_camp_heir
+						has_variable = hd_yz_war
+					}
+					hd_peace_end_scripted_war_effect = { RESULT = white_peace }
+				}
+			}
+		}
+	}
+	# 亡将原是客将：营地本是其家业，只罢兵，不解散营地
+	if = {
+		limit = {
+			NOT = { has_variable = hd_yz_dead_was_kejiang }
+			exists = scope:hd_yz_camp_heir
+		}
+		scope:hd_yz_camp_heir = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_landed = no
+					government_has_flag = government_is_landless_adventurer
+				}
+				every_courtier = {
+					limit = { is_alive = yes is_ruler = no is_imprisoned = no }
+					add_to_temporary_list = hd_yz_camp_people
+				}
+				destroy_laamp_effect = { ADVENTURER = scope:hd_yz_camp_heir }
+				if = {
+					limit = { is_ruler = no }
+					add_to_temporary_list = hd_yz_camp_people
+				}
+				every_in_list = {
+					list = hd_yz_camp_people
+					limit = {
+						is_alive = yes
+						is_ruler = no
+						is_imprisoned = no
+						NOT = { is_courtier_of = $TO$ }
+					}
+					set_employer = $TO$
+				}
+			}
+		}
+	}
+}
+
+# 亡将在营：宗主收回。Root：宗主
+hd_yz_reclaim_effect = {
+	hd_yz_dissolve_dead_camp_effect = { TO = root }
+	hd_yz_clear_dead_snapshot_effect = yes
+	set_variable = { name = hd_yz_cd_year value = current_year }
+}
+
+# 亡将在营：宗主指派 $CAND$ 接手（另立新营，旧营人马并入新营），远征延续。Root：宗主
+hd_yz_handover_effect = {
+	if = {
+		limit = {
+			exists = var:hd_yz_dead_kingdom
+			$CAND$ = { hd_yz_leader_candidate_trigger = { LORD = root } }
+		}
+		$CAND$ = { save_scope_as = hd_yz_l }
+		save_scope_as = hd_yz_s
+		var:hd_yz_dead_kingdom = { save_scope_as = hd_yz_k }
+		scope:hd_yz_l = { hd_yz_setup_leader_effect = yes }
+	}
+	if = {
+		limit = { exists = scope:hd_yz_l scope:hd_yz_l = { var:hd_yz_suzerain ?= root } }
+		hd_yz_dissolve_dead_camp_effect = { TO = scope:hd_yz_l }
+		hd_yz_clear_dead_snapshot_effect = yes
+		scope:hd_yz_l = { hd_yz_next_target_effect = yes }
+		debug_log = "HD_YZ HANDOVER"
+	}
+	else = {
+		hd_yz_reclaim_effect = yes
+	}
+}
+
+############################################################
+# AI 发起（每年 hd_yz_ai_yearly_chance_value% 起意；中档金钱 + 3000 兵，钱不够降为小档 + 1000 兵）
+############################################################
+
+# Root：AI 宗主
+hd_yz_ai_try_effect = {
+	save_scope_as = hd_yz_s
+	every_neighboring_top_liege_realm_owner = {
+		limit = { hd_yz_ai_target_trigger = yes }
+		add_to_temporary_list = hd_yz_ai_targets
+	}
+	random_in_list = {
+		list = hd_yz_ai_targets
+		weight = {
+			base = 10
+			modifier = {
+				add = 10
+				current_military_strength < {
+					value = scope:hd_yz_s.current_military_strength
+					multiply = 0.5
+				}
+			}
+		}
+		save_scope_as = hd_yz_t
+	}
+	if = {
+		limit = {
+			exists = scope:hd_yz_t
+			OR = {
+				any_courtier = { hd_yz_leader_candidate_trigger = { LORD = scope:hd_yz_s } martial >= 8 }
+				any_vassal = { hd_yz_leader_candidate_trigger = { LORD = scope:hd_yz_s } martial >= 8 }
+			}
+		}
+		every_courtier = {
+			limit = { hd_yz_leader_candidate_trigger = { LORD = scope:hd_yz_s } martial >= 8 }
+			add_to_temporary_list = hd_yz_ai_cands
+		}
+		every_vassal = {
+			limit = { hd_yz_leader_candidate_trigger = { LORD = scope:hd_yz_s } martial >= 8 }
+			add_to_temporary_list = hd_yz_ai_cands
+		}
+		ordered_in_list = {
+			list = hd_yz_ai_cands
+			order_by = hd_yz_leader_score_value
+			save_scope_as = hd_yz_l
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_yz_l }
+		hd_yz_ai_fund_and_launch_effect = { ALLOW_NONE = no }
+	}
+}
+
+# AI 宗主定资助档位并发起：中档金钱 + 3000 兵；不够则小档 + 1000 兵；
+# 再不够时 $ALLOW_NONE$ = yes（已应允客将请缨）则空手出征，= no 则作罢。
+# Root：宗主；需 scope:hd_yz_s、scope:hd_yz_l、scope:hd_yz_t
+hd_yz_ai_fund_and_launch_effect = {
+	if = {
+		limit = {
+			gold >= {
+				value = hd_yz_money_mid_value
+				add = hd_yz_troops_3000_cost_value
+				add = 100
+			}
+		}
+		save_scope_value_as = { name = hd_yz_money value = hd_yz_money_mid_value }
+		save_scope_value_as = { name = hd_yz_troops value = 3000 }
+		save_scope_value_as = {
+			name = hd_yz_paid
+			value = {
+				value = hd_yz_money_mid_value
+				add = hd_yz_troops_3000_cost_value
+			}
+		}
+	}
+	else_if = {
+		limit = {
+			gold >= {
+				value = hd_yz_money_small_value
+				add = hd_yz_troops_1000_cost_value
+				add = 100
+			}
+		}
+		save_scope_value_as = { name = hd_yz_money value = hd_yz_money_small_value }
+		save_scope_value_as = { name = hd_yz_troops value = 1000 }
+		save_scope_value_as = {
+			name = hd_yz_paid
+			value = {
+				value = hd_yz_money_small_value
+				add = hd_yz_troops_1000_cost_value
+			}
+		}
+	}
+	else_if = {
+		limit = { always = $ALLOW_NONE$ }
+		save_scope_value_as = { name = hd_yz_money value = 0 }
+		save_scope_value_as = { name = hd_yz_troops value = 0 }
+		save_scope_value_as = { name = hd_yz_paid value = 0 }
+	}
+	if = {
+		limit = { exists = scope:hd_yz_paid }
+		if = {
+			limit = { scope:hd_yz_paid > 0 }
+			remove_short_term_gold = scope:hd_yz_paid
+		}
+		hd_yz_launch_effect = yes
+	}
+}
+
+# 玩家主公按所选档位出资并发起（请缨事件 hd_yz.0400 用）。Root：宗主；需 scope:hd_yz_s/l/t
+# $MONEY$ = small/mid/large/none，$TROOPS$ = 0/1000/3000/5000，$TCOST$ = 兵费
+hd_yz_player_fund_and_launch_effect = {
+	save_scope_value_as = { name = hd_yz_money value = hd_yz_money_$MONEY$_value }
+	save_scope_value_as = { name = hd_yz_troops value = $TROOPS$ }
+	save_scope_value_as = {
+		name = hd_yz_paid
+		value = {
+			value = scope:hd_yz_money
+			add = $TCOST$
+		}
+	}
+	if = {
+		limit = { scope:hd_yz_paid > 0 }
+		remove_short_term_gold = scope:hd_yz_paid
+	}
+	hd_yz_launch_effect = yes
+}
+
+############################################################
+# 客将请缨（2026-12-02 追加）
+############################################################
+
+# 主公收到请缨后的处理。Root：主公；需 scope:hd_yz_s（主公）、scope:hd_yz_l（客将）、scope:hd_yz_t（目标）
+# AI 主公：按默认档出资（钱不够降档，最低空手出征）；玩家主公：弹事件选档或回绝
+hd_yz_kejiang_request_accepted_effect = {
+	if = {
+		limit = { is_ai = yes }
+		hd_yz_ai_fund_and_launch_effect = { ALLOW_NONE = yes }
+	}
+	else = {
+		trigger_event = hd_yz.0400
+	}
+}
+
+# AI 客将低频请缨（每年 hd_yz_ai_yearly_chance_value%）。Root：AI 客将
+hd_yz_ai_kejiang_request_effect = {
+	save_scope_as = hd_yz_l
+	random_relation = {
+		type = hd_adv_zhugong
+		save_scope_as = hd_yz_s
+	}
+	if = {
+		limit = {
+			exists = scope:hd_yz_s
+			scope:hd_yz_s = {
+				hd_yz_can_be_suzerain_trigger = yes
+				hd_yz_no_active_trigger = yes
+				hd_yz_cooldown_ready_trigger = yes
+			}
+			hd_yz_kejiang_can_request_trigger = { LORD = scope:hd_yz_s }
+		}
+		scope:hd_yz_s = {
+			every_neighboring_top_liege_realm_owner = {
+				limit = {
+					is_at_war = no
+					NOT = { has_title = title:h_china }
+					hd_yz_target_valid_trigger = { S = scope:hd_yz_s }
+				}
+				add_to_temporary_list = hd_yz_kr_targets
+			}
+		}
+		random_in_list = {
+			list = hd_yz_kr_targets
+			weight = {
+				base = 10
+				modifier = {
+					add = 10
+					current_military_strength < scope:hd_yz_l.current_military_strength
+				}
+			}
+			save_scope_as = hd_yz_t
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_yz_t }
+		scope:hd_yz_s = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_yz.0400
+			}
+			else = {
+				save_temporary_scope_value_as = {
+					name = hd_yz_kr_roll
+					value = { integer_range = { min = 1 max = 100 } }
+				}
+				if = {
+					limit = { scope:hd_yz_kr_roll <= hd_yz_lord_accept_chance_value }
+					hd_yz_ai_fund_and_launch_effect = { ALLOW_NONE = yes }
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,986 @@
+﻿# 三国剧本·第二期「桥」（boki 2026-12-01）。设计见 docs/历史节点设计_2026-12-01_三国剧本/。
+# 公孙渊夺位、明帝托孤、司马氏掌权与司马师接班、孙权之死与诸葛恪辅政、费祎遇刺、减寿修正、253/263 开局既成事实。
+# 入口在 common/on_action/zz_hdn_sq_on_actions.txt（心跳 hdn_sq_pulse、死亡钩子 hdn_sq_on_death、死后第 3 天 hdn_sq_after_death）。
+# 事件在 events/zz_hdn_sq_events.txt。
+#
+# 跨块接口（只由本块设置、清除）：
+#   hdn_sq_gongsun_yuan      公孙渊据辽东（值：公孙渊）
+#   hdn_sq_caoshuang_regent  曹爽辅政（值：辅政的曹氏一方）；高平陵完成（hd_smy_s7_done）后清除
+#   hdn_sq_sima_power        司马氏掌权（值：当时的司马氏权臣；253/263 开局人物缺席时只是标记）
+#   hdn_sq_zhugeke_regent    诸葛恪辅政（值：吴幼主的首辅）
+#   hdn_sq_jiangwei_command  姜维掌兵（费祎已死或已不掣肘；值：姜维，缺席时只是标记）
+# 本块只读：hdn_sw_wu_heir（吴块）、hd_smy_s7_done（司马懿链）、hd_sg218_baiyi_*、hdn_s18_jingzhou_held（218）。
+
+############################################################
+# 人物指针 global_var:hdn_sq_p_<id>：先取出场生成器的 hd_hb_p_<id>，原生人物存在时以原生为准（照 hd_zs_ptr_refresh_effect）
+############################################################
+hdn_sq_ptr_one_effect = {
+	if = { limit = { exists = global_var:hd_hb_p_$ID$ } set_global_variable = { name = hdn_sq_p_$ID$ value = global_var:hd_hb_p_$ID$ } }
+	character:$ID$ ?= { set_global_variable = { name = hdn_sq_p_$ID$ value = this } }
+}
+
+hdn_sq_ptr_refresh_effect = {
+	hdn_sq_ptr_one_effect = { ID = gong_sun_yuan }
+	hdn_sq_ptr_one_effect = { ID = gong_sun_kang }
+	hdn_sq_ptr_one_effect = { ID = cao_rui }
+	hdn_sq_ptr_one_effect = { ID = cao_fang }
+	hdn_sq_ptr_one_effect = { ID = cao_shuang }
+	hdn_sq_ptr_one_effect = { ID = cao_zhen }
+	hdn_sq_ptr_one_effect = { ID = si_ma_yi }
+	hdn_sq_ptr_one_effect = { ID = si_ma_shi }
+	hdn_sq_ptr_one_effect = { ID = si_ma_zhao }
+	hdn_sq_ptr_one_effect = { ID = zhu_ge_ke }
+	hdn_sq_ptr_one_effect = { ID = sun_jun }
+	hdn_sq_ptr_one_effect = { ID = fei_yi }
+	hdn_sq_ptr_one_effect = { ID = guo_xun_2 }
+	hdn_sq_ptr_one_effect = { ID = jiang_wei }
+	hdn_sq_ptr_one_effect = { ID = hd218_lv_meng }
+	hdn_sq_ptr_one_effect = { ID = liu_bei }
+	hdn_sq_ptr_one_effect = { ID = cao_pi }
+	hdn_sq_ptr_one_effect = { ID = zhu_ge_liang }
+	hdn_sq_ptr_one_effect = { ID = sun_quan }
+	hdn_sq_ptr_one_effect = { ID = sun_xiu }
+}
+
+############################################################
+# 开局：起心跳；253、263 开局设既成事实
+############################################################
+hdn_sq_lobby_effect = {
+	set_global_variable = hdn_sq_on
+	hdn_sq_ptr_refresh_effect = yes
+	# 253.3.1（延熙十六年，费祎正月遇刺之后）：司马师辅政、诸葛恪受遗诏辅孙亮、姜维掌兵
+	if = {
+		limit = { game_start_date = 253.3.1 }
+		hdn_sq_fact_set_effect = { NAME = hdn_sq_sima_power WHO = si_ma_shi }
+		hdn_sq_fact_set_effect = { NAME = hdn_sq_zhugeke_regent WHO = zhu_ge_ke }
+		hdn_sq_fact_set_effect = { NAME = hdn_sq_jiangwei_command WHO = jiang_wei }
+		debug_log = "HDN_SQ 253 FACTS SET"
+	}
+	# 263.9.20（景元四年）：司马昭秉政、姜维为大将军；诸葛恪已死、曹爽已诛、公孙渊已灭，这三项不设
+	else_if = {
+		limit = { game_start_date = 263.9.20 }
+		hdn_sq_fact_set_effect = { NAME = hdn_sq_sima_power WHO = si_ma_zhao }
+		hdn_sq_fact_set_effect = { NAME = hdn_sq_jiangwei_command WHO = jiang_wei }
+		debug_log = "HDN_SQ 263 FACTS SET"
+	}
+	title:h_china = { trigger_event = { on_action = hdn_sq_pulse days = 1 } }
+	debug_log = "HDN_SQ ON"
+}
+
+# 设既成事实：值记成当事人（人物不在时只设标记）
+hdn_sq_fact_set_effect = {
+	if = {
+		limit = { exists = character:$WHO$ }
+		character:$WHO$ = { set_global_variable = { name = $NAME$ value = this } }
+	}
+	else = { set_global_variable = $NAME$ }
+}
+
+############################################################
+# 心跳（每 30 天，到 270.1.1）
+############################################################
+hdn_sq_pulse_effect = {
+	hdn_sq_ptr_refresh_effect = yes
+	if = {
+		limit = { hdn_sq_bridge_on_trigger = yes }
+		hd_zs_save_lords_effect = yes
+		hdn_sq_early_spawn_all_effect = yes
+		hdn_sq_check_gongsun_effect = yes
+		hdn_sq_check_adopt_effect = yes
+		hdn_sq_check_caoshuang_clear_effect = yes
+		hdn_sq_check_sima_power_effect = yes
+		hdn_sq_check_feiyi_effect = yes
+	}
+	if = {
+		limit = { hdn_sq_lifespan_on_trigger = yes }
+		hdn_sq_lifespan_all_effect = yes
+	}
+}
+
+############################################################
+# 〇 关键人物提前出场（用户 12-01 定，只在 218 开局）
+# 出场系统在人物满 16 岁那年才造人（曹芳 248、曹髦 257、曹奂 262），赶不上托孤、废立、南阙。
+# 这三人到节点需要时提前造：直接调用出场系统自己的 hd_hb_s_<键>_effect（同一模板、同一父亲指针、家族、雇主，
+# 造完即设 hd_hb_p_<键>，系统到年见指针就不再造），再用原版 set_age 改成真实年龄。
+# 模板按 16 岁写了教育特质，造出时摘掉，成年后不换回，由引擎成年礼按童年所受教育给（用户 12-01 定）；性格特质照模板保留。
+# 253 接力的 hd_sg_cao_mao / hd_sg_cao_huan 由 hd_sg_ptr_refresh_effect 从 hd_hb_p_<键> 取（接力启动和 253 心跳都刷新），能认到。
+############################################################
+hdn_sq_early_spawn_all_effect = {
+	# 曹芳（232.7 生）：235 年起，养子步骤之前（同一次心跳里排在前面）
+	if = {
+		limit = { current_date >= 235.1.1 }
+		hdn_sq_early_spawn_effect = { ID = cao_fang AGE = 2 }
+	}
+	# 曹髦（241.7 生）：253 年元旦起，赶在 253.3.1 接力之前
+	if = {
+		limit = { current_date >= 253.1.1 }
+		hdn_sq_early_spawn_effect = { ID = cao_mao AGE = 11 }
+	}
+	# 曹奂（246.7 生）：259 年起，史实 260 年即位的前一年
+	if = {
+		limit = { current_date >= 259.1.1 }
+		hdn_sq_early_spawn_effect = { ID = cao_huan AGE = 12 }
+	}
+}
+
+# 此人尚未出场（无 hd_hb_p_、无 hd_hb_d_）才造。AGE：造出时的真实年龄（按元旦前后算）
+hdn_sq_early_spawn_effect = {
+	if = {
+		limit = {
+			NOR = {
+				has_global_variable = hd_hb_p_$ID$
+				has_global_variable = hd_hb_d_$ID$
+			}
+		}
+		hd_hb_s_$ID$_effect = yes
+		if = {
+			limit = { global_var:hd_hb_p_$ID$ ?= { is_alive = yes } }
+			global_var:hd_hb_p_$ID$ = {
+				set_age = $AGE$
+				if = {
+					limit = { is_adult = no }
+					hdn_sq_strip_education_effect = yes
+				}
+			}
+			set_global_variable = { name = hdn_sq_p_$ID$ value = global_var:hd_hb_p_$ID$ }
+			debug_log = "HDN_SQ EARLY_SPAWN $ID$ OK"
+		}
+		else = { debug_log = "HDN_SQ EARLY_SPAWN $ID$ FAILED" }
+	}
+}
+
+# 摘掉全部教育特质。Scope：人物
+hdn_sq_strip_education_effect = {
+	hdn_sq_strip_edu_line_effect = { E = diplomacy }
+	hdn_sq_strip_edu_line_effect = { E = martial }
+	hdn_sq_strip_edu_line_effect = { E = stewardship }
+	hdn_sq_strip_edu_line_effect = { E = intrigue }
+	hdn_sq_strip_edu_line_effect = { E = learning }
+}
+hdn_sq_strip_edu_line_effect = {
+	if = { limit = { has_trait = education_$E$_1 } remove_trait = education_$E$_1 }
+	if = { limit = { has_trait = education_$E$_2 } remove_trait = education_$E$_2 }
+	if = { limit = { has_trait = education_$E$_3 } remove_trait = education_$E$_3 }
+	if = { limit = { has_trait = education_$E$_4 } remove_trait = education_$E$_4 }
+	if = { limit = { has_trait = education_$E$_5 } remove_trait = education_$E$_5 }
+}
+
+############################################################
+# 一 公孙渊夺位（228 年起）
+# 辽东郡之主是公孙氏族人、既不是公孙康也不是公孙渊时（公孙康在位则等）：电脑一律夺位（辽东之主的头衔、电脑封臣整包转给公孙渊，原主幽禁）；
+# 原主是玩家走事件（识破或让位，不直接夺地）；公孙渊是玩家可夺可安分。公孙渊本人已据辽东则直接记状态。
+############################################################
+hdn_sq_check_gongsun_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_gsy_done }
+			current_date >= 228.1.1
+			global_var:hdn_sq_p_gong_sun_yuan ?= { hdn_sq_able_trigger = yes }
+			# 用户 12-01 定：公孙康在位期间不开、不消耗，等他死后（辽东在公孙恭或他人手里）再开
+			NOT = { title:d_liaodong.holder ?= global_var:hdn_sq_p_gong_sun_kang }
+		}
+		global_var:hdn_sq_p_gong_sun_yuan = { save_scope_as = hdn_sq_gsy }
+		# 公孙渊已是辽东之主（继承或别的途径）
+		if = {
+			limit = { title:d_liaodong.holder ?= scope:hdn_sq_gsy }
+			set_global_variable = hdn_sq_gsy_done
+			hdn_sq_gsy_mark_effect = yes
+			debug_log = "HDN_SQ GSY ALREADY_HOLDS"
+		}
+		# 辽东已不在公孙氏手里：节点作罢
+		else_if = {
+			limit = {
+				NOT = { title:d_liaodong.holder ?= { hdn_sq_gongsun_trigger = yes } }
+			}
+			set_global_variable = hdn_sq_gsy_done
+			debug_log = "HDN_SQ GSY SKIPPED liaodong_not_gongsun"
+		}
+		else = {
+			title:d_liaodong.holder = { save_scope_as = hdn_sq_gsy_old }
+			# 公孙渊在辽东之主境内才夺位；不在则等下次心跳
+			if = {
+				limit = {
+					scope:hdn_sq_gsy = { hdn_sq_in_realm_trigger = { RULER = scope:hdn_sq_gsy_old } }
+				}
+				set_global_variable = hdn_sq_gsy_done
+				if = {
+					limit = { scope:hdn_sq_gsy_old = { is_ai = no } }
+					scope:hdn_sq_gsy_old = { trigger_event = hdn_sq.0100 }
+				}
+				else_if = {
+					limit = { scope:hdn_sq_gsy = { is_ai = no } }
+					scope:hdn_sq_gsy = { trigger_event = hdn_sq.0110 }
+				}
+				else = { hdn_sq_gsy_seize_effect = yes }
+			}
+		}
+	}
+}
+
+# 记「公孙渊据辽东」。需 scope:hdn_sq_gsy
+hdn_sq_gsy_mark_effect = {
+	set_global_variable = { name = hdn_sq_gongsun_yuan value = scope:hdn_sq_gsy }
+	set_global_variable = hd_hev_hdn_sq_gsy
+	debug_log = "HDN_SQ GSY MARKED"
+}
+
+# 夺位：原主县级以上的普通头衔、电脑封臣整包转给公孙渊；原主若是某人的封臣，公孙渊照旧事之；原主入公孙渊宫中幽禁。
+# 需 scope:hdn_sq_gsy（公孙渊）、scope:hdn_sq_gsy_old（原主）
+hdn_sq_gsy_seize_effect = {
+	scope:hdn_sq_gsy_old = {
+		if = {
+			limit = { is_independent_ruler = no exists = liege }
+			liege = { save_scope_as = hdn_sq_gsy_old_liege }
+		}
+		every_held_title = {
+			limit = {
+				tier >= tier_county
+				is_noble_family_title = no
+				is_landless_type_title = no
+			}
+			add_to_list = hdn_sq_gsy_titles
+		}
+		every_vassal = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				NOT = { this = scope:hdn_sq_gsy }
+			}
+			add_to_list = hdn_sq_gsy_vassals
+		}
+	}
+	# 公孙渊若原是原主的有地封臣，先脱离，免得成环
+	scope:hdn_sq_gsy = {
+		if = {
+			limit = { is_landed = yes liege ?= scope:hdn_sq_gsy_old }
+			create_title_and_vassal_change = { type = independency save_scope_as = hdn_sq_gsy_free add_claim_on_loss = no }
+			becomes_independent = { change = scope:hdn_sq_gsy_free }
+			resolve_title_and_vassal_change = scope:hdn_sq_gsy_free
+		}
+	}
+	create_title_and_vassal_change = { type = usurped save_scope_as = hdn_sq_gsy_change add_claim_on_loss = no }
+	every_in_list = {
+		list = hdn_sq_gsy_titles
+		change_title_holder = { holder = scope:hdn_sq_gsy change = scope:hdn_sq_gsy_change take_baronies = yes }
+	}
+	every_in_list = {
+		list = hdn_sq_gsy_vassals
+		change_liege = { liege = scope:hdn_sq_gsy change = scope:hdn_sq_gsy_change }
+	}
+	resolve_title_and_vassal_change = scope:hdn_sq_gsy_change
+	# 照旧事原主的领主（史实：仍受魏官爵）
+	scope:hdn_sq_gsy = {
+		if = {
+			limit = {
+				exists = scope:hdn_sq_gsy_old_liege
+				scope:hdn_sq_gsy_old_liege = { is_alive = yes is_landed = yes }
+				is_independent_ruler = yes
+				highest_held_title_tier < scope:hdn_sq_gsy_old_liege.highest_held_title_tier
+			}
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_sq_gsy_fealty add_claim_on_loss = no }
+			change_liege = { liege = scope:hdn_sq_gsy_old_liege change = scope:hdn_sq_gsy_fealty }
+			resolve_title_and_vassal_change = scope:hdn_sq_gsy_fealty
+		}
+	}
+	# 原主幽禁：先入公孙渊宫中，再软禁
+	scope:hdn_sq_gsy_old = {
+		if = {
+			limit = { is_alive = yes is_ruler = no NOT = { is_courtier_of = scope:hdn_sq_gsy } }
+			set_employer = scope:hdn_sq_gsy
+		}
+	}
+	scope:hdn_sq_gsy = {
+		if = {
+			limit = {
+				scope:hdn_sq_gsy_old = { is_alive = yes is_imprisoned = no is_ruler = no }
+			}
+			imprison = { target = scope:hdn_sq_gsy_old type = house_arrest }
+		}
+	}
+	if = {
+		limit = { title:d_liaodong.holder ?= scope:hdn_sq_gsy }
+		hdn_sq_gsy_mark_effect = yes
+		debug_log = "HDN_SQ GSY SEIZE OK"
+	}
+	else = { debug_log = "HDN_SQ GSY SEIZE BAD" }
+}
+
+# 玩家辽东之主识破：囚公孙渊（平辽东因此不开）。Root：玩家；需 scope:hdn_sq_gsy
+hdn_sq_gsy_foiled_effect = {
+	set_global_variable = hdn_sq_gsy_foiled
+	if = {
+		limit = { scope:hdn_sq_gsy = { is_alive = yes is_imprisoned = no } }
+		imprison = { target = scope:hdn_sq_gsy type = dungeon }
+	}
+	debug_log = "HDN_SQ GSY FOILED"
+}
+
+# 玩家辽东之主未能识破：公孙渊出奔魏廷，留下对辽东的宣称（不夺地，平辽东不开）。需 scope:hdn_sq_gsy
+hdn_sq_gsy_flee_effect = {
+	set_global_variable = hdn_sq_gsy_fled
+	scope:hdn_sq_gsy = {
+		if = {
+			limit = {
+				is_ruler = no
+				hdn_sq_wei_is_cao_trigger = yes
+			}
+			set_employer = title:h_china.holder
+		}
+		add_pressed_claim = title:d_liaodong
+	}
+	debug_log = "HDN_SQ GSY FLED"
+}
+
+############################################################
+# 二 明帝托孤
+# ① 养子（235 年起，250 年为止）：在位魏帝是电脑、没有在世的儿子，曹芳过继为魏帝之子并入宫。
+# ② 托孤：魏帝去世（任何死因），第 3 天新君未成年时设首辅（hdn_sq_after_death 调用）。
+############################################################
+hdn_sq_check_adopt_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_adopt_done }
+			current_date >= 235.1.1
+			current_date < 250.1.1
+			hdn_sq_wei_is_cao_trigger = yes
+			title:h_china.holder ?= {
+				is_ai = yes
+				NOT = {
+					any_child = {
+						is_alive = yes
+						is_male = yes
+					}
+				}
+			}
+			global_var:hdn_sq_p_cao_fang ?= {
+				is_alive = yes
+				is_ruler = no
+				is_imprisoned = no
+			}
+		}
+		set_global_variable = hdn_sq_adopt_done
+		global_var:hdn_sq_p_cao_fang = { save_scope_as = hdn_sq_fang }
+		title:h_china.holder = {
+			save_scope_as = hdn_sq_adopter
+			WJ_name_adopt_effect = { CHILD = scope:hdn_sq_fang }
+		}
+		scope:hdn_sq_fang = {
+			if = {
+				limit = { NOT = { house ?= scope:hdn_sq_adopter.house } }
+				set_house = scope:hdn_sq_adopter.house
+			}
+			if = {
+				limit = { NOT = { is_courtier_of = scope:hdn_sq_adopter } }
+				set_employer = scope:hdn_sq_adopter
+			}
+		}
+		if = {
+			limit = { scope:hdn_sq_fang = { father ?= scope:hdn_sq_adopter } }
+			debug_log = "HDN_SQ ADOPT CAO_FANG OK"
+		}
+		else = { debug_log = "HDN_SQ ADOPT CAO_FANG BAD" }
+		if = {
+			limit = { scope:hdn_sq_adopter = { primary_heir ?= scope:hdn_sq_fang } }
+			debug_log = "HDN_SQ ADOPT CAO_FANG IS_HEIR"
+		}
+		else = { debug_log = "HDN_SQ ADOPT CAO_FANG NOT_HEIR" }
+	}
+}
+
+# 托孤（魏帝死后第 3 天）。新君未成年才设；玩家新君自选
+hdn_sq_tuogu_route_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_tuogu_done }
+			hdn_sq_wei_is_cao_trigger = yes
+			title:h_china.holder ?= { is_alive = yes is_adult = no }
+		}
+		set_global_variable = hdn_sq_tuogu_done
+		set_global_variable = hd_hev_hdn_sq_tuogu
+		title:h_china.holder = { save_scope_as = hdn_sq_child }
+		hdn_sq_pick_cs_effect = yes
+		hdn_sq_pick_zongshi_effect = yes
+		global_var:hdn_sq_p_si_ma_yi ?= {
+			if = {
+				limit = { hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child } }
+				save_scope_as = hdn_sq_smy
+			}
+		}
+		if = {
+			limit = { scope:hdn_sq_child = { is_ai = no } }
+			scope:hdn_sq_child = { trigger_event = hdn_sq.0200 }
+		}
+		else = { hdn_sq_tuogu_caoshuang_effect = yes }
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_tuogu_done }
+			hdn_sq_wei_is_cao_trigger = yes
+		}
+		debug_log = "HDN_SQ TUOGU SKIPPED heir_adult"
+	}
+}
+
+# 曹氏一方的首辅：曹爽 → 曹真在世的成年儿子 → 魏境内最年长的曹氏成年男丁。存 scope:hdn_sq_cs。需 scope:hdn_sq_child
+hdn_sq_pick_cs_effect = {
+	if = {
+		limit = {
+			global_var:hdn_sq_p_cao_shuang ?= {
+				is_male = yes
+				hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+			}
+		}
+		global_var:hdn_sq_p_cao_shuang = { save_scope_as = hdn_sq_cs }
+	}
+	else_if = {
+		limit = {
+			global_var:hdn_sq_p_cao_zhen ?= {
+				any_child = {
+					is_male = yes
+					hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+				}
+			}
+		}
+		global_var:hdn_sq_p_cao_zhen = {
+			ordered_child = {
+				limit = {
+					is_male = yes
+					hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+				}
+				order_by = age
+				save_scope_as = hdn_sq_cs
+			}
+		}
+	}
+	else = {
+		scope:hdn_sq_child.dynasty ?= {
+			ordered_dynasty_member = {
+				limit = {
+					is_male = yes
+					hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+				}
+				order_by = age
+				save_scope_as = hdn_sq_cs
+			}
+		}
+	}
+}
+
+# 宗室辅政人选（设计稿的燕王曹宇；库里没有曹宇，按职能找）：魏境内最年长的曹操之子 → 最年长的曹氏成年男丁（不取曹爽一方）。
+# 存 scope:hdn_sq_zs。需 scope:hdn_sq_child
+hdn_sq_pick_zongshi_effect = {
+	if = {
+		limit = {
+			character:cao_cao ?= {
+				any_child = {
+					is_male = yes
+					hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+				}
+			}
+		}
+		character:cao_cao = {
+			ordered_child = {
+				limit = {
+					is_male = yes
+					hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+				}
+				order_by = age
+				save_scope_as = hdn_sq_zs
+			}
+		}
+	}
+	else = {
+		scope:hdn_sq_child.dynasty ?= {
+			ordered_dynasty_member = {
+				limit = {
+					is_male = yes
+					hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_child }
+					NOT = { scope:hdn_sq_cs ?= this }
+				}
+				order_by = age
+				save_scope_as = hdn_sq_zs
+			}
+		}
+	}
+}
+
+# 设首辅（照 hd253_wu_regent_effect / hd_sg218_tuogu_effect）：幼主改首辅二元统治，$WHO$ 为首辅。Scope：幼主
+hdn_sq_set_diarch_effect = {
+	save_scope_as = hdn_sq_diarch_lord
+	$WHO$ = {
+		if = {
+			limit = {
+				is_ai = yes
+				is_ruler = no
+				NOT = { is_courtier_of = scope:hdn_sq_diarch_lord }
+			}
+			set_employer = scope:hdn_sq_diarch_lord
+		}
+		add_character_modifier = { modifier = hd_sg218_tuogu_modifier years = 10 }
+	}
+	WJ_start_grand_secretariat_effect = yes
+	if = {
+		limit = {
+			has_diarchy_type = grand_secretariat
+			$WHO$ = { is_diarch_valid_trigger = yes }
+		}
+		set_diarch = $WHO$
+	}
+}
+
+# 史实：曹爽为首辅，司马懿同受遗诏。需 scope:hdn_sq_child、scope:hdn_sq_cs（可缺）、scope:hdn_sq_smy（可缺）
+hdn_sq_tuogu_caoshuang_effect = {
+	if = {
+		limit = { exists = scope:hdn_sq_cs }
+		scope:hdn_sq_child = { hdn_sq_set_diarch_effect = { WHO = scope:hdn_sq_cs } }
+		set_global_variable = { name = hdn_sq_caoshuang_regent value = scope:hdn_sq_cs }
+		if = {
+			limit = { scope:hdn_sq_child = { diarch ?= scope:hdn_sq_cs } }
+			debug_log = "HDN_SQ TUOGU CAOSHUANG DIARCH OK"
+		}
+		else = { debug_log = "HDN_SQ TUOGU CAOSHUANG DIARCH BAD" }
+	}
+	else = { debug_log = "HDN_SQ TUOGU NO_CAO_REGENT" }
+	hdn_sq_tuogu_smy_yizhao_effect = yes
+}
+
+# 司马懿同受遗诏（修218 交接：此修正由明帝托孤给）。S3 挂的同名修正可能还在，先摘再挂。需 scope:hdn_sq_child
+hdn_sq_tuogu_smy_yizhao_effect = {
+	scope:hdn_sq_smy ?= {
+		if = {
+			limit = { has_character_modifier = hd_smy_yizhao_modifier }
+			remove_character_modifier = hd_smy_yizhao_modifier
+		}
+		add_character_modifier = { modifier = hd_smy_yizhao_modifier years = 10 }
+		scope:hdn_sq_child = { add_opinion = { target = scope:hdn_sq_smy modifier = hd_zs_shou_yizhao_opinion } }
+		debug_log = "HDN_SQ TUOGU SMY_YIZHAO"
+	}
+}
+
+# 玩家新君改用宗室：宗室为首辅，「曹爽辅政」不记（司马懿链后半段不开）。需 scope:hdn_sq_child、scope:hdn_sq_zs
+hdn_sq_tuogu_zongshi_effect = {
+	scope:hdn_sq_zs ?= {
+		scope:hdn_sq_child = { hdn_sq_set_diarch_effect = { WHO = scope:hdn_sq_zs } }
+	}
+	set_global_variable = hdn_sq_tuogu_zongshi
+	debug_log = "HDN_SQ TUOGU ZONGSHI"
+}
+
+# 玩家新君独任司马懿：司马懿为首辅；有地且直属天子时直接立为权臣（hd_smy_regency_effect），记「司马氏掌权」。
+# 需 scope:hdn_sq_child、scope:hdn_sq_smy
+hdn_sq_tuogu_sima_effect = {
+	scope:hdn_sq_smy ?= {
+		scope:hdn_sq_child = { hdn_sq_set_diarch_effect = { WHO = scope:hdn_sq_smy } }
+		if = {
+			limit = {
+				is_landed = yes
+				liege ?= scope:hdn_sq_child
+			}
+			save_scope_as = hd_smy_y
+			scope:hdn_sq_child = { save_scope_as = hd_zs_wei }
+			hd_smy_regency_effect = yes
+		}
+		else = { debug_log = "HDN_SQ TUOGU SIMA NOT_LANDED_VASSAL" }
+		set_global_variable = { name = hdn_sq_sima_power value = scope:hdn_sq_smy }
+	}
+	set_global_variable = hdn_sq_tuogu_sima
+	debug_log = "HDN_SQ TUOGU SIMA_ALONE"
+}
+
+# 高平陵完成（司马懿链 hd_smy_s7_done）后清「曹爽辅政」
+hdn_sq_check_caoshuang_clear_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_sq_caoshuang_regent
+			exists = global_var:hd_smy_s7_done
+		}
+		remove_global_variable = hdn_sq_caoshuang_regent
+		debug_log = "HDN_SQ CAOSHUANG_REGENT CLEARED"
+	}
+}
+
+############################################################
+# 三 司马氏掌权与司马师接班
+# 心跳：魏天子的权臣是司马氏族人（高平陵之后即是）就记「司马氏掌权」，此后不清（既成事实）。
+# 死亡钩子：司马氏权臣去世（任何死因），第 3 天由接任者接任（挟天子系统第 2 天只清权臣记录、问京城之主，不立继承人）。
+# 接任次序（用户 12-01 定，与 253 同一套）：指定人（死者不是司马师则司马师，是司马师则司马昭）→ 死者死时的司马氏主继承人 → 司马懿子孙最年长成年男丁。
+# 253 链在跑时司马师之死归 253（hd253_on_death），263 链在跑时一律归 263（hd263_on_death），本节点让开。
+############################################################
+hdn_sq_check_sima_power_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_sima_power }
+			hdn_sq_wei_is_cao_trigger = yes
+			title:h_china.var:hd_court_regent ?= {
+				is_alive = yes
+				hd253_sima_clan_trigger = yes
+				NOT = { has_title = title:h_china }
+			}
+		}
+		set_global_variable = { name = hdn_sq_sima_power value = title:h_china.var:hd_court_regent }
+		debug_log = "HDN_SQ SIMA_POWER SET by_regent"
+	}
+}
+
+# on_death 时：存死者的主继承人（司马氏才记）与指定人。Root：死者
+hdn_sq_sima_death_effect = {
+	set_global_variable = { name = hdn_sq_sima_dead value = root }
+	if = {
+		limit = { exists = global_var:hdn_sq_sima_death_heir }
+		remove_global_variable = hdn_sq_sima_death_heir
+	}
+	primary_heir ?= {
+		if = {
+			limit = { hd253_sima_clan_trigger = yes }
+			set_global_variable = { name = hdn_sq_sima_death_heir value = this }
+		}
+	}
+	debug_log = "HDN_SQ SIMA_REGENT DIED"
+}
+
+# 死后第 3 天：找接任者，按玩家天子、玩家接任者、电脑分流
+hdn_sq_sima_route_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sq_sima_dead }
+		if = {
+			limit = {
+				title:h_china.var:hd_court_regent ?= { is_alive = yes }
+			}
+			debug_log = "HDN_SQ SIMA_SUCC SKIPPED regent_already_set"
+		}
+		else = {
+			hdn_sq_pick_sima_heir_effect = yes
+			if = {
+				limit = { NOT = { exists = global_var:hdn_sq_sima_heir } }
+				debug_log = "HDN_SQ SIMA_SUCC NONE"
+			}
+			else_if = {
+				limit = { title:h_china.holder ?= { is_ai = no } }
+				title:h_china.holder = { trigger_event = hdn_sq.0300 }
+			}
+			else_if = {
+				limit = { global_var:hdn_sq_sima_heir = { is_ai = no } }
+				global_var:hdn_sq_sima_heir = { trigger_event = hdn_sq.0310 }
+			}
+			else = { hdn_sq_sima_install_effect = yes }
+		}
+		remove_global_variable = hdn_sq_sima_dead
+	}
+}
+
+# 接任者存 global_var:hdn_sq_sima_heir。三档都须过 hd253_sima_heir_candidate_trigger（在世成年男丁、未被囚、司马氏、在魏境内）
+hdn_sq_pick_sima_heir_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sq_sima_heir }
+		remove_global_variable = hdn_sq_sima_heir
+	}
+	# ① 指定人
+	if = {
+		limit = {
+			NOT = { global_var:hdn_sq_sima_dead ?= global_var:hdn_sq_p_si_ma_shi }
+			global_var:hdn_sq_p_si_ma_shi ?= { hd253_sima_heir_candidate_trigger = yes }
+		}
+		set_global_variable = { name = hdn_sq_sima_heir value = global_var:hdn_sq_p_si_ma_shi }
+	}
+	else_if = {
+		limit = {
+			global_var:hdn_sq_sima_dead ?= global_var:hdn_sq_p_si_ma_shi
+			global_var:hdn_sq_p_si_ma_zhao ?= { hd253_sima_heir_candidate_trigger = yes }
+		}
+		set_global_variable = { name = hdn_sq_sima_heir value = global_var:hdn_sq_p_si_ma_zhao }
+	}
+	# ② 死者死时的司马氏主继承人
+	else_if = {
+		limit = { global_var:hdn_sq_sima_death_heir ?= { hd253_sima_heir_candidate_trigger = yes } }
+		set_global_variable = { name = hdn_sq_sima_heir value = global_var:hdn_sq_sima_death_heir }
+	}
+	# ③ 司马懿子孙最年长成年男丁
+	else = {
+		dynasty:sima ?= {
+			ordered_dynasty_member = {
+				limit = {
+					hd253_sima_heir_candidate_trigger = yes
+					hd253_si_ma_yi_descendant_trigger = yes
+				}
+				order_by = age
+				set_global_variable = { name = hdn_sq_sima_heir value = this }
+			}
+		}
+	}
+	if = {
+		limit = { exists = global_var:hdn_sq_sima_heir }
+		debug_log = "HDN_SQ SIMA_HEIR PICKED"
+	}
+}
+
+# 接任权臣（照 hd253_zhao_regency_effect）。任意 scope
+hdn_sq_sima_install_effect = {
+	global_var:hdn_sq_sima_heir ?= {
+		if = {
+			limit = { hd253_sima_heir_candidate_trigger = yes }
+			hd218_grant_chengxiang_effect = yes
+			WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
+			hd_court_install_regency_effect = yes
+			title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = global_var:hdn_sq_sima_heir } }
+			add_character_flag = { flag = hd_court_regent_tenure years = 10 }
+			set_global_variable = { name = hdn_sq_sima_power value = this }
+			set_global_variable = hd_hev_hdn_sq_sima_succ
+			if = {
+				limit = { is_landed = no }
+				debug_log = "HDN_SQ SIMA_SUCC HEIR_LANDLESS"
+			}
+			if = {
+				limit = { title:h_china.var:hd_court_regent ?= this }
+				debug_log = "HDN_SQ SIMA_SUCC OK"
+			}
+			else = { debug_log = "HDN_SQ SIMA_SUCC BAD" }
+		}
+		else = { debug_log = "HDN_SQ SIMA_SUCC HEIR_INVALID" }
+	}
+}
+
+############################################################
+# 四 孙权之死与诸葛恪辅政
+# 吴主（e_jiangdong 持有者）去世，第 3 天新吴主未成年：诸葛恪为首辅 → 孙峻 → 吴主治下外交或军事最高的封臣。
+# 嗣君由二宫之争（吴块 global_var:hdn_sw_wu_heir）定；本块不转头衔，两者不一致只写日志。新吴主成年则不设首辅，节点了结。
+############################################################
+# on_death 时。Root：死者
+hdn_sq_wu_death_effect = {
+	set_global_variable = hdn_sq_wu_dead
+	if = {
+		limit = {
+			exists = global_var:hdn_sw_wu_heir
+			NOT = { primary_heir ?= global_var:hdn_sw_wu_heir }
+		}
+		debug_log = "HDN_SQ WU heir_differs_from_hdn_sw_wu_heir"
+	}
+}
+
+hdn_sq_wu_route_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sq_wu_dead }
+		remove_global_variable = hdn_sq_wu_dead
+		if = {
+			limit = {
+				NOT = { exists = global_var:hdn_sq_wu_done }
+				title:e_jiangdong.holder ?= { is_alive = yes }
+			}
+			title:e_jiangdong.holder = { save_scope_as = hdn_sq_wu_lord }
+			if = {
+				limit = {
+					exists = global_var:hdn_sw_wu_heir
+					NOT = { global_var:hdn_sw_wu_heir = scope:hdn_sq_wu_lord }
+				}
+				debug_log = "HDN_SQ WU holder_not_hdn_sw_wu_heir"
+			}
+			set_global_variable = hdn_sq_wu_done
+			if = {
+				limit = { scope:hdn_sq_wu_lord = { is_adult = yes } }
+				debug_log = "HDN_SQ WU heir_adult NO_REGENT"
+			}
+			else = {
+				hdn_sq_pick_wu_regent_effect = yes
+				if = {
+					limit = { NOT = { exists = scope:hdn_sq_wu_regent } }
+					debug_log = "HDN_SQ WU NO_REGENT_FOUND"
+				}
+				else_if = {
+					limit = { scope:hdn_sq_wu_lord = { is_ai = no } }
+					scope:hdn_sq_wu_lord = { trigger_event = hdn_sq.0400 }
+				}
+				else = { hdn_sq_wu_regent_effect = yes }
+			}
+		}
+	}
+}
+
+# 吴首辅人选，存 scope:hdn_sq_wu_regent。需 scope:hdn_sq_wu_lord
+hdn_sq_pick_wu_regent_effect = {
+	if = {
+		limit = { global_var:hdn_sq_p_zhu_ge_ke ?= { hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_wu_lord } } }
+		global_var:hdn_sq_p_zhu_ge_ke = { save_scope_as = hdn_sq_wu_regent }
+	}
+	else_if = {
+		limit = { global_var:hdn_sq_p_sun_jun ?= { hdn_sq_regent_ok_trigger = { RULER = scope:hdn_sq_wu_lord } } }
+		global_var:hdn_sq_p_sun_jun = { save_scope_as = hdn_sq_wu_regent }
+	}
+	else = {
+		scope:hdn_sq_wu_lord = {
+			ordered_vassal = {
+				limit = { hdn_sq_able_trigger = yes }
+				order_by = hdn_sq_dipmar_value
+				save_scope_as = hdn_sq_wu_regent
+			}
+		}
+	}
+}
+
+# 设吴首辅，记「诸葛恪辅政」。需 scope:hdn_sq_wu_lord、scope:hdn_sq_wu_regent
+hdn_sq_wu_regent_effect = {
+	scope:hdn_sq_wu_lord = { hdn_sq_set_diarch_effect = { WHO = scope:hdn_sq_wu_regent } }
+	set_global_variable = { name = hdn_sq_zhugeke_regent value = scope:hdn_sq_wu_regent }
+	set_global_variable = hd_hev_hdn_sq_wu_regent
+	if = {
+		limit = { scope:hdn_sq_wu_lord = { diarch ?= scope:hdn_sq_wu_regent } }
+		debug_log = "HDN_SQ WU_REGENT DIARCH OK"
+	}
+	else = { debug_log = "HDN_SQ WU_REGENT DIARCH BAD" }
+	if = {
+		limit = { NOT = { global_var:hdn_sq_p_zhu_ge_ke ?= scope:hdn_sq_wu_regent } }
+		debug_log = "HDN_SQ WU_REGENT STAND_IN"
+	}
+}
+
+############################################################
+# 五 费祎遇刺（253.1.1 起）
+# 费祎在世、在蜀主治下、是首辅或丞相席：电脑岁首遇刺身亡（事件里的被杀，用户已定不算强制死亡）；玩家费祎谋略判定，过了擒杀刺客。
+# 费祎已死（任何死因）、不在蜀或不主政：直接记「姜维掌兵」。费祎躲过则不记。
+############################################################
+hdn_sq_check_feiyi_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_jiangwei_command }
+			NOT = { exists = global_var:hdn_sq_feiyi_done }
+			current_date >= 253.1.1
+		}
+		if = {
+			limit = {
+				exists = scope:hd_zs_shu
+				global_var:hdn_sq_p_fei_yi ?= { hdn_sq_feiyi_in_power_trigger = yes }
+			}
+			set_global_variable = hdn_sq_feiyi_done
+			global_var:hdn_sq_p_fei_yi = { save_scope_as = hdn_sq_feiyi }
+			global_var:hdn_sq_p_guo_xun_2 ?= {
+				if = {
+					limit = { is_alive = yes }
+					save_scope_as = hdn_sq_guoxun
+				}
+			}
+			if = {
+				limit = { scope:hdn_sq_feiyi = { is_ai = no } }
+				scope:hdn_sq_feiyi = { trigger_event = hdn_sq.0500 }
+			}
+			else = {
+				scope:hd_zs_shu = {
+					if = {
+						limit = { is_ai = no }
+						save_scope_as = hdn_sq_shu_lord
+					}
+				}
+				hdn_sq_feiyi_killed_effect = yes
+				scope:hdn_sq_shu_lord ?= { trigger_event = hdn_sq.0510 }
+			}
+		}
+	}
+	# 费祎已死（任何死因，包括玩家躲过刺杀后另因别故而死）、不在蜀或不主政：记「姜维掌兵」。不看 hdn_sq_feiyi_done
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sq_jiangwei_command }
+			current_date >= 253.1.1
+			NOT = {
+				AND = {
+					exists = scope:hd_zs_shu
+					global_var:hdn_sq_p_fei_yi ?= { hdn_sq_feiyi_in_power_trigger = yes }
+				}
+			}
+		}
+		set_global_variable = hdn_sq_feiyi_done
+		hdn_sq_jiangwei_mark_effect = yes
+		debug_log = "HDN_SQ FEIYI ABSENT -> JIANGWEI_COMMAND"
+	}
+}
+
+# 费祎遇刺身亡。需 scope:hdn_sq_feiyi，scope:hdn_sq_guoxun 可缺
+hdn_sq_feiyi_killed_effect = {
+	scope:hdn_sq_feiyi = {
+		if = {
+			limit = { exists = scope:hdn_sq_guoxun }
+			death = { death_reason = death_murder killer = scope:hdn_sq_guoxun }
+		}
+		else = { death = { death_reason = death_murder } }
+	}
+	set_global_variable = hd_hev_hdn_sq_feiyi
+	hdn_sq_jiangwei_mark_effect = yes
+	debug_log = "HDN_SQ FEIYI ASSASSINATED"
+}
+
+# 记「姜维掌兵」
+hdn_sq_jiangwei_mark_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sq_p_jiang_wei }
+		set_global_variable = { name = hdn_sq_jiangwei_command value = global_var:hdn_sq_p_jiang_wei }
+	}
+	else = { set_global_variable = hdn_sq_jiangwei_command }
+}
+
+############################################################
+# 六 减寿修正（只给电脑；玩家不挂，已挂的转成玩家时摘掉）
+# 到史实卒年挂「天年将尽」，人物身上计心跳（每 30 天 +1），满 12 次（约一年）仍在世换「病笃」。不升第三档，不直接杀。
+############################################################
+hdn_sq_lifespan_all_effect = {
+	if = {
+		limit = { hdn_sq_baiyi_settled_trigger = yes }
+		hdn_sq_lifespan_one_effect = { ID = hd218_lv_meng DATE = 220.1.1 }
+	}
+	hdn_sq_lifespan_one_effect = { ID = gong_sun_kang DATE = 221.1.1 } # 用户 12-01 定：让公孙渊夺位能开
+	hdn_sq_lifespan_one_effect = { ID = liu_bei DATE = 223.4.1 }
+	hdn_sq_lifespan_one_effect = { ID = cao_pi DATE = 226.5.1 }
+	hdn_sq_lifespan_one_effect = { ID = zhu_ge_liang DATE = 234.8.1 }
+	hdn_sq_lifespan_one_effect = { ID = cao_rui DATE = 239.1.1 }
+	hdn_sq_lifespan_one_effect = { ID = si_ma_yi DATE = 251.8.1 }
+	hdn_sq_lifespan_one_effect = { ID = sun_quan DATE = 252.4.1 }
+	hdn_sq_lifespan_one_effect = { ID = sun_xiu DATE = 264.7.1 }
+}
+
+hdn_sq_lifespan_one_effect = {
+	global_var:hdn_sq_p_$ID$ ?= {
+		if = {
+			limit = { is_alive = yes }
+			if = {
+				limit = { is_ai = no }
+				if = {
+					limit = { has_character_modifier = hdn_sq_tiannian_modifier }
+					remove_character_modifier = hdn_sq_tiannian_modifier
+				}
+				if = {
+					limit = { has_character_modifier = hdn_sq_bingdu_modifier }
+					remove_character_modifier = hdn_sq_bingdu_modifier
+				}
+			}
+			else_if = {
+				limit = {
+					current_date >= $DATE$
+					NOT = { has_variable = hdn_sq_tn_ticks }
+				}
+				add_character_modifier = hdn_sq_tiannian_modifier
+				set_variable = { name = hdn_sq_tn_ticks value = 0 }
+				debug_log = "HDN_SQ LIFESPAN STAGE1 $ID$"
+			}
+			else_if = {
+				limit = { has_variable = hdn_sq_tn_ticks }
+				# 转成玩家后又回到电脑：按已挂的档补回
+				if = {
+					limit = {
+						NOT = { has_character_modifier = hdn_sq_tiannian_modifier }
+						NOT = { has_character_modifier = hdn_sq_bingdu_modifier }
+					}
+					if = {
+						limit = { var:hdn_sq_tn_ticks >= 12 }
+						add_character_modifier = hdn_sq_bingdu_modifier
+					}
+					else = { add_character_modifier = hdn_sq_tiannian_modifier }
+				}
+				change_variable = { name = hdn_sq_tn_ticks add = 1 }
+				if = {
+					limit = {
+						var:hdn_sq_tn_ticks >= 12
+						has_character_modifier = hdn_sq_tiannian_modifier
+					}
+					remove_character_modifier = hdn_sq_tiannian_modifier
+					add_character_modifier = hdn_sq_bingdu_modifier
+					debug_log = "HDN_SQ LIFESPAN STAGE2 $ID$"
+				}
+			}
+		}
+	}
+}

@@ -1,4 +1,4 @@
-# 日本地图补全新郡（2026-10-23 补画的 25 县 / 9 郡）在南北朝各开局的虚构郡守。
+# 日本地图补全新郡（2026-10-23 补画的 25 县 / 9 郡）在各开局（184 已废弃除外）的虚构郡守。
 # 每个新郡一位本地文化的部落首领（虚构），持有该郡头衔并直领郡内所有县；做法同 zz_hd_304_titles.txt 里的 hd_304_chief_*。
 # 输出：
 #   history/characters/zz_hd_nbc_jpfill_characters.txt
@@ -16,9 +16,22 @@ ROOT = os.getcwd()
 GAME = r"D:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/culture/name_lists/"
 OUT_CHARS = 'history/characters/zz_hd_nbc_jpfill_characters.txt'
 OUT_TITLES = 'history/titles/zz_hd_nbc_jpfill_titles.txt'
+# 2026-11-30：环境变量 HD_JPFILL_OUT 指定输出目录（先输出到临时目录比对，再并回 mod）
+_OUT_DIR = os.environ.get('HD_JPFILL_OUT')
+WRITE_CHARS = os.path.join(_OUT_DIR, os.path.basename(OUT_CHARS)) if _OUT_DIR else OUT_CHARS
+WRITE_TITLES = os.path.join(_OUT_DIR, os.path.basename(OUT_TITLES)) if _OUT_DIR else OUT_TITLES
 
 # 开局日期。617 不是南北朝，但 531 的首领到 617 早已去世，不补会留下"已死持有人"，所以一并补上。
+# 2026-11-30：190.1.1 日志报这 25 县 "doesn't have a holder after history"——原先只补南北朝，
+# 304 以前各开局（22/89/190/218/253/263；184 已废弃）这些县一直无主，一并补上。
+# 每个人物的随机种子只看 (开局, 郡)、名字去重按开局分组，所以加开局不改变原有 304~617 人物。
 SCENARIOS = [
+    ('22', (22, 11, 13)),
+    ('89', (89, 1, 30)),
+    ('190', (190, 1, 1)),
+    ('218', (218, 1, 1)),
+    ('253', (253, 3, 1)),
+    ('263', (263, 9, 20)),
     ('304', (304, 11, 20)),
     ('346', (346, 12, 10)),
     ('370', (370, 2, 13)),
@@ -227,8 +240,8 @@ for t in sorted(entries, key=lambda x: ('cd'.index(x[0]), x)):
         title_lines.append('	' + e)
     title_lines.append('}')
 
-open(OUT_CHARS, 'w', encoding='utf-8', newline='\n').write('\n'.join(char_lines) + '\n')
-open(OUT_TITLES, 'w', encoding='utf-8', newline='\n').write('\n'.join(title_lines) + '\n')
+open(WRITE_CHARS, 'w', encoding='utf-8', newline='\n').write('\n'.join(char_lines) + '\n')
+open(WRITE_TITLES, 'w', encoding='utf-8', newline='\n').write('\n'.join(title_lines) + '\n')
 print('characters:', total)
 for r in report:
     print(r)

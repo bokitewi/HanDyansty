@@ -116,6 +116,7 @@ hd184r_director_tick_effect = {
 			has_character_flag = hd184r_director_member
 			NOT = { has_character_flag = hd184r_done }
 			NOT = { has_character_flag = hd190_cao_relay_active }	# 2026-10-26：曹操陈留—兖州接力期间暂停（不检查阶段、不计空转）
+			NOT = { has_character_flag = hdn_node_busy }	# 2026-11-30：历史节点进行中暂停
 			hd184r_director_actor_ready_trigger = yes
 		}
 		save_scope_as = hd184r_actor
@@ -145,6 +146,7 @@ hd184r_director_tick_effect = {
 					limit = {
 						NOT = { has_character_flag = hd184r_stage_gated }
 						NOT = { has_character_flag = hd184r_stage_blocked }
+						hd184r_director_war_slot_trigger = yes	# 2026-11-30：用户要求缩减电脑战争。手上有仗（或攻防满 3 场）在等的季度不计空转
 					}
 					change_variable = { name = hd184r_idle add = 1 }
 				}
@@ -152,14 +154,15 @@ hd184r_director_tick_effect = {
 				debug_log_scopes = yes
 			}
 			else = { set_variable = { name = hd184r_idle value = 0 } }
+			# 2026-11-30：用户要求缩减电脑战争。每季度每人只尝试开一场（原为两次）
 			hd184r_director_declare_one_effect = yes
-			hd184r_director_declare_one_effect = yes
-			# 2026-11-29 boki：本季度两次都没开出战争（无阶段目标或目标失效）→ 交给战略 AI 通用逻辑打接壤邻国。
+			# 2026-11-29 boki：本季度没开出战争（无阶段目标或目标失效）→ 交给战略 AI 通用逻辑打接壤邻国。
 			# 守成型只在导演阶段走完后才兜底（见下方 else_if），这里只给进取型
 			if = {
 				limit = {
 					has_character_flag = hd184r_type_jinqu
 					NOT = { has_character_flag = hd184r_declared_this_tick }
+					hd184r_director_war_slot_trigger = yes	# 2026-11-30：用户要求缩减电脑战争。兜底同样每人只打一家
 				}
 				hd_strat_director_fallback_effect = yes
 			}
@@ -179,7 +182,9 @@ hd184r_director_tick_effect = {
 			has_character_flag = hd184r_director_member
 			has_character_flag = hd184r_done
 			NOT = { has_character_flag = hd190_cao_relay_active }
+			NOT = { has_character_flag = hdn_node_busy }
 			hd184r_director_actor_ready_trigger = yes
+			hd184r_director_war_slot_trigger = yes	# 2026-11-30：用户要求缩减电脑战争。兜底同样每人只打一家
 		}
 		save_scope_as = hd184r_actor
 		hd_strat_director_fallback_effect = yes
@@ -292,20 +297,25 @@ hd184r_director_build_stage_effect = {
 		else = { hd184r_stage_end_effect = yes }
 	}
 	else_if = { limit = { this = character:yuan_shao }
+		# 2026-11-30：顺序由冀、幽、青、并改为冀、青、并、幽；幽州要等幽州之变了结（global_var:hdn_youzhou_open，袁绍线设置）
 		if = { limit = { var:hd184r_stage = 1 } hd184r_dk = { K = k_uuii_jizhou } }
-		else_if = { limit = { var:hd184r_stage = 2 } hd184r_dk = { K = k_uuii_youzhou } }
-		else_if = { limit = { var:hd184r_stage = 3 } hd184r_dk = { K = k_uuii_qingzhou } }
-		else_if = { limit = { var:hd184r_stage = 4 } hd184r_dk = { K = k_uuii_bingzhou } }
+		else_if = { limit = { var:hd184r_stage = 2 } hd184r_dk = { K = k_uuii_qingzhou } }
+		else_if = { limit = { var:hd184r_stage = 3 } hd184r_dk = { K = k_uuii_bingzhou } }
+		else_if = { limit = { var:hd184r_stage = 4 }
+			hd184r_dk = { K = k_uuii_youzhou }
+			if = { limit = { hdn_enabled_trigger = yes NOT = { exists = global_var:hdn_youzhou_open } } add_character_flag = hd184r_stage_gated }
+		}
 		else = { hd184r_stage_end_effect = yes }
 	}
 	else_if = { limit = { this = character:yuan_shu }
 		# 2026-11-29 boki：开局已据南阳，删去南阳一阶；联军解散、导演层启动后直接打豫州，且以豫州王国头衔宣战
 		#（一家一仗，打赢即取守方在豫州的全部领地，守方持有豫州头衔则一并夺取）
-		if = { limit = { var:hd184r_stage = 1 }
+		# 2026-11-30：袁术已据寿春（global_var:hdn_huainan_base，袁术线设置）后不再以豫州为目标，第 1 阶段直接当作第 2 阶段
+		if = { limit = { var:hd184r_stage = 1 NOT = { exists = global_var:hdn_huainan_base } }
 			hd184r_dk = { K = k_uuii_yuzhou }
 			set_variable = { name = hd184r_stage_war_title value = title:k_uuii_yuzhou }
 		}
-		else_if = { limit = { var:hd184r_stage = 2 }
+		else_if = { limit = { var:hd184r_stage <= 2 }
 			hd184r_dd = { D = d_guangling_yangzhou } hd184r_dd = { D = d_huainan } hd184r_dd = { D = d_lujiang }
 			hd184r_dd = { D = d_luan } hd184r_dd = { D = d_zhongli } hd184r_dd = { D = d_liyang } hd184r_dd = { D = d_anfeng }
 		}
@@ -329,9 +339,8 @@ hd184r_director_build_stage_effect = {
 		else = { hd184r_stage_end_effect = yes }
 	}
 	else_if = { limit = { this = character:gong_sun_zan }
+		# 2026-11-30：公孙瓒只取幽州，不再以冀州、青州为阶段目标（袁绍与公孙瓒只打易京一场，见 hdn_war_pair_allowed_trigger）
 		if = { limit = { var:hd184r_stage = 1 } hd184r_dk = { K = k_uuii_youzhou } }
-		else_if = { limit = { var:hd184r_stage = 2 } hd184r_dk = { K = k_uuii_jizhou } }
-		else_if = { limit = { var:hd184r_stage = 3 } hd184r_dk = { K = k_uuii_qingzhou } }
 		else = { hd184r_stage_end_effect = yes }
 	}
 	else_if = { limit = { OR = { this = character:ma_teng this = character:han_sui } }
@@ -375,6 +384,7 @@ hd184r_director_build_stage_effect = {
 		if = { limit = { var:hd184r_stage = 1 } hd184r_dk = { K = k_uuii_xuzhou } }
 		else = { hd184r_stage_end_effect = yes }
 	}
+	hdn_director_post_build_effect = yes	# 2026-11-30：历史节点护栏（陈国未放开时不列为目标）
 }
 
 # 目标州：把王国法理下全部郡加入 hd184r_targets。Scope：名单人物。

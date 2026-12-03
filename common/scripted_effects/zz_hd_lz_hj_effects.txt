@@ -1,0 +1,618 @@
+﻿# 凉州局势·个人故事「崛起的胡人将领」：效果（docs/凉州局势_设计草案.md §16.2）
+#
+# 作用域约定（全部以 hd_lz_hj_ 开头）：
+#   scope:hd_lz_hj_lord   持有者
+#   scope:hd_lz_hj_story  故事
+#   scope:hd_lz_hj_gen    胡人将领
+#   scope:hd_lz_hj_county 镇守 / 反叛所涉的县
+# 事件里一律自己经 random_owned_story 取故事（hd_lz_hj_save_scopes_effect），不依赖 scope:story，
+# 这样用控制台直接 event 也能跑。
+# 控制台入口：effect hd_lz_hj_begin_effect = yes（绕过概率与阶段条件，直接给当前角色开故事）。
+#
+# 接口（第二期实现，本期只调用）：hd_lz_fire_catalyst_effect = { KEY HAN HU }、特质 hd_lz_bianjiang、
+#   人物变量 hd_lz_rebelled、recalculate_participant_group = situation:hd_lz_liangzhou。
+
+############################################################
+# 取作用域
+############################################################
+
+# root = 持有者
+hd_lz_hj_save_scopes_effect = {
+	save_scope_as = hd_lz_hj_lord
+	random_owned_story = {
+		limit = { story_type = story_hd_lz_hu_general }
+		save_scope_as = hd_lz_hj_story
+		var:hd_lz_hj_gen ?= { save_scope_as = hd_lz_hj_gen }
+	}
+}
+
+# root = 故事
+hd_lz_hj_story_save_scopes_effect = {
+	save_scope_as = hd_lz_hj_story
+	story_owner = { save_scope_as = hd_lz_hj_lord }
+	var:hd_lz_hj_gen ?= { save_scope_as = hd_lz_hj_gen }
+}
+
+############################################################
+# 两条轨道（信任 hd_lz_hj_trust、汉化 hd_lz_hj_sinic；0~100）
+############################################################
+
+# 事件选项用：hd_lz_hj_trust_effect = { DIR = up/down N = 5/10/15/20 }
+# 变量改动包在 hidden_effect 里，选项提示只显示文字（提示是模拟执行，见报错清单）
+hd_lz_hj_trust_effect = {
+	custom_tooltip = hd_lz_hj_trust_$DIR$_$N$_tt
+	hidden_effect = {
+		scope:hd_lz_hj_story = {
+			hd_lz_hj_track_$DIR$_effect = { VAR = hd_lz_hj_trust N = $N$ }
+		}
+	}
+}
+hd_lz_hj_sinic_effect = {
+	custom_tooltip = hd_lz_hj_sinic_$DIR$_$N$_tt
+	hidden_effect = {
+		scope:hd_lz_hj_story = {
+			hd_lz_hj_track_$DIR$_effect = { VAR = hd_lz_hj_sinic N = $N$ }
+		}
+	}
+}
+
+# root = 故事
+hd_lz_hj_track_up_effect = {
+	change_variable = { name = $VAR$ add = $N$ }
+	hd_lz_hj_clamp_effect = yes
+}
+hd_lz_hj_track_down_effect = {
+	change_variable = { name = $VAR$ subtract = $N$ }
+	hd_lz_hj_clamp_effect = yes
+}
+
+# root = 故事：把两条轨道夹在 0~100
+hd_lz_hj_clamp_effect = {
+	if = {
+		limit = { var:hd_lz_hj_trust > 100 }
+		set_variable = { name = hd_lz_hj_trust value = 100 }
+	}
+	else_if = {
+		limit = { var:hd_lz_hj_trust < 0 }
+		set_variable = { name = hd_lz_hj_trust value = 0 }
+	}
+	if = {
+		limit = { var:hd_lz_hj_sinic > 100 }
+		set_variable = { name = hd_lz_hj_sinic value = 100 }
+	}
+	else_if = {
+		limit = { var:hd_lz_hj_sinic < 0 }
+		set_variable = { name = hd_lz_hj_sinic value = 0 }
+	}
+}
+
+# 一次性事件打标：root = 持有者（选项外的 immediate 里调用）
+hd_lz_hj_mark_seen_effect = {
+	scope:hd_lz_hj_story = {
+		set_variable = { name = hd_lz_hj_seen_$KEY$ value = 1 }
+	}
+}
+
+############################################################
+# 开端
+############################################################
+
+# root = 持有者；需先有 scope:hd_lz_hj_lord。
+# 文化来源县：局势范围内的胡人县，优先持有者境内（含其封臣），其次与其境内相邻的县；都没有时取中羌、持有者信仰
+hd_lz_hj_pick_culture_effect = {
+	# 年度检查一次跑多名持有者，先清上一轮留下的作用域
+	clear_saved_scope = hd_lz_hj_src
+	clear_saved_scope = hd_lz_hj_culture
+	random_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = { hd_lz_is_han_culture_trigger = no }
+		weight = {
+			base = 1
+			modifier = {
+				add = 20
+				holder ?= {
+					OR = {
+						this = scope:hd_lz_hj_lord
+						target_is_liege_or_above = scope:hd_lz_hj_lord
+					}
+				}
+			}
+			modifier = {
+				add = 5
+				any_neighboring_county = {
+					holder ?= {
+						OR = {
+							this = scope:hd_lz_hj_lord
+							target_is_liege_or_above = scope:hd_lz_hj_lord
+						}
+					}
+				}
+			}
+		}
+		save_scope_as = hd_lz_hj_src
+		culture = { save_scope_as = hd_lz_hj_culture }
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_lz_hj_src } }
+		scope:hd_lz_hj_lord = { save_scope_as = hd_lz_hj_src }
+		culture:zhongqiang = { save_scope_as = hd_lz_hj_culture }
+	}
+}
+
+# root = 持有者：生成将领、入幕、开故事、挂「胡骑效命」、记一次「任用胡人为将」缓和
+hd_lz_hj_begin_effect = {
+	save_scope_as = hd_lz_hj_lord
+	hd_lz_hj_pick_culture_effect = yes
+	create_character = {
+		age = { 24 34 }
+		gender_female_chance = 0
+		dynasty = generate
+		culture = scope:hd_lz_hj_culture
+		faith = scope:hd_lz_hj_src.faith
+		rite = scope:hd_lz_hj_src.rite
+		location = scope:hd_lz_hj_lord.capital_province
+		random_traits = no
+		trait = education_martial_3
+		trait = brave
+		martial = { 14 18 }
+		prowess = { 14 20 }
+		diplomacy = { 5 9 }
+		stewardship = { 3 7 }
+		intrigue = { 3 7 }
+		learning = { 2 6 }
+		save_scope_as = hd_lz_hj_gen
+	}
+	scope:hd_lz_hj_gen = {
+		hd_hb_fill_personality_effect = yes
+		add_trait = hd_lz_bianjiang
+		# 本故事自己记「任用胡人为将」，标记已计，免得第二期年度登记再记一次
+		set_variable = { name = hd_lz_appoint_counted value = 1 }
+		random = {
+			chance = 40
+			add_trait = strong
+		}
+	}
+	add_courtier = scope:hd_lz_hj_gen
+	scope:hd_lz_hj_gen = {
+		set_knight_status = force
+		add_opinion = {
+			target = scope:hd_lz_hj_lord
+			modifier = hd_lz_hj_rewarded_opinion
+		}
+	}
+	# 块式创建并当场存作用域（照原版 almohad / loan 写法），不依赖创建后立即可被 random_owned_story 取到
+	create_story = {
+		type = story_hd_lz_hu_general
+		save_scope_as = hd_lz_hj_story
+	}
+	scope:hd_lz_hj_story = {
+		set_variable = { name = hd_lz_hj_gen value = scope:hd_lz_hj_gen }
+		set_variable = { name = hd_lz_hj_trust value = 40 }
+		set_variable = { name = hd_lz_hj_sinic value = 40 }
+	}
+	if = {
+		limit = { NOT = { has_character_modifier = hd_lz_hj_huqi_modifier } }
+		add_character_modifier = hd_lz_hj_huqi_modifier
+	}
+	hd_lz_fire_catalyst_effect = { KEY = appoint_hu HAN = scope:hd_lz_hj_lord HU = scope:hd_lz_hj_gen }
+}
+
+############################################################
+# 县的挑选（root = 持有者；需先有 scope:hd_lz_hj_lord、scope:hd_lz_hj_gen）
+# 优先与将领同文化的县，其次胡人县；不取首府县，不取最后一个县
+############################################################
+hd_lz_hj_pick_county_effect = {
+	clear_saved_scope = hd_lz_hj_county
+	if = {
+		limit = { hd_lz_hj_has_spare_county_trigger = yes }
+		random_held_title = {
+			limit = { hd_lz_hj_spare_county_trigger = yes }
+			weight = {
+				base = 1
+				modifier = {
+					add = 10
+					culture = scope:hd_lz_hj_gen.culture
+				}
+				modifier = {
+					add = 3
+					hd_lz_is_han_culture_trigger = no
+				}
+			}
+			save_scope_as = hd_lz_hj_county
+		}
+	}
+}
+
+############################################################
+# 结局（root = 持有者）
+############################################################
+
+# 融合：将领与家人转为持有者的汉文化，得「慕化」；先记大的缓和（改文化前调用，否则两人同文化，接受度无从改起）
+hd_lz_hj_end_fusion_effect = {
+	hd_lz_hj_save_scopes_effect = yes
+	scope:hd_lz_hj_story ?= {
+		set_variable = { name = hd_lz_hj_ending value = 1 }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_lz_hj_gen
+			scope:hd_lz_hj_gen = { is_alive = yes }
+		}
+		hd_lz_fire_catalyst_effect = { KEY = pacified HAN = scope:hd_lz_hj_lord HU = scope:hd_lz_hj_gen }
+		scope:hd_lz_hj_gen = {
+			culture = { save_scope_as = hd_lz_hj_old_culture }
+			every_spouse = {
+				limit = {
+					is_alive = yes
+					culture = scope:hd_lz_hj_old_culture
+				}
+				set_culture = scope:hd_lz_hj_lord.culture
+			}
+			every_close_family_member = {
+				limit = {
+					is_alive = yes
+					culture = scope:hd_lz_hj_old_culture
+				}
+				set_culture = scope:hd_lz_hj_lord.culture
+			}
+			set_culture = scope:hd_lz_hj_lord.culture
+			add_trait = hd_lz_hj_muhua
+			add_opinion = {
+				target = scope:hd_lz_hj_lord
+				modifier = hd_lz_hj_assimilated_opinion
+			}
+		}
+	}
+	hd_lz_hj_finish_effect = yes
+}
+
+# 镇守一方：授县（没有可授的县则留任廷臣），挂「可靠的异族将领」与长期好感，「胡骑效命」换成永久较弱版
+hd_lz_hj_end_zhenshou_effect = {
+	hd_lz_hj_save_scopes_effect = yes
+	scope:hd_lz_hj_story ?= {
+		set_variable = { name = hd_lz_hj_ending value = 1 }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_lz_hj_gen
+			scope:hd_lz_hj_gen = { is_alive = yes }
+		}
+		hd_lz_hj_pick_county_effect = yes
+		if = {
+			limit = { exists = scope:hd_lz_hj_county }
+			create_title_and_vassal_change = {
+				type = granted
+				save_scope_as = hd_lz_hj_change
+				add_claim_on_loss = no
+			}
+			scope:hd_lz_hj_county = {
+				change_title_holder = {
+					holder = scope:hd_lz_hj_gen
+					change = scope:hd_lz_hj_change
+				}
+			}
+			resolve_title_and_vassal_change = scope:hd_lz_hj_change
+			# 有地后按局势规则重算入组（宗主属汉方 → 内附胡人）
+			if = {
+				limit = { exists = situation:hd_lz_liangzhou }
+				scope:hd_lz_hj_gen = {
+					recalculate_participant_group = situation:hd_lz_liangzhou
+				}
+			}
+		}
+		scope:hd_lz_hj_gen = {
+			add_character_modifier = hd_lz_hj_reliable_modifier
+			add_opinion = {
+				target = scope:hd_lz_hj_lord
+				modifier = hd_lz_hj_trusted_opinion
+			}
+		}
+		hd_lz_fire_catalyst_effect = { KEY = appoint_hu HAN = scope:hd_lz_hj_lord HU = scope:hd_lz_hj_gen }
+	}
+	if = {
+		limit = { NOT = { has_character_modifier = hd_lz_hj_huqi_weak_modifier } }
+		add_character_modifier = hd_lz_hj_huqi_weak_modifier
+	}
+	hd_lz_hj_finish_effect = yes
+}
+
+# 反叛：先记大的激化，再夺县自立（没有可夺的县则出走，投胡人领袖或离去）
+hd_lz_hj_end_rebel_effect = {
+	hd_lz_hj_save_scopes_effect = yes
+	scope:hd_lz_hj_story ?= {
+		set_variable = { name = hd_lz_hj_ending value = 1 }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_lz_hj_gen
+			scope:hd_lz_hj_gen = { is_alive = yes }
+		}
+		hd_lz_fire_catalyst_effect = { KEY = title_seized HAN = scope:hd_lz_hj_lord HU = scope:hd_lz_hj_gen }
+		scope:hd_lz_hj_gen = {
+			if = {
+				limit = { is_imprisoned = yes }
+				release_from_prison = yes
+			}
+			set_knight_status = default
+		}
+		hd_lz_hj_pick_county_effect = yes
+		if = {
+			limit = { exists = scope:hd_lz_hj_county }
+			# 夺县：先以篡夺转手（持有者留宣称），再独立
+			create_title_and_vassal_change = {
+				type = usurped
+				save_scope_as = hd_lz_hj_change
+				add_claim_on_loss = yes
+			}
+			scope:hd_lz_hj_county = {
+				change_title_holder = {
+					holder = scope:hd_lz_hj_gen
+					change = scope:hd_lz_hj_change
+				}
+			}
+			resolve_title_and_vassal_change = scope:hd_lz_hj_change
+			create_title_and_vassal_change = {
+				type = independency
+				save_scope_as = hd_lz_hj_indep
+				add_claim_on_loss = no
+			}
+			scope:hd_lz_hj_gen = {
+				becomes_independent = { change = scope:hd_lz_hj_indep }
+			}
+			resolve_title_and_vassal_change = scope:hd_lz_hj_indep
+			scope:hd_lz_hj_gen = {
+				# 胡人自立用部族制（照五胡胡首先例）
+				change_government = tribal_government
+				# 带走在持有者宫廷里的妻儿
+				every_spouse = {
+					limit = {
+						is_alive = yes
+						is_landed = no
+						is_courtier_of = scope:hd_lz_hj_lord
+					}
+					save_scope_as = hd_lz_hj_follower
+					scope:hd_lz_hj_gen = { add_courtier = scope:hd_lz_hj_follower }
+				}
+				every_child = {
+					limit = {
+						is_alive = yes
+						is_landed = no
+						is_courtier_of = scope:hd_lz_hj_lord
+					}
+					save_scope_as = hd_lz_hj_follower
+					scope:hd_lz_hj_gen = { add_courtier = scope:hd_lz_hj_follower }
+				}
+				set_variable = { name = hd_lz_rebelled value = 1 }
+				if = {
+					limit = { exists = situation:hd_lz_liangzhou }
+					recalculate_participant_group = situation:hd_lz_liangzhou
+				}
+			}
+		}
+		else = {
+			# 无县可夺：出走，投胡人领袖；没有胡人领袖则离去
+			if = {
+				limit = {
+					exists = situation:hd_lz_liangzhou
+					situation:hd_lz_liangzhou = {
+						exists = var:hd_lz_hu_leader_char
+						var:hd_lz_hu_leader_char = {
+							is_alive = yes
+							is_landed = yes
+						}
+					}
+				}
+				situation:hd_lz_liangzhou.var:hd_lz_hu_leader_char = {
+					add_courtier = scope:hd_lz_hj_gen
+				}
+			}
+			else = {
+				scope:hd_lz_hj_gen = { move_to_pool = yes }
+			}
+		}
+		scope:hd_lz_hj_gen = {
+			add_opinion = {
+				target = scope:hd_lz_hj_lord
+				modifier = hd_lz_hj_rebel_opinion
+			}
+		}
+		add_opinion = {
+			target = scope:hd_lz_hj_gen
+			modifier = hd_lz_hj_rebel_opinion
+		}
+	}
+	hd_lz_hj_finish_effect = yes
+}
+
+# root = 持有者：收尾（去掉「胡骑效命」、结束故事；冷却在故事 on_end 里写）
+hd_lz_hj_finish_effect = {
+	if = {
+		limit = { has_character_modifier = hd_lz_hj_huqi_modifier }
+		remove_character_modifier = hd_lz_hj_huqi_modifier
+	}
+	scope:hd_lz_hj_story ?= { end_story = yes }
+}
+
+############################################################
+# 故事月检（root = 故事）：持有者与将领是否仍有效、将领死亡继承、结局判定
+############################################################
+hd_lz_hj_monthly_check_effect = {
+	hd_lz_hj_story_save_scopes_effect = yes
+	if = {
+		limit = { has_variable = hd_lz_hj_ending }
+		# 已在结算中（玩家结局事件尚未弹出），不再处理
+	}
+	# 持有者失地或已不是汉文化（继承人非汉人等）：故事平淡结束
+	else_if = {
+		limit = {
+			scope:hd_lz_hj_lord = {
+				OR = {
+					is_landed = no
+					hd_lz_is_han_culture_trigger = no
+				}
+			}
+		}
+		end_story = yes
+	}
+	# 将领已死（或人物已不存在）
+	else_if = {
+		limit = {
+			OR = {
+				NOT = { exists = scope:hd_lz_hj_gen }
+				scope:hd_lz_hj_gen = { is_alive = no }
+			}
+		}
+		hd_lz_hj_general_died_effect = yes
+	}
+	# 将领离开持有者宫廷
+	else_if = {
+		limit = {
+			scope:hd_lz_hj_gen = {
+				NOT = { is_courtier_of = scope:hd_lz_hj_lord }
+			}
+		}
+		scope:hd_lz_hj_lord = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_lz_hj.0803
+			}
+		}
+		end_story = yes
+	}
+	# 结局判定（反叛优先，其次融合，再次镇守）
+	else_if = {
+		limit = { hd_lz_hj_end_rebel_ready_trigger = yes }
+		hd_lz_hj_settle_ending_effect = { END = rebel EVENT = hd_lz_hj.0903 }
+	}
+	else_if = {
+		limit = { hd_lz_hj_end_fusion_ready_trigger = yes }
+		hd_lz_hj_settle_ending_effect = { END = fusion EVENT = hd_lz_hj.0901 }
+	}
+	else_if = {
+		limit = { hd_lz_hj_end_zhenshou_ready_trigger = yes }
+		hd_lz_hj_settle_ending_effect = { END = zhenshou EVENT = hd_lz_hj.0902 }
+	}
+}
+
+# root = 故事：玩家弹结局事件，AI 直接结算
+hd_lz_hj_settle_ending_effect = {
+	set_variable = { name = hd_lz_hj_ending value = 1 }
+	scope:hd_lz_hj_lord = {
+		if = {
+			limit = { is_ai = no }
+			trigger_event = $EVENT$
+		}
+		else = {
+			hd_lz_hj_end_$END$_effect = yes
+		}
+	}
+}
+
+# root = 故事：将领自然死亡。有成年子嗣（无地、未下狱）则由其继承故事与两条轨道，否则平淡结束
+hd_lz_hj_general_died_effect = {
+	clear_saved_scope = hd_lz_hj_heir
+	if = {
+		limit = { exists = scope:hd_lz_hj_gen }
+		scope:hd_lz_hj_gen = {
+			random_child = {
+				limit = {
+					is_alive = yes
+					is_adult = yes
+					is_landed = no
+					is_imprisoned = no
+				}
+				weight = {
+					base = 1
+					modifier = {
+						add = 10
+						is_courtier_of = scope:hd_lz_hj_lord
+					}
+					modifier = {
+						add = 5
+						is_male = yes
+					}
+					modifier = {
+						add = 3
+						martial >= 10
+					}
+				}
+				save_scope_as = hd_lz_hj_heir
+			}
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_hj_heir }
+		scope:hd_lz_hj_lord = {
+			if = {
+				limit = {
+					scope:hd_lz_hj_heir = { NOT = { is_courtier_of = scope:hd_lz_hj_lord } }
+				}
+				add_courtier = scope:hd_lz_hj_heir
+			}
+		}
+		set_variable = { name = hd_lz_hj_gen value = scope:hd_lz_hj_heir }
+		scope:hd_lz_hj_heir = {
+			if = {
+				limit = { is_courtier_of = scope:hd_lz_hj_lord }
+				set_knight_status = force
+			}
+		}
+		scope:hd_lz_hj_lord = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_lz_hj.0801
+			}
+		}
+	}
+	else = {
+		scope:hd_lz_hj_lord = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_lz_hj.0802
+			}
+		}
+		end_story = yes
+	}
+}
+
+############################################################
+# AI 年度（root = 故事）：按持有者性格与民族关系直接加减，不弹窗；结局由月检结算
+############################################################
+hd_lz_hj_ai_yearly_effect = {
+	hd_lz_hj_story_save_scopes_effect = yes
+	if = {
+		limit = {
+			NOT = { has_variable = hd_lz_hj_ending }
+			exists = scope:hd_lz_hj_gen
+			scope:hd_lz_hj_gen = { is_alive = yes }
+		}
+		scope:hd_lz_hj_lord = {
+			save_scope_value_as = { name = hd_lz_hj_trust_drift value = hd_lz_hj_ai_trust_drift_value }
+			save_scope_value_as = { name = hd_lz_hj_sinic_drift value = hd_lz_hj_ai_sinic_drift_value }
+		}
+		change_variable = { name = hd_lz_hj_trust add = scope:hd_lz_hj_trust_drift }
+		change_variable = { name = hd_lz_hj_sinic add = scope:hd_lz_hj_sinic_drift }
+		# 民族关系
+		if = {
+			limit = { hd_lz_hj_relation_high_trigger = { LORD = scope:hd_lz_hj_lord GEN = scope:hd_lz_hj_gen } }
+			change_variable = { name = hd_lz_hj_trust add = 3 }
+			change_variable = { name = hd_lz_hj_sinic add = 2 }
+		}
+		else_if = {
+			limit = { hd_lz_hj_relation_low_trigger = { LORD = scope:hd_lz_hj_lord GEN = scope:hd_lz_hj_gen } }
+			change_variable = { name = hd_lz_hj_trust add = -3 }
+		}
+		# 随机起伏（相当于一年里的赏罚、谗言、欠饷）
+		random_list = {
+			30 = { change_variable = { name = hd_lz_hj_trust add = 6 } }
+			40 = { }
+			30 = { change_variable = { name = hd_lz_hj_trust add = -6 } }
+		}
+		random_list = {
+			40 = { change_variable = { name = hd_lz_hj_sinic add = 4 } }
+			40 = { }
+			20 = { change_variable = { name = hd_lz_hj_sinic add = -3 } }
+		}
+		hd_lz_hj_clamp_effect = yes
+	}
+}

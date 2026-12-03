@@ -93,7 +93,7 @@ SAT = {
  'hd_party_sat_waiqi_heir': '储君为正妻所出',
 }
 for k, v in SAT.items(): add(k, v)
-for k, v in {'HD_PARTY_POWER_DOMAIN': '直辖伯爵领', 'HD_PARTY_POWER_DEVELOPMENT': '首都发展度', 'HD_PARTY_POWER_OFFICE': '身居实职',
+for k, v in {'HD_PARTY_POWER_DOMAIN_TITLE': '直辖伯爵领', 'HD_PARTY_POWER_DEVELOPMENT': '首都发展度', 'HD_PARTY_POWER_OFFICE': '身居实职',
              'HD_PARTY_POWER_COURT_POSITION': '宫廷职位', 'HD_PARTY_POWER_PRESTIGE': '威望等级', 'HD_PARTY_POWER_NOBLE_FAMILY': '世族头衔',
              'HD_PARTY_GOV_EFF_ZUNWANG': '尊王派文官', 'HD_PARTY_GOV_EFF_WAIQI_SUPPORT': '外戚拥护', 'HD_PARTY_GOV_EFF_WAIQI_OPPOSE': '外戚对抗',
              'HD_PARTY_DISCONTENT_WAIQI_SUPPORT': '外戚拥护君主', 'HD_PARTY_DISCONTENT_WAIQI_OPPOSE': '外戚与君主相抗',

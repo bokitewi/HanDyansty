@@ -28,7 +28,9 @@ for (const folder of ['common/scripted_triggers', 'common/script_values', 'commo
   const native = definitions(game, folder);
   for (const item of parse(read(file)).children) {
     assert(native.has(item.key), 'Unknown native helper '+item.key);
-    const structure = node => [node.key, node.op, node.value, node.children?.map(structure)];
+    // 2026-11-30 用户确认的有意改动白名单：只允许列出的键名替换（汉晋总督判断含郡国制县级），其余仍须与原版逐字一致
+    const allowed = {ai_land_expansion_cb_constraints:{WJ_celestial_is_governor_trigger:'is_governor'}}[item.key] || {};
+    const structure = node => [allowed[node.key] || node.key, node.op, node.value, node.children?.map(structure)];
     assert.deepEqual(structure(item), structure(native.get(item.key)), 'Native helper was altered: '+item.key);
     restored++;
   }
@@ -157,7 +159,7 @@ console.log('PASS: native merchant/default-government and war-group registration
 const registeredGovernments=child(child(parse(read(path.join(mod,'common/defines/00_defines.txt'))),'NGovernment'),'GOVERNMENT_TYPES').children.map(n=>n.key);
 const nativeGovernmentTypes=child(child(parse(read(path.join(game,'common/defines/00_defines.txt'))),'NGovernment'),'GOVERNMENT_TYPES').children.map(n=>n.key);
 for(const id of nativeGovernmentTypes)assert(registeredGovernments.includes(id),'Government not preregistered '+id);
-assert(registeredGovernments.includes('"hd_yeren_government"'),'Custom government preregistration was lost');
+assert(!registeredGovernments.some(id=>id.includes('hd_yeren_government')),'Removed yeren government still preregistered');
 for(const relative of ['common/governments/00_government_types.txt']) {
  const current=parse(read(path.join(mod,relative)));
  assert(!/administrative_title_maa_setup|affected_by_development/.test(read(path.join(mod,relative))),'Retired government field '+relative);

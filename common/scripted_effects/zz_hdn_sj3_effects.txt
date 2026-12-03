@@ -1,0 +1,668 @@
+﻿# 三国剧本·第四期「晋」块（hdn_sj3_，2026-12-01）效果。入口 common/on_action/zz_hdn_sj3_on_actions.txt，事件 events/zz_hdn_sj3_events.txt。
+#
+# 全局变量（本块写）
+#   hdn_sj3_on                     心跳在跑
+#   ── 王凌之叛（淮南起兵模板第一叛）
+#   hdn_sj3_wl_rebel / _regent     本次起兵者、当时的司马氏权臣（人物）
+#   hdn_sj3_wl_pending             待答计数（心跳数；满 6 次未了结则清掉，下次心跳重来）
+#   hdn_sj3_wl_checked             玩家权臣已答过「察觉」事件
+#   hdn_sj3_wl_detected            权臣提前察觉（王凌来不及起兵）
+#   hdn_sj3_huainan1_done          出口「淮南一叛已了」：flag:history（谋泄自尽）/ flag:surrender（玩家出降）/ flag:war（真起兵）/ flag:yield（玩家隐忍）
+#   hdn_sj3_wl_closed              窗口已过仍未发生（218 局到 253.3.1）
+#   hd_hev_hdn_sj3_wangling        历史事件一览标记
+#   ── 伐吴之议
+#   hdn_sj3_fw_open                廷议已开（276 年起首次满足条件）
+#   hdn_sj3_fw_round               距上次廷议的心跳数（满 12 次再议一轮）
+#   hdn_sj3_fw_player_shift        玩家推动/阻止累计的偏移（半年为单位，夹在 ±4）
+#   hdn_sj3_fw_rand_shift          电脑随机档开议时随机的偏移（-2 ~ 2）
+#   hdn_sj3_fw_pro / _con          本轮主伐派上疏人、反对派（人物，可缺）
+#   hdn_sj3_fawu_decided           出口「伐吴已定议」（修263 自动入口、「决」伐吴决议的电脑权重读它）
+#   hd_hev_hdn_sj3_fawu            历史事件一览标记
+#
+# 只读的别块：hdn_sq_sima_power（桥）、hdn_sw_sunhao、hdn_sw_xiling_jin_won（吴；后者为占位名，待对齐）、
+#   hd263_miewu_started / _done（修263）。调用的别块效果：hd253_rebel_effect（修253 起兵）、hd263_miewu_start_effect、
+#   hd263_miewu_wait_effect（修263 灭吴开战、暂缓一年）、hdn_sd_fail_effect（决，决议失败提示）、hd_world_news_send_effect。
+
+############################################################
+# 认人：出场系统指针 global_var:hd_hb_p_$ID$ 优先，开局原生的 character:$ID$ 兜底；都没有即不存 $NAME$（视为未出场）
+############################################################
+hdn_sj3_save_person_effect = {
+	if = {
+		limit = { exists = global_var:hd_hb_p_$ID$ }
+		global_var:hd_hb_p_$ID$ = { save_scope_as = $NAME$ }
+	}
+	else = {
+		character:$ID$ ?= { save_scope_as = $NAME$ }
+	}
+}
+
+############################################################
+# 心跳
+############################################################
+
+hdn_sj3_lobby_effect = {
+	set_global_variable = hdn_sj3_on
+	title:h_china = { trigger_event = { on_action = hdn_sj3_pulse days = 30 } }
+	debug_log = "HDN_SJ3 ON"
+}
+
+hdn_sj3_pulse_effect = {
+	hdn_sj3_wl_pulse_effect = yes
+	hdn_sj3_fw_pulse_effect = yes
+}
+
+############################################################
+# 王凌之叛
+############################################################
+
+hdn_sj3_wl_pulse_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_pending }
+		change_global_variable = { name = hdn_sj3_wl_pending add = 1 }
+		if = {
+			limit = { global_var:hdn_sj3_wl_pending >= 6 }
+			hdn_sj3_wl_clear_effect = yes
+			debug_log = "HDN_SJ3 WL PENDING_TIMEOUT"
+		}
+	}
+	else_if = {
+		limit = {
+			game_start_date = 218.1.1
+			current_date >= 253.3.1
+			NOT = { exists = global_var:hdn_sj3_huainan1_done }
+			NOT = { exists = global_var:hdn_sj3_wl_closed }
+		}
+		set_global_variable = hdn_sj3_wl_closed
+		debug_log = "HDN_SJ3 WL WINDOW_CLOSED"
+	}
+	else_if = {
+		limit = {
+			hd_history_events_enabled_trigger = yes
+			hdn_sj3_wl_window_trigger = yes
+			NOT = { exists = global_var:hdn_sj3_huainan1_done }
+			hdn_sj3_sima_in_power_trigger = yes
+			hdn_sj3_huainan_in_wei_trigger = yes
+		}
+		hdn_sj3_wl_pick_rebel_effect = yes
+		if = {
+			limit = { exists = scope:hdn_sj3_wl_rebel }
+			hdn_sj3_wl_start_effect = yes
+		}
+	}
+}
+
+# 按位置认人：王凌本人（持淮南郡、淮南所在州，或首府在淮南）→ 淮南郡之主 → 淮南所在州之主（按法理上级取，不写死扬州）
+hdn_sj3_wl_pick_rebel_effect = {
+	title:d_huainan.de_jure_liege ?= { save_scope_as = hdn_sj3_wl_state }
+	hdn_sj3_save_person_effect = { ID = wang_ling_2 NAME = hdn_sj3_p_wangling }
+	if = {
+		limit = {
+			scope:hdn_sj3_p_wangling ?= {
+				hdn_sj3_huainan_rebel_ok_trigger = yes
+				OR = {
+					has_title = title:d_huainan
+					AND = {
+						exists = scope:hdn_sj3_wl_state
+						has_title = scope:hdn_sj3_wl_state
+					}
+					capital_county ?= { de_jure_liege ?= title:d_huainan }
+				}
+			}
+		}
+		scope:hdn_sj3_p_wangling = { save_scope_as = hdn_sj3_wl_rebel }
+	}
+	else_if = {
+		limit = { title:d_huainan.holder ?= { hdn_sj3_huainan_rebel_ok_trigger = yes } }
+		title:d_huainan.holder = { save_scope_as = hdn_sj3_wl_rebel }
+	}
+	else_if = {
+		limit = {
+			exists = scope:hdn_sj3_wl_state
+			scope:hdn_sj3_wl_state.holder ?= { hdn_sj3_huainan_rebel_ok_trigger = yes }
+		}
+		scope:hdn_sj3_wl_state.holder = { save_scope_as = hdn_sj3_wl_rebel }
+	}
+}
+
+# 发动：记下起兵者与权臣。玩家权臣先收「察觉」事件，否则直接往下走
+hdn_sj3_wl_start_effect = {
+	set_global_variable = { name = hdn_sj3_wl_rebel value = scope:hdn_sj3_wl_rebel }
+	title:h_china.var:hd_court_regent ?= { save_scope_as = hdn_sj3_wl_regent }
+	if = {
+		limit = { exists = scope:hdn_sj3_wl_regent }
+		set_global_variable = { name = hdn_sj3_wl_regent value = scope:hdn_sj3_wl_regent }
+	}
+	set_global_variable = { name = hdn_sj3_wl_pending value = 0 }
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_detected }
+		remove_global_variable = hdn_sj3_wl_detected
+	}
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_checked }
+		remove_global_variable = hdn_sj3_wl_checked
+	}
+	if = {
+		limit = {
+			scope:hdn_sj3_wl_regent ?= {
+				is_alive = yes
+				is_ai = no
+				NOT = { this = scope:hdn_sj3_wl_rebel }
+			}
+		}
+		scope:hdn_sj3_wl_regent = { trigger_event = hdn_sj3.0201 }
+	}
+	else = {
+		hdn_sj3_wl_proceed_effect = yes
+	}
+	debug_log = "HDN_SJ3 WL START"
+}
+
+# 从全局变量取回作用域（事件里用）
+hdn_sj3_wl_load_effect = {
+	global_var:hdn_sj3_wl_rebel ?= { save_scope_as = hdn_sj3_wl_rebel }
+	global_var:hdn_sj3_wl_regent ?= { save_scope_as = hdn_sj3_wl_regent }
+}
+
+# 往下走：
+#   起兵者已不合格 → 清掉，下次心跳重认人
+#   玩家起兵者：已被察觉 → 0102（出降或自尽）；未被察觉 → 0101（起兵、奉楚王起兵、隐忍）
+#   电脑起兵者：被察觉 → 史实解；玩家权臣没察觉 → 真起兵（起不成则史实解）；
+#              电脑权臣：只走史实档 → 史实解，电脑随机档按 hdn_hist_weight / hdn_nonhist_weight
+hdn_sj3_wl_proceed_effect = {
+	hdn_sj3_wl_load_effect = yes
+	if = {
+		limit = {
+			NOT = { scope:hdn_sj3_wl_rebel ?= { hdn_sj3_huainan_rebel_ok_trigger = yes } }
+		}
+		hdn_sj3_wl_clear_effect = yes
+		debug_log = "HDN_SJ3 WL REBEL_GONE"
+	}
+	else_if = {
+		limit = { scope:hdn_sj3_wl_rebel = { is_ai = no } }
+		if = {
+			limit = { exists = global_var:hdn_sj3_wl_detected }
+			scope:hdn_sj3_wl_rebel = { trigger_event = hdn_sj3.0102 }
+		}
+		else = {
+			scope:hdn_sj3_wl_rebel = { trigger_event = hdn_sj3.0101 }
+		}
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_sj3_wl_detected }
+		hdn_sj3_wl_history_effect = { DEATH = yes }
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_sj3_wl_checked }
+		hdn_sj3_wl_ai_raise_effect = yes
+	}
+	else_if = {
+		limit = { hdn_ai_strict_trigger = yes }
+		hdn_sj3_wl_history_effect = { DEATH = yes }
+	}
+	else = {
+		random_list = {
+			0 = {
+				modifier = { add = hdn_hist_weight }
+				hdn_sj3_wl_history_effect = { DEATH = yes }
+			}
+			0 = {
+				modifier = { add = hdn_nonhist_weight }
+				hdn_sj3_wl_ai_raise_effect = yes
+			}
+		}
+	}
+}
+
+# 电脑起兵者真起兵；起不成（主君不是天子、开战失败）则按史实解收场
+hdn_sj3_wl_ai_raise_effect = {
+	if = {
+		limit = { scope:hdn_sj3_wl_rebel = { hdn_sj3_can_raise_trigger = yes } }
+		scope:hdn_sj3_wl_rebel = { hdn_sj3_wl_raise_effect = yes }
+	}
+	if = {
+		limit = { NOT = { exists = global_var:hdn_sj3_huainan1_done } }
+		hdn_sj3_wl_history_effect = { DEATH = yes }
+	}
+}
+
+# 起兵：调用修253 的 hd253_rebel_effect（要求独立理由打其主君、挂议和专用标记、一万五千事件兵）。Scope：起兵者
+# 成功记出口 war 并通报；失败只打日志，由调用方处理
+hdn_sj3_wl_raise_effect = {
+	hd253_rebel_effect = yes
+	if = {
+		limit = { exists = scope:hd253_rebel_war }
+		hdn_sj3_wl_finish_effect = { RESULT = war }
+		save_scope_as = hd_news_a
+		liege ?= { save_scope_as = hd_news_b }
+		hd_world_news_send_effect = { EVENT = hdn_sj3.0191 }
+		debug_log = "HDN_SJ3 WL RAISE OK"
+	}
+	else = { debug_log = "HDN_SJ3 WL RAISE FAILED" }
+}
+
+# 玩家起兵者在 0101 里选起兵（BANNER = yes：先迎曹彪入幕为号召）。Scope：起兵者；需已 hdn_sj3_wl_load_effect
+# 起不成：清掉待答（下次心跳重来）并收 0900
+hdn_sj3_wl_player_raise_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_pending }
+		if = {
+			limit = {
+				always = $BANNER$
+				hdn_sj3_wl_caobiao_banner_ok_trigger = yes
+			}
+			hdn_sj3_save_person_effect = { ID = cao_biao NAME = hdn_sj3_p_caobiao }
+			scope:hdn_sj3_p_caobiao = {
+				if = {
+					limit = { NOT = { is_courtier_of = scope:hdn_sj3_wl_rebel } }
+					set_employer = scope:hdn_sj3_wl_rebel
+				}
+			}
+			add_prestige = medium_prestige_gain
+			set_global_variable = hdn_sj3_wl_caobiao_banner
+		}
+		hdn_sj3_wl_raise_effect = yes
+		if = {
+			limit = { NOT = { exists = global_var:hdn_sj3_huainan1_done } }
+			hdn_sj3_wl_clear_effect = yes
+			trigger_event = hdn_sj3.0900
+		}
+	}
+}
+
+# 史实解：谋泄，权臣亲征速至，起兵者不战而降；淮南交给权臣指定的人；同谋曹彪、令狐愚处置。
+# $DEATH$ = yes 时起兵者饮药自尽（电脑一律如此；玩家在 0102 里自选）。需 scope:hdn_sj3_wl_rebel
+hdn_sj3_wl_history_effect = {
+	hdn_sj3_wl_pick_heir_effect = yes
+	hdn_sj3_wl_transfer_effect = yes
+	if = {
+		limit = { always = $DEATH$ }
+		hdn_sj3_wl_finish_effect = { RESULT = history }
+	}
+	else = {
+		hdn_sj3_wl_finish_effect = { RESULT = surrender }
+	}
+	# 通报（起兵者本人除外）
+	scope:hdn_sj3_wl_rebel = { save_scope_as = hd_news_a }
+	if = {
+		limit = { exists = scope:hdn_sj3_wl_regent }
+		scope:hdn_sj3_wl_regent = { save_scope_as = hd_news_b }
+	}
+	else = { title:h_china.holder ?= { save_scope_as = hd_news_b } }
+	hd_world_news_send_effect = { EVENT = hdn_sj3.0190 }
+	hdn_sj3_wl_punish_effect = { WHO = cao_biao }
+	hdn_sj3_wl_punish_effect = { WHO = ling_hu_yu }
+	if = {
+		limit = {
+			always = $DEATH$
+			scope:hdn_sj3_wl_rebel = { is_alive = yes }
+		}
+		scope:hdn_sj3_wl_rebel = { death = { death_reason = death_suicide } }
+	}
+	debug_log = "HDN_SJ3 WL HISTORY"
+}
+
+# 淮南新主：诸葛诞在世且在魏 → 权臣治下军事最高的非司马氏有地封臣 → 天子治下同样条件者
+hdn_sj3_wl_pick_heir_effect = {
+	hdn_sj3_save_person_effect = { ID = yangxian_zhuge_000 NAME = hdn_sj3_p_zhugedan }
+	if = {
+		limit = {
+			scope:hdn_sj3_p_zhugedan ?= {
+				is_alive = yes
+				is_adult = yes
+				is_imprisoned = no
+				NOT = { has_title = title:h_china }
+				NOT = { this = scope:hdn_sj3_wl_rebel }
+				NOT = { hd253_sima_clan_trigger = yes }
+				top_liege ?= title:h_china.holder
+			}
+		}
+		scope:hdn_sj3_p_zhugedan = { save_scope_as = hdn_sj3_wl_heir }
+	}
+	else_if = {
+		limit = { exists = scope:hdn_sj3_wl_regent }
+		scope:hdn_sj3_wl_regent = {
+			ordered_vassal_or_below = {
+				limit = {
+					is_landed = yes
+					is_adult = yes
+					is_imprisoned = no
+					NOT = { this = scope:hdn_sj3_wl_rebel }
+					NOT = { hd253_sima_clan_trigger = yes }
+				}
+				order_by = martial
+				save_scope_as = hdn_sj3_wl_heir
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_sj3_wl_heir } }
+		title:h_china.holder ?= {
+			ordered_vassal_or_below = {
+				limit = {
+					is_landed = yes
+					is_adult = yes
+					is_imprisoned = no
+					NOT = { this = scope:hdn_sj3_wl_rebel }
+					NOT = { hd253_sima_clan_trigger = yes }
+					NOT = { title:h_china.var:hd_court_regent ?= this }
+				}
+				order_by = martial
+				save_scope_as = hdn_sj3_wl_heir
+			}
+		}
+	}
+}
+
+# 转淮南：起兵者手里的淮南郡头衔与淮南法理内的县，先转给新主，再结算（之后才自尽，照「先转头衔再让原主去世」）
+hdn_sj3_wl_transfer_effect = {
+	if = {
+		limit = {
+			exists = scope:hdn_sj3_wl_heir
+			scope:hdn_sj3_wl_rebel = {
+				any_held_title = {
+					OR = {
+						this = title:d_huainan
+						AND = {
+							tier = tier_county
+							de_jure_liege ?= title:d_huainan
+						}
+					}
+				}
+			}
+		}
+		create_title_and_vassal_change = {
+			type = revoked
+			save_scope_as = hdn_sj3_wl_change
+			add_claim_on_loss = no
+		}
+		scope:hdn_sj3_wl_rebel = {
+			every_held_title = {
+				limit = {
+					OR = {
+						this = title:d_huainan
+						AND = {
+							tier = tier_county
+							de_jure_liege ?= title:d_huainan
+						}
+					}
+				}
+				change_title_holder = {
+					holder = scope:hdn_sj3_wl_heir
+					change = scope:hdn_sj3_wl_change
+					take_baronies = yes
+				}
+			}
+		}
+		resolve_title_and_vassal_change = scope:hdn_sj3_wl_change
+		debug_log = "HDN_SJ3 WL HUAINAN_TRANSFERRED"
+	}
+	else = { debug_log = "HDN_SJ3 WL HUAINAN_NOT_TRANSFERRED" }
+}
+
+# 处置同谋：电脑赐死（剧情内处死）；玩家收 0150 自择。Scope：任意；需 scope:hdn_sj3_wl_rebel
+hdn_sj3_wl_punish_effect = {
+	hdn_sj3_save_person_effect = { ID = $WHO$ NAME = hdn_sj3_p_$WHO$ }
+	scope:hdn_sj3_p_$WHO$ ?= {
+		if = {
+			limit = {
+				hdn_sj3_wl_accomplice_ok_trigger = yes
+				NOT = { this = scope:hdn_sj3_wl_rebel }
+				NOT = { title:h_china.var:hd_court_regent ?= this }
+			}
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hdn_sj3.0150
+			}
+			else_if = {
+				limit = { exists = scope:hdn_sj3_wl_regent }
+				death = {
+					death_reason = death_execution
+					killer = scope:hdn_sj3_wl_regent
+				}
+			}
+			else = {
+				death = { death_reason = death_execution }
+			}
+			debug_log = "HDN_SJ3 WL PUNISH $WHO$"
+		}
+	}
+}
+
+# 出口：淮南一叛已了
+hdn_sj3_wl_finish_effect = {
+	set_global_variable = { name = hdn_sj3_huainan1_done value = flag:$RESULT$ }
+	set_global_variable = hd_hev_hdn_sj3_wangling
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_pending }
+		remove_global_variable = hdn_sj3_wl_pending
+	}
+	debug_log = "HDN_SJ3 WL DONE $RESULT$"
+}
+
+# 未了结：清掉待答，下次心跳重新认人
+hdn_sj3_wl_clear_effect = {
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_pending }
+		remove_global_variable = hdn_sj3_wl_pending
+	}
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_detected }
+		remove_global_variable = hdn_sj3_wl_detected
+	}
+	if = {
+		limit = { exists = global_var:hdn_sj3_wl_checked }
+		remove_global_variable = hdn_sj3_wl_checked
+	}
+}
+
+############################################################
+# 伐吴之议
+############################################################
+
+hdn_sj3_fw_pulse_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sj3_fawu_decided }
+			hdn_sj3_fw_gate_trigger = yes
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hdn_sj3_fw_open } }
+			hdn_sj3_fw_open_effect = yes
+		}
+		else = {
+			change_global_variable = { name = hdn_sj3_fw_round add = 1 }
+			if = {
+				limit = { global_var:hdn_sj3_fw_round >= 12 }
+				hdn_sj3_fw_round_effect = yes
+			}
+		}
+		# 定议：到了推定时刻且西北无大乱；西北一直不平，则再推两年为限
+		if = {
+			limit = {
+				OR = {
+					AND = {
+						hdn_sj3_fw_due_trigger = { VALUE = hdn_sj3_fw_shift_total }
+						hdn_sj3_northwest_calm_trigger = yes
+					}
+					hdn_sj3_fw_due_trigger = { VALUE = hdn_sj3_fw_shift_late }
+				}
+			}
+			hdn_sj3_fw_decide_effect = yes
+		}
+	}
+}
+
+# 开议（276 年起首次满足条件）：电脑随机档随机一个偏移；随即第一轮廷议
+hdn_sj3_fw_open_effect = {
+	set_global_variable = hdn_sj3_fw_open
+	set_global_variable = { name = hdn_sj3_fw_player_shift value = 0 }
+	if = {
+		limit = { hdn_ai_random_trigger = yes }
+		random_list = {
+			1 = { set_global_variable = { name = hdn_sj3_fw_rand_shift value = -2 } }
+			1 = { set_global_variable = { name = hdn_sj3_fw_rand_shift value = -1 } }
+			1 = { set_global_variable = { name = hdn_sj3_fw_rand_shift value = 0 } }
+			1 = { set_global_variable = { name = hdn_sj3_fw_rand_shift value = 1 } }
+			1 = { set_global_variable = { name = hdn_sj3_fw_rand_shift value = 2 } }
+		}
+	}
+	hdn_sj3_fw_round_effect = yes
+	debug_log = "HDN_SJ3 FW OPEN"
+}
+
+# 一轮廷议：认主伐派上疏人与反对派；玩家主伐派（羊祜、杜预、王濬、张华本人，或本轮上疏人）收 0310，
+# 玩家反对派收 0320，玩家天子收 0301。电脑之间不发事件
+hdn_sj3_fw_round_effect = {
+	set_global_variable = { name = hdn_sj3_fw_round value = 0 }
+	hdn_sj3_fw_pick_pro_effect = yes
+	hdn_sj3_save_person_effect = { ID = jia_chong NAME = hdn_sj3_p_jiachong }
+	if = {
+		limit = { exists = scope:hdn_sj3_fw_pro }
+		set_global_variable = { name = hdn_sj3_fw_pro value = scope:hdn_sj3_fw_pro }
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_sj3_fw_pro }
+		remove_global_variable = hdn_sj3_fw_pro
+	}
+	if = {
+		limit = { scope:hdn_sj3_p_jiachong ?= { hdn_sj3_fw_speaker_ok_trigger = yes } }
+		scope:hdn_sj3_p_jiachong = { save_scope_as = hdn_sj3_fw_con }
+		set_global_variable = { name = hdn_sj3_fw_con value = scope:hdn_sj3_fw_con }
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_sj3_fw_con }
+		remove_global_variable = hdn_sj3_fw_con
+	}
+	every_player = {
+		limit = {
+			hdn_sj3_fw_speaker_ok_trigger = yes
+			OR = {
+				hdn_sj3_fw_pro_person_trigger = yes
+				scope:hdn_sj3_fw_pro ?= this
+			}
+		}
+		trigger_event = hdn_sj3.0310
+	}
+	scope:hdn_sj3_fw_con ?= {
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hdn_sj3.0320
+		}
+	}
+	title:h_china.holder ?= {
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hdn_sj3.0301
+		}
+	}
+	debug_log = "HDN_SJ3 FW ROUND"
+}
+
+# 主伐派上疏人：羊祜 → 杜预 → 张华 → 天子治下军事最高、首府在荆州的有地封臣
+hdn_sj3_fw_pick_pro_effect = {
+	hdn_sj3_save_person_effect = { ID = taishan_yang_032 NAME = hdn_sj3_p_yanghu }
+	hdn_sj3_save_person_effect = { ID = du_yu NAME = hdn_sj3_p_duyu }
+	hdn_sj3_save_person_effect = { ID = zhang_hua NAME = hdn_sj3_p_zhanghua }
+	if = {
+		limit = { scope:hdn_sj3_p_yanghu ?= { hdn_sj3_fw_speaker_ok_trigger = yes } }
+		scope:hdn_sj3_p_yanghu = { save_scope_as = hdn_sj3_fw_pro }
+	}
+	else_if = {
+		limit = { scope:hdn_sj3_p_duyu ?= { hdn_sj3_fw_speaker_ok_trigger = yes } }
+		scope:hdn_sj3_p_duyu = { save_scope_as = hdn_sj3_fw_pro }
+	}
+	else_if = {
+		limit = { scope:hdn_sj3_p_zhanghua ?= { hdn_sj3_fw_speaker_ok_trigger = yes } }
+		scope:hdn_sj3_p_zhanghua = { save_scope_as = hdn_sj3_fw_pro }
+	}
+	else = {
+		title:h_china.holder ?= {
+			ordered_vassal_or_below = {
+				limit = {
+					is_landed = yes
+					is_adult = yes
+					is_imprisoned = no
+					capital_province ?= { geographical_region = uuii_han_jingzhou_region }
+				}
+				order_by = martial
+				save_scope_as = hdn_sj3_fw_pro
+			}
+		}
+	}
+}
+
+# 玩家在廷议上推动（DIR = -1，定议提前半年）或阻止（DIR = 1，推迟半年），累计夹在 ±4（前后两年）
+hdn_sj3_fw_player_push_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_sj3_fw_player_shift } }
+		set_global_variable = { name = hdn_sj3_fw_player_shift value = 0 }
+	}
+	change_global_variable = { name = hdn_sj3_fw_player_shift add = $DIR$ }
+	if = {
+		limit = { global_var:hdn_sj3_fw_player_shift > 4 }
+		set_global_variable = { name = hdn_sj3_fw_player_shift value = 4 }
+	}
+	if = {
+		limit = { global_var:hdn_sj3_fw_player_shift < -4 }
+		set_global_variable = { name = hdn_sj3_fw_player_shift value = -4 }
+	}
+	debug_log = "HDN_SJ3 FW PUSH $DIR$"
+}
+
+# 只记定议（出口、一览标记、通报），不开战
+hdn_sj3_fw_mark_decided_effect = {
+	set_global_variable = hdn_sj3_fawu_decided
+	set_global_variable = hd_hev_hdn_sj3_fawu
+	title:h_china.holder ?= { save_scope_as = hd_news_a }
+	title:e_jiangdong.holder ?= { save_scope_as = hd_news_b }
+	if = {
+		limit = {
+			exists = scope:hd_news_a
+			exists = scope:hd_news_b
+		}
+		hd_world_news_send_effect = { EVENT = hdn_sj3.0390 }
+	}
+	debug_log = "HDN_SJ3 FW DECIDED"
+}
+
+# 心跳到期定议：电脑天子即刻开战；玩家天子收 0410 自择
+hdn_sj3_fw_decide_effect = {
+	hdn_sj3_fw_mark_decided_effect = yes
+	title:h_china.holder ?= {
+		if = {
+			limit = { is_ai = yes }
+			hdn_sj3_fw_start_effect = yes
+		}
+		else = { trigger_event = hdn_sj3.0410 }
+	}
+}
+
+# 开战：调用修263 现有的灭吴开战（作用域须是天子）。它自己设 hd263_miewu_started、事件兵、通报；开不成则暂缓一年
+hdn_sj3_fw_start_effect = {
+	if = {
+		limit = {
+			hd263_miewu_ready_trigger = yes
+			NOT = { exists = global_var:hd263_miewu_started }
+			NOT = { exists = global_var:hd263_miewu_done }
+		}
+		title:h_china.holder = { hd263_miewu_start_effect = yes }
+	}
+	if = {
+		limit = { exists = global_var:hd263_miewu_started }
+		debug_log = "HDN_SJ3 FW WAR_OK"
+	}
+	else = { debug_log = "HDN_SJ3 FW WAR_NOT_STARTED" }
+}
+
+# 「决」伐吴决议的实装（决的占位 hdn_sd_fawu_effect 改为调用本效果）。Root：点决议的人（天子或天子的权臣）
+hdn_sj3_fawu_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_sj3_fawu_decided } }
+		hdn_sj3_fw_mark_decided_effect = yes
+	}
+	hdn_sj3_fw_start_effect = yes
+	if = {
+		limit = { NOT = { exists = global_var:hd263_miewu_started } }
+		hdn_sd_fail_effect = { KEY = fawu }
+	}
+}

@@ -648,7 +648,12 @@ hd253_after_lobby_effect = {
 	hd253_alliance_effect = yes
 	hd253_refuse_appointments_effect = yes
 	hd253_verify_effect = yes
-	hd253_opening_wars_effect = yes
+	# 戊（修253 2026-12-01）：史实度规则为「关闭」时不打开局两战（出洮西、围新城）；其余开局设置照做
+	if = {
+		limit = { hd_history_events_enabled_trigger = yes }
+		hd253_opening_wars_effect = yes
+	}
+	else = { debug_log = "HD253 OPENING_WARS SKIPPED_RULE_OFF" }
 	hd_recommended_starting_resources_effect = yes
 }
 
@@ -706,40 +711,87 @@ hd253_regency_effect = {
 	else = { debug_log = "HD253 REGENCY SKIPPED" }
 }
 
-# 司马师死后（拍板 A）：玩家天子可选亲政，玩家司马昭可推辞；都是电脑时直接接任。Scope：任意
+# 司马师死后（拍板 A）：玩家天子可选亲政，玩家接任者可推辞；都是电脑时直接接任。Scope：任意
+# 修253 2026-12-01（乙）：接任者按司马昭、司马师的主继承人、司马懿子孙中最年长成年男丁的次序找（hd253_pick_sima_heir_effect），
+# 存 global_var:hd253_sima_heir；不再要求有地、直属天子。一个都没有时权臣空缺，交通用的挟天子系统
 hd253_zhao_regency_route_effect = {
+	hd253_pick_sima_heir_effect = yes
 	if = {
+		limit = { NOT = { exists = global_var:hd253_sima_heir } }
+		debug_log = "HD253 SIMA_HEIR NONE"
+	}
+	else_if = {
 		limit = { title:h_china.holder ?= { is_ai = no } }
 		title:h_china.holder = { trigger_event = hd253.0600 }
 	}
 	else_if = {
-		limit = { character:si_ma_zhao ?= { is_alive = yes is_ai = no } }
-		character:si_ma_zhao = { trigger_event = hd253.0610 }
+		limit = { global_var:hd253_sima_heir = { is_ai = no } }
+		global_var:hd253_sima_heir = { trigger_event = hd253.0610 }
 	}
 	else = { hd253_zhao_regency_effect = yes }
 }
 
-# 司马昭接任权臣与辅政锁。Scope：任意
-hd253_zhao_regency_effect = {
-	character:si_ma_zhao ?= {
-		if = {
-			limit = {
-				is_alive = yes
-				is_landed = yes
-				title:h_china.holder ?= { NOT = { this = character:si_ma_zhao } }
-				liege ?= title:h_china.holder
+# 找司马师的接任者（用户 2026-12-01 定，全库统一次序）：① 司马昭（史实接任者）→ ② 司马师死时的主继承人
+# （on_death 时存 global_var:hd253_shi_death_heir）→ ③ 司马懿一支子孙里最年长的成年男丁。三档都须过 hd253_sima_heir_candidate_trigger。
+# 「司马懿子孙」按血缘判：any_ancestor（even_if_dead）里有 character:si_ma_yi。不按家族判，因为 218 局司马懿一支在分家
+# hd218_house_si_ma_yi、其他开局在 henei_sima（后者还含司马孚一支），按血缘两种开局一样且不会选到司马孚。
+# 结果存 global_var:hd253_sima_heir。Scope：任意
+hd253_pick_sima_heir_effect = {
+	if = {
+		limit = { exists = global_var:hd253_sima_heir }
+		remove_global_variable = hd253_sima_heir
+	}
+	if = {
+		limit = { character:si_ma_zhao ?= { hd253_sima_heir_candidate_trigger = yes } }
+		set_global_variable = { name = hd253_sima_heir value = character:si_ma_zhao }
+	}
+	else_if = {
+		limit = { global_var:hd253_shi_death_heir ?= { hd253_sima_heir_candidate_trigger = yes } }
+		set_global_variable = { name = hd253_sima_heir value = global_var:hd253_shi_death_heir }
+	}
+	else = {
+		dynasty:sima ?= {
+			ordered_dynasty_member = {
+				limit = {
+					hd253_sima_heir_candidate_trigger = yes
+					hd253_si_ma_yi_descendant_trigger = yes
+				}
+				order_by = age
+				set_global_variable = { name = hd253_sima_heir value = this }
 			}
+		}
+	}
+	if = {
+		limit = { exists = global_var:hd253_sima_heir }
+		debug_log = "HD253 SIMA_HEIR PICKED"
+	}
+}
+
+# 司马氏接任者接任权臣与辅政锁（效果名沿用旧名）。Scope：任意
+hd253_zhao_regency_effect = {
+	global_var:hd253_sima_heir ?= {
+		if = {
+			limit = { hd253_sima_heir_candidate_trigger = yes }
 			hd218_grant_chengxiang_effect = yes
 			WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
 			hd_court_install_regency_effect = yes
 			set_global_variable = hd_hev_253_zhao_regency
-			title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = character:si_ma_zhao } }
+			title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = global_var:hd253_sima_heir } }
 			if = {
 				limit = { current_date < 265.1.1 }
 				add_character_flag = { flag = hd_court_regent_tenure years = 10 }
 			}
-			debug_log = "HD253 REGENCY SI_MA_ZHAO"
+			if = {
+				limit = { this = character:si_ma_zhao }
+				debug_log = "HD253 REGENCY SI_MA_ZHAO"
+			}
+			else = { debug_log = "HD253 REGENCY SIMA_OTHER" }
+			if = {
+				limit = { is_landed = no }
+				debug_log = "HD253 REGENCY SIMA_HEIR_LANDLESS" # 挟天子资格要求有地，首测看维护效果会不会解除
+			}
 		}
+		else = { debug_log = "HD253 REGENCY SIMA_HEIR_INVALID" }
 	}
 }
 

@@ -1,0 +1,653 @@
+﻿# 历史节点·曹操线（hdn_cc_）：节点7 官渡的新增部分。2026-11-30。
+# 现有官渡脚本在 zzzzzz_hd4_guandu_effects.txt（入口每月由 hd4_guandu_tick_effect 检查，宣战、胜负结算都沿用）。这里加：
+#   1) 隐藏的「袁曹决裂」值 global_var:hdn_cc_rupture（每月脉冲累加，满 100 且两家接壤即放开入口；原「各过 120 县或到 200 年」留作兜底）；
+#   2) 开战后各家选边（hdn_cc.7001）、袁绍袭许（.7005）；
+#   3) 战中三拍：相持粮尽（.7010）、许攸来奔（.7020）、乌巢（.7030），按战争时长触发；
+#   4) 白和 = 新结局「分河而治」，五年冷却后决裂值重新累积，可再打一次。
+# 战争不设时间上限。
+
+# 每月：累加「袁曹决裂」。脉冲调用。Scope：任意
+hdn_cc_rupture_tick_effect = {
+	if = {
+		limit = {
+			hdn_cc_guandu_pair_trigger = yes
+			NOT = { exists = global_var:hd_guandu_world_active }
+			NOT = { exists = global_var:hdn_cc_yifu }
+			NOT = { character:cao_cao = { has_character_flag = hdn_cc_gd_cooldown } }
+			OR = {
+				NOT = { exists = global_var:hd_guandu_world_resolved }
+				exists = global_var:hdn_cc_guandu_fenhe
+			}
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hdn_cc_rupture } }
+			set_global_variable = { name = hdn_cc_rupture value = 0 }
+		}
+		save_scope_value_as = { name = hdn_cc_rupture_add value = hdn_cc_rupture_monthly_value }
+		change_global_variable = { name = hdn_cc_rupture add = scope:hdn_cc_rupture_add }
+		if = {
+			limit = { global_var:hdn_cc_rupture >= 100 }
+			hdn_yc_stage_advance_effect = { TO = 5 }
+			# 分河而治之后冷却已过、决裂值再次越线：重新放开官渡
+			if = {
+				limit = { exists = global_var:hdn_cc_guandu_fenhe }
+				remove_global_variable = hdn_cc_guandu_fenhe
+				remove_global_variable = hd_guandu_world_resolved
+				title:h_china = { remove_variable = hd4_guandu_done }
+				debug_log = "HDN CC GUANDU REOPENED"
+			}
+		}
+	}
+}
+
+# 每月：官渡战中的拍子。脉冲调用。Scope：任意
+hdn_cc_guandu_beats_effect = {
+	character:cao_cao ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				any_character_war = {
+					hdn_cc_is_guandu_war_trigger = yes
+					primary_attacker = character:cao_cao
+				}
+			}
+			clear_saved_scope = hdn_cc_gd_war
+			random_character_war = {
+				limit = {
+					hdn_cc_is_guandu_war_trigger = yes
+					primary_attacker = character:cao_cao
+				}
+				save_scope_as = hdn_cc_gd_war
+			}
+			remove_character_flag = hdn_node_busy
+			hdn_busy_effect = { DAYS = 60 }
+			scope:hdn_cc_gd_war = {
+				if = {
+					limit = { NOT = { has_variable = hdn_cc_gd_months } }
+					set_variable = { name = hdn_cc_gd_months value = 0 }
+					hdn_cc_guandu_sides_effect = yes	# 开战后第一次脉冲：各家选边
+				}
+				else = {
+					change_variable = { name = hdn_cc_gd_months add = 1 }
+					if = {
+						limit = { has_variable = hdn_cc_gd_hold }
+						change_variable = { name = hdn_cc_gd_hold add = 1 }
+					}
+				}
+			}
+			if = {
+				# 相持粮尽：打满六个月而国库见底，或打满十个月
+				limit = {
+					scope:hdn_cc_gd_war = {
+						NOT = { has_variable = hdn_cc_gd_liangjin }
+						var:hdn_cc_gd_months >= 6
+					}
+					OR = {
+						gold < 100
+						scope:hdn_cc_gd_war = { var:hdn_cc_gd_months >= 10 }
+					}
+				}
+				scope:hdn_cc_gd_war = { set_variable = { name = hdn_cc_gd_liangjin value = 1 } }
+				trigger_event = hdn_cc.7010
+			}
+			else_if = {
+				# 许攸来奔：选了坚守、又过两个月
+				limit = {
+					scope:hdn_cc_gd_war = {
+						has_variable = hdn_cc_gd_hold
+						var:hdn_cc_gd_hold >= 2
+						NOT = { has_variable = hdn_cc_gd_xuyou }
+					}
+				}
+				scope:hdn_cc_gd_war = { set_variable = { name = hdn_cc_gd_xuyou value = 1 } }
+				hdn_cc_guandu_pick_defector_effect = yes
+				if = {
+					limit = { exists = scope:hdn_cc_gd_defector }
+					trigger_event = hdn_cc.7020
+				}
+				else = { debug_log = "HDN CC GUANDU NO_DEFECTOR" }	# 三级：不发生
+			}
+		}
+	}
+}
+
+# 来奔者三级替身：许攸 → 官渡对手帐下任一不满的谋士 → 不发生。Scope：任意
+hdn_cc_guandu_pick_defector_effect = {
+	clear_saved_scope = hdn_cc_gd_defector
+	character:xu_you ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_ruler = no
+				is_imprisoned = no
+				is_courtier_of = global_var:hdn_cc_gd_foe
+			}
+			save_scope_as = hdn_cc_gd_defector
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_gd_defector } }
+		global_var:hdn_cc_gd_foe ?= {
+			random_courtier = {
+				limit = { hdn_cc_guandu_defector_trigger = yes }
+				save_scope_as = hdn_cc_gd_defector
+			}
+		}
+	}
+}
+
+# 各家选边。Scope：官渡战争（scope:hdn_cc_gd_war）
+# CAO / YUAN = yes 表示史实上助曹 / 助袁；都是 no 即史实观望。
+hdn_cc_guandu_sides_effect = {
+	hdn_cc_guandu_side_one_effect = { WHO = character:zhang_xiu_3 CAO = yes YUAN = no }	# 张绣降曹
+	hdn_cc_guandu_side_one_effect = { WHO = character:liu_bei CAO = no YUAN = yes }		# 刘备反曹
+	hdn_cc_guandu_side_one_effect = { WHO = character:sun_ce CAO = no YUAN = yes }		# 孙策谋袭许都
+	hdn_cc_guandu_side_one_effect = { WHO = character:liu_biao CAO = no YUAN = no }
+	hdn_cc_guandu_side_one_effect = { WHO = character:ma_teng CAO = no YUAN = no }
+	hdn_cc_guandu_side_one_effect = { WHO = character:han_sui CAO = no YUAN = no }
+}
+
+hdn_cc_guandu_side_one_effect = {
+	$WHO$ ?= {
+		if = {
+			limit = { hdn_cc_guandu_sider_trigger = yes }
+			add_character_flag = { flag = hdn_cc_gd_sided years = 3 }
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hdn_cc.7001
+			}
+			else = {
+				random_list = {
+					0 = {	# 助曹
+						modifier = { add = hdn_hist_weight always = $CAO$ }
+						modifier = { add = 25 hdn_ai_random_trigger = yes NOT = { always = $CAO$ } }
+						modifier = { add = 20 hdn_ai_random_trigger = yes opinion = { target = character:cao_cao value >= 20 } }
+						modifier = { add = 20 hdn_ai_random_trigger = yes is_allied_to = character:cao_cao }
+						hdn_cc_guandu_join_effect = { SIDE = attacker }
+					}
+					0 = {	# 助袁
+						trigger = { is_independent_ruler = yes }	# 做刘表封臣的张绣不能自行助袁
+						modifier = { add = hdn_hist_weight always = $YUAN$ }
+						modifier = { add = 25 hdn_ai_random_trigger = yes NOT = { always = $YUAN$ } }
+						modifier = { add = 20 hdn_ai_random_trigger = yes opinion = { target = global_var:hdn_cc_gd_foe value >= 20 } }
+						modifier = { add = 20 hdn_ai_random_trigger = yes is_allied_to = global_var:hdn_cc_gd_foe }
+						modifier = { add = 20 hdn_ai_random_trigger = yes global_var:hdn_cc_tianzi ?= global_var:hdn_cc_gd_foe }	# 名分倒转
+						hdn_cc_guandu_join_effect = { SIDE = defender }
+					}
+					0 = {	# 观望
+						modifier = { add = hdn_hist_weight NOR = { always = $CAO$ always = $YUAN$ } }
+						modifier = { add = 25 hdn_ai_random_trigger = yes OR = { always = $CAO$ always = $YUAN$ } }
+						debug_log = "HDN CC GUANDU SIDE_NEUTRAL"
+					}
+				}
+			}
+		}
+	}
+}
+
+# 加入官渡一方（曹操是攻方）。SIDE = attacker / defender。Scope：选边的人；须有 scope:hdn_cc_gd_war
+hdn_cc_guandu_join_effect = {
+	save_scope_as = hdn_cc_gd_joiner
+	save_temporary_scope_value_as = { name = hdn_cc_gd_side_q value = flag:$SIDE$ }
+	# 2026-11-30 特例：张绣助曹即降曹，连同名下的地脱离刘表（或自立之身），改做曹操的封臣
+	if = {
+		limit = {
+			this = character:zhang_xiu_3
+			scope:hdn_cc_gd_side_q = flag:attacker
+		}
+		hdn_cc_zhangxiu_surrender_effect = yes
+	}
+	if = {
+		limit = {
+			NOT = { liege ?= character:cao_cao }	# 已降曹的张绣不再另外入战
+			is_independent_ruler = yes
+			exists = scope:hdn_cc_gd_war
+			NOT = { is_at_war_with = character:cao_cao }
+			NOT = { is_at_war_with = global_var:hdn_cc_gd_foe }
+			scope:hdn_cc_gd_war = { NOT = { any_war_participant = { this = scope:hdn_cc_gd_joiner } } }
+		}
+		scope:hdn_cc_gd_war = { add_$SIDE$ = scope:hdn_cc_gd_joiner }
+		set_variable = { name = hdn_cc_gd_side value = flag:$SIDE$ years = 5 }
+		# 刘备反曹时，袁绍可趁机袭许（遗憾解，只给玩家袁绍）
+		if = {
+			limit = {
+				this = character:liu_bei
+				var:hdn_cc_gd_side = flag:defender
+				global_var:hdn_cc_gd_foe ?= { is_alive = yes is_ai = no }
+			}
+			global_var:hdn_cc_gd_foe = { trigger_event = { id = hdn_cc.7005 days = 5 } }
+		}
+		debug_log = "HDN CC GUANDU SIDE_JOINED $SIDE$"
+	}
+}
+
+# 张绣降曹。Scope：张绣
+hdn_cc_zhangxiu_surrender_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_landed = yes
+			NOT = { liege ?= character:cao_cao }
+			character:cao_cao ?= { is_alive = yes is_landed = yes }
+			highest_held_title_tier < character:cao_cao.highest_held_title_tier
+		}
+		save_scope_as = hdn_cc_zx_sub
+		if = {
+			limit = { is_allied_to = character:cao_cao }
+			break_alliance = character:cao_cao
+		}
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_cc_zx_change add_claim_on_loss = no }
+		change_liege = { liege = character:cao_cao change = scope:hdn_cc_zx_change }
+		resolve_title_and_vassal_change = scope:hdn_cc_zx_change
+		if = {
+			limit = { liege ?= character:cao_cao }
+			add_opinion = { modifier = grateful_opinion target = character:cao_cao opinion = 30 }
+			character:cao_cao = { add_opinion = { modifier = pleased_opinion target = scope:hdn_cc_zx_sub opinion = 30 } }
+			character:liu_biao ?= {
+				if = {
+					limit = { is_alive = yes }
+					add_opinion = { modifier = betrayed_me_opinion target = scope:hdn_cc_zx_sub opinion = -30 }
+				}
+			}
+			debug_log = "HDN CC GUANDU ZHANGXIU_SURRENDERED"
+		}
+	}
+}
+
+# 乌巢得手：袁军崩溃。袁绍是电脑则二十天后以曹操得胜收场；袁绍是玩家只加劣势，不替他认输。Scope：曹操
+hdn_cc_wuchao_success_effect = {
+	global_var:hdn_cc_gd_foe ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_character_modifier = { modifier = hd_guandu_xu_you_wuchao_modifier years = 2 }
+			if = {
+				limit = { is_ai = yes }
+				character:cao_cao = { trigger_event = { id = hdn_cc.7031 days = 20 } }
+			}
+		}
+	}
+	add_prestige = major_prestige_gain
+}
+
+# 乌巢失手：折兵损威，有被俘之险。Scope：曹操
+hdn_cc_wuchao_fail_effect = {
+	add_prestige = medium_prestige_loss
+	random_list = {
+		25 = {
+			trigger = { global_var:hdn_cc_gd_foe ?= { is_alive = yes } is_imprisoned = no }
+			global_var:hdn_cc_gd_foe = { imprison = { target = character:cao_cao type = dungeon } }
+		}
+		75 = {
+			if = {
+				limit = {
+					NOT = { has_trait = wounded_1 }
+					NOT = { has_trait = wounded_2 }
+					NOT = { has_trait = wounded_3 }
+				}
+				add_trait = wounded_1
+			}
+		}
+	}
+}
+
+# 官渡结局（攻方是曹操）。Scope：战争；scope:hdn_cc_gd_result
+hdn_cc_guandu_end_effect = {
+	character:zhang_xiu_3 ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_cc_gd_sided } }
+	character:liu_bei ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_cc_gd_sided } }
+	character:sun_ce ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_cc_gd_sided } }
+	character:liu_biao ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_cc_gd_sided } }
+	character:ma_teng ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_cc_gd_sided } }
+	character:han_sui ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_cc_gd_sided } }
+	character:cao_cao ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_node_busy } }
+	if = {
+		limit = { scope:hdn_cc_gd_result = flag:white }
+		# 结局「分河而治」
+		set_global_variable = hdn_cc_guandu_fenhe
+		set_global_variable = { name = hdn_cc_guandu_result value = flag:fenhe }
+		set_global_variable = { name = hdn_cc_rupture value = 0 }
+		character:cao_cao ?= {
+			if = {
+				limit = { is_alive = yes }
+				remove_character_flag = hd4_guandu_authorized	# 再打一次时重新问
+				add_character_flag = { flag = hdn_cc_gd_cooldown days = 1825 }
+			}
+		}
+		every_player = { trigger_event = hdn_cc.7040 }
+		debug_log = "HDN CC GUANDU FENHE"
+	}
+	else_if = {
+		limit = { scope:hdn_cc_gd_result = flag:att }
+		set_global_variable = { name = hdn_cc_guandu_result value = flag:cao_won }
+	}
+	else_if = {
+		limit = { scope:hdn_cc_gd_result = flag:def }
+		set_global_variable = { name = hdn_cc_guandu_result value = flag:yuan_won }
+	}
+}
+
+############################################################
+# 2026-11-30 第三次实测后：官渡新入口（每月脉冲调用）
+# 实测那一局：旧入口已走到「北方只剩两家已通报、曹操已应允、算出 9 个目标郡」，卡在生成文件里宣战前的
+# can_declare_war 这一道（挟天子的曹操是天子的封臣，引擎的宣战资格检查不过），十多年一直无声失败。
+# 这里另走一条：条件按设计重判，每一条没过都记 HDN CC GUANDU BLOCKED <原因>；宣战不经 can_declare_war，
+# 直接 start_war（吞并宣战理由的 guandu 情境），胜负白和仍走旧钩子（hd4_guandu_victory_effect 等）与本线的分河而治。
+# 时机：200 年之前须决裂值越线或北方只剩两家；200 年起只要袁曹关系到 4 或 5、双方在世接壤即开。
+# 双方各自手上有别的仗不阻止官渡；只要求两人之间没有正在进行的战争、没有停战。
+############################################################
+
+# 2026-11-30 被 hdn_cc_guandu_decision（common/decisions/zz_hdn_cc_decisions.txt）取代：停用但保留，脉冲不再调用。
+# Scope：任意
+hdn_cc_guandu_try_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hd_guandu_world_active }
+			OR = {
+				NOT = { exists = global_var:hd_guandu_world_resolved }
+				exists = global_var:hdn_cc_guandu_fenhe
+			}
+			NOT = { exists = global_var:hdn_cc_yifu }
+			NOT = { exists = global_var:hdn_cc_guandu_closed }
+			current_date >= 196.1.1
+		}
+		# 主角已死：官渡不再可能，停止检查（旧入口 hd4_guandu_tick_effect 也会把官渡记为了结）
+		if = {
+			limit = {
+				OR = {
+					character:cao_cao ?= { is_alive = no }
+					character:yuan_shao ?= { is_alive = no }
+				}
+			}
+			set_global_variable = hdn_cc_guandu_closed
+			debug_log = "HDN CC GUANDU CLOSED actor_dead"
+		}
+		if = {
+			limit = { NOT = { character:cao_cao ?= { is_alive = yes is_landed = yes is_imprisoned = no } } }
+			hdn_cc_guandu_blocked_effect = { WHY = cao_missing }
+		}
+		else_if = {
+			limit = { NOT = { character:yuan_shao ?= { is_alive = yes is_landed = yes is_imprisoned = no } } }
+			hdn_cc_guandu_blocked_effect = { WHY = yuan_missing }
+		}
+		else_if = {
+			limit = { character:cao_cao = { has_character_flag = hdn_cc_gd_cooldown } }
+			hdn_cc_guandu_blocked_effect = { WHY = fenhe_cooldown }
+		}
+		else_if = {
+			limit = { NOT = { character:cao_cao = { hd_cao_historical_war_leader_trigger = yes } } }
+			hdn_cc_guandu_blocked_effect = { WHY = cao_not_independent_or_regent }
+		}
+		else_if = {
+			limit = { NOT = { character:yuan_shao = { is_independent_ruler = yes } } }
+			hdn_cc_guandu_blocked_effect = { WHY = yuan_not_independent }
+		}
+		else_if = {
+			limit = {
+				OR = {
+					character:cao_cao.top_liege = character:yuan_shao.top_liege
+					character:cao_cao = { is_vassal_or_below_of = character:yuan_shao }
+				}
+			}
+			hdn_cc_guandu_blocked_effect = { WHY = same_realm }
+		}
+		else_if = {
+			limit = { NOT = { hd4_guandu_border_trigger = yes } }
+			hdn_cc_guandu_blocked_effect = { WHY = not_adjacent }
+		}
+		else_if = {
+			limit = {
+				NOR = {
+					hdn_cc_guandu_rupture_trigger = yes
+					exists = global_var:hdn_ys_north_two
+					AND = {
+						current_date >= 200.1.1
+						exists = global_var:hdn_yc_stage
+						global_var:hdn_yc_stage >= 4
+					}
+				}
+			}
+			hdn_cc_guandu_blocked_effect = { WHY = too_early }
+		}
+		else_if = {
+			limit = { character:cao_cao = { is_at_war_with = character:yuan_shao } }
+			hdn_cc_guandu_blocked_effect = { WHY = already_at_war }
+		}
+		else_if = {
+			limit = {
+				character:cao_cao = {
+					OR = {
+						has_truce = character:yuan_shao
+						is_allied_to = character:yuan_shao
+					}
+				}
+			}
+			hdn_cc_guandu_blocked_effect = { WHY = truce_or_alliance }
+		}
+		else_if = {
+			# 玩家曹操：沿用旧邀请事件（hd4_guandu.0002），应允后下一次检查开战
+			limit = {
+				character:cao_cao = {
+					is_ai = no
+					NOT = { has_character_flag = hd4_guandu_authorized }
+				}
+			}
+			character:cao_cao = {
+				if = {
+					limit = { NOT = { has_character_flag = hd4_guandu_invite_lease } }
+					add_character_flag = { flag = hd4_guandu_invite_lease days = 180 }
+					title:h_china = { set_variable = hd4_northern_two_announced }
+					trigger_event = hd4_guandu.0002
+				}
+			}
+			hdn_cc_guandu_blocked_effect = { WHY = waiting_player_cao }
+		}
+		else = {
+			hdn_cc_guandu_declare_effect = yes
+		}
+	}
+}
+
+# 记一行阻塞原因（每次检查只记一行）。Scope：任意
+hdn_cc_guandu_blocked_effect = {
+	debug_log = "HDN CC GUANDU BLOCKED $WHY$"
+}
+
+# 宣战：曹操对袁绍，吞并宣战理由的 guandu 情境，目标取与曹操接壤的一个袁氏郡。Scope：任意
+hdn_cc_guandu_declare_effect = {
+	clear_saved_scope = hdn_cc_gd_target
+	character:cao_cao = {
+		random_realm_county = {
+			limit = {
+				any_neighboring_county = {
+					holder ?= {
+						OR = {
+							this = character:yuan_shao
+							is_vassal_or_below_of = character:yuan_shao
+						}
+					}
+				}
+			}
+			random_neighboring_county = {
+				limit = {
+					holder ?= {
+						OR = {
+							this = character:yuan_shao
+							is_vassal_or_below_of = character:yuan_shao
+						}
+					}
+				}
+				duchy ?= { save_scope_as = hdn_cc_gd_target }
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_gd_target } }
+		hdn_cc_guandu_blocked_effect = { WHY = no_target }
+	}
+	else = {
+		# 旧宣战理由的 guandu 情境要这几样：北方两家已通报、曹操已应允、目标郡在曹操的目标表里
+		title:h_china = {
+			set_variable = hd4_northern_two_announced
+			remove_variable = hd4_guandu_done
+		}
+		character:cao_cao = {
+			add_character_flag = hd4_guandu_authorized
+			if = {
+				limit = { NOT = { is_target_in_variable_list = { name = hd4_guandu_targets target = scope:hdn_cc_gd_target } } }
+				add_to_variable_list = { name = hd4_guandu_targets target = scope:hdn_cc_gd_target }
+			}
+			hd_tb_arm_effect = { KIND = guandu }
+			start_war = {
+				cb = hd_dc_tunbing_cb
+				target = character:yuan_shao
+				target_title = scope:hdn_cc_gd_target
+			}
+			hd_tb_disarm_effect = yes
+		}
+		if = {
+			limit = {
+				character:cao_cao = {
+					any_character_war = {
+						hd_tb_is_war_trigger = { K = guandu }
+						primary_attacker = character:cao_cao
+					}
+				}
+			}
+			remove_global_variable = hdn_cc_guandu_fenhe
+			set_global_variable = hd_guandu_world_active
+			debug_log = "HDN CC GUANDU WAR_STARTED"
+			debug_log_scopes = yes
+		}
+		else = {
+			hdn_cc_guandu_blocked_effect = { WHY = start_war_failed }
+			debug_log_scopes = yes
+		}
+	}
+}
+
+############################################################
+# 2026-11-30 用户定：官渡改为曹操的决议（common/decisions/zz_hdn_cc_decisions.txt 的 hdn_cc_guandu_decision），
+# 电脑与玩家都可点。点后弹 hdn_cc.7050，选「兴兵」即由下面的效果宣战。
+# 对手是冀州统治者：是袁绍时走吞并宣战理由的 guandu 情境（胜负沿用 hd4_guandu_victory_effect 等）；
+# 是别人（袁尚等）时走史实情境，战争标 hd_world_war_kind = guandu（胜负沿用 hd_historical_world_war_* 里的官渡分支）。
+# 两条路都不经 can_declare_war（上一局正是卡在这一道），直接 start_war。
+############################################################
+
+# 宣战。Scope：曹操
+hdn_cc_guandu_decision_declare_effect = {
+	clear_saved_scope = hdn_cc_gd_target
+	clear_saved_scope = hdn_cc_gd_foe_s
+	title:k_uuii_jizhou.holder ?= { save_scope_as = hdn_cc_gd_foe_s }
+	if = {
+		limit = { exists = scope:hdn_cc_gd_foe_s }
+		set_global_variable = { name = hdn_cc_gd_foe value = scope:hdn_cc_gd_foe_s }
+		# 目标郡：与曹操接壤的一个对手的郡
+		random_realm_county = {
+			limit = {
+				any_neighboring_county = {
+					holder ?= {
+						OR = {
+							this = scope:hdn_cc_gd_foe_s
+							is_vassal_or_below_of = scope:hdn_cc_gd_foe_s
+						}
+					}
+				}
+			}
+			random_neighboring_county = {
+				limit = {
+					holder ?= {
+						OR = {
+							this = scope:hdn_cc_gd_foe_s
+							is_vassal_or_below_of = scope:hdn_cc_gd_foe_s
+						}
+					}
+				}
+				duchy ?= { save_scope_as = hdn_cc_gd_target }
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_gd_target } }
+		debug_log = "HDN CC GUANDU DECISION NO_TARGET"
+	}
+	else = {
+		if = {
+			limit = { is_allied_to = scope:hdn_cc_gd_foe_s }
+			break_alliance = scope:hdn_cc_gd_foe_s
+		}
+		remove_global_variable = hdn_cc_guandu_fenhe
+		remove_global_variable = hd_guandu_world_resolved
+		title:h_china = { remove_variable = hd4_guandu_done }
+		if = {
+			limit = { scope:hdn_cc_gd_foe_s = character:yuan_shao }
+			# 旧宣战理由的 guandu 情境要这几样：北方两家已通报、曹操已应允、目标郡在曹操的目标表里
+			title:h_china = { set_variable = hd4_northern_two_announced }
+			add_character_flag = hd4_guandu_authorized
+			if = {
+				limit = { NOT = { is_target_in_variable_list = { name = hd4_guandu_targets target = scope:hdn_cc_gd_target } } }
+				add_to_variable_list = { name = hd4_guandu_targets target = scope:hdn_cc_gd_target }
+			}
+			hd_tb_arm_effect = { KIND = guandu }
+		}
+		else = {
+			hd_tb_arm_effect = { KIND = historical }
+		}
+		start_war = {
+			cb = hd_dc_tunbing_cb
+			target = scope:hdn_cc_gd_foe_s
+			target_title = scope:hdn_cc_gd_target
+		}
+		hd_tb_disarm_effect = yes
+		random_character_war = {
+			limit = {
+				using_cb = hd_dc_tunbing_cb
+				primary_attacker = character:cao_cao
+				primary_defender = scope:hdn_cc_gd_foe_s
+			}
+			if = {
+				limit = { NOT = { has_variable = hd_world_war_kind } }
+				set_variable = { name = hd_world_war_kind value = flag:guandu }	# 史实情境：标成官渡
+			}
+			save_scope_as = hdn_cc_gd_new_war
+		}
+		if = {
+			limit = { exists = scope:hdn_cc_gd_new_war }
+			set_global_variable = hd_guandu_world_active
+			set_global_variable = hd_hev_184_guandu	# 历史事件面板「官渡之战」
+			debug_log = "HDN CC GUANDU DECISION WAR_STARTED"
+			debug_log_scopes = yes
+		}
+		else = {
+			debug_log = "HDN CC GUANDU DECISION START_WAR_FAILED"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# 2026-11-30：官渡各事件的正文按实际对手取名。把对手存成 scope:hdn_cc_gd_foe_s：
+# 先取官渡对手（global_var:hdn_cc_gd_foe），没有就取冀州之主，再没有就取袁绍。Scope：任意
+hdn_cc_gd_save_foe_effect = {
+	if = { limit = { exists = scope:hdn_cc_gd_foe_s } clear_saved_scope = hdn_cc_gd_foe_s }
+	if = {
+		limit = { global_var:hdn_cc_gd_foe ?= { is_alive = yes } }
+		global_var:hdn_cc_gd_foe = { save_scope_as = hdn_cc_gd_foe_s }
+	}
+	else_if = {
+		limit = { exists = title:k_uuii_jizhou.holder }
+		title:k_uuii_jizhou.holder = { save_scope_as = hdn_cc_gd_foe_s }
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_cc_gd_foe }
+		global_var:hdn_cc_gd_foe = { save_scope_as = hdn_cc_gd_foe_s }
+	}
+	else = {
+		character:yuan_shao ?= { save_scope_as = hdn_cc_gd_foe_s }
+	}
+}
+
+# 官渡宣战事件用：对手就是此刻的冀州之主。Scope：任意
+hdn_cc_gd_save_jizhou_foe_effect = {
+	if = { limit = { exists = scope:hdn_cc_gd_foe_s } clear_saved_scope = hdn_cc_gd_foe_s }
+	title:k_uuii_jizhou.holder ?= { save_scope_as = hdn_cc_gd_foe_s }
+}

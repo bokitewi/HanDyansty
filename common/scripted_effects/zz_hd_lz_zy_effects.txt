@@ -1,0 +1,696 @@
+﻿# 凉州局势 胡人胜利后「挺进中原」（docs/凉州局势_设计草案.md §18）：效果
+# 流程：决议 hd_lz_zy_decision → 选目标（玩家事件 hd_lz_zy.0001 / AI 直接挑接壤最弱）→ hd_lz_zy_launch_effect 宣战
+#       → hd_lz_zy_call_tribes_effect 号召（AI 受邀者按分值直接结算，玩家受邀者弹 hd_lz_zy.0002）
+#       → 玩家发起者 10 天后收到 hd_lz_zy.0003 告知谁来了
+# 战争理由 hd_lz_zy_cb 照原版 fp1_varangian_adventurer_conquest（common/casus_belli_types/01_fp1_wars.txt）；
+# 胜利结算 hd_lz_zy_victory_effect 照原版 on_victory 的结构逐段改写，不新建头衔。
+
+############################################################
+# 选目标
+############################################################
+
+# root = 发起者：把关中可选目标收进临时列表 hd_lz_zy_targets
+hd_lz_zy_collect_targets_effect = {
+	save_scope_as = hd_lz_zy_leader
+	every_county_in_region = {
+		region = hd_rb_guanzhong_region
+		limit = { exists = holder }
+		holder = {
+			if = {
+				limit = {
+					NOT = { is_in_list = hd_lz_zy_targets }
+					hd_lz_zy_valid_target_trigger = { LEADER = scope:hd_lz_zy_leader }
+				}
+				add_to_temporary_list = hd_lz_zy_targets
+			}
+		}
+	}
+}
+
+# root = 发起者（AI）：挑接壤且最高宗主兵力最弱的目标并宣战
+hd_lz_zy_ai_launch_effect = {
+	hd_lz_zy_collect_targets_effect = yes
+	ordered_in_list = {
+		list = hd_lz_zy_targets
+		limit = {
+			top_liege = { character_is_land_realm_neighbor = scope:hd_lz_zy_leader }
+		}
+		order_by = hd_lz_zy_target_weakness_value
+		save_scope_as = hd_lz_zy_target
+	}
+	if = {
+		limit = { exists = scope:hd_lz_zy_target }
+		hd_lz_zy_launch_effect = yes
+	}
+}
+
+############################################################
+# 宣战（root = 发起者；scope:hd_lz_zy_target = 目标）
+############################################################
+hd_lz_zy_launch_effect = {
+	save_scope_as = hd_lz_zy_leader
+	scope:hd_lz_zy_target = {
+		top_liege = { save_scope_as = hd_lz_zy_defender }
+		# 战争目标：目标在关中的一个县所属的郡（郡头衔已创建时），否则就用该县
+		ordered_held_title = {
+			limit = {
+				tier = tier_county
+				title_province = { geographical_region = hd_rb_guanzhong_region }
+			}
+			order_by = prosperity_level
+			save_scope_as = hd_lz_zy_goal_county
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_zy_goal_county }
+		if = {
+			limit = { scope:hd_lz_zy_goal_county.duchy ?= { is_title_created = yes } }
+			scope:hd_lz_zy_goal_county.duchy = { save_scope_as = hd_lz_zy_wargoal }
+		}
+		else = {
+			scope:hd_lz_zy_goal_county = { save_scope_as = hd_lz_zy_wargoal }
+		}
+		# 只在这一刻放行战争理由（allowed_for_character / valid_to_start 看这个变量），普通宣战列表里不出现
+		set_variable = { name = hd_lz_zy_arming value = 1 }
+		set_variable = { name = hd_lz_zy_target_title value = scope:hd_lz_zy_target.primary_title }
+		start_war = {
+			casus_belli = hd_lz_zy_cb
+			target = scope:hd_lz_zy_defender
+			target_title = scope:hd_lz_zy_wargoal
+		}
+		remove_variable = hd_lz_zy_arming
+		random_character_war = {
+			limit = {
+				using_cb = hd_lz_zy_cb
+				primary_attacker = scope:hd_lz_zy_leader
+			}
+			save_scope_as = hd_lz_zy_war
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_lz_zy_war }
+		# 花费与冷却只在宣战成功后扣
+		add_prestige = {
+			value = hd_lz_zy_prestige_cost_value
+			multiply = -1
+		}
+		set_variable = { name = hd_lz_zy_last_date value = current_date }
+		hd_lz_zy_call_tribes_effect = yes
+	}
+	else = {
+		if = {
+			limit = { has_variable = hd_lz_zy_target_title }
+			remove_variable = hd_lz_zy_target_title
+		}
+		if = {
+			limit = { is_ai = no }
+			send_interface_toast = {
+				type = event_toast_effect_bad
+				title = hd_lz_zy_msg_launch_failed_title
+				desc = hd_lz_zy_msg_launch_failed_desc
+				left_icon = root
+			}
+		}
+	}
+}
+
+############################################################
+# 号召部族（root = 发起者；scope:hd_lz_zy_war、scope:hd_lz_zy_defender 已存）
+# 受邀者：并州、凉州内的非汉文化独立统治者，以及与发起者接壤的非汉文化独立统治者。
+# 只邀独立统治者：别人的封臣不能单独作为攻方盟友加入（会把其宗主牵进来），故不邀。
+############################################################
+hd_lz_zy_call_tribes_effect = {
+	if = {
+		limit = { has_variable_list = hd_lz_zy_joined }
+		clear_variable_list = hd_lz_zy_joined
+	}
+	if = {
+		limit = { has_variable = hd_lz_zy_result_sent }
+		remove_variable = hd_lz_zy_result_sent
+	}
+	every_county_in_region = {
+		region = uuii_han_bingzhou_region
+		limit = { exists = holder }
+		holder.top_liege = {
+			if = {
+				limit = {
+					NOT = { is_in_list = hd_lz_zy_invitees }
+					hd_lz_zy_invitee_trigger = { LEADER = scope:hd_lz_zy_leader DEFENDER = scope:hd_lz_zy_defender WAR = scope:hd_lz_zy_war }
+				}
+				add_to_temporary_list = hd_lz_zy_invitees
+			}
+		}
+	}
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = { exists = holder }
+		holder.top_liege = {
+			if = {
+				limit = {
+					NOT = { is_in_list = hd_lz_zy_invitees }
+					hd_lz_zy_invitee_trigger = { LEADER = scope:hd_lz_zy_leader DEFENDER = scope:hd_lz_zy_defender WAR = scope:hd_lz_zy_war }
+				}
+				add_to_temporary_list = hd_lz_zy_invitees
+			}
+		}
+	}
+	every_neighboring_top_liege_realm_owner = {
+		limit = {
+			NOT = { is_in_list = hd_lz_zy_invitees }
+			hd_lz_zy_invitee_trigger = { LEADER = scope:hd_lz_zy_leader DEFENDER = scope:hd_lz_zy_defender WAR = scope:hd_lz_zy_war }
+		}
+		add_to_temporary_list = hd_lz_zy_invitees
+	}
+	every_in_list = {
+		list = hd_lz_zy_invitees
+		save_temporary_scope_as = hd_lz_zy_invitee
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hd_lz_zy.0002
+		}
+		# AI 之间不弹窗，直接按分值结算
+		else_if = {
+			limit = { hd_lz_zy_join_score_value >= hd_lz_zy_join_threshold }
+			hd_lz_zy_join_war_effect = yes
+		}
+	}
+	# 玩家发起者：10 天后告知谁来了（给玩家受邀者留答复时间）
+	if = {
+		limit = { is_ai = no }
+		trigger_event = {
+			id = hd_lz_zy.0003
+			days = 10
+		}
+	}
+}
+
+# this = 受邀者；scope:hd_lz_zy_leader = 发起者。重新找战争（玩家答复时可能已隔了几天）再加入攻方
+hd_lz_zy_join_war_effect = {
+	save_temporary_scope_as = hd_lz_zy_joiner
+	scope:hd_lz_zy_leader = {
+		random_character_war = {
+			limit = {
+				using_cb = hd_lz_zy_cb
+				primary_attacker = scope:hd_lz_zy_leader
+			}
+			save_temporary_scope_as = hd_lz_zy_join_war
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_lz_zy_join_war
+			scope:hd_lz_zy_joiner = {
+				is_alive = yes
+				NOT = { is_participant_in_war = scope:hd_lz_zy_join_war }
+				NOT = { is_at_war_with = scope:hd_lz_zy_leader }
+			}
+		}
+		scope:hd_lz_zy_join_war = { add_attacker = scope:hd_lz_zy_joiner }
+		scope:hd_lz_zy_leader = {
+			add_to_variable_list = { name = hd_lz_zy_joined target = scope:hd_lz_zy_joiner }
+		}
+	}
+}
+
+############################################################
+# 胜利结算（CB on_victory 里调；scope:attacker / scope:defender / scope:war）
+# 照原版 fp1_varangian_adventurer_conquest.on_victory 的段落顺序：
+#   ① 交割征服地 → ② 迁都 → ③ 老家（交亲族 / 无亲族则自立）→ ④ 旧封臣 → ⑤ 政体 → ⑥ 控制度与赏金 → ⑦ 收尾
+# 与原版不同：不建动态公国；只夺目标在关中的地；老家先交亲族（boki 12-02）
+############################################################
+hd_lz_zy_victory_effect = {
+	# 0. 找目标：宣战时记下的目标主头衔的现持有人；已不在守方治下则退回守方本人
+	scope:war ?= {
+		var:hd_lz_zy_target_title ?= { save_scope_as = hd_lz_zy_target_title }
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_lz_zy_target_title } }
+		scope:attacker.var:hd_lz_zy_target_title ?= { save_scope_as = hd_lz_zy_target_title }
+	}
+	scope:hd_lz_zy_target_title.holder ?= { save_scope_as = hd_lz_zy_target }
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = scope:hd_lz_zy_target }
+				NOT = {
+					scope:hd_lz_zy_target = { target_is_same_character_or_above = scope:defender }
+				}
+			}
+		}
+		scope:defender = { save_scope_as = hd_lz_zy_target }
+	}
+
+	# ① 交割：目标直属封臣若全部县都在关中、层级低于攻方，整体改投攻方；其余关中县（含目标直领）与目标持有的关中郡头衔直接夺取
+	scope:hd_lz_zy_target = {
+		every_vassal = {
+			limit = {
+				any_held_title = {
+					tier = tier_county
+					title_province = { geographical_region = hd_rb_guanzhong_region }
+				}
+				NOT = {
+					any_held_title = {
+						tier = tier_county
+						title_province = {
+							NOT = { geographical_region = hd_rb_guanzhong_region }
+						}
+					}
+				}
+				highest_held_title_tier < scope:attacker.highest_held_title_tier
+			}
+			add_to_list = hd_lz_zy_moved_vassals
+		}
+	}
+	every_county_in_region = {
+		region = hd_rb_guanzhong_region
+		limit = {
+			holder ?= { target_is_same_character_or_above = scope:hd_lz_zy_target }
+		}
+		add_to_list = hd_lz_zy_taken_counties
+		if = {
+			limit = {
+				holder = {
+					NOT = { is_in_list = hd_lz_zy_moved_vassals }
+					NOT = {
+						any_liege_or_above = { is_in_list = hd_lz_zy_moved_vassals }
+					}
+				}
+			}
+			add_to_list = hd_lz_zy_seize_titles
+		}
+	}
+	scope:hd_lz_zy_target = {
+		every_held_title = {
+			limit = {
+				tier = tier_duchy
+				title_capital_county.title_province = { geographical_region = hd_rb_guanzhong_region }
+			}
+			add_to_list = hd_lz_zy_seize_titles
+		}
+	}
+	if = {
+		limit = {
+			OR = {
+				any_in_list = { list = hd_lz_zy_seize_titles count >= 1 }
+				any_in_list = { list = hd_lz_zy_moved_vassals count >= 1 }
+			}
+		}
+		create_title_and_vassal_change = {
+			type = conquest
+			save_scope_as = hd_lz_zy_change
+			add_claim_on_loss = yes
+		}
+		every_in_list = {
+			list = hd_lz_zy_seize_titles
+			change_title_holder = {
+				holder = scope:attacker
+				change = scope:hd_lz_zy_change
+				take_baronies = yes
+			}
+		}
+		every_in_list = {
+			list = hd_lz_zy_moved_vassals
+			change_liege = {
+				liege = scope:attacker
+				change = scope:hd_lz_zy_change
+			}
+		}
+		resolve_title_and_vassal_change = scope:hd_lz_zy_change
+	}
+
+	# 攻方在关中拿到直领县才迁都、处理老家；只收了封臣而没有直领县时照普通征服收场
+	if = {
+		limit = {
+			any_in_list = {
+				list = hd_lz_zy_taken_counties
+				holder = scope:attacker
+			}
+		}
+		# ② 迁都：先挑郡治，否则挑繁荣度最高的（原版：郡治优先；部落看征兵、游牧看肥沃度、其余看繁荣度）
+		if = {
+			limit = {
+				any_in_list = {
+					list = hd_lz_zy_taken_counties
+					holder = scope:attacker
+					this = duchy.title_capital_county
+				}
+			}
+			ordered_in_list = {
+				list = hd_lz_zy_taken_counties
+				limit = {
+					holder = scope:attacker
+					this = duchy.title_capital_county
+				}
+				order_by = prosperity_level
+				save_temporary_scope_as = hd_lz_zy_new_capital
+				scope:attacker = { set_realm_capital = scope:hd_lz_zy_new_capital }
+			}
+		}
+		else = {
+			ordered_in_list = {
+				list = hd_lz_zy_taken_counties
+				limit = { holder = scope:attacker }
+				order_by = prosperity_level
+				save_temporary_scope_as = hd_lz_zy_new_capital
+				scope:attacker = { set_realm_capital = scope:hd_lz_zy_new_capital }
+			}
+		}
+
+		scope:attacker = {
+			# ③ 老家：关中以外的直领县；关中以外的郡头衔（主头衔、宗教领袖头衔、王国及以上留在身上）
+			every_held_title = {
+				limit = {
+					tier = tier_county
+					title_province = {
+						NOT = { geographical_region = hd_rb_guanzhong_region }
+					}
+				}
+				add_to_list = hd_lz_zy_old_counties
+			}
+			every_held_title = {
+				limit = {
+					tier = tier_duchy
+					NOR = {
+						this = scope:attacker.primary_title
+						is_head_of_faith = yes
+					}
+					title_capital_county.title_province = {
+						NOT = { geographical_region = hd_rb_guanzhong_region }
+					}
+				}
+				add_to_list = hd_lz_zy_old_duchies
+			}
+			# 亲族：先找本王朝有地的封臣（层级最高），再找成年的近亲（本宫廷的优先）
+			if = {
+				limit = { exists = dynasty }
+				ordered_vassal_or_below = {
+					limit = {
+						is_alive = yes
+						is_imprisoned = no
+						dynasty ?= scope:attacker.dynasty
+						NOT = { is_in_list = hd_lz_zy_moved_vassals }
+						NOT = {
+							any_held_title = {
+								tier = tier_county
+								title_province = { geographical_region = hd_rb_guanzhong_region }
+							}
+						}
+					}
+					order_by = highest_held_title_tier
+					save_scope_as = hd_lz_zy_old_heir
+				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_lz_zy_old_heir } }
+				ordered_close_family_member = {
+					limit = {
+						is_alive = yes
+						is_adult = yes
+						is_imprisoned = no
+						is_ruler = no
+					}
+					order_by = {
+						value = age
+						if = {
+							limit = { is_courtier_of = scope:attacker }
+							add = 1000
+						}
+					}
+					save_scope_as = hd_lz_zy_old_heir
+				}
+			}
+
+			# 老家没有县也没有郡头衔时，亲族不用接手
+			if = {
+				limit = {
+					exists = scope:hd_lz_zy_old_heir
+					OR = {
+						any_in_list = { list = hd_lz_zy_old_counties count >= 1 }
+						any_in_list = { list = hd_lz_zy_old_duchies count >= 1 }
+					}
+				}
+				# 有亲族：老家县与郡头衔交给他
+				custom_tooltip = hd_lz_zy_summary_old_heir_tt
+				create_title_and_vassal_change = {
+					type = granted
+					save_scope_as = hd_lz_zy_change
+					add_claim_on_loss = no
+				}
+				every_in_list = {
+					list = hd_lz_zy_old_counties
+					change_title_holder = {
+						holder = scope:hd_lz_zy_old_heir
+						change = scope:hd_lz_zy_change
+						take_baronies = yes
+					}
+				}
+				every_in_list = {
+					list = hd_lz_zy_old_duchies
+					change_title_holder = {
+						holder = scope:hd_lz_zy_old_heir
+						change = scope:hd_lz_zy_change
+					}
+				}
+				resolve_title_and_vassal_change = scope:hd_lz_zy_change
+				# 老家的旧封臣层级低于亲族的，改投亲族
+				create_title_and_vassal_change = {
+					type = swear_fealty
+					save_scope_as = hd_lz_zy_change
+					add_claim_on_loss = no
+				}
+				every_vassal = {
+					limit = {
+						NOT = { this = scope:hd_lz_zy_old_heir }
+						NOT = { is_in_list = hd_lz_zy_moved_vassals }
+						NOT = {
+							any_held_title = {
+								tier = tier_county
+								title_province = { geographical_region = hd_rb_guanzhong_region }
+							}
+						}
+						highest_held_title_tier < scope:hd_lz_zy_old_heir.highest_held_title_tier
+					}
+					change_liege = {
+						liege = scope:hd_lz_zy_old_heir
+						change = scope:hd_lz_zy_change
+					}
+				}
+				resolve_title_and_vassal_change = scope:hd_lz_zy_change
+				# 亲族独立（照原版，双方停战 40 年）
+				create_title_and_vassal_change = {
+					type = independency
+					save_scope_as = hd_lz_zy_change
+					add_claim_on_loss = no
+				}
+				scope:hd_lz_zy_old_heir = {
+					becomes_independent = { change = scope:hd_lz_zy_change }
+				}
+				resolve_title_and_vassal_change = scope:hd_lz_zy_change
+				hidden_effect = {
+					scope:hd_lz_zy_old_heir = {
+						save_scope_as = truce_loc
+						add_truce_both_ways = {
+							character = scope:attacker
+							days = 14600
+							name = HD_LZ_ZY_INDEPENDENCE_TRUCE_NAME
+						}
+					}
+				}
+			}
+			else = {
+				# 无亲族：照原版，老家每个直领县交给当地新立的豪强并独立；关中以外的郡头衔销毁
+				custom_tooltip = hd_lz_zy_summary_old_domains_tt
+				every_in_list = {
+					list = hd_lz_zy_old_counties
+					save_temporary_scope_as = current_county
+					create_character = {
+						location = scope:current_county.title_province
+						template = old_country_local_warlord_template
+						save_temporary_scope_as = local_warlord
+					}
+					create_title_and_vassal_change = {
+						type = granted
+						save_scope_as = hd_lz_zy_change
+						add_claim_on_loss = no
+					}
+					hidden_effect = {
+						scope:current_county = {
+							change_title_holder = {
+								holder = scope:local_warlord
+								change = scope:hd_lz_zy_change
+								take_baronies = yes
+							}
+						}
+					}
+					resolve_title_and_vassal_change = scope:hd_lz_zy_change
+					create_title_and_vassal_change = {
+						type = independency
+						save_scope_as = hd_lz_zy_change
+						add_claim_on_loss = no
+					}
+					hidden_effect = {
+						scope:local_warlord = {
+							becomes_independent = { change = scope:hd_lz_zy_change }
+							save_scope_as = truce_loc
+							add_truce_both_ways = {
+								character = scope:attacker
+								days = 14600
+								name = HD_LZ_ZY_INDEPENDENCE_TRUCE_NAME
+							}
+						}
+					}
+					resolve_title_and_vassal_change = scope:hd_lz_zy_change
+				}
+				every_in_list = {
+					list = hd_lz_zy_old_duchies
+					limit = { holder ?= scope:attacker }
+					save_temporary_scope_as = excess_duchy
+					scope:attacker = { destroy_title = scope:excess_duchy }
+				}
+			}
+
+			# ④ 其余旧封臣（关中无地者）各自独立（照原版）
+			custom_tooltip = hd_lz_zy_summary_old_vassals_tt
+			every_vassal = {
+				limit = {
+					NOT = { is_in_list = hd_lz_zy_moved_vassals }
+					NOT = {
+						any_held_title = {
+							tier = tier_county
+							title_province = { geographical_region = hd_rb_guanzhong_region }
+						}
+					}
+				}
+				create_title_and_vassal_change = {
+					type = independency
+					save_scope_as = hd_lz_zy_change
+					add_claim_on_loss = no
+				}
+				hidden_effect = {
+					becomes_independent = { change = scope:hd_lz_zy_change }
+					save_scope_as = truce_loc
+					add_truce_both_ways = {
+						character = scope:attacker
+						days = 14600
+						name = HD_LZ_ZY_INDEPENDENCE_TRUCE_NAME
+					}
+				}
+				resolve_title_and_vassal_change = scope:hd_lz_zy_change
+			}
+
+			# ⑤ 政体（照原版：都城是部落地产则转部落；否则部落/游牧转本 mod 的郡国制，原版这里转封建）
+			if = {
+				limit = {
+					capital_province ?= { has_holding_type = tribal_holding }
+					NOT = { government_has_flag = government_is_tribal }
+				}
+				change_government = tribal_government
+			}
+			else_if = {
+				limit = {
+					capital_province ?= {
+						NOT = { has_holding_type = tribal_holding }
+					}
+					OR = {
+						government_has_flag = government_is_tribal
+						government_has_flag = government_is_nomadic
+					}
+				}
+				change_government = celestial_government
+			}
+
+			# 收尾：廷臣、囚犯归位（照原版）
+			hidden_effect = {
+				every_courtier = { set_location_to_default = yes }
+				every_prisoner = { set_location_to_default = yes }
+			}
+		}
+	}
+
+	# ⑥ 控制度补偿 +50（原版 fp1_varangian_adventures.0001 对全境 +50，这里只对新得的关中县）与赏金
+	custom_tooltip = hd_lz_zy_summary_control_tt
+	every_in_list = {
+		list = hd_lz_zy_taken_counties
+		limit = { holder ?= { target_is_same_character_or_above = scope:attacker } }
+		change_county_control = 50
+	}
+	scope:attacker = { add_gold = hd_lz_zy_bounty_value }
+
+	# 攻方声望：每夺一县一份小额威望经验（原版每个目标头衔一份中额）
+	every_in_list = {
+		list = hd_lz_zy_taken_counties
+		scope:attacker = { add_prestige_experience = minor_prestige_value }
+	}
+
+	# ⑦ 盟友按战功分金（威望由 CB 里的原版 modify_allies_of_participants_fame_values 按战功发）
+	hd_lz_zy_ally_gold_effect = yes
+
+	# 王朝兴衰：关中被攻下
+	if = {
+		limit = { any_in_list = { list = hd_lz_zy_taken_counties count >= 1 } }
+		hd_lz_p5_dc_push_effect = { DIR = decline AMOUNT = 1500 }
+	}
+}
+
+# 盟友分金：总额 hd_lz_zy_ally_gold_pool_value，按各攻方参战者的战功占比分给盟友（主攻方那份不发）
+hd_lz_zy_ally_gold_effect = {
+	save_scope_value_as = {
+		name = hd_lz_zy_gold_pool
+		value = hd_lz_zy_ally_gold_pool_value
+	}
+	scope:war ?= {
+		scope:attacker = { set_variable = { name = hd_lz_zy_contrib_sum value = 0 } }
+		every_war_participant = {
+			limit = { is_attacker_in_war = scope:war }
+			save_scope_as = hd_lz_zy_participant
+			save_scope_value_as = {
+				name = hd_lz_zy_one_contrib
+				value = {
+					value = "scope:war.war_contribution(scope:hd_lz_zy_participant)"
+				}
+			}
+			scope:attacker = {
+				change_variable = {
+					name = hd_lz_zy_contrib_sum
+					add = scope:hd_lz_zy_one_contrib
+				}
+			}
+		}
+		if = {
+			limit = { scope:attacker.var:hd_lz_zy_contrib_sum > 0 }
+			every_war_participant = {
+				limit = {
+					is_attacker_in_war = scope:war
+					NOT = { this = scope:attacker }
+				}
+				save_scope_as = hd_lz_zy_participant
+				save_scope_value_as = {
+					name = hd_lz_zy_one_contrib
+					value = {
+						value = "scope:war.war_contribution(scope:hd_lz_zy_participant)"
+					}
+				}
+				add_gold = {
+					value = scope:hd_lz_zy_one_contrib
+					multiply = scope:hd_lz_zy_gold_pool
+					divide = scope:attacker.var:hd_lz_zy_contrib_sum
+					round = yes
+				}
+			}
+		}
+		scope:attacker = { remove_variable = hd_lz_zy_contrib_sum }
+	}
+}
+
+# 战争结束（胜、和、败、作废）都调：清攻方变量
+hd_lz_zy_war_end_cleanup_effect = {
+	scope:attacker ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				has_variable = hd_lz_zy_target_title
+			}
+			remove_variable = hd_lz_zy_target_title
+		}
+	}
+}

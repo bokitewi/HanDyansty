@@ -1,0 +1,369 @@
+﻿# 历史节点·刘宠线（hdn_lc_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/中原四线/刘宠线/。
+# 调度见 common/on_action/zz_hdn_lc_on_actions.txt；事件见 events/zz_hdn_lc_events.txt（namespace hdn_lc）。
+# 节点：1 屯阳夏（开局给陈国各县「强弩守境」）、2 陈国保境（两个小事件）、3 张闿刺陈王。
+# 陈国 d_chenguo 开局由骆俊（luo_jun）持有，刘宠（liu_chong_4）持阳夏、为骆俊封臣。
+# 导演层在 global_var:hdn_chen_open 之前不打独立的陈国（总控已做）。
+
+############################################################
+# 入口（名字不能改）
+############################################################
+
+# 进入群雄割据当天。Scope：任意
+hdn_lc_era_begin_effect = {
+	set_global_variable = hdn_lc_era_seen
+	set_global_variable = { name = hdn_lc_ev1_wait value = 5 }
+	set_global_variable = { name = hdn_lc_ev2_wait value = 13 }
+	# 兜底：进入群雄割据约六年后（史实约 198–199 年）袁术仍未称帝或已败亡，改由邻近最强的敌对势力指使张闿
+	set_global_variable = { name = hdn_lc_deadline_wait value = 25 }
+	debug_log = "HDN LC ERA_BEGIN"
+}
+
+# 开局大厅结束后：强弩守境。Scope：任意
+hdn_lc_after_lobby_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_lc_shield_on } }
+		set_global_variable = hdn_lc_shield_on
+		title:d_chenguo = {
+			every_de_jure_county = {
+				add_county_modifier = { modifier = hdn_lc_qiangnu_modifier }
+				add_county_modifier = { modifier = hdn_lc_baojing_modifier }
+			}
+		}
+		title:h_china = { trigger_event = { on_action = hdn_lc_pulse days = 60 } }
+	}
+	debug_log = "HDN LC AFTER_LOBBY"
+}
+
+############################################################
+# 季度脉冲（陈王遇刺之后停止）。Scope：任意
+############################################################
+hdn_lc_pulse_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_chen_open }
+		}
+		hdn_lc_tick_wait_effect = { VAR = hdn_lc_ev1_wait }
+		hdn_lc_tick_wait_effect = { VAR = hdn_lc_ev2_wait }
+		hdn_lc_tick_wait_effect = { VAR = hdn_lc_deadline_wait }
+		hdn_lc_tick_wait_effect = { VAR = hdn_lc_arm_wait }
+		# 刘宠 2 陈国保境
+		if = {
+			limit = {
+				exists = global_var:hdn_lc_era_seen
+				NOT = { exists = global_var:hdn_lc_ev1_wait }
+				NOT = { exists = global_var:hdn_lc_ev1_done }
+			}
+			set_global_variable = hdn_lc_ev1_done
+			hdn_lc_pick_host_effect = yes
+			if = {
+				limit = { exists = scope:hdn_lc_host }
+				scope:hdn_lc_host = { trigger_event = hdn_lc.2001 }
+			}
+		}
+		if = {
+			limit = {
+				exists = global_var:hdn_lc_era_seen
+				NOT = { exists = global_var:hdn_lc_ev2_wait }
+				NOT = { exists = global_var:hdn_lc_ev2_done }
+			}
+			set_global_variable = hdn_lc_ev2_done
+			hdn_lc_pick_host_effect = yes
+			if = {
+				limit = { exists = scope:hdn_lc_host }
+				scope:hdn_lc_host = { trigger_event = hdn_lc.2002 }
+			}
+		}
+		# 刘宠 3 张闿刺陈王：袁术称帝半年后，或兜底期限已到
+		if = {
+			limit = {
+				NOT = { exists = global_var:hdn_lc_assassination_started }
+				OR = {
+					AND = {
+						exists = global_var:hdn_lc_armed
+						NOT = { exists = global_var:hdn_lc_arm_wait }
+					}
+					AND = {
+						exists = global_var:hdn_lc_era_seen
+						NOT = { exists = global_var:hdn_lc_deadline_wait }
+					}
+				}
+			}
+			hdn_lc_assassination_start_effect = yes
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hdn_chen_open } }
+			title:h_china = { trigger_event = { on_action = hdn_lc_pulse days = 91 } }
+		}
+	}
+}
+
+# 陈国的主事人：刘宠在世有地则是他，否则是陈国的持有者。存 scope:hdn_lc_host。Scope：任意
+hdn_lc_pick_host_effect = {
+	if = {
+		limit = { exists = scope:hdn_lc_host }
+		clear_saved_scope = hdn_lc_host
+	}
+	if = {
+		limit = { character:liu_chong_4 ?= { is_alive = yes is_landed = yes } }
+		character:liu_chong_4 = { save_scope_as = hdn_lc_host }
+	}
+	else_if = {
+		limit = { title:d_chenguo.holder ?= { is_alive = yes } }
+		title:d_chenguo.holder = { save_scope_as = hdn_lc_host }
+	}
+}
+
+# 陈国各县繁荣度小涨（仍在陈国主事人一系手里的县）。Scope：陈国主事人
+hdn_lc_prosper_effect = {
+	save_scope_as = hdn_lc_host
+	title:d_chenguo = {
+		every_de_jure_county = {
+			limit = {
+				holder ?= {
+					OR = {
+						this = scope:hdn_lc_host
+						top_liege ?= scope:hdn_lc_host.top_liege
+					}
+				}
+			}
+			change_prosperity_level = 1
+		}
+	}
+}
+
+############################################################
+# 刘宠 3 张闿刺陈王
+############################################################
+# 袁术称帝时由 hdn_sh_proclaimed_effect 调用：半年后求粮行刺。Scope：任意
+hdn_lc_assassin_arm_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_lc_armed }
+			# 2026-11-30 修：陈王已遇刺（或行刺已发动）就不再武装刺客
+			NOT = { exists = global_var:hdn_lc_assassination_started }
+			NOT = { exists = global_var:hdn_chen_open }
+		}
+		set_global_variable = hdn_lc_armed
+		set_global_variable = { name = hdn_lc_arm_wait value = 3 }
+		debug_log = "HDN LC ASSASSIN_ARMED"
+	}
+}
+
+# 定主使、张闿入其帐下，然后行刺（玩家刘宠另出事件）。不要求主使与陈国接壤。Scope：任意
+hdn_lc_assassination_start_effect = {
+	set_global_variable = hdn_lc_assassination_started
+	if = { limit = { exists = scope:hdn_lc_instigator } clear_saved_scope = hdn_lc_instigator }
+	if = { limit = { exists = scope:hdn_lc_zhangkai } clear_saved_scope = hdn_lc_zhangkai }
+	# 主使：已称帝且仍在的袁术；否则邻近陈国最强的电脑势力
+	if = {
+		limit = {
+			exists = global_var:hdn_sh_proclaimed
+			character:yuan_shu ?= { is_alive = yes is_landed = yes }
+		}
+		character:yuan_shu = { save_scope_as = hdn_lc_instigator }
+	}
+	else = {
+		title:d_chenguo.holder.top_liege ?= {
+			save_scope_as = hdn_lc_chen_top
+			ordered_neighboring_and_across_water_top_liege_realm_owner = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_landed = yes
+					NOT = { this = scope:hdn_lc_chen_top }
+					NOT = { is_allied_to = scope:hdn_lc_chen_top }
+				}
+				order_by = max_military_strength
+				save_scope_as = hdn_lc_instigator
+			}
+		}
+	}
+	character:zhang_kai ?= {
+		if = {
+			limit = { is_alive = yes is_ai = yes is_imprisoned = no }
+			save_scope_as = hdn_lc_zhangkai
+			if = {
+				limit = {
+					exists = scope:hdn_lc_instigator
+					is_ruler = no
+					NOT = { is_courtier_of = scope:hdn_lc_instigator }
+					NOT = { employer ?= { is_ai = no } }
+				}
+				set_employer = scope:hdn_lc_instigator
+			}
+		}
+	}
+	if = {
+		limit = { character:liu_chong_4 ?= { is_alive = yes is_ai = no } }
+		character:liu_chong_4 = { trigger_event = hdn_lc.3001 }
+	}
+	else = { hdn_lc_assassinated_effect = yes }
+	debug_log = "HDN LC ASSASSINATION_STARTED"
+}
+
+# 史实解：刘宠、骆俊遇刺，陈国由主使任命的陈相接管。玩家骆俊不致死、不夺地。Scope：任意
+hdn_lc_assassinated_effect = {
+	character:liu_chong_4 ?= { save_scope_as = hd_news_b }
+	if = {
+		limit = { exists = scope:hdn_lc_instigator }
+		scope:hdn_lc_instigator = { save_scope_as = hd_news_a }
+	}
+	# 要转手的头衔：陈国郡头衔，以及郡内归刘宠、骆俊（电脑）的各县
+	title:d_chenguo = {
+		if = {
+			limit = { hdn_lc_victim_title_trigger = yes }
+			add_to_temporary_list = hdn_lc_titles
+		}
+		every_de_jure_county = {
+			limit = { hdn_lc_victim_title_trigger = yes }
+			add_to_temporary_list = hdn_lc_titles
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hdn_lc_instigator
+			scope:hdn_lc_instigator = { is_alive = yes is_landed = yes }
+			any_in_list = { list = hdn_lc_titles always = yes }
+		}
+		# 主使在王国一级以上：另立陈相为其封臣；否则主使自领
+		if = {
+			limit = { scope:hdn_lc_instigator = { highest_held_title_tier > tier_duchy } }
+			create_character = {
+				age = 40
+				gender = male
+				culture = scope:hdn_lc_instigator.culture
+				rite = scope:hdn_lc_instigator.rite
+				employer = scope:hdn_lc_instigator
+				random_traits = yes
+				save_scope_as = hdn_lc_xiang
+			}
+			create_title_and_vassal_change = { type = usurped save_scope_as = hdn_lc_change add_claim_on_loss = no }
+			every_in_list = {
+				list = hdn_lc_titles
+				change_title_holder = { holder = scope:hdn_lc_xiang change = scope:hdn_lc_change take_baronies = yes }
+			}
+			scope:hdn_lc_xiang = { change_liege = { liege = scope:hdn_lc_instigator change = scope:hdn_lc_change } }
+			resolve_title_and_vassal_change = scope:hdn_lc_change
+			scope:hdn_lc_xiang = { hd_force_celestial_effect = yes }
+		}
+		else = {
+			create_title_and_vassal_change = { type = usurped save_scope_as = hdn_lc_change add_claim_on_loss = no }
+			every_in_list = {
+				list = hdn_lc_titles
+				change_title_holder = { holder = scope:hdn_lc_instigator change = scope:hdn_lc_change take_baronies = yes }
+			}
+			resolve_title_and_vassal_change = scope:hdn_lc_change
+		}
+	}
+	# 行刺
+	character:liu_chong_4 ?= {
+		if = { limit = { is_alive = yes } hdn_lc_murder_effect = yes }
+	}
+	character:luo_jun ?= {
+		if = { limit = { is_alive = yes is_ai = yes } hdn_lc_murder_effect = yes }
+	}
+	# 陈王之死给讨逆的人多一条理由
+	if = {
+		limit = { exists = scope:hdn_lc_instigator character:cao_cao ?= { is_alive = yes NOT = { this = scope:hdn_lc_instigator } } }
+		character:cao_cao = { add_opinion = { target = scope:hdn_lc_instigator modifier = hdn_lc_cisha_opinion } }
+	}
+	hdn_lc_ruin_effect = yes
+	hdn_lc_open_effect = yes
+	if = {
+		limit = { exists = scope:hd_news_b }
+		hd_world_news_send_all_effect = { EVENT = hdn_lc.3002 }
+	}
+	debug_log = "HDN LC ASSASSINATED"
+}
+
+# Scope：被刺者
+hdn_lc_murder_effect = {
+	if = {
+		limit = { exists = scope:hdn_lc_zhangkai scope:hdn_lc_zhangkai = { is_alive = yes } }
+		death = { death_reason = death_murder killer = scope:hdn_lc_zhangkai }
+	}
+	else = { death = { death_reason = death_murder } }
+}
+
+# 强弩守境解除，陈国残破。Scope：任意
+hdn_lc_ruin_effect = {
+	title:d_chenguo = {
+		every_de_jure_county = {
+			if = { limit = { has_county_modifier = hdn_lc_qiangnu_modifier } remove_county_modifier = hdn_lc_qiangnu_modifier }
+			if = { limit = { has_county_modifier = hdn_lc_baojing_modifier } remove_county_modifier = hdn_lc_baojing_modifier }
+			add_county_modifier = { modifier = hdn_lc_canpo_modifier years = 5 }
+		}
+	}
+}
+
+# 陈国重新成为各家的目标。Scope：任意
+hdn_lc_open_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_chen_open } }
+		set_global_variable = hdn_chen_open
+		debug_log = "HDN LC CHEN_OPEN"
+	}
+}
+
+# 遗憾解：玩家刘宠识破刺客。张闿被擒，陈国保全（强弩守境保留），主使改为出兵来攻（得陈国的宣称）。Scope：刘宠
+hdn_lc_foiled_effect = {
+	save_scope_as = hdn_lc_chong
+	if = {
+		limit = { exists = scope:hdn_lc_zhangkai scope:hdn_lc_zhangkai = { is_alive = yes is_imprisoned = no } }
+		imprison = { target = scope:hdn_lc_zhangkai type = dungeon }
+	}
+	if = {
+		limit = { exists = scope:hdn_lc_instigator }
+		scope:hdn_lc_instigator = {
+			if = {
+				limit = { is_alive = yes NOT = { has_claim_on = title:d_chenguo } NOT = { has_title = title:d_chenguo } }
+				add_pressed_claim = title:d_chenguo
+			}
+			add_opinion = { target = scope:hdn_lc_chong modifier = hdn_lc_jujue_opinion }
+		}
+	}
+	hdn_lc_open_effect = yes
+	debug_log = "HDN LC FOILED"
+}
+
+# 可能解：玩家刘宠给粮。陈国（其最高领主）成为主使的朝贡国，被曹操视作附逆。Scope：刘宠
+hdn_lc_tribute_effect = {
+	top_liege = { save_scope_as = hdn_lc_chen_top }
+	if = {
+		limit = {
+			exists = scope:hdn_lc_instigator
+			scope:hdn_lc_instigator = { is_alive = yes is_independent_ruler = yes is_landed = yes }
+			scope:hdn_lc_chen_top = {
+				is_independent_ruler = yes
+				is_tributary = no
+				NOT = { this = scope:hdn_lc_instigator }
+				NOT = { is_at_war_with = scope:hdn_lc_instigator }
+			}
+		}
+		start_tributary_interaction_effect = { TRIBUTARY = scope:hdn_lc_chen_top SUZERAIN = scope:hdn_lc_instigator }
+	}
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes NOT = { this = scope:hdn_lc_chen_top } }
+			add_opinion = { target = scope:hdn_lc_chen_top modifier = hdn_lc_funi_opinion }
+		}
+	}
+	set_global_variable = hdn_lc_funi
+	hdn_lc_open_effect = yes
+	debug_log = "HDN LC TRIBUTE"
+}
+
+# 2026-11-30 修：等待期改为按季度脉冲倒数的计数器。实测带 days 的全局变量约一半时间就过期
+#（730 天的约 410 天到期，2190 天的约 1125 天到期），不再使用。
+# 计数 K 表示「第 K 次脉冲时到期」，即设置后 (K-1)×91 到 K×91 天之间。Scope：任意
+hdn_lc_tick_wait_effect = {
+	if = {
+		limit = { exists = global_var:$VAR$ }
+		change_global_variable = { name = $VAR$ add = -1 }
+		if = {
+			limit = { global_var:$VAR$ <= 0 }
+			remove_global_variable = $VAR$
+		}
+	}
+}

@@ -8,15 +8,29 @@ MOD = 'E:/documents/Paradox Interactive/Crusader Kings III/mod/HanDyansty'
 OUT = os.path.join(os.path.dirname(__file__), 'out')
 os.makedirs(OUT, exist_ok=True)
 
-REPLACE = [l.split('"')[1] for l in open(MOD + '/descriptor.mod', encoding='utf-8') if l.startswith('replace_path')]
+def load_replace(descriptor=None):
+    """读取描述符里的 replace_path 列表（去掉首尾斜杠）。"""
+    descriptor = descriptor or (MOD + '/descriptor.mod')
+    with open(descriptor, encoding='utf-8-sig') as f:
+        return [l.split('"')[1].strip('/') for l in f if l.strip().startswith('replace_path')]
+
+
+REPLACE = load_replace()
 SKIP_DB = {'common/defines', 'common/landed_titles', 'common/bookmarks', 'common/bookmark_portraits',
            'common/achievements', 'common/coat_of_arms/coat_of_arms', 'common/dynasties', 'common/dynasty_houses',
            'common/dna_data', 'common/genes', 'common/culture/name_lists', 'common/culture/creation_names',
            'common/culture/name_equivalency', 'common/character_memory_types', 'common/customizable_localization'}
 
 
-def replaced(rel):
-    return any(rel == r or rel.startswith(r + '/') for r in REPLACE)
+def replaced(rel, replace=None):
+    """原版文件 rel 是否被 replace_path 屏蔽。
+
+    引擎实测（2026-11-30 error.log）：replace_path 只屏蔽该目录下的直属文件，不递归子目录——
+    replace_path="history/characters" 时原版 history/characters/han/*.txt 照样读入，造成 11 个重复人物 ID。
+    所以只有文件所在目录与某条 replace_path 完全相同才算被屏蔽；子目录须在描述符里各自声明。
+    """
+    d = rel.rsplit('/', 1)[0] if '/' in rel else ''
+    return d in (REPLACE if replace is None else replace)
 
 
 def collect(root):

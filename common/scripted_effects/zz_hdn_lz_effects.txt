@@ -1,0 +1,371 @@
+﻿# 历史节点·短事件·刘璋（hdn_lz_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/短事件/刘璋1–3。
+# 调度见 common/on_action/zz_hdn_lz_on_actions.txt；事件见 events/zz_hdn_lz_events.txt（namespace hdn_lz）。
+#
+# 开局状态：刘焉（liu_yan_5）持益州（k_uuii_yizhou，190 改为独立）、成都（c_uuii_p_4282）和世族头衔
+# c_hd_nf_famous_h_house_111010250025073；赵韪（zhao_wei）190 开局无地，入刘焉宫廷（hd190_employer_fix_effect）；
+# 刘璋（liu_zhang_4）、刘瑁（liu_mao_2）开局无地、没有指定雇主。张鲁（zhang_lu）191.3.1 起据汉中自立（hd190_zhang_lu_revolt_effect）。
+#
+# 刘璋 1 刘璋入蜀：进入群雄割据后 180–365 天。刘璋入刘焉帐下。
+# 刘璋 2 赵韪拥立：开局后 1580–1700 天（194 年中）检查。电脑刘焉当年病逝，先把头衔、封臣、宫廷转给刘璋再去世；
+#   刘焉此前已自然去世则在 on_death 里执行（不经原版继承）。玩家刘焉改出选嗣事件。
+# 刘璋 3 张鲁不附：拥立后 180–365 天。
+# 状态：hdn_lz_void（作废）、hdn_lz_succession_done（已拥立/已处理，历史事件列表用）、hdn_lz_zhanglu_done。
+# 导演层：刘焉、刘璋共用一张目标表（益州，除汉中、魏兴）；刘璋在割据开始时已打上名单旗标，接位有地后即被驱动。
+
+############################################################
+# 入口（由 hdn_era_begin_effect、hdn_after_lobby_effect 调用）
+############################################################
+
+# 进入群雄割据当天：排刘璋入蜀。Scope：任意
+hdn_lz_era_begin_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_lz_era_seen } }
+		set_global_variable = hdn_lz_era_seen
+		title:h_china = { trigger_event = { on_action = hdn_lz_sched_rushu days = { 180 365 } } }
+		debug_log = "HDN LZ ERA_BEGIN"
+	}
+}
+
+# 开局大厅结束后：排 194 年的检查（从开局起算，不用定时全局变量）。Scope：任意
+hdn_lz_after_lobby_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_lz_194_sched } }
+		set_global_variable = hdn_lz_194_sched
+		title:h_china = { trigger_event = { on_action = hdn_lz_sched_194 days = { 1580 1700 } } }
+		debug_log = "HDN LZ AFTER_LOBBY"
+	}
+}
+
+############################################################
+# 刘璋 1 刘璋入蜀
+############################################################
+# Scope：任意
+hdn_lz_rushu_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_lz_rushu_done }
+			NOT = { exists = global_var:hdn_lz_succession_done }	# 刘焉已去世、刘璋已接位
+		}
+		set_global_variable = hdn_lz_rushu_done
+		if = {
+			limit = { NOT = { hdn_lz_yan_ok_trigger = yes } }
+			set_global_variable = hdn_lz_void
+			debug_log = "HDN LZ VOID NO_YAN"
+		}
+		else_if = {
+			limit = {
+				character:liu_zhang_4 ?= {
+					is_alive = yes
+					is_ai = yes
+					is_adult = yes
+					is_imprisoned = no
+					is_landed = no
+					NOT = { liege ?= character:liu_yan_5 }
+					NOT = { liege ?= { is_ai = no } }
+				}
+			}
+			character:liu_zhang_4 = {
+				hdn_zx_join_lord_effect = { LORD = character:liu_yan_5 }
+				if = {
+					limit = { liege ?= character:liu_yan_5 }
+					save_scope_as = hd_news_a
+					character:liu_yan_5 = { save_scope_as = hd_news_b }
+					title:c_uuii_p_4282.title_province = { save_scope_as = hd_news_place }
+					hd_world_news_send_all_effect = { EVENT = hdn_lz.1001 }
+					debug_log = "HDN LZ RUSHU"
+				}
+				else = { debug_log = "HDN LZ RUSHU_FAILED" }
+			}
+		}
+		else = { debug_log = "HDN LZ RUSHU_SKIPPED" }
+	}
+}
+
+############################################################
+# 刘璋 2 赵韪拥立
+############################################################
+# 194 年检查。Scope：任意
+hdn_lz_194_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_lz_succession_done }
+			NOT = { exists = global_var:hdn_lz_void }
+		}
+		if = {
+			limit = { NOT = { hdn_lz_yan_ok_trigger = yes } }
+			debug_log = "HDN LZ 194 YAN_GONE"
+		}
+		# 刘璋不在：按原版继承，本组到此为止
+		else_if = {
+			limit = { NOT = { character:liu_zhang_4 ?= { hdn_lz_zhang_ok_trigger = yes } } }
+			set_global_variable = hdn_lz_void
+			debug_log = "HDN LZ VOID NO_ZHANG"
+		}
+		else_if = {
+			limit = { character:liu_yan_5 = { is_ai = no } }
+			set_global_variable = hdn_lz_succession_done
+			character:liu_yan_5 = { trigger_event = hdn_lz.2010 }
+		}
+		else = {
+			character:liu_yan_5 = { hdn_lz_succession_effect = { DIE = yes } }
+		}
+	}
+}
+
+# 刘焉自然去世（on_death）。194 年前去世也在这里接位。Scope：刘焉（临死）
+hdn_lz_on_death_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			is_ai = yes
+			has_title = title:k_uuii_yizhou
+			NOT = { exists = global_var:hdn_lz_succession_done }
+			NOT = { exists = global_var:hdn_lz_void }
+			character:liu_zhang_4 ?= { hdn_lz_zhang_ok_trigger = yes }
+		}
+		hdn_lz_succession_effect = { DIE = no }
+	}
+}
+
+# 刘璋接位：头衔、封臣、宫廷转给刘璋（不走原版继承），赵韪受封、刘瑁怨望，通报全体玩家，排张鲁不附。
+# DIE = yes 时随后让刘焉病逝（照灵帝驾崩 hd_palace_crisis 的写法：先转头衔再去世）。Scope：刘焉
+hdn_lz_succession_effect = {
+	set_global_variable = hdn_lz_succession_done
+	save_scope_as = hdn_lz_yan
+	character:liu_zhang_4 = { save_scope_as = hdn_lz_zhang }
+	# 刘璋不在身边：先召回
+	scope:hdn_lz_zhang = {
+		if = {
+			limit = {
+				is_ruler = no
+				NOT = { is_courtier_of = scope:hdn_lz_yan }
+			}
+			set_employer = scope:hdn_lz_yan
+		}
+	}
+	every_held_title = {
+		limit = {
+			tier >= tier_county
+			tier <= tier_kingdom
+		}
+		add_to_list = hdn_lz_titles
+	}
+	every_vassal = {
+		limit = { NOT = { this = scope:hdn_lz_zhang } }
+		add_to_list = hdn_lz_vassals
+	}
+	every_courtier = {
+		limit = {
+			is_ruler = no
+			NOT = { this = scope:hdn_lz_zhang }
+		}
+		add_to_list = hdn_lz_court
+	}
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_lz_change add_claim_on_loss = no }
+	every_in_list = {
+		list = hdn_lz_titles
+		change_title_holder = { holder = scope:hdn_lz_zhang change = scope:hdn_lz_change }
+	}
+	every_in_list = {
+		list = hdn_lz_vassals
+		change_liege = { liege = scope:hdn_lz_zhang change = scope:hdn_lz_change }
+	}
+	resolve_title_and_vassal_change = scope:hdn_lz_change
+	every_in_list = {
+		list = hdn_lz_court
+		limit = {
+			is_alive = yes
+			is_ruler = no
+			NOT = { is_courtier_of = scope:hdn_lz_zhang }
+		}
+		set_employer = scope:hdn_lz_zhang
+	}
+	scope:hdn_lz_zhang = {
+		hd_force_celestial_effect = yes
+		if = {
+			limit = { has_title = title:c_uuii_p_4282 }
+			set_realm_capital = title:c_uuii_p_4282
+		}
+	}
+	hdn_lz_zhaowei_effect = yes
+	character:liu_mao_2 ?= {
+		if = {
+			limit = { is_alive = yes NOT = { this = scope:hdn_lz_zhang } }
+			add_opinion = { target = scope:hdn_lz_zhang modifier = angry_opinion opinion = -40 }
+		}
+	}
+	scope:hdn_lz_zhang = { save_scope_as = hd_news_a }
+	scope:hdn_lz_yan = { save_scope_as = hd_news_b }
+	title:c_uuii_p_4282.title_province = { save_scope_as = hd_news_place }
+	hd_world_news_send_all_effect = { EVENT = hdn_lz.2001 }
+	title:h_china = { trigger_event = { on_action = hdn_lz_sched_zhanglu days = { 180 365 } } }
+	if = {
+		limit = { always = $DIE$ }
+		scope:hdn_lz_yan = {
+			if = { limit = { NOT = { has_trait = ill } } add_trait = ill }
+			death = { death_reason = death_ill }
+		}
+	}
+	debug_log = "HDN LZ SUCCESSION"
+}
+
+# 赵韪成为刘璋治下有实力的封臣：从刘璋直领里分一县（巴西郡的优先），好感高。Scope：任意；须有 scope:hdn_lz_zhang
+hdn_lz_zhaowei_effect = {
+	character:zhao_wei ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_imprisoned = no
+				NOT = { this = scope:hdn_lz_zhang }
+				NOT = { liege ?= { is_ai = no } }
+			}
+			save_scope_as = hdn_lz_zhaowei
+			if = {
+				limit = { is_ruler = no NOT = { is_courtier_of = scope:hdn_lz_zhang } }
+				set_employer = scope:hdn_lz_zhang
+			}
+			if = {
+				limit = {
+					is_landed = no
+					is_ruler = no
+					is_courtier_of = scope:hdn_lz_zhang
+					exists = scope:hdn_lz_zhang.capital_county
+				}
+				scope:hdn_lz_zhang = {
+					random_held_title = {
+						limit = {
+							tier = tier_county
+							NOT = { this = scope:hdn_lz_zhang.capital_county }
+						}
+						weight = {
+							base = 1
+							modifier = { add = 20 de_jure_liege = title:d_baxi }
+						}
+						save_scope_as = hdn_lz_zw_county
+					}
+				}
+				if = {
+					limit = { exists = scope:hdn_lz_zw_county }
+					create_title_and_vassal_change = { type = granted save_scope_as = hdn_lz_zw_change add_claim_on_loss = no }
+					scope:hdn_lz_zw_county = { change_title_holder = { holder = scope:hdn_lz_zhaowei change = scope:hdn_lz_zw_change take_baronies = yes } }
+					resolve_title_and_vassal_change = scope:hdn_lz_zw_change
+					hd_force_celestial_effect = yes
+				}
+			}
+			add_opinion = { target = scope:hdn_lz_zhang modifier = grateful_opinion opinion = 60 }
+			add_prestige = medium_prestige_gain
+			scope:hdn_lz_zhang = { add_opinion = { target = scope:hdn_lz_zhaowei modifier = grateful_opinion opinion = 20 } }
+			debug_log = "HDN LZ ZHAOWEI"
+		}
+	}
+}
+
+# 玩家刘焉选嗣。WHO = 嗣子人物键。Scope：刘焉
+hdn_lz_player_heir_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hdn_lz_heir
+		}
+	}
+	if = {
+		limit = { exists = scope:hdn_lz_heir }
+		set_designated_heir = scope:hdn_lz_heir
+	}
+}
+
+############################################################
+# 刘璋 3 张鲁不附
+############################################################
+# Scope：任意
+hdn_lz_zhanglu_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_lz_zhanglu_done }
+		}
+		if = {
+			limit = {
+				character:liu_zhang_4 ?= { is_alive = yes is_landed = yes }
+				character:zhang_lu ?= { hdn_lz_zhanglu_holds_hanzhong_trigger = yes }
+				NOT = { character:zhang_lu = { this = character:liu_zhang_4 } }
+			}
+			set_global_variable = hdn_lz_zhanglu_done
+			character:zhang_lu = { save_scope_as = hdn_lz_lu }
+			character:liu_zhang_4 = { trigger_event = hdn_lz.3001 }
+		}
+		else = { debug_log = "HDN LZ ZHANGLU_SKIPPED" }
+	}
+}
+
+# 杀其母弟：张鲁在刘璋治下的母亲、兄弟遇害（不在其手里的不动），两人互为宿敌。Scope：刘璋；须有 scope:hdn_lz_lu
+hdn_lz_feud_effect = {
+	save_scope_as = hdn_lz_zhang
+	if = {
+		limit = { always = $KILL$ }
+		set_global_variable = hdn_lz_zhanglu_killed
+		scope:hdn_lz_lu = {
+			mother ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						is_ruler = no
+						is_ai = yes
+						OR = {
+							is_courtier_of = scope:hdn_lz_zhang
+							is_vassal_or_below_of = scope:hdn_lz_zhang
+							liege ?= { is_vassal_or_below_of = scope:hdn_lz_zhang }
+						}
+					}
+					death = { death_reason = death_execution killer = scope:hdn_lz_zhang }
+				}
+			}
+			every_sibling = {
+				limit = {
+					is_alive = yes
+					is_male = yes
+					is_ruler = no
+					is_ai = yes
+					OR = {
+						is_courtier_of = scope:hdn_lz_zhang
+						liege ?= { is_vassal_or_below_of = scope:hdn_lz_zhang }
+					}
+				}
+				death = { death_reason = death_execution killer = scope:hdn_lz_zhang }
+			}
+		}
+	}
+	scope:hdn_lz_lu = { add_opinion = { target = scope:hdn_lz_zhang modifier = angry_opinion opinion = -80 } }
+	add_opinion = { target = scope:hdn_lz_lu modifier = angry_opinion opinion = -60 }
+	if = {
+		limit = {
+			NOT = { has_relation_rival = scope:hdn_lz_lu }
+			NOT = { has_relation_friend = scope:hdn_lz_lu }
+			NOT = { has_relation_lover = scope:hdn_lz_lu }
+		}
+		set_relation_rival = { target = scope:hdn_lz_lu reason = hdn_lz_rival_reason }
+	}
+	set_global_variable = { name = hdn_lz_zhanglu_result value = flag:feud }
+	scope:hdn_lz_zhang = { save_scope_as = hd_news_a }
+	scope:hdn_lz_lu = { save_scope_as = hd_news_b }
+	hd_world_news_send_effect = { EVENT = hdn_lz.3002 }
+	debug_log = "HDN LZ ZHANGLU_FEUD"
+}
+
+# 遣使安抚成功：两家相安。Scope：刘璋；须有 scope:hdn_lz_lu
+hdn_lz_peace_effect = {
+	save_scope_as = hdn_lz_zhang
+	scope:hdn_lz_lu = { add_opinion = { target = scope:hdn_lz_zhang modifier = respect_opinion opinion = 20 } }
+	if = {
+		limit = {
+			NOT = { has_truce = scope:hdn_lz_lu }
+			NOT = { is_at_war_with = scope:hdn_lz_lu }
+		}
+		add_truce_both_ways = { character = scope:hdn_lz_lu years = 3 name = TRUCE_COLLABORATION }
+	}
+	set_global_variable = { name = hdn_lz_zhanglu_result value = flag:peace }
+	debug_log = "HDN LZ ZHANGLU_PEACE"
+}

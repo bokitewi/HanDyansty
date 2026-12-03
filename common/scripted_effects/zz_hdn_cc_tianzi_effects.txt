@@ -1,0 +1,417 @@
+﻿# 历史节点·曹操线（hdn_cc_）：节点5 平汝颍取许（只写状态）、节点6 迎天子、让大将军。2026-11-30。
+# 设计见 docs/历史节点设计_2026-11-30/曹操线/节点6 迎天子.md。
+# 196.8.1 谋士献策 → 三拍事件链（入洛 hdn_cc.6010、朝见 .6020、移驾 .6030，每拍隔 15–20 天）→ 成功 .6040 / 失败 .6090
+# → 三十天内「让大将军」.6060。不打仗；成功后直接接通用挟天子系统（hd_court_takeover_effect）并得河南郡。
+# 旧奉迎流程（zz_hd_cao_fengying_*、hd_fengying.0001）已停用，见 hdn_cc_after_lobby_effect。
+
+############################################################
+# 节点5：曹操实控许县时写状态（每月脉冲）
+############################################################
+hdn_cc_xu_state_effect = {
+	if = {
+		limit = {
+			character:cao_cao ?= { is_alive = yes }
+			title:c_uuii_p_738 = { hdn_cc_county_under_trigger = { WHO = character:cao_cao } }
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hdn_cc_has_xu } }
+			set_global_variable = hdn_cc_has_xu
+			debug_log = "HDN CC HAS_XU"
+		}
+	}
+	else_if = {
+		limit = { exists = global_var:hdn_cc_has_xu }
+		remove_global_variable = hdn_cc_has_xu
+	}
+}
+
+############################################################
+# 节点6：入口
+############################################################
+
+# 2026-11-30 改：天子遭难才奉迎。前提 hdn_cc_tianzi_peril_trigger（长安曾陷落、天子已东归、不早于 196.8.1）。
+# 前提齐了才开始查（hdn_cc_tianzi_arm_effect：196.8.1 的排期与每月脉冲都会调用），即从「196.8.1 与东归之日」较晚者起；
+# 曹操还没有州一级头衔就每 30 天再查，最多 5 次（计数器 global_var:hdn_cc_tz_checks）；仍不够则轮到下一个候选人。
+# 长安没陷落（王允、吕布守住，或董卓还在）：天子并未落难，整条链永不开启。Scope：任意
+hdn_cc_tianzi_arm_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_tz_armed }
+			NOT = { exists = global_var:hdn_cc_tianzi_started }
+			hdn_cc_tianzi_peril_trigger = yes
+			hdn_cc_tianzi_open_trigger = yes
+		}
+		set_global_variable = hdn_cc_tz_armed
+		set_global_variable = { name = hdn_cc_tz_checks value = 0 }
+		debug_log = "HDN CC TIANZI ARMED"
+		hdn_cc_tianzi_check_effect = yes
+	}
+}
+
+# 一次检查。Scope：任意
+hdn_cc_tianzi_check_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_cc_tz_armed
+			hdn_cc_tianzi_peril_trigger = yes
+			hdn_cc_tianzi_open_trigger = yes
+			NOT = { exists = global_var:hdn_cc_tianzi_started }
+		}
+		change_global_variable = { name = hdn_cc_tz_checks add = 1 }
+		if = {
+			# 曹操已经是挟天子的权臣（别的途径先成）：直接记下，接让大将军
+			limit = { character:cao_cao ?= { is_alive = yes hd_court_is_regent_trigger = yes } }
+			set_global_variable = hdn_cc_tianzi_started
+			character:cao_cao = { hdn_cc_tianzi_record_effect = yes }
+		}
+		else_if = {
+			limit = { character:cao_cao ?= { hdn_cc_tianzi_actor_trigger = yes } }
+			set_global_variable = hdn_cc_tianzi_started
+			character:cao_cao = { hdn_cc_tianzi_offer_effect = yes }
+		}
+		else_if = {
+			limit = {
+				character:cao_cao ?= { is_alive = yes }
+				global_var:hdn_cc_tz_checks < 5
+			}
+			title:h_china = { trigger_event = { on_action = hdn_cc_sched_tianzi days = 30 } }
+		}
+		else = {
+			hdn_cc_tianzi_next_candidate_effect = yes	# 曹操已死，或查满 5 次仍够不上
+		}
+	}
+}
+
+# 谋士献策（三级替身：荀彧 → 程昱 → 帐下谋士）。Scope：曹操
+hdn_cc_tianzi_offer_effect = {
+	clear_saved_scope = hdn_cc_tz_advisor
+	character:xun_yu_2 ?= {
+		if = {
+			limit = { hdn_cc_stayer_trigger = yes }
+			save_scope_as = hdn_cc_tz_advisor
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_tz_advisor } }
+		character:cheng_yu ?= {
+			if = {
+				limit = { hdn_cc_stayer_trigger = yes }
+				save_scope_as = hdn_cc_tz_advisor
+			}
+		}
+	}
+	if = {
+		limit = { is_ai = no }
+		trigger_event = hdn_cc.6001
+	}
+	else = { hdn_cc_tianzi_begin_effect = yes }
+}
+
+# 采纳：事件链开始。Scope：迎驾之人
+hdn_cc_tianzi_begin_effect = {
+	set_variable = { name = hdn_cc_tz_miss value = 0 }
+	remove_character_flag = hdn_node_busy
+	hdn_busy_effect = { DAYS = 120 }
+	trigger_event = { id = hdn_cc.6010 days = 5 }
+	debug_log = "HDN CC TIANZI BEGIN"
+}
+
+# 判定失败：记一次失误。Scope：迎驾之人
+hdn_cc_tianzi_miss_effect = {
+	if = {
+		limit = { has_variable = hdn_cc_tz_miss }
+		change_variable = { name = hdn_cc_tz_miss add = 1 }
+	}
+}
+
+# 下一拍；累计两次失误则迎驾失败。Scope：迎驾之人
+hdn_cc_tianzi_step_effect = {
+	if = {
+		limit = {
+			has_variable = hdn_cc_tz_miss
+			var:hdn_cc_tz_miss >= 2
+		}
+		trigger_event = { id = hdn_cc.6090 days = 2 }
+	}
+	else = {
+		trigger_event = { id = $NEXT$ days = { 15 20 } }
+	}
+}
+
+# 一拍判定通过的好处：护驾诸将中有人归附（董承、韩暹、杨奉里第一个可用的；都不可用则只得威望）。Scope：迎驾之人
+hdn_cc_tianzi_bonus_1_effect = {
+	save_scope_as = hdn_cc_tz_host
+	clear_saved_scope = hdn_cc_tz_follower
+	hdn_cc_tianzi_try_follower_effect = { WHO = character:dong_cheng }
+	hdn_cc_tianzi_try_follower_effect = { WHO = character:han_xian }
+	hdn_cc_tianzi_try_follower_effect = { WHO = character:yang_feng }
+	if = {
+		limit = { exists = scope:hdn_cc_tz_follower }
+		scope:hdn_cc_tz_follower = {
+			# 2026-11-30：杨奉、韩暹是世族之主（持世族头衔，是统治者），set_employer 对统治者无效。
+			# 照谋士来投（hd184r_advisor_join_effect）：统治者把世族头衔改挂到奉迎者名下，不是统治者才入宫廷。
+			# 白波线（zz_hdn_bb_effects.txt）以 liege ?= 奉迎者 判断是否已归附，两种路径都满足。
+			if = {
+				limit = { is_ruler = yes }
+				create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_cc_tz_follow_change add_claim_on_loss = no }
+				change_liege = { liege = scope:hdn_cc_tz_host change = scope:hdn_cc_tz_follow_change }
+				resolve_title_and_vassal_change = scope:hdn_cc_tz_follow_change
+			}
+			else = { set_employer = scope:hdn_cc_tz_host }
+			if = {
+				limit = {
+					OR = {
+						is_courtier_of = scope:hdn_cc_tz_host
+						liege ?= scope:hdn_cc_tz_host
+					}
+				}
+				add_opinion = { modifier = grateful_opinion target = scope:hdn_cc_tz_host opinion = 30 }
+				debug_log = "HDN CC TIANZI FOLLOWER_JOINED"
+				debug_log_scopes = yes
+			}
+		}
+	}
+	if = {
+		limit = {
+			NOT = {
+				scope:hdn_cc_tz_follower ?= {
+					OR = {
+						is_courtier_of = scope:hdn_cc_tz_host
+						liege ?= scope:hdn_cc_tz_host
+					}
+				}
+			}
+		}
+		add_prestige = minor_prestige_gain
+	}
+}
+
+hdn_cc_tianzi_try_follower_effect = {
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_tz_follower } }
+		$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_adult = yes
+					is_landed = no
+					is_imprisoned = no
+					NOT = { is_courtier_of = scope:hdn_cc_tz_host }
+					NOT = { liege ?= scope:hdn_cc_tz_host }
+					NOT = { liege ?= { is_ai = no } }	# 不从玩家手里挖人
+					trigger_if = {
+						# 世族之主：只持郡一级以下的世族头衔，奉迎者须至少是郡一级
+						limit = { is_ruler = yes }
+						highest_held_title_tier <= tier_county
+						scope:hdn_cc_tz_host = { highest_held_title_tier >= tier_duchy }
+					}
+				}
+				save_scope_as = hdn_cc_tz_follower
+			}
+		}
+	}
+}
+
+# 三拍判定通过的好处：洛阳一带的朝官随驾，入迎驾者宫廷（至多五人，取才具最高的）。Scope：迎驾之人
+hdn_cc_tianzi_bonus_3_effect = {
+	save_scope_as = hdn_cc_tz_host
+	title:h_china.holder ?= {
+		save_scope_as = hdn_cc_tz_emperor
+		ordered_courtier = {
+			limit = {
+				is_ai = yes
+				is_adult = yes
+				is_ruler = no
+				is_imprisoned = no
+				NOT = { is_close_or_extended_family_of = scope:hdn_cc_tz_emperor }
+				NOT = { is_consort_of = scope:hdn_cc_tz_emperor }
+			}
+			order_by = {
+				value = diplomacy
+				add = stewardship
+				add = learning
+				add = intrigue
+				add = martial
+			}
+			max = 5
+			set_employer = scope:hdn_cc_tz_host
+		}
+	}
+}
+
+############################################################
+# 节点6：结果
+############################################################
+
+# 迎驾成功。调用前若要都许，先 set_realm_capital。Scope：迎驾之人
+hdn_cc_tianzi_success_effect = {
+	remove_variable = hdn_cc_tz_miss
+	remove_character_flag = hdn_node_busy
+	if = {
+		limit = {
+			hdn_cc_tianzi_open_trigger = yes
+			is_alive = yes
+			hd_court_regent_eligible_trigger = yes
+			exists = capital_county
+		}
+		save_scope_as = hdn_cc_tz_actor
+		# 天子迁到迎驾者的都城：先写京城县，通用挟天子成立时即以此为都
+		title:h_china = {
+			set_variable = { name = hd_court_capital_county value = scope:hdn_cc_tz_actor.capital_county }
+		}
+		if = {
+			limit = { this = character:cao_cao }
+			hdn_cc_keep_titles_snapshot_effect = yes	# 2026-11-30：挟天子授相国后，引擎会把州牧改派给别人（实测），先记下再守
+		}
+		hd_court_takeover_effect = yes
+		hdn_cc_take_henan_effect = yes
+		if = {
+			limit = { this = character:cao_cao }
+			title:h_china = { trigger_event = { on_action = hdn_cc_sched_keep_titles days = 3 } }
+		}
+		hdn_cc_tianzi_record_effect = yes
+		hdn_bb_tianzi_done_effect = yes	# 2026-11-30 短事件：护驾诸将的下场（10–30 天后）
+		# 全局通报（沿用旧奉迎的通报事件）
+		save_scope_as = hd_news_a
+		capital_province ?= { save_scope_as = hd_news_place }
+		title:h_china.holder ?= { save_scope_as = hd_news_b }
+		if = {
+			limit = { NOT = { exists = scope:hd_news_b } }
+			save_scope_as = hd_news_b
+		}
+		hd_world_news_send_effect = { EVENT = hd_world_news.0012 }
+		debug_log = "HDN CC TIANZI SUCCESS"
+	}
+	else = {
+		set_global_variable = hdn_cc_tianzi_closed
+		debug_log = "HDN CC TIANZI SUCCESS_BLOCKED"
+	}
+}
+
+# 记下奉迎天子的人；曹操则三十天内接「让大将军」。Scope：迎驾之人
+hdn_cc_tianzi_record_effect = {
+	save_scope_as = hdn_cc_tz_actor
+	set_global_variable = { name = hdn_cc_tianzi value = scope:hdn_cc_tz_actor }
+	set_global_variable = { name = hd_fengying_world_claimed value = scope:hdn_cc_tz_actor }	# 历史事件面板沿用旧变量
+	hdn_yc_stage_advance_effect = { TO = 3 }
+	if = {
+		limit = { this = character:cao_cao }
+		trigger_event = { id = hdn_cc.6060 days = { 20 30 } }
+	}
+}
+
+# 河南郡归迎驾者：郡头衔与郡内电脑势力手里的县（玩家及其下属的不动）。Scope：迎驾之人；须有 scope:hdn_cc_tz_actor
+hdn_cc_take_henan_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_tz_henan_change add_claim_on_loss = no }
+	title:d_henan = {
+		every_de_jure_county = {
+			limit = {
+				holder ?= {
+					is_ai = yes
+					NOT = { this = scope:hdn_cc_tz_actor }
+					NOT = { is_vassal_or_below_of = scope:hdn_cc_tz_actor }
+					NOT = { has_title = title:h_china }
+					top_liege = { is_ai = yes }
+				}
+			}
+			change_title_holder = { holder = scope:hdn_cc_tz_actor change = scope:hdn_cc_tz_henan_change take_baronies = yes }
+		}
+		if = {
+			limit = {
+				OR = {
+					NOT = { exists = holder }
+					holder ?= {
+						is_ai = yes
+						NOT = { this = scope:hdn_cc_tz_actor }
+						top_liege = { is_ai = yes }
+					}
+				}
+			}
+			change_title_holder = { holder = scope:hdn_cc_tz_actor change = scope:hdn_cc_tz_henan_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hdn_cc_tz_henan_change
+}
+
+# 迎驾失败：天子留在护驾者手里，不再重试，也不再往下排。Scope：迎驾之人
+hdn_cc_tianzi_fail_effect = {
+	remove_variable = hdn_cc_tz_miss
+	remove_character_flag = hdn_node_busy
+	set_global_variable = hdn_cc_tianzi_closed
+	debug_log = "HDN CC TIANZI FAILED"
+}
+
+# 曹操够不上或不采纳：轮到下一个候选人。目前只做袁绍一人（史实沮授劝迎、袁绍不听）。Scope：任意
+hdn_cc_tianzi_next_candidate_effect = {
+	if = {
+		limit = {
+			hdn_cc_tianzi_open_trigger = yes
+			NOT = { exists = global_var:hdn_cc_tz_passed }
+		}
+		set_global_variable = hdn_cc_tz_passed
+		set_global_variable = hdn_cc_tianzi_started
+		if = {
+			limit = { character:yuan_shao ?= { hdn_cc_tianzi_actor_trigger = yes } }
+			character:yuan_shao = {
+				if = {
+					limit = { is_ai = no }
+					trigger_event = hdn_cc.6050
+				}
+				else = {
+					random_list = {
+						0 = {
+							modifier = { add = hdn_hist_weight }
+							set_global_variable = hdn_cc_tianzi_closed
+							debug_log = "HDN CC TIANZI YUAN_DECLINED"
+						}
+						0 = {
+							modifier = { add = hdn_nonhist_weight }
+							modifier = {
+								factor = 1.5
+								OR = {
+									has_trait = ambitious
+									has_trait = greedy
+								}
+							}
+							modifier = {
+								factor = 0.5
+								OR = {
+									has_trait = content
+									has_trait = lazy
+									has_trait = paranoid
+								}
+							}
+							hdn_cc_tianzi_begin_effect = yes
+						}
+					}
+				}
+			}
+		}
+		else = {
+			set_global_variable = hdn_cc_tianzi_closed
+			debug_log = "HDN CC TIANZI NO_CANDIDATE"
+		}
+	}
+}
+
+############################################################
+# 让大将军
+############################################################
+
+# R = yielded / refused。Scope：曹操
+hdn_cc_dajiangjun_effect = {
+	set_global_variable = { name = hdn_cc_dajiangjun value = flag:$R$ }
+	hdn_yc_stage_advance_effect = { TO = 3 }
+	# 2026-11-30 总控：不让大将军则直接降到冷战（设计笔记「袁绍5 大将军之争」）
+	if = {
+		limit = { global_var:hdn_cc_dajiangjun = flag:refused }
+		hdn_yc_stage_advance_effect = { TO = 4 }
+	}
+	every_player = {
+		limit = { NOT = { this = character:cao_cao } }
+		trigger_event = hdn_cc.6061
+	}
+	debug_log = "HDN CC DAJIANGJUN $R$"
+}

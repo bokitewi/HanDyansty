@@ -1,0 +1,376 @@
+﻿# 凉州局势：判定用触发器（docs/凉州局势_设计草案.md §3）
+# 第一期：只含阵营/入组判定与领袖判定；诱因、决议、结局用的触发器在后续各期补。
+#
+# 约定：
+#   基础判定（*_base_trigger）只看文化、宗主、军阀契约与标记变量，不读参与者组，
+#   这样组的 is_character_valid 与领袖选举都能调用，不会循环。
+#   参与者组按 §3.2 顺序「先满足者入组」：胡人领袖 → 汉人领袖 → 朝廷力量 → 内附胡人 → 胡人军阀 → 汉人军阀。
+#
+# 人物变量（后续各期会写入）：
+#   hd_lz_hu_leader / hd_lz_han_leader：现任领袖标记（领袖选举写入）
+#   hd_lz_guiyi：按过「归义」（第三期）
+#   hd_lz_rebelled：按过「举族叛汉」（第三期）；与 hd_lz_guiyi 互斥
+#   hd_lz_involvement：参与度（on_join 置 0）
+# 全局变量：
+#   hd_lz_court_active：朝廷力量已解锁（霸权领主控制关中），局势 on_monthly 每月刷新
+
+############################################################
+# 文化（§3.1）
+############################################################
+
+# root = 人物。汉人 = 汉传承（heritage_chinese）且不是融合文化。
+# 清点（§13.5）：局势范围内汉传承只有 hd_xibei、liangzhou；mod 的汉化胡人文化（南匈奴、略阳氐等）传承都不是 heritage_chinese。
+hd_lz_is_han_culture_trigger = {
+	exists = culture
+	culture = {
+		has_cultural_pillar = heritage_chinese
+		is_hybrid_culture = no
+	}
+}
+
+############################################################
+# 阵营（§3.1「独立领主看自身文化；封臣看宗主阵营」）
+############################################################
+
+# root = 独立统治者：是否站在汉方
+# 汉文化 → 汉方；胡人按过「归义」或带五胡内附安置标记 → 汉方（内附）；其余 → 胡方
+hd_lz_ruler_han_aligned_trigger = {
+	OR = {
+		hd_lz_is_han_culture_trigger = yes
+		AND = {
+			NOT = { has_variable = hd_lz_rebelled }
+			OR = {
+				has_variable = hd_lz_guiyi
+				has_variable = hd_wuhu_settled
+			}
+		}
+	}
+}
+
+# root = 人物：其宗主（最高宗主）是否站在汉方；独立者看自己
+hd_lz_liege_han_aligned_trigger = {
+	trigger_if = {
+		limit = { is_independent_ruler = yes }
+		hd_lz_ruler_han_aligned_trigger = yes
+	}
+	trigger_else = {
+		exists = top_liege
+		top_liege = { hd_lz_ruler_han_aligned_trigger = yes }
+	}
+}
+
+############################################################
+# 入局资格（§3.1「只收县级及以上有地领主」）
+############################################################
+
+hd_lz_eligible_trigger = {
+	is_landed = yes
+	highest_held_title_tier >= tier_county
+	NOT = { government_has_flag = government_is_landless_adventurer }
+}
+
+############################################################
+# 朝廷力量（§3.2 第 3 条）
+############################################################
+
+# 不读作用域：朝廷力量是否解锁（霸权领主控制关中）。全局变量由局势 on_monthly 刷新
+hd_lz_court_active_trigger = {
+	NOT = { exists = global_var:hd_lz_court_abandoned }	# 第三期「弃凉之议」选弃后朝廷力量永久退出
+	exists = global_var:hd_lz_court_active
+	global_var:hd_lz_court_active = 1
+	exists = title:h_china.holder
+}
+
+# root = 霸权领主：是否控制关中（关中 hd_rb_guanzhong_region 过半的县在其治下）。月度刷新时调用
+hd_lz_controls_guanzhong_trigger = {
+	hd_lz_guanzhong_held_ratio_value > 0.5
+}
+
+# root = 人物：是否属朝廷力量（霸权领主本人，或其在凉州的非军阀契约汉文化封臣）
+hd_lz_court_member_base_trigger = {
+	hd_lz_eligible_trigger = yes
+	hd_lz_court_active_trigger = yes
+	OR = {
+		this = title:h_china.holder
+		AND = {
+			is_independent_ruler = no
+			top_liege = title:h_china.holder
+			hd_lz_is_han_culture_trigger = yes
+			NOT = { hd_warlord_trigger = yes }
+			NOT = {
+				any_liege_or_above = { hd_warlord_trigger = yes }
+			}
+		}
+	}
+}
+
+############################################################
+# 内附胡人（§3.2 第 4 条）
+############################################################
+
+# root = 人物：胡人文化，且宗主属汉方 / 带五胡内附安置标记 / 按过「归义」；按过「举族叛汉」者除外
+hd_lz_neifu_base_trigger = {
+	hd_lz_eligible_trigger = yes
+	hd_lz_is_han_culture_trigger = no
+	NOT = { has_variable = hd_lz_rebelled }
+	NOT = { hd_lz_court_member_base_trigger = yes }
+	OR = {
+		has_variable = hd_lz_guiyi
+		has_variable = hd_wuhu_settled
+		AND = {
+			is_independent_ruler = no
+			hd_lz_liege_han_aligned_trigger = yes
+		}
+	}
+}
+
+############################################################
+# 胡人军阀（§3.2 第 5 条）
+############################################################
+
+# root = 人物：胡人文化独立领主；宗主属胡方的任何人；叛汉的内附胡人
+hd_lz_hu_warlord_base_trigger = {
+	hd_lz_eligible_trigger = yes
+	NOT = { hd_lz_court_member_base_trigger = yes }
+	NOT = { hd_lz_neifu_base_trigger = yes }
+	OR = {
+		hd_lz_is_han_culture_trigger = no
+		hd_lz_liege_han_aligned_trigger = no
+	}
+}
+
+############################################################
+# 汉人军阀（§3.2 第 6 条）
+############################################################
+
+# root = 人物：其余汉人文化领主（独立的、军阀契约下的；朝廷力量未解锁时霸权领主及其封臣也落在这里）
+hd_lz_han_warlord_base_trigger = {
+	hd_lz_eligible_trigger = yes
+	hd_lz_is_han_culture_trigger = yes
+	NOT = { hd_lz_court_member_base_trigger = yes }
+	NOT = { hd_lz_hu_warlord_base_trigger = yes }
+}
+
+############################################################
+# 领袖（§3.2 第 1、2 条；§10.2）
+############################################################
+
+# root = 人物：可当胡人领袖（胡人军阀中的一员）
+hd_lz_hu_leader_candidate_trigger = {
+	is_alive = yes
+	hd_lz_hu_warlord_base_trigger = yes
+}
+
+# root = 人物：可当汉人领袖（汉人军阀中的一员；霸权领主本人不当）
+hd_lz_han_leader_candidate_trigger = {
+	is_alive = yes
+	hd_lz_han_warlord_base_trigger = yes
+	NOT = { this = title:h_china.holder }
+}
+
+# root = 人物：可当「补位」汉人领袖（没有汉人军阀时，由朝廷在凉州的最高官员担任；霸权领主本人除外）
+hd_lz_han_leader_fallback_trigger = {
+	is_alive = yes
+	hd_lz_court_member_base_trigger = yes
+	NOT = { this = title:h_china.holder }
+}
+
+# root = 人物：现任汉人领袖是否仍然有效（正选或补位都算）
+hd_lz_han_leader_still_valid_trigger = {
+	OR = {
+		hd_lz_han_leader_candidate_trigger = yes
+		hd_lz_han_leader_fallback_trigger = yes
+	}
+}
+
+############################################################
+# 组归属（读参与者组，供脚本值、后续各期使用）
+############################################################
+
+hd_lz_is_hu_leader_trigger = {
+	top_participant_group:hd_lz_liangzhou ?= { participant_group_type = hd_lz_hu_leader }
+}
+
+hd_lz_is_han_leader_trigger = {
+	top_participant_group:hd_lz_liangzhou ?= { participant_group_type = hd_lz_han_leader }
+}
+
+# 汉方：汉人领袖、汉人军阀、内附胡人、朝廷力量（§3 表「阵营」列）
+hd_lz_is_han_side_trigger = {
+	top_participant_group:hd_lz_liangzhou ?= {
+		OR = {
+			participant_group_type = hd_lz_han_leader
+			participant_group_type = hd_lz_han_warlord
+			participant_group_type = hd_lz_neifu
+			participant_group_type = hd_lz_court
+		}
+	}
+}
+
+# 胡方：胡人领袖、胡人军阀
+hd_lz_is_hu_side_trigger = {
+	top_participant_group:hd_lz_liangzhou ?= {
+		OR = {
+			participant_group_type = hd_lz_hu_leader
+			participant_group_type = hd_lz_hu_warlord
+		}
+	}
+}
+
+############################################################
+# 阶段（局势作用域）
+############################################################
+
+# 前奏三阶段
+hd_lz_phase_is_prelude_trigger = {
+	OR = {
+		situation_current_phase = hd_lz_zachu
+		situation_current_phase = hd_lz_qinyu
+		situation_current_phase = hd_lz_bianxin
+	}
+}
+
+############################################################
+# 第二期
+############################################################
+
+# 文化作用域：汉文化（与 hd_lz_is_han_culture_trigger 同一判定）
+hd_lz_culture_is_han_trigger = {
+	has_cultural_pillar = heritage_chinese
+	is_hybrid_culture = no
+}
+
+# 不读作用域：局势存在且开局闸门已过（诱因钩子用）
+hd_lz_hooks_open_trigger = {
+	exists = situation:hd_lz_liangzhou
+	situation:hd_lz_liangzhou = {
+		trigger_if = {
+			limit = { has_variable = hd_lz_months_running }
+			var:hd_lz_months_running >= hd_lz_hook_grace_months
+		}
+		trigger_else = { always = yes }
+	}
+}
+
+# 局势作用域：占优自动切换与一方归零判定的开局闸门（12 个月）
+hd_lz_phase_grace_over_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_lz_months_running }
+		var:hd_lz_months_running >= hd_lz_phase_grace_months
+	}
+	trigger_else = { always = yes }
+}
+
+# 人物：内附胡人组成员
+hd_lz_is_neifu_trigger = {
+	top_participant_group:hd_lz_liangzhou ?= { participant_group_type = hd_lz_neifu }
+}
+
+# 人物：汉人军阀（含汉人领袖；行伍拔擢的主体）
+hd_lz_is_han_warlord_or_leader_trigger = {
+	top_participant_group:hd_lz_liangzhou ?= {
+		OR = {
+			participant_group_type = hd_lz_han_leader
+			participant_group_type = hd_lz_han_warlord
+		}
+	}
+}
+
+# 人物：宽松阵营判定。局势参与者（带 hd_lz_involvement）读参与者组；
+# 不是参与者的（刚丢光凉州领地的前任持有人、被杀的首领等）按 §3.1 的文化与宗主规则近似
+hd_lz_loose_han_side_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_lz_involvement }
+		hd_lz_is_han_side_trigger = yes
+	}
+	trigger_else = {
+		exists = culture
+		hd_lz_liege_han_aligned_trigger = yes
+		NOT = {
+			AND = {
+				hd_lz_is_han_culture_trigger = no
+				has_variable = hd_lz_rebelled
+			}
+		}
+	}
+}
+hd_lz_loose_hu_side_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_lz_involvement }
+		hd_lz_is_hu_side_trigger = yes
+	}
+	trigger_else = {
+		exists = culture
+		hd_lz_loose_han_side_trigger = no
+	}
+}
+
+# 两人分属胡汉两方（激化钩子用；$A$、$B$ 为人物作用域）
+hd_lz_opposite_sides_trigger = {
+	OR = {
+		AND = {
+			$A$ = { hd_lz_loose_han_side_trigger = yes }
+			$B$ = { hd_lz_loose_hu_side_trigger = yes }
+		}
+		AND = {
+			$A$ = { hd_lz_loose_hu_side_trigger = yes }
+			$B$ = { hd_lz_loose_han_side_trigger = yes }
+		}
+	}
+}
+
+# 缓和钩子用：两人都是局势参与者，且分属两方，或一方是汉文化的汉方、另一方是内附胡人
+hd_lz_huhan_pair_trigger = {
+	$A$ = { has_variable = hd_lz_involvement }
+	$B$ = { has_variable = hd_lz_involvement }
+	OR = {
+		hd_lz_opposite_sides_trigger = { A = $A$ B = $B$ }
+		AND = {
+			$A$ = {
+				hd_lz_is_han_side_trigger = yes
+				hd_lz_is_han_culture_trigger = yes
+			}
+			$B$ = { hd_lz_is_neifu_trigger = yes }
+		}
+		AND = {
+			$B$ = {
+				hd_lz_is_han_side_trigger = yes
+				hd_lz_is_han_culture_trigger = yes
+			}
+			$A$ = { hd_lz_is_neifu_trigger = yes }
+		}
+	}
+}
+
+# 省份作用域：在局势范围内
+hd_lz_province_in_scope_trigger = {
+	geographical_region = hd_rb_hexi_longyou_region
+}
+
+# 县头衔作用域：在局势范围内
+hd_lz_county_in_scope_trigger = {
+	title_province ?= { geographical_region = hd_rb_hexi_longyou_region }
+}
+
+# 交战一方作用域：凉州境内、本方主将方属汉方、对方属胡方的战斗
+hd_lz_combat_han_vs_hu_trigger = {
+	exists = combat.location
+	combat.location = { hd_lz_province_in_scope_trigger = yes }
+	side_primary_participant ?= {
+		has_variable = hd_lz_involvement
+		hd_lz_is_han_side_trigger = yes
+	}
+	enemy_side.side_primary_participant ?= {
+		has_variable = hd_lz_involvement
+		hd_lz_is_hu_side_trigger = yes
+	}
+}
+
+# 人物：凉州边将三级（可传给子女）
+hd_lz_bianjiang_max_trigger = {
+	has_trait = hd_lz_bianjiang
+	has_trait_xp = {
+		trait = hd_lz_bianjiang
+		value >= 100
+	}
+}

@@ -190,6 +190,13 @@ hd_bk_make_artifact_effect = {
 			# 书籍随机主题特征描述要用 scope:author
 			if = { limit = { exists = scope:hd_bk_creator } scope:hd_bk_creator = { save_scope_as = author } }
 			else = { save_scope_as = author }
+			# 2026-11-30 日志修复：照原版 create_artifact_book_effect，书籍主题权重读 scope:owner（实际持有者）；
+			# 有作者时在持有者身上记 book_artifact_author（1 天），主题按作者算；作者作用域仍独立
+			save_scope_as = owner
+			if = {
+				limit = { exists = scope:hd_bk_creator }
+				set_variable = { name = book_artifact_author value = scope:hd_bk_creator days = 1 }
+			}
 			if = {
 				limit = { exists = scope:hd_bk_creator }
 				create_artifact = {

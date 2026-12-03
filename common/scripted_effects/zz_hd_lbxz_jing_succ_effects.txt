@@ -1,4 +1,4 @@
-# Scope：刘备。日期留作剧情记录，两个到期标记供月检读取。
+﻿# Scope：刘备。日期留作剧情记录，两个到期标记供月检读取。
 hd_lbxz_mark_jing_date_effect = {
 	if = {
 		limit = {
@@ -44,6 +44,36 @@ hd_lbxz_jing_succ_tick_effect = {
 		}
 	}
 	global_var:hd_lbxz_jing_civil_war ?= { hd_lbxz_jing_civil_tick_effect = yes }
+}
+
+# 2026-12-01 赤壁第一拍（hdn_cb.0100）的入口：曹操南征时刘备身在荆州、托孤尚未开启，就地开启托孤，
+# 不等原有的观察期（hd_lbxz_tuogu_wait）。其余条件与 hd_lbxz_tuogu_ready_trigger 相同；托孤本身照原有逻辑走。
+# 刘表随后由赤壁一侧安排病逝，蔡氏之谋仍由原有的死亡钩子（hd_lbxz_on_death）接手。Scope：刘备
+hd_lbxz_chibi_tuogu_entry_effect = {
+	hd_lbxz_mark_jing_date_effect = yes
+	if = {
+		limit = {
+			hd_lbxz_in_jing_trigger = yes
+			has_global_variable = hd_lbxz_jing_date
+			NOR = { has_global_variable = hd_lbxz_liuqi_refused has_global_variable = hd_lbxz_tuogu_opened }
+			character:liu_qi_2 ?= { is_alive = yes }
+			has_relation_friend = character:liu_qi_2
+			character:liu_biao ?= {
+				is_alive = yes
+				is_imprisoned = no
+				has_title = title:k_uuii_jingzhou
+				NOT = { is_at_war_with = character:liu_bei }
+				opinion = { target = character:liu_bei value >= 60 }
+			}
+		}
+		set_global_variable = hd_lbxz_tuogu_opened
+		character:liu_biao = {
+			if = { limit = { NOT = { has_trait = ill } } add_trait = ill }
+		}
+		if = { limit = { is_ai = no } trigger_event = hd_lbxz.0610 }
+		else = { hd_lbxz_tuogu_choose_effect = { ACCEPT = no } }
+		debug_log = "HD_LBXZ2 TUOGU_FROM_CHIBI"
+	}
 }
 
 hd_lbxz_liuqi_befriend_effect = {
@@ -101,6 +131,8 @@ hd_lbxz_tuogu_choose_effect = {
 		}
 		hd_lbxz_tuogu_rival_effect = { WHO = cai_mao }
 		hd_lbxz_tuogu_rival_effect = { WHO = cai_yu }
+		# 2026-12-01 荆州继承增强：托孤一开就判一次刘琦出镇江夏（赤壁路径上刘表很快去世，60 天心跳赶不上）
+		character:liu_biao ?= { hdn_lb_liuqi_jiangxia_effect = yes }
 		character:liu_biao = {
 			trigger_event = { id = hd_lbxz.0612 days = { 90 180 } }
 			if = { limit = { is_ai = no } trigger_event = hd_lbxz.0611 }
@@ -128,8 +160,10 @@ hd_lbxz_tuogu_rival_effect = {
 # 刘表死后一天，继承已生效。这里只移动死前记下的头衔。
 hd_lbxz_cai_open_effect = {
 	hd_lbxz_save_zgl_effect = yes
+	# 2026-12-01 荆州继承增强：刘表在世时已由 hdn_lb_cong_wed_effect 早婚；这里只作兜底，玩家拒过的不再强配
 	if = {
 		limit = {
+			NOT = { exists = global_var:hdn_lb_cong_wed_declined }
 			character:liu_cong_2 ?= { is_alive = yes is_adult = yes is_married = no }
 			character:cai_wan_ru ?= { is_alive = yes is_adult = yes is_married = no }
 		}
@@ -153,6 +187,15 @@ hd_lbxz_cai_open_effect = {
 	else_if = {
 		limit = { NOT = { character:liu_cong_2 ?= { is_alive = yes } } }
 		hd_lbxz_cai_foiled_effect = yes
+	}
+	# 2026-12-01 荆州继承增强：「开启·电脑只走史实」档下电脑刘备不出手（不再自动护送破局），蔡氏拥立刘琮
+	else_if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			hdn_ai_strict_trigger = yes
+			is_ai = yes
+		}
+		hd_lbxz_cai_usurped_effect = yes
 	}
 	else_if = {
 		limit = { is_ai = no }
@@ -187,33 +230,23 @@ hd_lbxz_cai_roll_effect = {
 		limit = { NOT = { global_var:hd_lbxz_jing_heir_target ?= { is_alive = yes } } }
 		hd_lbxz_cai_usurped_effect = yes
 	}
+	# 2026-12-01 荆州继承增强：按蔡氏实力（hdn_lb_cai_power_value，隐藏）定权重。
 	else = {
 		random_list = {
-			30 = {
-				modifier = { add = 20 has_global_variable = hd_lbxz_tuogu_refuse }
-				modifier = { add = 10 has_relation_friend = character:liu_qi_2 }
-				modifier = { add = 15 hd_lbxz_zgl_serves_lb_trigger = yes }
-				modifier = {
-					add = 15
-					title:k_uuii_jingzhou.holder ?= {
-						NOT = { this = character:liu_bei }
-						current_military_strength <= character:liu_bei.current_military_strength
-					}
-				}
-				modifier = { add = 25 global_var:hd_lbxz_cai_response ?= flag:escort }
+			5 = {
+				modifier = { add = hdn_lb_cai_foiled_add }
 				hd_lbxz_cai_foiled_effect = yes
 			}
 			40 = {
 				modifier = { add = 15 global_var:hd_lbxz_cai_response ?= flag:jiangxia }
 				hd_lbxz_jing_civil_start_effect = yes
 			}
-			30 = {
-				modifier = { add = 15 character:cai_mao ?= { is_alive = yes intrigue >= 15 } }
-				modifier = { add = 10 global_var:hd_lbxz_jing_heir_target ?= character:liu_bei }
-				modifier = { add = -20 global_var:hd_lbxz_cai_response ?= flag:jiangxia }
+			5 = {
+				modifier = { add = hdn_lb_cai_usurp_add }
 				hd_lbxz_cai_usurped_effect = yes
 			}
 		}
+		debug_log = "HDN LB CAI_ROLL_BY_POWER"
 	}
 }
 
@@ -222,27 +255,31 @@ hd_lbxz_jing_estate_transfer_effect = {
 	if = {
 		limit = { $HEIR$ ?= { is_alive = yes } has_global_variable_list = $ESTATE$ }
 		create_title_and_vassal_change = { type = granted save_scope_as = hd_lbxz_estate_change add_claim_on_loss = no }
+		# 2026-12-01 荆州继承增强：不夺玩家的地（当前持有者是玩家的头衔跳过，刘备本人除外：寄身西川、立足交割是他自己的地）；不再以刘备的政体为模板
+		# （刘备可能是冒险者或已不在），交接后对接手者补郡国制。
 		every_in_global_list = {
 			variable = $ESTATE$
-			limit = { NOT = { holder ?= $HEIR$ } }
+			limit = {
+				NOT = { holder ?= $HEIR$ }
+				NOT = { holder ?= { is_ai = no NOT = { character:liu_bei ?= this } } }
+			}
 			if = {
 				limit = { tier = tier_county }
 				change_title_holder = {
 					holder = $HEIR$
 					change = scope:hd_lbxz_estate_change
 					take_baronies = yes
-					government_base = character:liu_bei
 				}
 			}
 			else = {
 				change_title_holder_include_vassals = {
 					holder = $HEIR$
 					change = scope:hd_lbxz_estate_change
-					government_base = character:liu_bei
 				}
 			}
 		}
 		resolve_title_and_vassal_change = scope:hd_lbxz_estate_change
+		$HEIR$ = { hd_force_celestial_effect = yes }
 	}
 }
 
@@ -270,7 +307,11 @@ hd_lbxz_cai_usurped_effect = {
 	if = {
 		limit = { character:liu_cong_2 ?= { is_alive = yes } }
 		hd_lbxz_jing_estate_transfer_effect = { HEIR = character:liu_cong_2 ESTATE = hd_lbxz_jing_estate }
-		set_global_variable = hd_lbxz_cai_usurped
+		# 2026-12-01 荆州继承增强：刘琮确实拿到荆州才记得手（遗产全在玩家手里被跳过时不记，免得寄身西川误开）
+		if = {
+			limit = { character:liu_cong_2 = { has_title = title:k_uuii_jingzhou } }
+			set_global_variable = hd_lbxz_cai_usurped
+		}
 		character:liu_bei ?= {
 			if = { limit = { is_alive = yes is_ai = no } trigger_event = hd_lbxz.0624 }
 		}
@@ -286,25 +327,17 @@ hd_lbxz_jing_succ_finish_effect = {
 }
 
 hd_lbxz_jing_civil_start_effect = {
-	hd_lbxz_jing_estate_transfer_effect = { HEIR = global_var:hd_lbxz_jing_heir_target ESTATE = hd_lbxz_jing_estate }
+	# 2026-12-01 荆州继承增强：先判能否一分为二，分不成（或开战没成）按蔡氏实力定归属，不默认归嗣子。
 	if = {
-		limit = {
-			OR = {
-				NOT = { exists = title:d_xiangyang.holder }
-				title:d_xiangyang.holder ?= {
-					OR = { this = global_var:hd_lbxz_jing_heir_target is_vassal_or_below_of = global_var:hd_lbxz_jing_heir_target }
-				}
-			}
-			title:c_uuii_p_1788.holder ?= {
-				OR = { this = global_var:hd_lbxz_jing_heir_target is_vassal_or_below_of = global_var:hd_lbxz_jing_heir_target }
-			}
-		}
+		limit = { hdn_lb_jing_splittable_trigger = yes }
+		hd_lbxz_jing_estate_transfer_effect = { HEIR = global_var:hd_lbxz_jing_heir_target ESTATE = hd_lbxz_jing_estate }
 		hd_lbxz_jing_civil_split_effect = yes
+		if = {
+			limit = { NOT = { has_global_variable = hd_lbxz_jing_civil_war } }
+			hdn_lb_cai_power_decide_effect = yes
+		}
 	}
-	if = {
-		limit = { NOT = { has_global_variable = hd_lbxz_jing_civil_war } }
-		hd_lbxz_cai_foiled_effect = yes
-	}
+	else = { hdn_lb_cai_power_decide_effect = yes }
 }
 
 hd_lbxz_jing_civil_split_effect = {

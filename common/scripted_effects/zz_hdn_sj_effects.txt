@@ -1,0 +1,762 @@
+﻿# 历史节点·孙家线（hdn_sj_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/。
+# 下面三个入口由 zz_hdn_core_effects.txt / 袁术线调用，名字不要改。
+#
+# 节点一览：
+#   孙家1 孙坚之死：现有 hds.5099 → hds.5100，时间窗改在 hds_sj_xianshan_schedule_effect（进入群雄割据后 1–480 天排「袁术之令」，再 30–60 天岘山）。
+#   孙家2 借兵渡江：hds_sc_tick_effect → hdn_sj_dujiang_tick_effect → hdn_sj.2001 请兵（→ 2002 袁术玩家定夺 → 2003 回音）→ 20 天后 hdn_sj.2004 渡江（接现有立营流程 hds_sc_depart_effect）。
+#   孙家3 与袁术决裂：hdn_sj_yuanshu_proclaimed_effect（袁术线调用）/ 199 年兜底 → hdn_sj.3001。
+#   孙家4 孙策遇刺：巡检 hdn_sj_pulse_effect（200.2.1–203 年底）→ hdn_sj.4001 → 4002 → 4003 → 4004 / 4005。
+#   孙家5 孙权继位：现有 hds_sq_handover_effect → hdn_sj_tuogu_effect → hdn_sj.5001 托孤 → hdn_sj.5002 榻上策。
+#
+# 写出的全局变量：
+#   hdn_sj_sunce_dead（跨线接口：孙策已死）、hdn_sj_broke（已与袁术绝交）、hdn_sj_cisha_started、
+#   hdn_sj_sunce_survived（孙策躲过了刺杀）、hdn_sj_tuogu_done、hdn_sj_jiangdong_lord（值为人物：江东之主）、hdn_sj_tashang_done。
+# 人物旗标（孙策）：hdn_sj_taoni（有讨逆名义，供袁术线的讨逆宣战理由读）、hdn_sj_wuhou（已受讨逆将军、吴侯之拜）。
+
+# 进入群雄割据当天。在这里给本线各节点排期（相对日期）。Scope：任意
+hdn_sj_era_begin_effect = {
+	debug_log = "HDN SJ ERA_BEGIN"
+	# 孙家1：岘山之死从今天起 0–18 个月内落点。标记告诉排期效果「这是进入群雄割据当天」，排完立刻清掉。
+	# 不用带时限的全局变量（实测其到期时间只有写的一半左右），标记只在这一段里存在。
+	set_global_variable = { name = hdn_sj_era_fresh value = yes }
+	character:sun_jian ?= {
+		if = {
+			limit = { is_alive = yes }
+			hds_sj_xianshan_schedule_effect = yes
+		}
+	}
+	remove_global_variable = hdn_sj_era_fresh
+	hdn_sj_schedule_pulse_effect = yes
+}
+
+# 开局大厅结束后。Scope：任意
+hdn_sj_after_lobby_effect = {
+	debug_log = "HDN SJ AFTER_LOBBY"
+	hdn_sj_schedule_pulse_effect = yes
+}
+
+# 袁术称帝时由袁术线调用，名字不要改（孙策与袁术决裂）。Scope：任意
+hdn_sj_yuanshu_proclaimed_effect = {
+	debug_log = "HDN SJ YUANSHU_PROCLAIMED"
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		hdn_sj_break_effect = { TAONI = yes }
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 共用
+
+# 把孙策存进 scope:hdn_sj_sunce（已死也存）。Scope：任意
+hdn_sj_save_sunce_effect = {
+	clear_saved_scope = hdn_sj_sunce
+	if = {
+		limit = { has_global_variable = wj_hchar_sun_ce }
+		global_var:wj_hchar_sun_ce ?= { save_scope_as = hdn_sj_sunce }
+	}
+	else = {
+		character:sun_ce ?= { save_scope_as = hdn_sj_sunce }
+	}
+}
+
+# 90 天巡检的排期。Scope：任意
+hdn_sj_schedule_pulse_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			current_date < 211.1.1
+			NOT = { has_global_variable = hdn_sj_pulse_queued }
+		}
+		# 防重入标记不带时限（带时限的全局变量实测只过一半时间就到期，会排出两条并行的链）；
+		# 巡检触发时 hdn_sj_pulse_effect 先清标记再重排。
+		set_global_variable = { name = hdn_sj_pulse_queued value = yes }
+		title:h_china = { trigger_event = { on_action = hdn_sj_pulse days = 90 } }
+	}
+}
+
+# 90 天巡检。Scope：title:h_china
+hdn_sj_pulse_effect = {
+	remove_global_variable = hdn_sj_pulse_queued
+	# 孙家3：袁术线已写「已称帝」而决裂还没演（接口没调到时的保险）。
+	if = {
+		limit = {
+			exists = global_var:hdn_sh_proclaimed
+			NOT = { exists = global_var:hdn_sj_broke }
+		}
+		hdn_sj_break_effect = { TAONI = yes }
+	}
+	# 孙家3 兜底：到 199 年袁术仍未称帝，照样绝交、保证自立，没有讨逆名义和封拜。
+	else_if = {
+		limit = {
+			current_date >= 199.1.1
+			NOT = { exists = global_var:hdn_sj_broke }
+		}
+		hdn_sj_break_effect = { TAONI = no }
+	}
+	# 孙家4：200 年（史实时间点）起，条件不满足就每次巡检再查，到 203 年底为止。
+	hdn_sj_cisha_try_start_effect = yes
+	# 孙家5：榻上策。鲁肃不在帐下时由事件自己的 trigger 挡掉，下次巡检再试。
+	if = {
+		limit = {
+			exists = global_var:hdn_sj_tuogu_done
+			NOT = { exists = global_var:hdn_sj_tashang_done }
+			has_global_variable = hdn_sj_jiangdong_lord
+			current_date < 211.1.1
+		}
+		global_var:hdn_sj_jiangdong_lord ?= {
+			if = {
+				limit = { is_alive = yes }
+				trigger_event = { id = hdn_sj.5002 days = { 1 30 } }
+			}
+		}
+	}
+	hdn_sj_schedule_pulse_effect = yes
+}
+
+# ---------------------------------------------------------------------------
+# 孙家2 借兵渡江
+
+# 由 hds_sc_tick_effect 每 60 天调用：孙策已可辞袁（hds_sc_depart_ready_trigger）、尚未动身。Scope：孙策
+hdn_sj_dujiang_tick_effect = {
+	if = {
+		limit = {
+			hdn_sj_dujiang_open_trigger = yes
+			NOT = { has_character_flag = hdn_sj_qb_wait }
+		}
+		# 第一拍已了结：第二拍渡江（20 天后的那一发没成时由这里补发）。
+		if = {
+			limit = { has_character_flag = hdn_sj_qb_done }
+			hds_queue_event_effect = { EVENT = hdn_sj.2004 LEASE = hdn_sj_lease_2004 }
+		}
+		# 第一拍请兵。
+		else_if = {
+			limit = { hdn_sj_qingbing_possible_trigger = yes }
+			hds_queue_event_effect = { EVENT = hdn_sj.2001 LEASE = hdn_sj_lease_2001 }
+		}
+		# 兜底放行时已不在袁术帐下，或袁术已死、被囚：无兵可请，直接渡江。
+		else = {
+			add_character_flag = hdn_sj_qb_done
+			hds_queue_event_effect = { EVENT = hdn_sj.2004 LEASE = hdn_sj_lease_2004 }
+		}
+	}
+}
+
+# 传国玺交给袁术。沿用旧流程的回执旗标 hds_sc_seal_delivered（凭它在立营时发 5000 重步）。Scope：孙策
+hdn_sj_qb_pledge_effect = {
+	if = {
+		limit = {
+			hdn_sj_has_seal_trigger = yes
+			exists = character:yuan_shu
+			character:yuan_shu ?= { is_alive = yes }
+		}
+		random_character_artifact = {
+			limit = { has_variable = han_artifact_imperial_seal }
+			save_scope_as = hdn_sj_seal
+			set_owner = character:yuan_shu
+		}
+		if = {
+			limit = { scope:hdn_sj_seal = { artifact_owner = character:yuan_shu } }
+			add_character_flag = hds_sc_seal_delivered
+			set_variable = { name = hds_sc_traded_seal value = scope:hdn_sj_seal }
+		}
+	}
+}
+
+# 第一拍了结：记结果，20 天后渡江。Scope：孙策
+hdn_sj_qb_finalize_effect = {
+	add_character_flag = hdn_sj_qb_done
+	add_character_flag = { flag = hdn_sj_qb_wait days = 25 }
+	remove_character_flag = hdn_sj_lease_2001
+	remove_character_flag = hdn_sj_qb_offer_pledge
+	remove_character_flag = hdn_sj_qb_offer_persuade
+	hdn_busy_effect = { DAYS = 30 }
+	trigger_event = { id = hdn_sj.2004 days = 20 }
+}
+
+# ---------------------------------------------------------------------------
+# 孙家3 与袁术决裂
+
+# TAONI = yes：袁术称帝，带讨逆名义（有人奉天子时另有封拜）；no：199 年兜底，只绝交、保证自立。Scope：任意
+hdn_sj_break_effect = {
+	hdn_sj_save_sunce_effect = yes
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sj_broke }
+			exists = scope:hdn_sj_sunce
+			scope:hdn_sj_sunce = { is_alive = yes }
+		}
+		set_global_variable = hdn_sj_broke
+		if = {
+			limit = {
+				exists = character:yuan_shu
+				character:yuan_shu ?= { is_alive = yes }
+			}
+			scope:hdn_sj_sunce = {
+				if = {
+					limit = { always = $TAONI$ }
+					add_character_flag = hdn_sj_taoni
+				}
+				trigger_event = hdn_sj.3001
+			}
+		}
+		debug_log = "HDN SJ BREAK"
+	}
+}
+
+# hdn_sj.3001 的 immediate。Scope：孙策；需 scope:hdn_sj_yuanshu
+hdn_sj_break_apply_effect = {
+	# 保证自立：万一又成了袁术的封臣，连同名下全部地盘一并独立。
+	if = {
+		limit = {
+			is_ruler = yes
+			is_vassal_or_below_of = scope:hdn_sj_yuanshu
+		}
+		hds_release_effect = yes
+	}
+	# 互为敌对。
+	if = {
+		limit = { has_relation_best_friend = scope:hdn_sj_yuanshu }
+		remove_relation_best_friend = scope:hdn_sj_yuanshu
+	}
+	if = {
+		limit = { has_relation_friend = scope:hdn_sj_yuanshu }
+		remove_relation_friend = scope:hdn_sj_yuanshu
+	}
+	if = {
+		limit = {
+			NOT = { has_relation_rival = scope:hdn_sj_yuanshu }
+			NOT = { has_relation_nemesis = scope:hdn_sj_yuanshu }
+		}
+		set_relation_rival = scope:hdn_sj_yuanshu
+	}
+	add_opinion = { target = scope:hdn_sj_yuanshu modifier = hdn_sj_juejiao_opinion }
+	scope:hdn_sj_yuanshu = { add_opinion = { target = prev modifier = hdn_sj_juejiao_opinion } }
+	# 讨逆名义。
+	if = {
+		limit = { has_character_flag = hdn_sj_taoni }
+		add_prestige = 300
+		# 有人奉着天子：讨逆将军、吴侯。
+		if = {
+			limit = { exists = scope:hdn_sj_tianzi }
+			add_character_flag = hdn_sj_wuhou
+			add_character_modifier = { modifier = hdn_sj_taoni_wuhou_modifier }
+			add_prestige = 500
+			add_opinion = { target = scope:hdn_sj_tianzi modifier = hdn_sj_fengbai_opinion }
+			scope:hdn_sj_tianzi = { add_opinion = { target = prev modifier = hdn_sj_fengbai_opinion } }
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 孙家4 孙策遇刺
+
+# 巡检里调用。Scope：任意
+hdn_sj_cisha_try_start_effect = {
+	if = {
+		limit = {
+			current_date >= 200.2.1
+			current_date < 204.1.1
+			NOT = { exists = global_var:hdn_sj_cisha_started }
+		}
+		hdn_sj_save_sunce_effect = yes
+		if = {
+			limit = {
+				exists = scope:hdn_sj_sunce
+				scope:hdn_sj_sunce = {
+					hdn_sj_cisha_ready_trigger = yes
+					# 2026-11-30 二测：江东未定、只据丹阳一隅时不走遇刺（许贡是吴郡太守，遇刺的由头是杀许贡）。
+					# 须持有吴郡、或领内握有吴郡过半的县、或已持有州一级实土头衔；不满足则下次巡检再查，到 203 年底作罢。
+					hdn_sj_cisha_power_trigger = { SUNCE = scope:hdn_sj_sunce }
+				}
+			}
+			set_global_variable = hdn_sj_cisha_started
+			scope:hdn_sj_sunce = {
+				set_variable = { name = hdn_sj_risk value = 0 }
+				hdn_busy_effect = { DAYS = 90 }
+				trigger_event = { id = hdn_sj.4001 days = { 1 30 } }
+			}
+			debug_log = "HDN SJ CISHA_START"
+		}
+	}
+}
+
+# 「遇刺风险」加减（不向玩家显示）。Scope：孙策
+hdn_sj_risk_add_effect = {
+	if = {
+		limit = { NOT = { has_variable = hdn_sj_risk } }
+		set_variable = { name = hdn_sj_risk value = 0 }
+	}
+	change_variable = { name = hdn_sj_risk add = $N$ }
+}
+
+# 第二拍之后：杀了许贡，或轻骑独出，刺客就会出现；否则平安。Scope：孙策
+hdn_sj_cisha_route_effect = {
+	if = {
+		limit = {
+			OR = {
+				has_character_flag = hdn_sj_xg_killed
+				has_character_flag = hdn_sj_hunt_alone
+			}
+		}
+		trigger_event = { id = hdn_sj.4003 days = { 15 20 } }
+	}
+	else = {
+		trigger_event = { id = hdn_sj.4005 days = 20 }
+	}
+}
+
+# 中箭。Scope：孙策
+hdn_sj_cisha_hit_effect = {
+	add_character_flag = hdn_sj_hit
+	if = {
+		limit = {
+			NOR = {
+				has_trait = wounded_1
+				has_trait = wounded_2
+				has_trait = wounded_3
+			}
+		}
+		add_trait = wounded_2
+	}
+	trigger_event = { id = hdn_sj.4004 days = 5 }
+}
+
+# 伤重而死。走正常死亡流程：on_death 钩子（hds_sc_before_death）照常快照头衔，两天后交孙权。Scope：孙策
+hdn_sj_sunce_death_effect = {
+	if = {
+		limit = { is_alive = yes }
+		set_global_variable = hdn_sj_sunce_dead
+		# 孙权继兄的钩子只认已承父业的孙策；遇刺时他已独立有地，补上这枚旗标以保证接得上。
+		if = {
+			limit = { NOT = { has_character_flag = hds_sc_inherited } }
+			add_character_flag = hds_sc_inherited
+		}
+		if = {
+			limit = {
+				exists = scope:hdn_sj_cike
+				scope:hdn_sj_cike = { is_alive = yes }
+			}
+			death = { death_reason = death_murder killer = scope:hdn_sj_cike }
+		}
+		else = {
+			death = { death_reason = death_murder }
+		}
+	}
+}
+
+# 躲过或治愈之后：了结刺客。Scope：孙策
+hdn_sj_cisha_survive_effect = {
+	set_global_variable = hdn_sj_sunce_survived
+	remove_variable = hdn_sj_risk
+	if = {
+		limit = {
+			exists = scope:hdn_sj_cike
+			scope:hdn_sj_cike = { is_alive = yes is_ai = yes }
+		}
+		scope:hdn_sj_cike = { death = { death_reason = death_execution killer = prev } }
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 孙家5 孙权继位：托孤
+
+# hds_sq_handover_effect 里调用（孙权接掌后）。Scope：继位者
+hdn_sj_tuogu_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			NOT = { exists = global_var:hdn_sj_tuogu_done }
+		}
+		set_global_variable = hdn_sj_tuogu_done
+		set_global_variable = { name = hdn_sj_jiangdong_lord value = this }
+		trigger_event = { id = hdn_sj.5001 days = 3 }
+		debug_log = "HDN SJ TUOGU"
+	}
+}
+
+# 孙权已死或未成年：不走孙权继兄，孙策的头衔按继承顺序落到谁手里就由谁受托（须是孙家人）。
+# hds_sq_snapshot_effect 在孙策死时把他的主头衔记在 global_var:hdn_sj_sc_primary。Scope：任意
+hdn_sj_tuogu_fallback_effect = {
+	hdn_sj_save_sunce_effect = yes
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_sj_tuogu_done }
+			has_global_variable = hdn_sj_sc_primary
+			exists = scope:hdn_sj_sunce
+		}
+		global_var:hdn_sj_sc_primary ?= {
+			holder ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						exists = dynasty
+						exists = scope:hdn_sj_sunce.dynasty
+						dynasty = scope:hdn_sj_sunce.dynasty
+					}
+					hdn_sj_tuogu_effect = yes
+				}
+			}
+		}
+	}
+	remove_global_variable = hdn_sj_sc_primary
+}
+
+# hdn_sj.5001 的 immediate：定内外辅臣、加好感、挂「江东未附」。Scope：继位者
+hdn_sj_tuogu_apply_effect = {
+	save_scope_as = hdn_sj_lord
+	clear_saved_scope = hdn_sj_nei
+	clear_saved_scope = hdn_sj_wai
+	# 内事：张昭；不在则取帐下文臣之最。
+	character:zhang_zhao ?= {
+		if = {
+			limit = { hdn_sj_in_camp_trigger = { LORD = scope:hdn_sj_lord } }
+			save_scope_as = hdn_sj_nei
+			scope:hdn_sj_lord = { add_character_flag = hdn_sj_nei_zhangzhao }
+		}
+	}
+	# 外事：周瑜；不在则取帐下武将之最。
+	if = {
+		limit = { has_global_variable = wj_hchar_zhou_yu }
+		global_var:wj_hchar_zhou_yu ?= {
+			if = {
+				limit = { hdn_sj_in_camp_trigger = { LORD = scope:hdn_sj_lord } }
+				save_scope_as = hdn_sj_wai
+				scope:hdn_sj_lord = { add_character_flag = hdn_sj_wai_zhouyu }
+			}
+		}
+	}
+	else = {
+		character:zhou_yu ?= {
+			if = {
+				limit = { hdn_sj_in_camp_trigger = { LORD = scope:hdn_sj_lord } }
+				save_scope_as = hdn_sj_wai
+				scope:hdn_sj_lord = { add_character_flag = hdn_sj_wai_zhouyu }
+			}
+		}
+	}
+	# 替身候选：廷臣与直属封臣。
+	every_courtier = {
+		limit = { hdn_sj_in_camp_trigger = { LORD = scope:hdn_sj_lord } }
+		add_to_temporary_list = hdn_sj_regent_pool
+	}
+	every_vassal = {
+		limit = { hdn_sj_in_camp_trigger = { LORD = scope:hdn_sj_lord } }
+		add_to_temporary_list = hdn_sj_regent_pool
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_sj_wai } }
+		ordered_in_list = {
+			list = hdn_sj_regent_pool
+			limit = {
+				is_female = no
+				martial >= 10
+				NOT = { scope:hdn_sj_nei ?= this }
+			}
+			order_by = hdn_sj_military_score
+			save_scope_as = hdn_sj_wai
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_sj_nei } }
+		ordered_in_list = {
+			list = hdn_sj_regent_pool
+			limit = {
+				is_female = no
+				NOT = { scope:hdn_sj_wai ?= this }
+				OR = {
+					stewardship >= 10
+					learning >= 10
+					diplomacy >= 10
+				}
+			}
+			order_by = hdn_sj_civil_score
+			save_scope_as = hdn_sj_nei
+		}
+	}
+	if = {
+		limit = { exists = scope:hdn_sj_nei }
+		scope:hdn_sj_nei = { add_opinion = { target = scope:hdn_sj_lord modifier = hdn_sj_tuogu_opinion } }
+	}
+	if = {
+		limit = { exists = scope:hdn_sj_wai }
+		scope:hdn_sj_wai = { add_opinion = { target = scope:hdn_sj_lord modifier = hdn_sj_tuogu_opinion } }
+	}
+	# 江东未附三年；内外辅臣俱在则减半。
+	if = {
+		limit = {
+			exists = scope:hdn_sj_nei
+			exists = scope:hdn_sj_wai
+		}
+		add_character_modifier = { modifier = hdn_sj_jiangdong_weifu_light_modifier years = 3 }
+	}
+	else = {
+		add_character_modifier = { modifier = hdn_sj_jiangdong_weifu_modifier years = 3 }
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 2026-11-30 二测：江东扫尾战接力（大节点之间的扫尾战，不写事件）
+#
+# 190 开局的孙家区域战（hds_try_regional_war_effect）自 10-21 起交给导演层（184 流程重制 D2），
+# 而导演层第 1 阶段是整个扬州、随机挑郡，且守方须在孙策军力 1.2 倍以内，二测里孙策 198.10 起连续六个季度无目标，
+# 到 200 年遇刺时只有丹阳、宜城。这里补一段接力：平定丹阳（hds_sc_wu_complete / hds_sq_wu_complete）之后，
+# 依次对毗陵（曲阿，史属吴郡）→ 吴郡 → 吴兴 → 会稽里与己接壤县的最高领主宣战，一次一场，吞并 CB 的 historical 情境。
+# - 判胜负靠轮询（不改战争结束钩子）：战争结束后，该郡里本人实控的县比开战时多 → 算胜，接着下一家；
+#   没有增加、守方仍在世 → 算输或白和，接力终止、交回导演层；守方死了（战争作废）→ 换下一家。
+# - 战争进行中给本人挂 hdn_node_busy（150 天，每拍刷新），导演层暂停，免得另挑彭泽之类分兵；这一拍没开战（受阻、等出征、空转）即解除。
+# - 四郡都实控七成、206 年起、连续 4 拍找不到接壤可打的守方（停战、交战中的不计）→ 终止。
+# - 只给电脑。由孙策心跳 hds_sc_tick_effect、孙权心跳 hds_sq_tick_effect（各 60 天）调用。
+# 日志关键字 HDN SJ JD。不用带时限的全局变量。
+
+# Scope：孙策或接续的孙权。
+hdn_sj_jd_tick_effect = {
+	if = {
+		limit = {
+			hdn_sj_jd_actor_trigger = yes
+			NOT = { has_character_flag = hdn_sj_jd_done }
+		}
+		save_scope_as = hdn_sj_jd_actor
+		if = {
+			limit = { NOT = { has_character_flag = hdn_sj_jd_begun } }
+			add_character_flag = hdn_sj_jd_begun
+			set_variable = { name = hdn_sj_jd_idle value = 0 }
+			debug_log = "HDN SJ JD BEGIN"
+			debug_log_scopes = yes
+		}
+		if = {
+			limit = { has_variable = hdn_sj_jd_def }
+			var:hdn_sj_jd_def = { save_scope_as = hdn_sj_jd_old_def }
+			if = {
+				limit = { scope:hdn_sj_jd_old_def = { is_alive = yes is_at_war_with = scope:hdn_sj_jd_actor } }
+				# 仗还在打：导演层继续暂停
+				hdn_busy_effect = { DAYS = 150 }
+			}
+			else = {
+				hdn_sj_jd_count_effect = { DUCHY = var:hdn_sj_jd_duchy }
+				if = {
+					limit = { var:hdn_sj_jd_cnt > var:hdn_sj_jd_before }
+					debug_log = "HDN SJ JD WAR_WON"
+					debug_log_scopes = yes
+					hdn_sj_jd_clear_war_effect = yes
+					hdn_sj_jd_next_effect = yes
+				}
+				else_if = {
+					limit = { scope:hdn_sj_jd_old_def = { is_alive = yes } }
+					hdn_sj_jd_end_effect = { WHY = WAR_LOST_OR_WHITE_PEACE }
+				}
+				else = {
+					debug_log = "HDN SJ JD WAR_INVALIDATED"
+					debug_log_scopes = yes
+					hdn_sj_jd_clear_war_effect = yes
+					hdn_sj_jd_next_effect = yes
+				}
+			}
+		}
+		else = {
+			hdn_sj_jd_next_effect = yes
+		}
+	}
+}
+
+# 数 DUCHY 里本人与封臣实控的县，写进 var:hdn_sj_jd_cnt。Scope：江东之主（scope:hdn_sj_jd_actor）
+hdn_sj_jd_count_effect = {
+	set_variable = { name = hdn_sj_jd_cnt value = 0 }
+	$DUCHY$ = {
+		every_de_jure_county = {
+			limit = { holder ?= { OR = { this = scope:hdn_sj_jd_actor is_vassal_or_below_of = scope:hdn_sj_jd_actor } } }
+			scope:hdn_sj_jd_actor = { change_variable = { name = hdn_sj_jd_cnt add = 1 } }
+		}
+	}
+}
+
+# 找下一家并宣战。Scope：江东之主（scope:hdn_sj_jd_actor）
+hdn_sj_jd_next_effect = {
+	clear_saved_scope = hdn_sj_jd_t_def
+	clear_saved_scope = hdn_sj_jd_t_duchy
+	remove_character_flag = hdn_sj_jd_blocked
+	if = {
+		limit = { current_date >= 206.1.1 }
+		hdn_sj_jd_end_effect = { WHY = DEADLINE }
+	}
+	else_if = {
+		limit = {
+			title:d_piling = { hdn_sj_jd_duchy_secured_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+			title:d_wujun = { hdn_sj_jd_duchy_secured_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+			title:d_wuxing = { hdn_sj_jd_duchy_secured_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+			title:d_kuaiji = { hdn_sj_jd_duchy_secured_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+		}
+		hdn_sj_jd_end_effect = { WHY = JIANGDONG_SECURED }
+	}
+	# 待交割头衔、已有 3 场战争、冷却中等：这一拍不动，不计空转。
+	# 2026-11-30：扫尾战不算剧情大战，另守电脑战争上限（攻防合计少于三场，zz_hd_war_cap_triggers.txt）
+	else_if = {
+		limit = {
+			OR = {
+				NOT = { hds_can_campaign_trigger = yes }
+				NOT = { hd_war_cap_ai_may_declare_trigger = yes }
+			}
+		}
+		debug_log = "HDN SJ JD WAIT_CAMPAIGN"
+		hdn_sj_jd_release_busy_effect = yes
+	}
+	else = {
+		hdn_sj_jd_try_duchy_effect = { D = d_piling }
+		hdn_sj_jd_try_duchy_effect = { D = d_wujun }
+		hdn_sj_jd_try_duchy_effect = { D = d_wuxing }
+		hdn_sj_jd_try_duchy_effect = { D = d_kuaiji }
+		if = {
+			limit = { exists = scope:hdn_sj_jd_t_def }
+			hdn_sj_jd_declare_effect = yes
+		}
+		else_if = {
+			limit = { has_character_flag = hdn_sj_jd_blocked }
+			debug_log = "HDN SJ JD BLOCKED"
+			hdn_sj_jd_release_busy_effect = yes
+		}
+		else = {
+			hdn_sj_jd_release_busy_effect = yes
+			hdn_sj_jd_idle_effect = { WHY = NO_TARGET }
+		}
+	}
+	remove_character_flag = hdn_sj_jd_blocked
+}
+
+# 按顺序试一个郡：未实控七成、有接壤县、该县最高领主可打 → 选定。只有停战、交战挡着 → 记受阻。Scope：江东之主
+hdn_sj_jd_try_duchy_effect = {
+	if = {
+		limit = {
+			NOT = { exists = scope:hdn_sj_jd_t_def }
+			title:$D$ = { NOT = { hdn_sj_jd_duchy_secured_trigger = { ACTOR = scope:hdn_sj_jd_actor } } }
+		}
+		title:$D$ = {
+			if = {
+				limit = {
+					any_de_jure_county = {
+						hdn_sj_jd_front_county_trigger = { ACTOR = scope:hdn_sj_jd_actor }
+						holder.top_liege ?= { hdn_sj_jd_defender_ok_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+					}
+				}
+				random_de_jure_county = {
+					limit = {
+						hdn_sj_jd_front_county_trigger = { ACTOR = scope:hdn_sj_jd_actor }
+						holder.top_liege ?= { hdn_sj_jd_defender_ok_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+					}
+					holder.top_liege = { save_scope_as = hdn_sj_jd_t_def }
+				}
+				save_scope_as = hdn_sj_jd_t_duchy
+			}
+			else_if = {
+				limit = {
+					any_de_jure_county = {
+						hdn_sj_jd_front_county_trigger = { ACTOR = scope:hdn_sj_jd_actor }
+						holder.top_liege ?= { hdn_sj_jd_defender_blocked_trigger = { ACTOR = scope:hdn_sj_jd_actor } }
+					}
+				}
+				scope:hdn_sj_jd_actor = {
+					if = {
+						limit = { NOT = { has_character_flag = hdn_sj_jd_blocked } }
+						add_character_flag = hdn_sj_jd_blocked
+					}
+				}
+			}
+		}
+	}
+}
+
+# 宣战（同导演层：临时解除和平锁、吞并 CB 的 historical 情境、以郡为目标）。Scope：江东之主
+hdn_sj_jd_declare_effect = {
+	hdn_sj_jd_count_effect = { DUCHY = scope:hdn_sj_jd_t_duchy }
+	if = {
+		limit = { has_character_flag = sworn_peace }
+		remove_character_flag = sworn_peace
+		add_character_flag = hdn_sj_jd_restore_sworn_peace
+	}
+	hd_tb_arm_effect = { KIND = historical }
+	start_war = {
+		cb = hd_dc_tunbing_cb
+		target = scope:hdn_sj_jd_t_def
+		target_title = scope:hdn_sj_jd_t_duchy
+	}
+	hd_tb_disarm_effect = yes
+	if = {
+		limit = { has_character_flag = hdn_sj_jd_restore_sworn_peace }
+		remove_character_flag = hdn_sj_jd_restore_sworn_peace
+		add_character_flag = sworn_peace
+	}
+	if = {
+		limit = {
+			any_character_war = {
+				primary_attacker = scope:hdn_sj_jd_actor
+				primary_defender = scope:hdn_sj_jd_t_def
+			}
+		}
+		set_variable = { name = hdn_sj_jd_def value = scope:hdn_sj_jd_t_def }
+		set_variable = { name = hdn_sj_jd_duchy value = scope:hdn_sj_jd_t_duchy }
+		set_variable = { name = hdn_sj_jd_before value = var:hdn_sj_jd_cnt }
+		set_variable = { name = hdn_sj_jd_idle value = 0 }
+		hdn_busy_effect = { DAYS = 150 }
+		debug_log = "HDN SJ JD WAR_STARTED"
+		debug_log_scopes = yes
+	}
+	else = {
+		hdn_sj_jd_release_busy_effect = yes
+		hdn_sj_jd_idle_effect = { WHY = WAR_FAILED }
+	}
+}
+
+# 空转一拍；满 4 拍终止。Scope：江东之主
+hdn_sj_jd_idle_effect = {
+	if = {
+		limit = { NOT = { has_variable = hdn_sj_jd_idle } }
+		set_variable = { name = hdn_sj_jd_idle value = 0 }
+	}
+	change_variable = { name = hdn_sj_jd_idle add = 1 }
+	debug_log = "HDN SJ JD IDLE $WHY$"
+	debug_log_scopes = yes
+	if = {
+		limit = { var:hdn_sj_jd_idle >= 4 }
+		hdn_sj_jd_end_effect = { WHY = $WHY$ }
+	}
+}
+
+# 解除导演层暂停（接力这一拍没在打仗时）；孙策遇刺正在进行时（那边挂了 90 天占用）不动。Scope：江东之主
+hdn_sj_jd_release_busy_effect = {
+	if = {
+		limit = {
+			has_character_flag = hdn_node_busy
+			NOT = {
+				AND = {
+					exists = global_var:hdn_sj_cisha_started
+					NOT = { exists = global_var:hdn_sj_sunce_dead }
+					NOT = { exists = global_var:hdn_sj_sunce_survived }
+				}
+			}
+		}
+		remove_character_flag = hdn_node_busy
+	}
+}
+
+# 清掉上一场接力战争的记录。Scope：江东之主
+hdn_sj_jd_clear_war_effect = {
+	remove_variable = hdn_sj_jd_def
+	remove_variable = hdn_sj_jd_duchy
+	remove_variable = hdn_sj_jd_before
+}
+
+# 接力终止，导演层接管。WHY 只用于日志。Scope：江东之主
+hdn_sj_jd_end_effect = {
+	if = {
+		limit = { NOT = { has_character_flag = hdn_sj_jd_done } }
+		add_character_flag = hdn_sj_jd_done
+		hdn_sj_jd_clear_war_effect = yes
+		remove_variable = hdn_sj_jd_idle
+		remove_variable = hdn_sj_jd_cnt
+		hdn_sj_jd_release_busy_effect = yes
+		if = {
+			limit = { has_variable = hd184r_idle }
+			set_variable = { name = hd184r_idle value = 0 }
+		}
+		debug_log = "HDN SJ JD END $WHY$"
+		debug_log_scopes = yes
+	}
+}

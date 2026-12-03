@@ -1,0 +1,1501 @@
+﻿# 历史节点·刘备线（hdn_lb_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/刘备线/。
+# 入口：
+#   hdn_lb_era_begin_effect / hdn_lb_after_lobby_effect：由 zz_hdn_core_effects.txt 调用，名字不要改。
+#   hdn_lb_cao_attack_xuzhou_effect / hdn_lb_cao_took_xuzhou_effect：由曹操线调用，名字不要改。
+#   hdn_lb_tick_effect：刘备的月度心跳（hd_lbxz_tick_effect 末尾调用，已过 hd_lb_actor_trigger）。
+#   hdn_lb_guard_begin_effect：陶谦让徐州交接成功时（hd_lbxz_unrest_effect 末尾）调用。
+# 本线各节点都从「让徐州完成」起算，进入群雄割据当天不需要排期。
+
+# 进入群雄割据当天。Scope：任意
+hdn_lb_era_begin_effect = {
+	debug_log = "HDN LB ERA_BEGIN"
+}
+
+# 开局大厅结束后。Scope：任意
+hdn_lb_after_lobby_effect = {
+	debug_log = "HDN LB AFTER_LOBBY"
+}
+
+########## 跨线接口 ##########
+
+# 曹操征徐州开战时由曹操线调用，名字不要改。笮融独走；陶谦请刘备入徐州。Scope：任意
+hdn_lb_cao_attack_xuzhou_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		# 曹操线可能在调用之后才写 hdn_cc_xuzhou_war，这里自己记一笔，供 hd_lb_tao_defense_ready_trigger 读
+		set_global_variable = hdn_lb_cc_attack_seen
+		hdn_lb_ze_rong_leave_effect = yes
+		character:tao_qian ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					NOT = { has_character_flag = hd_lb_tao_defense_seen }
+					NOT = { has_character_flag = hd_lb_tao_defense_pending }
+					hd_lb_tao_defense_ready_trigger = yes
+				}
+				add_character_flag = hd_lb_tao_defense_pending
+				trigger_event = hd_liu_bei_rise.0500
+			}
+		}
+	}
+	debug_log = "HDN LB CAO_ATTACK_XUZHOU"
+}
+
+# 曹操打下徐州时由曹操线调用，名字不要改。Scope：任意
+#   让徐州还没发生：作废，刘备仍是冒险者，之后可投曹操为客将、应刘表之召。
+#   刘备已领徐州而被打掉：已无地就按「失徐州」处理（现有节点 2c）；还有地就留给战争系统。
+hdn_lb_cao_took_xuzhou_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_lb_cao_took_done }
+		}
+		set_global_variable = hdn_lb_cao_took_done
+		if = {
+			limit = { NOT = { exists = global_var:hd_lb_bequest_completed } }
+			set_global_variable = hd_lb_bequest_resolved
+			remove_global_variable = hd_lb_bequest_pending
+			remove_global_variable = hd_lb_bequest_authorized
+			set_global_variable = hdn_lb_xuzhou_void
+			# 旧链各节点（吕布来投、夺徐州、丹阳兵之乱）一并关掉
+			set_global_variable = hd_lbxz_shelter_resolved
+			set_global_variable = hd_lbxz_seize_resolved
+			set_global_variable = hd_lbxz_danyang_resolved
+			character:liu_bei ?= {
+				if = {
+					limit = { is_alive = yes }
+					add_character_flag = { flag = hdn_lb_kj_wait days = 20 }
+				}
+			}
+			debug_log = "HDN LB BEQUEST_VOID"
+		}
+		else = {
+			character:liu_bei ?= { hd_lbxz_lost_xuzhou_effect = yes }
+		}
+	}
+	debug_log = "HDN LB CAO_TOOK_XUZHOU"
+}
+
+########## 徐州旧部的处置：笮融独走 ##########
+
+# 笮融带一支兵南走广陵，成为冒险者；彭城、下邳两郡连同封臣归当时的徐州统治者。只做一次。
+# 调用点：曹操征徐州开战；没发生过则在陶谦让徐州交接成功时补做。玩家笮融不动。Scope：任意
+hdn_lb_ze_rong_leave_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_lb_ze_rong_done } }
+		set_global_variable = hdn_lb_ze_rong_done
+		clear_saved_scope = hdn_lb_xz_lord
+		clear_saved_scope = hdn_lb_zr_camp
+		title:k_uuii_xuzhou.holder ?= {
+			if = {
+				limit = { is_alive = yes is_landed = yes }
+				save_scope_as = hdn_lb_xz_lord
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hdn_lb_xz_lord
+				character:ze_rong ?= {
+					is_alive = yes
+					is_ai = yes
+					is_landed = yes
+					is_imprisoned = no
+					is_vassal_or_below_of = scope:hdn_lb_xz_lord
+				}
+			}
+			character:ze_rong = {
+				every_held_title = {
+					limit = {
+						tier >= tier_county
+						is_noble_family_title = no
+						is_landless_type_title = no
+					}
+					add_to_list = hdn_lb_zr_titles
+				}
+				every_vassal = {
+					limit = { is_alive = yes }
+					add_to_list = hdn_lb_zr_vassals
+				}
+			}
+			create_title_and_vassal_change = {
+				type = granted
+				save_scope_as = hdn_lb_zr_change
+				add_claim_on_loss = no
+			}
+			every_in_list = {
+				list = hdn_lb_zr_titles
+				change_title_holder_include_vassals = { holder = scope:hdn_lb_xz_lord change = scope:hdn_lb_zr_change }
+			}
+			every_in_list = {
+				list = hdn_lb_zr_vassals
+				limit = { is_alive = yes }
+				change_liege = { liege = scope:hdn_lb_xz_lord change = scope:hdn_lb_zr_change }
+			}
+			resolve_title_and_vassal_change = scope:hdn_lb_zr_change
+			# 残留的普通男爵领
+			character:ze_rong = {
+				if = {
+					limit = { any_held_title = { is_noble_family_title = no is_landless_type_title = no } }
+					create_title_and_vassal_change = {
+						type = granted
+						save_scope_as = hdn_lb_zr_sweep
+						add_claim_on_loss = no
+					}
+					every_held_title = {
+						limit = { is_noble_family_title = no is_landless_type_title = no }
+						change_title_holder = { holder = scope:hdn_lb_xz_lord change = scope:hdn_lb_zr_sweep }
+					}
+					resolve_title_and_vassal_change = scope:hdn_lb_zr_sweep
+				}
+			}
+			character:ze_rong = {
+				if = {
+					limit = { NOT = { any_held_title = { is_noble_family_title = no is_landless_type_title = no } } }
+					if = { limit = { is_ruler = no } move_to_pool = yes }
+					# 同夺徐州收尾：建营前先销毁世族头衔，免营地修正在无主角色上求值报错
+					if = {
+						limit = { any_held_title = { is_noble_family_title = yes } }
+						every_held_title = {
+							limit = { is_noble_family_title = yes }
+							save_temporary_scope_as = hdn_lb_zr_family_title
+							prev = { destroy_title = scope:hdn_lb_zr_family_title }
+						}
+					}
+					if = {
+						limit = { NOT = { has_government = landless_adventurer_government } }
+						create_landless_adventurer_title_effect = {
+							REASON = flag:historical
+							FLAVOR_CHAR = scope:hdn_lb_xz_lord
+						}
+					}
+					if = {
+						limit = { is_ruler = yes is_independent_ruler = no has_government = landless_adventurer_government }
+						create_title_and_vassal_change = { type = independency save_scope_as = hdn_lb_zr_independence add_claim_on_loss = no }
+						becomes_independent = { change = scope:hdn_lb_zr_independence }
+						resolve_title_and_vassal_change = scope:hdn_lb_zr_independence
+					}
+					if = {
+						limit = { has_government = landless_adventurer_government exists = domicile }
+						# 史实南走广陵
+						if = {
+							limit = { exists = title:c_uuii_p_7062 is_travelling = no }
+							domicile = { move_domicile = title:c_uuii_p_7062.title_province }
+						}
+						domicile.domicile_location ?= { save_scope_as = hdn_lb_zr_camp }
+						if = {
+							limit = { exists = scope:hdn_lb_zr_camp }
+							spawn_army = {
+								name = hdn_lb_ze_rong_army
+								levies = 2000
+								men_at_arms = {
+									type = hd_danyang_jingbing
+									men = 500
+								}
+								location = scope:hdn_lb_zr_camp
+								uses_supply = yes
+								inheritable = yes
+							}
+						}
+						debug_log = "HDN LB ZE_RONG_LEFT"
+					}
+					else = { debug_log = "HDN LB ZE_RONG_CAMP_FAILED" }
+				}
+				else = { debug_log = "HDN LB ZE_RONG_TRANSFER_FAILED" }
+			}
+			scope:hdn_lb_xz_lord = {
+				if = { limit = { is_ai = no } trigger_event = hdn_lb.0050 }
+			}
+		}
+		else = { debug_log = "HDN LB ZE_RONG_SKIPPED" }
+	}
+}
+
+########## 小工具 ##########
+
+# 某人对刘备的好感。Scope：任意
+hdn_lb_opinion_of_liu_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = { is_alive = yes NOT = { this = character:liu_bei } }
+			add_opinion = { target = character:liu_bei modifier = $MOD$ }
+		}
+	}
+}
+
+# 判定结果提示。Scope：刘备
+hdn_lb_toast_ok_effect = {
+	hidden_effect = {
+		send_interface_toast = {
+			type = event_toast_effect_good
+			title = $TITLE$
+			left_icon = root
+		}
+	}
+}
+hdn_lb_toast_bad_effect = {
+	hidden_effect = {
+		send_interface_toast = {
+			type = event_toast_effect_bad
+			title = $TITLE$
+			left_icon = root
+		}
+	}
+}
+
+# 玩家曹操收一条提示。Scope：任意
+hdn_lb_cao_toast_effect = {
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes is_ai = no }
+			send_interface_toast = {
+				type = event_toast_effect_neutral
+				title = $TITLE$
+				left_icon = character:cao_cao
+				right_icon = character:liu_bei
+			}
+		}
+	}
+}
+
+########## 刘备2 守徐州：五拍 ##########
+# 徐州离心不向玩家显示。各拍只记「过 / 不过」，第四拍结算时才合成数值 global_var:hdn_lb_lixin：
+#   丹阳兵没安顿住 +30；吕布成了隐患 +30；留守不得其人 +30；臧霸或士族领袖离心 +30；
+#   结算时刘备在外（交战中或亲自领兵）+10；厚赏成功 -5；士族守城成功 -5；玩家陈登、麋竺力保 -15。
+#   达到 50 即越线。四项里过三项才守得住。电脑刘备一律越线。
+
+# 让徐州交接成功时调用。Scope：任意
+hdn_lb_guard_begin_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_lb_guard_started }
+			character:liu_bei ?= { is_alive = yes has_title = title:k_uuii_xuzhou }
+		}
+		set_global_variable = hdn_lb_guard_started
+		# 计时用月度心跳计数（hdn_lb_tick_effect 每月加一；定时全局变量实测约一半时间就到期）。
+		# 第三拍最早在满 12 个月后；吕布来不了时满 30 个月兜底；硬上限 66 个月（见 hdn_lb_guard_hard_cap_trigger）。
+		set_global_variable = { name = hdn_lb_guard_months value = 0 }
+		hdn_lb_mark_inherited_wars_effect = yes
+		character:liu_bei = { trigger_event = { id = hdn_lb.0100 days = 3 } }
+		debug_log = "HDN LB GUARD_BEGIN"
+	}
+}
+
+# 让徐州时刘备身上已有的战争（多半是继承来的曹操征徐州）记为「继承之战」，第三拍不认它们。
+# 交接后战争参与者可能延迟更新，第一拍收尾、守徐州头两个月的心跳里再补记。Scope：任意
+hdn_lb_mark_inherited_wars_effect = {
+	character:liu_bei ?= {
+		every_character_war = {
+			limit = { NOT = { has_variable = hdn_lb_inherited_war } }
+			set_variable = { name = hdn_lb_inherited_war value = 1 }
+		}
+	}
+}
+
+# 链条中止（徐州已不在刘备手里等）：不记守住，也不记失去。Scope：任意
+hdn_lb_guard_close_effect = {
+	set_global_variable = hdn_lb_guard_done
+	remove_global_variable = hdn_lb_night_pending
+	remove_global_variable = hdn_lb_guard_months
+	debug_log = "HDN LB GUARD_CLOSED"
+}
+
+# 每拍之后的间隔。Scope：刘备
+hdn_lb_beat_gap_effect = {
+	add_character_flag = { flag = hdn_lb_beat_gap days = 25 }
+}
+
+# —— 第一拍：丹阳旧部 ——
+hdn_lb_b1_reward_ok_effect = {
+	custom_tooltip = hdn_lb_calm_tt
+	hdn_lb_opinion_of_liu_effect = { WHO = xu_dan MOD = hdn_lb_rewarded_opinion }
+	hdn_lb_opinion_of_liu_effect = { WHO = cao_bao_2 MOD = hdn_lb_rewarded_opinion }
+	hdn_lb_opinion_of_liu_effect = { WHO = zhang_fei MOD = hdn_lb_slighted_opinion }
+	hdn_lb_opinion_of_liu_effect = { WHO = guan_yu MOD = hdn_lb_slighted_opinion }
+	hidden_effect = {
+		set_global_variable = hdn_lb_a_pass
+		set_global_variable = hdn_lb_bonus_a
+	}
+	hdn_lb_toast_ok_effect = { TITLE = hdn_lb.0100.a.success }
+}
+hdn_lb_b1_reward_fail_effect = {
+	custom_tooltip = hdn_lb_restless_tt
+	add_prestige = minor_prestige_loss
+	hdn_lb_opinion_of_liu_effect = { WHO = zhang_fei MOD = hdn_lb_slighted_opinion }
+	hdn_lb_opinion_of_liu_effect = { WHO = guan_yu MOD = hdn_lb_slighted_opinion }
+	hdn_lb_toast_bad_effect = { TITLE = hdn_lb.0100.a.failure }
+}
+hdn_lb_b1_reorg_ok_effect = {
+	custom_tooltip = hdn_lb_calm_tt
+	add_prestige = minor_prestige_gain
+	hdn_lb_opinion_of_liu_effect = { WHO = xu_dan MOD = hdn_lb_slighted_opinion }
+	hidden_effect = { set_global_variable = hdn_lb_a_pass }
+	hdn_lb_toast_ok_effect = { TITLE = hdn_lb.0100.b.success }
+}
+hdn_lb_b1_reorg_fail_effect = {
+	custom_tooltip = hdn_lb_restless_tt
+	add_prestige = medium_prestige_loss
+	add_character_modifier = { modifier = hdn_lb_danyang_mutiny_modifier years = 2 }
+	hdn_lb_opinion_of_liu_effect = { WHO = xu_dan MOD = hdn_lb_wronged_opinion }
+	hdn_lb_opinion_of_liu_effect = { WHO = cao_bao_2 MOD = hdn_lb_wronged_opinion }
+	hdn_lb_toast_bad_effect = { TITLE = hdn_lb.0100.b.failure }
+}
+# 第一拍收尾。Scope：刘备
+hdn_lb_b1_done_effect = {
+	hidden_effect = {
+		add_character_flag = hdn_lb_beat1_done
+		hdn_lb_beat_gap_effect = yes
+		hdn_lb_mark_inherited_wars_effect = yes
+		debug_log = "HDN LB BEAT1_DONE"
+	}
+}
+
+# —— 第二拍：吕布来投（沿用现有的来投条件与待决锁 hd_lbxz_shelter_pending）——
+# 吕布已决意来投（电脑吕布直接到这里；玩家吕布先在 hd_lbxz.0100 选）。Scope：任意
+hdn_lb_b2_open_effect = {
+	set_global_variable = { name = hd_lbxz_shelter_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+	character:liu_bei = { trigger_event = hdn_lb.0200 }
+}
+
+# 纳而屯小沛（史实），以及「远置」不成时的结果：吕布屯小沛，成了隐患。Scope：任意
+hdn_lb_b2_xiaopei_effect = {
+	custom_tooltip = hdn_lb_b2_xiaopei_tt
+	custom_tooltip = hdn_lb_restless_tt
+	hidden_effect = {
+		set_global_variable = hdn_lb_b_fail
+		hd_lbxz_shelter_effect = yes
+	}
+}
+
+# 纳而远置：营地放到徐州境内远离州治的县，不屯小沛。挑不出县时退回小沛。Scope：任意
+hdn_lb_b2_far_effect = {
+	custom_tooltip = hdn_lb_b2_far_tt
+	custom_tooltip = hdn_lb_calm_tt
+	hidden_effect = {
+		if = {
+			limit = { hd_lbxz_shelter_ready_trigger = yes }
+			clear_saved_scope = hdn_lb_far_destination
+			character:liu_bei = {
+				random_sub_realm_county = {
+					limit = {
+						target_is_de_jure_liege_or_above = title:k_uuii_xuzhou
+						NOT = { this = title:c_uuii_p_4349 }
+						NOT = { this = character:liu_bei.capital_county }
+						NOT = { duchy ?= character:liu_bei.capital_county.duchy }
+					}
+					title_province = { save_scope_as = hdn_lb_far_destination }
+				}
+			}
+			if = {
+				limit = { exists = scope:hdn_lb_far_destination }
+				character:lv_bu = {
+					if = { limit = { is_imprisoned = yes } release_from_prison = yes }
+					if = {
+						limit = { NOT = { has_variable = hd_lbxz_origin } }
+						domicile.domicile_location ?= {
+							save_scope_as = hdn_lb_far_origin
+							character:lv_bu = { set_variable = { name = hd_lbxz_origin value = scope:hdn_lb_far_origin } }
+						}
+					}
+					domicile = { move_domicile = scope:hdn_lb_far_destination }
+				}
+				hd_lbxz_alliance_effect = { A = character:liu_bei B = character:lv_bu }
+				if = {
+					limit = {
+						character:lv_bu = {
+							domicile.domicile_location ?= scope:hdn_lb_far_destination
+							is_allied_to = character:liu_bei
+						}
+					}
+					character:lv_bu = {
+						add_character_flag = hd_lbxz_sheltered
+						add_character_flag = { flag = hd_lbxz_shelter_wait days = 365 }
+					}
+					set_global_variable = hd_lbxz_shelter_resolved
+					set_global_variable = hd_lbxz_shelter_done
+					debug_log = "HDN LB SHELTER_FAR_DONE"
+				}
+				else = { debug_log = "HDN LB SHELTER_FAR_RETRY" }
+				remove_global_variable = hd_lbxz_shelter_pending
+			}
+			else = {
+				set_global_variable = hdn_lb_b_fail
+				hd_lbxz_shelter_effect = yes
+			}
+		}
+		else = { remove_global_variable = hd_lbxz_shelter_pending }
+	}
+}
+
+# 拒之而成：吕布另投别处。Scope：任意
+hdn_lb_b2_refuse_ok_effect = {
+	custom_tooltip = hdn_lb_b2_refuse_ok_tt
+	hdn_lb_opinion_of_liu_effect = { WHO = lv_bu MOD = hdn_lb_slighted_opinion }
+	hidden_effect = { hd_lbxz_shelter_declined_effect = yes }
+	hdn_lb_toast_ok_effect = { TITLE = hdn_lb.0200.b.success }
+}
+# 拒之不成：吕布怀恨，徘徊在徐州边上。Scope：任意
+hdn_lb_b2_refuse_fail_effect = {
+	custom_tooltip = hdn_lb_b2_refuse_fail_tt
+	add_prestige = minor_prestige_loss
+	hdn_lb_opinion_of_liu_effect = { WHO = lv_bu MOD = hdn_lb_wronged_opinion }
+	hidden_effect = {
+		set_global_variable = hdn_lb_b_fail
+		character:lv_bu ?= {
+			if = { limit = { is_alive = yes } add_character_flag = hdn_lb_lubu_hostile }
+		}
+		hd_lbxz_shelter_declined_effect = yes
+	}
+	hdn_lb_toast_bad_effect = { TITLE = hdn_lb.0200.b.failure }
+}
+
+# —— 第三拍：留守之人 ——
+hdn_lb_b3_open_effect = {
+	set_global_variable = { name = hdn_lb_b3_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+	character:liu_bei = { trigger_event = hdn_lb.0300 }
+}
+
+# 第三拍收尾：二十五天后夜变结算；玩家陈登、麋竺可以表态。Scope：刘备
+hdn_lb_b3_done_effect = {
+	hidden_effect = {
+		add_character_flag = hdn_lb_beat3_done
+		remove_global_variable = hdn_lb_b3_pending
+		set_global_variable = { name = hdn_lb_night_pending value = yes days = 90 } # 定时全局变量实测约一半时间到期，实际约 45 天
+		trigger_event = { id = hdn_lb.0390 days = 25 }
+		character:chen_deng ?= {
+			if = {
+				limit = { hdn_lb_gentry_player_trigger = yes }
+				trigger_event = { id = hdn_lb.0310 days = 2 }
+			}
+		}
+		character:mi_zhu ?= {
+			if = {
+				limit = { hdn_lb_gentry_player_trigger = yes }
+				trigger_event = { id = hdn_lb.0310 days = 2 }
+			}
+		}
+		debug_log = "HDN LB BEAT3_DONE"
+	}
+}
+
+# —— 第四拍：下邳夜变（结算）——Scope：任意
+hdn_lb_night_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_lb_guard_started
+			NOT = { exists = global_var:hdn_lb_guard_done }
+		}
+		remove_global_variable = hdn_lb_night_pending
+		if = {
+			limit = { NOT = { hd_lbxz_liu_holds_xuzhou_trigger = yes } }
+			hdn_lb_guard_close_effect = yes
+		}
+		else = {
+			set_global_variable = { name = hdn_lb_lixin value = 0 }
+			if = {
+				limit = { NOT = { exists = global_var:hdn_lb_a_pass } }
+				change_global_variable = { name = hdn_lb_lixin add = 30 }
+			}
+			if = {
+				limit = { exists = global_var:hdn_lb_b_fail }
+				change_global_variable = { name = hdn_lb_lixin add = 30 }
+			}
+			if = {
+				limit = { NOT = { exists = global_var:hdn_lb_c_pass } }
+				change_global_variable = { name = hdn_lb_lixin add = 30 }
+			}
+			if = {
+				limit = { hdn_lb_hearts_low_trigger = yes }
+				change_global_variable = { name = hdn_lb_lixin add = 30 }
+			}
+			if = {
+				limit = {
+					character:liu_bei = {
+						OR = {
+							is_at_war = yes
+							is_commanding_army = yes
+						}
+					}
+				}
+				change_global_variable = { name = hdn_lb_lixin add = 10 }
+			}
+			if = {
+				limit = { exists = global_var:hdn_lb_bonus_a }
+				change_global_variable = { name = hdn_lb_lixin add = -5 }
+			}
+			if = {
+				limit = { exists = global_var:hdn_lb_bonus_c }
+				change_global_variable = { name = hdn_lb_lixin add = -5 }
+			}
+			if = {
+				limit = { exists = global_var:hdn_lb_gentry_backing }
+				change_global_variable = { name = hdn_lb_lixin add = -15 }
+			}
+			# 电脑刘备必失徐州
+			if = {
+				limit = { character:liu_bei = { is_ai = yes } }
+				change_global_variable = { name = hdn_lb_lixin add = 100 }
+			}
+			debug_log = "HDN LB NIGHT_SETTLED"
+			if = {
+				limit = { global_var:hdn_lb_lixin >= 50 }
+				hdn_lb_revolt_effect = yes
+			}
+			else = { hdn_lb_hold_effect = yes }
+		}
+	}
+}
+
+# 未越线：夜变平息，守住徐州。Scope：任意
+hdn_lb_hold_effect = {
+	set_global_variable = hdn_lb_guard_done
+	set_global_variable = hdn_lb_held_xuzhou
+	remove_global_variable = hdn_lb_guard_months
+	# 旧链的吕布来投、夺徐州、丹阳兵之乱一并关掉
+	set_global_variable = hd_lbxz_shelter_resolved
+	set_global_variable = hd_lbxz_seize_resolved
+	set_global_variable = hd_lbxz_danyang_resolved
+	remove_global_variable = hd_lbxz_shelter_pending
+	character:lv_bu ?= {
+		if = {
+			limit = { is_alive = yes }
+			remove_character_flag = hd_lbxz_sheltered
+			remove_character_flag = hdn_lb_lubu_hostile
+		}
+	}
+	character:liu_bei = {
+		add_prestige = medium_prestige_gain
+		if = {
+			limit = { has_character_modifier = hd_lbxz_xuzhou_unsettled }
+			remove_character_modifier = hd_lbxz_xuzhou_unsettled
+		}
+		# 许耽谋泄下狱，听候发落
+		character:xu_dan ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_ruler = no
+					is_imprisoned = no
+					is_courtier_of = character:liu_bei
+				}
+				save_scope_as = hdn_lb_plotter
+			}
+		}
+		if = {
+			limit = { exists = scope:hdn_lb_plotter }
+			imprison = { target = scope:hdn_lb_plotter type = dungeon }
+		}
+		if = { limit = { is_ai = no } trigger_event = hdn_lb.0400 }
+	}
+	debug_log = "HDN LB HELD_XUZHOU"
+}
+
+# 越线：许耽开门。吕布在场则吕布得城（玩家吕布先收密信），否则许耽自己据城。Scope：任意
+hdn_lb_revolt_effect = {
+	set_global_variable = hdn_lb_guard_done
+	remove_global_variable = hdn_lb_guard_months
+	remove_global_variable = hdn_lb_cao_bao_killed
+	clear_saved_scope = hdn_lb_cao_bao
+	character:cao_bao_2 ?= {
+		if = {
+			limit = { is_alive = yes is_ai = yes is_ruler = no is_courtier_of = character:liu_bei }
+			save_scope_as = hdn_lb_cao_bao
+		}
+	}
+	# 张飞守城必与曹豹相争（沿用旧「丹阳兵之乱」的判断）：张飞杀曹豹；否则曹豹随丹阳兵倒戈
+	if = {
+		limit = {
+			exists = scope:hdn_lb_cao_bao
+			exists = global_var:hdn_lb_garrison_zf
+			character:zhang_fei ?= {
+				is_alive = yes
+				OR = {
+					is_courtier_of = character:liu_bei
+					is_vassal_or_below_of = character:liu_bei
+				}
+			}
+		}
+		scope:hdn_lb_cao_bao = {
+			death = { death_reason = death_murder_known killer = character:zhang_fei }
+		}
+		set_global_variable = hdn_lb_cao_bao_killed
+		debug_log = "HDN LB CAO_BAO_KILLED"
+	}
+	else_if = {
+		limit = { exists = scope:hdn_lb_cao_bao }
+		scope:hdn_lb_cao_bao = { add_character_flag = { flag = hd_lbxz_follows_seizer days = 60 } }
+	}
+	character:xu_dan ?= {
+		if = {
+			limit = { hd_lbxz_danyang_leader_valid_trigger = yes is_courtier_of = character:liu_bei }
+			add_character_flag = { flag = hd_lbxz_follows_seizer days = 60 }
+		}
+	}
+	if = {
+		limit = { hdn_lb_lubu_present_trigger = yes }
+		if = {
+			limit = { character:lv_bu = { is_ai = no } }
+			set_global_variable = { name = hdn_lb_lubu_letter value = yes days = 60 } # 定时全局变量实测约一半时间到期，实际约 30 天
+			character:lv_bu = { trigger_event = hdn_lb.0450 }
+		}
+		else = { hdn_lb_fall_lubu_effect = yes }
+	}
+	else = { hdn_lb_fall_xudan_effect = yes }
+	debug_log = "HDN LB REVOLT"
+}
+
+hdn_lb_fall_lubu_effect = {
+	remove_global_variable = hdn_lb_lubu_letter
+	clear_saved_scope = hdn_lb_seizer
+	if = {
+		limit = { hdn_lb_lubu_present_trigger = yes }
+		character:lv_bu = {
+			if = { limit = { is_imprisoned = yes } release_from_prison = yes }
+			save_scope_as = hdn_lb_seizer
+		}
+		hdn_lb_fall_effect = yes
+	}
+	else = { hdn_lb_fall_xudan_effect = yes }
+}
+
+# 许耽自己据城（沿用旧「丹阳兵之乱」的首领挑选）。Scope：任意
+hdn_lb_fall_xudan_effect = {
+	remove_global_variable = hdn_lb_lubu_letter
+	clear_saved_scope = hdn_lb_seizer
+	clear_saved_scope = hd_lbxz_dy_leader
+	character:xu_dan ?= {
+		if = {
+			limit = { hd_lbxz_danyang_leader_valid_trigger = yes }
+			save_scope_as = hd_lbxz_dy_leader
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_lbxz_dy_leader } }
+		hd_lbxz_danyang_create_leader_effect = yes
+	}
+	scope:hd_lbxz_dy_leader ?= { save_scope_as = hdn_lb_seizer }
+	if = {
+		limit = { exists = scope:hdn_lb_seizer }
+		hdn_lb_fall_effect = yes
+	}
+	else = { debug_log = "HDN LB FALL_NO_LEADER" }
+}
+
+# 徐州易手：头衔、封臣整包转给 scope:hdn_lb_seizer（复用 hd_lbxz_transfer_xuzhou_effect），臧霸随之倒向；
+# 刘备直接成为冒险者弃走（global_var:hdn_lb_abandon 让收尾不再屯小沛）。Scope：任意
+hdn_lb_fall_effect = {
+	if = {
+		limit = {
+			exists = scope:hdn_lb_seizer
+			NOT = { exists = global_var:hdn_lb_fall_started }
+			hd_lbxz_liu_holds_xuzhou_trigger = yes
+		}
+		set_global_variable = hdn_lb_fall_started
+		clear_saved_scope = hdn_lb_old_capital
+		character:liu_bei.capital_county ?= { save_scope_as = hdn_lb_old_capital }
+		set_global_variable = { name = hd_lbxz_seizer value = scope:hdn_lb_seizer }
+		set_global_variable = hdn_lb_abandon
+		hd_lbxz_transfer_xuzhou_effect = yes
+		scope:hdn_lb_seizer = {
+			if = {
+				limit = { is_landed = yes has_title = title:c_uuii_p_284 }
+				set_realm_capital = title:c_uuii_p_284
+			}
+			else_if = {
+				limit = {
+					is_landed = yes
+					exists = scope:hdn_lb_old_capital
+					has_title = scope:hdn_lb_old_capital
+				}
+				set_realm_capital = scope:hdn_lb_old_capital
+			}
+		}
+		# 随丹阳兵倒戈的人归夺城者
+		character:xu_dan ?= { hdn_lb_follow_seizer_effect = yes }
+		scope:hdn_lb_cao_bao ?= { hdn_lb_follow_seizer_effect = yes }
+		character:lv_bu ?= {
+			if = {
+				limit = { is_alive = yes }
+				remove_character_flag = hd_lbxz_sheltered
+				remove_character_flag = hdn_lb_lubu_hostile
+			}
+		}
+		character:zang_ba ?= {
+			if = {
+				limit = { is_alive = yes liege ?= scope:hdn_lb_seizer }
+				add_opinion = { target = scope:hdn_lb_seizer modifier = hdn_lb_sided_opinion }
+				debug_log = "HDN LB ZANG_BA_SIDED"
+			}
+		}
+		# 先清扫刘备与被剥地亲随残留的普通头衔，再收尾；收尾失败时由旧心跳按月重试
+		hd_lbxz_sweep_remainder_effect = yes
+		hd_lbxz_finish_seize_effect = yes
+		set_global_variable = hd_lbxz_seize_resolved
+		set_global_variable = hd_lbxz_danyang_resolved
+		set_global_variable = hd_lbxz_shelter_resolved
+		hd_lb_sync_story_effect = yes
+		character:liu_bei = {
+			if = { limit = { is_ai = no } trigger_event = hdn_lb.0410 }
+		}
+		debug_log = "HDN LB XUZHOU_FELL"
+	}
+}
+
+# Scope：许耽或曹豹
+hdn_lb_follow_seizer_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = no
+			has_character_flag = hd_lbxz_follows_seizer
+			NOT = { this = scope:hdn_lb_seizer }
+			scope:hdn_lb_seizer = { is_landed = yes }
+			NOT = { is_courtier_of = scope:hdn_lb_seizer }
+		}
+		set_employer = scope:hdn_lb_seizer
+	}
+}
+
+########## 刘备3 曹操客将 ##########
+
+hdn_lb_kj_open_effect = {
+	set_global_variable = { name = hdn_lb_kj_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+	if = {
+		limit = { character:liu_bei = { is_ai = no } }
+		character:liu_bei = { trigger_event = hdn_lb.0500 }
+	}
+	else = { hdn_lb_kj_ask_cao_effect = yes }
+}
+
+# 刘备已决意投曹，由曹操决定纳与不纳（程昱劝杀）。Scope：任意
+hdn_lb_kj_ask_cao_effect = {
+	set_global_variable = { name = hdn_lb_kj_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+	character:cao_cao = { trigger_event = hdn_lb.0510 }
+}
+
+# 玩家刘备不投。Scope：任意
+hdn_lb_kj_decline_effect = {
+	set_global_variable = hdn_lb_kj_resolved
+	set_global_variable = hdn_lb_kj_declined
+	remove_global_variable = hdn_lb_kj_pending
+	debug_log = "HDN LB KJ_DECLINED_BY_LIU"
+}
+
+# 曹操不纳。Scope：任意
+hdn_lb_kj_refused_effect = {
+	set_global_variable = hdn_lb_kj_resolved
+	set_global_variable = hdn_lb_kj_refused
+	remove_global_variable = hdn_lb_kj_pending
+	hdn_lb_opinion_of_liu_effect = { WHO = cao_cao MOD = hdn_lb_wary_opinion }
+	character:liu_bei ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_opinion = { target = character:cao_cao modifier = hdn_lb_wronged_opinion }
+			if = { limit = { is_ai = no } trigger_event = hdn_lb.0521 }
+		}
+	}
+	debug_log = "HDN LB KJ_REFUSED_BY_CAO"
+}
+
+# 曹操纳之：营地先移到曹操境内，再立主公—客将关系（同「纳为客将」互动的结果）。
+# 营地没能落到曹操境内就不记完成，下月重试。Scope：任意
+hdn_lb_kj_accept_effect = {
+	if = {
+		limit = { hdn_lb_kj_ready_trigger = yes }
+		character:liu_bei = {
+			if = {
+				limit = {
+					NOT = { hd_adv_camp_in_realm_of_trigger = { LORD = character:cao_cao } }
+					exists = character:cao_cao.capital_province
+				}
+				domicile = { move_domicile = character:cao_cao.capital_province }
+			}
+		}
+		if = {
+			limit = { character:liu_bei = { hd_adv_camp_in_realm_of_trigger = { LORD = character:cao_cao } } }
+			character:cao_cao = {
+				set_relation_hd_adv_kejiang = { target = character:liu_bei reason = hd_adv_kejiang_taken_reason }
+				add_opinion = { target = character:liu_bei modifier = hd_adv_kejiang_taken_opinion }
+			}
+			character:liu_bei = {
+				add_opinion = { target = character:cao_cao modifier = hd_adv_kejiang_taken_opinion }
+				domicile.domicile_location.county ?= {
+					change_county_control = 2
+					add_county_modifier = { modifier = hd_adv_kejiang_camp_county_modifier years = 1 }
+				}
+				add_character_flag = hdn_lb_cao_kejiang
+				hdn_lb_watch_effect = yes
+				# 头半年不出拉拢事件
+				add_character_flag = { flag = hdn_lb_flavor_cd days = 180 }
+				if = { limit = { is_ai = no } trigger_event = hdn_lb.0520 }
+			}
+			set_global_variable = hdn_lb_kj_resolved
+			set_global_variable = hdn_lb_kj_done
+			debug_log = "HDN LB KJ_DONE"
+		}
+		else = { debug_log = "HDN LB KJ_CAMP_RETRY" }
+	}
+	remove_global_variable = hdn_lb_kj_pending
+}
+
+# 曹操拉拢：三个风味事件按年随机、各出一次。Scope：刘备
+hdn_lb_flavor_tick_effect = {
+	if = {
+		limit = {
+			hdn_lb_cao_tie_trigger = yes
+			NOT = { has_character_flag = hdn_lb_flavor_cd }
+			is_imprisoned = no
+			NOT = { is_at_war_with = character:cao_cao }
+			NAND = {
+				exists = global_var:hdn_lb_fl_yuzhou
+				exists = global_var:hdn_lb_fl_tongyu
+				exists = global_var:hdn_lb_fl_qingmei
+			}
+		}
+		random = {
+			chance = 12
+			add_character_flag = { flag = hdn_lb_flavor_cd days = 365 }
+			random_list = {
+				10 = {
+					trigger = { NOT = { exists = global_var:hdn_lb_fl_yuzhou } }
+					set_global_variable = hdn_lb_fl_yuzhou
+					trigger_event = hdn_lb.0600
+				}
+				10 = {
+					trigger = { NOT = { exists = global_var:hdn_lb_fl_tongyu } }
+					set_global_variable = hdn_lb_fl_tongyu
+					trigger_event = hdn_lb.0610
+				}
+				10 = {
+					trigger = { NOT = { exists = global_var:hdn_lb_fl_qingmei } }
+					set_global_variable = hdn_lb_fl_qingmei
+					trigger_event = hdn_lb.0620
+				}
+			}
+		}
+	}
+}
+
+########## 刘备4 刘表相召 ##########
+
+# 201 年起每年查一次，到 205 年为止。Scope：刘备
+hdn_lb_jing_tick_effect = {
+	if = {
+		limit = {
+			current_date >= 201.1.1
+			current_date < 206.1.1
+			NOT = { exists = global_var:hd_lbxz_jing_resolved }
+			NOT = { exists = global_var:hdn_lb_held_xuzhou }
+			NOT = { exists = global_var:hdn_lb_jing_asked }
+			NOT = { exists = global_var:hdn_lb_jing_pending }
+			NOT = { has_character_flag = hdn_lb_jing_year_wait }
+		}
+		if = {
+			limit = { hdn_lb_jing_invite_valid_trigger = yes }
+			set_global_variable = { name = hdn_lb_jing_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+			remove_global_variable = hdn_lb_cao_feast
+			# 刘备是曹操客将时，曹操一侧先出「设宴挽留」
+			if = {
+				limit = { hdn_lb_cao_tie_trigger = yes }
+				character:cao_cao = { trigger_event = hdn_lb.0700 }
+			}
+			else = { trigger_event = hdn_lb.0710 }
+		}
+		else = {
+			add_character_flag = { flag = hdn_lb_jing_year_wait days = 365 }
+			debug_log = "HDN LB JING_INVITE_WAIT_A_YEAR"
+		}
+	}
+	# 已应邀而还在曹操治下有地（交地没成）：再交一次
+	if = {
+		limit = {
+			has_character_flag = hdn_lb_jing_going
+			NOT = { exists = global_var:hd_lbxz_jing_resolved }
+			hdn_lb_landed_under_cao_trigger = yes
+		}
+		hdn_lb_end_wars_effect = yes
+		hdn_lb_leave_cao_land_effect = yes
+	}
+	# 已应邀：接现有的「刘备依刘表」，没成（在旅行等）就按月重试
+	if = {
+		limit = {
+			has_character_flag = hdn_lb_jing_going
+			NOT = { exists = global_var:hd_lbxz_jing_resolved }
+			NOT = { exists = global_var:hd_lbxz_jing_pending }
+			hd_lbxz_jing_ready_trigger = yes
+		}
+		set_global_variable = { name = hd_lbxz_jing_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+		hd_lbxz_liu_requests_jing_effect = yes
+	}
+}
+
+# 应邀南下：解除客将关系，接现有的投刘表节点。Scope：刘备
+hdn_lb_jing_go_effect = {
+	set_global_variable = hdn_lb_jing_asked
+	# 已应刘表之召南下：三顾草庐的应召入口从这里起算（用户定：不要求屯驻新野）
+	set_global_variable = hdn_lb_jing_went
+	set_global_variable = { name = hdn_lb_jing_months value = 0 }
+	remove_global_variable = hdn_lb_jing_pending
+	# 2026-11-30 实测修正：电脑刘备一定成行。手上的战事先白和；已是曹操的有地封臣则先把地交还、复为冒险者。
+	if = {
+		limit = { is_ai = yes }
+		hdn_lb_end_wars_effect = yes
+	}
+	if = {
+		limit = { hdn_lb_landed_under_cao_trigger = yes }
+		hdn_lb_opinion_of_liu_effect = { WHO = cao_cao MOD = hdn_lb_left_opinion }
+		hdn_lb_leave_cao_land_effect = yes
+	}
+	if = {
+		limit = { has_relation_hd_adv_zhugong = character:cao_cao }
+		hdn_lb_opinion_of_liu_effect = { WHO = cao_cao MOD = hdn_lb_left_opinion }
+	}
+	hd_adv_kejiang_end_effect = yes
+	remove_character_flag = hdn_lb_cao_kejiang
+	remove_character_flag = hd_lbxz_jing_wait
+	add_character_flag = hdn_lb_jing_going
+	# 现有节点以「已失徐州」为前提
+	if = {
+		limit = { NOT = { exists = global_var:hd_lbxz_seized } }
+		set_global_variable = hd_lbxz_seized
+	}
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_lbxz_jing_pending }
+			hd_lbxz_jing_ready_trigger = yes
+		}
+		set_global_variable = { name = hd_lbxz_jing_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+		hd_lbxz_liu_requests_jing_effect = yes
+	}
+	debug_log = "HDN LB JING_GOING"
+}
+
+# 刘备手上的战事了结：自己是主攻、主守的白和，只是参战的退出。Scope：刘备
+hdn_lb_end_wars_effect = {
+	every_character_war = {
+		limit = {
+			NOR = {
+				primary_attacker = character:liu_bei
+				primary_defender = character:liu_bei
+			}
+		}
+		remove_participant = character:liu_bei
+	}
+	every_character_war = {
+		limit = {
+			OR = {
+				primary_attacker = character:liu_bei
+				primary_defender = character:liu_bei
+			}
+		}
+		end_war = white_peace
+	}
+}
+
+# 电脑刘备意外成了曹操治下的有地封臣：地与封臣交还直属主君（一般就是曹操），复为冒险者，原廷臣随行。
+# 交地不成（还剩普通头衔）就不建营，由心跳下月重试。Scope：刘备
+hdn_lb_leave_cao_land_effect = {
+	save_scope_as = hdn_lb_leaver
+	clear_saved_scope = hdn_lb_land_taker
+	liege ?= {
+		if = {
+			limit = { is_alive = yes NOT = { this = scope:hdn_lb_leaver } }
+			save_scope_as = hdn_lb_land_taker
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_lb_land_taker } }
+		character:cao_cao ?= {
+			if = { limit = { is_alive = yes } save_scope_as = hdn_lb_land_taker }
+		}
+	}
+	if = {
+		limit = { exists = scope:hdn_lb_land_taker }
+		every_courtier = {
+			limit = { is_alive = yes }
+			add_to_list = hdn_lb_leave_followers
+		}
+		every_held_title = {
+			limit = {
+				tier >= tier_county
+				is_noble_family_title = no
+				is_landless_type_title = no
+			}
+			add_to_list = hdn_lb_leave_titles
+		}
+		every_vassal = {
+			limit = { is_alive = yes }
+			add_to_list = hdn_lb_leave_vassals
+		}
+		create_title_and_vassal_change = {
+			type = granted
+			save_scope_as = hdn_lb_leave_change
+			add_claim_on_loss = no
+		}
+		every_in_list = {
+			list = hdn_lb_leave_titles
+			change_title_holder_include_vassals = { holder = scope:hdn_lb_land_taker change = scope:hdn_lb_leave_change }
+		}
+		every_in_list = {
+			list = hdn_lb_leave_vassals
+			limit = { is_alive = yes }
+			change_liege = { liege = scope:hdn_lb_land_taker change = scope:hdn_lb_leave_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_lb_leave_change
+		# 残留的普通男爵领
+		if = {
+			limit = { any_held_title = { is_noble_family_title = no is_landless_type_title = no } }
+			create_title_and_vassal_change = {
+				type = granted
+				save_scope_as = hdn_lb_leave_sweep
+				add_claim_on_loss = no
+			}
+			every_held_title = {
+				limit = { is_noble_family_title = no is_landless_type_title = no }
+				change_title_holder = { holder = scope:hdn_lb_land_taker change = scope:hdn_lb_leave_sweep }
+			}
+			resolve_title_and_vassal_change = scope:hdn_lb_leave_sweep
+		}
+		if = {
+			limit = { NOT = { any_held_title = { is_noble_family_title = no is_landless_type_title = no } } }
+			if = { limit = { is_ruler = no } move_to_pool = yes }
+			# 同夺徐州收尾：建营前先销毁世族头衔，免营地修正在无主角色上求值报错
+			if = {
+				limit = { any_held_title = { is_noble_family_title = yes } }
+				every_held_title = {
+					limit = { is_noble_family_title = yes }
+					save_temporary_scope_as = hdn_lb_leave_family_title
+					prev = { destroy_title = scope:hdn_lb_leave_family_title }
+				}
+			}
+			if = {
+				limit = { NOT = { has_government = landless_adventurer_government } }
+				create_landless_adventurer_title_effect = {
+					REASON = flag:historical
+					FLAVOR_CHAR = scope:hdn_lb_land_taker
+				}
+			}
+			if = {
+				limit = { is_ruler = yes is_independent_ruler = no has_government = landless_adventurer_government }
+				create_title_and_vassal_change = { type = independency save_scope_as = hdn_lb_leave_independence add_claim_on_loss = no }
+				becomes_independent = { change = scope:hdn_lb_leave_independence }
+				resolve_title_and_vassal_change = scope:hdn_lb_leave_independence
+			}
+			if = {
+				limit = { has_government = landless_adventurer_government }
+				every_in_list = {
+					list = hdn_lb_leave_followers
+					hd_lb_join_liu_court_effect = yes
+				}
+				character:guan_yu ?= { hd_lb_join_liu_court_effect = yes }
+				character:zhang_fei ?= { hd_lb_join_liu_court_effect = yes }
+				character:zhao_yun ?= { hd_lb_join_liu_court_effect = yes }
+				character:mi_zhu ?= { hd_lb_join_liu_court_effect = yes }
+				character:mi_fang ?= { hd_lb_join_liu_court_effect = yes }
+				character:sun_gan ?= { hd_lb_join_liu_court_effect = yes }
+				character:jian_yong ?= { hd_lb_join_liu_court_effect = yes }
+				character:chen_dao ?= { hd_lb_join_liu_court_effect = yes }
+				character:xu_shu ?= {
+					if = { limit = { exists = global_var:hdn_lb_xs_joined } hd_lb_join_liu_court_effect = yes }
+				}
+				debug_log = "HDN LB LEFT_CAO_LAND"
+			}
+			else = { debug_log = "HDN LB LEAVE_CAO_CAMP_FAILED" }
+		}
+		else = { debug_log = "HDN LB LEAVE_CAO_TRANSFER_FAILED" }
+	}
+}
+
+# 电脑刘备做曹操客将或封臣期间不入派系、不闹独立：挂原版「严密监视」（00_faction_triggers.txt 认它为禁入派系修正）。
+# 离开曹操后摘掉自己挂的那一个。Scope：刘备
+hdn_lb_watch_effect = {
+	if = {
+		limit = {
+			is_ai = yes
+			hdn_lb_cao_tie_trigger = yes
+		}
+		if = {
+			limit = { NOT = { has_character_modifier = yearly_close_watch_modifier } }
+			add_character_modifier = { modifier = yearly_close_watch_modifier }
+			add_character_flag = hdn_lb_watched
+		}
+		# 已在派系里就退出
+		if = {
+			limit = { exists = joined_faction }
+			leave_faction = joined_faction
+		}
+	}
+	else_if = {
+		limit = { has_character_flag = hdn_lb_watched }
+		if = {
+			limit = { has_character_modifier = yearly_close_watch_modifier }
+			remove_character_modifier = yearly_close_watch_modifier
+		}
+		remove_character_flag = hdn_lb_watched
+	}
+}
+
+# 不去：留在原处，刘备线到此为止。Scope：刘备
+hdn_lb_jing_stay_effect = {
+	set_global_variable = hdn_lb_jing_asked
+	remove_global_variable = hdn_lb_jing_pending
+	set_global_variable = hd_lbxz_jing_resolved
+	set_global_variable = hd_lbxz_jing_declined
+	debug_log = "HDN LB JING_STAYED"
+}
+
+########## 刘备5 徐庶来投 ##########
+
+# Scope：刘备
+hdn_lb_xs_tick_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_lb_xs_pending }
+			hdn_lb_xs_ready_trigger = yes
+		}
+		set_global_variable = { name = hdn_lb_xs_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+		trigger_event = hdn_lb.0800
+	}
+	# 徐庶已在帐下而还没荐卧龙（比如第二拍事件落空）：补发
+	if = {
+		limit = {
+			exists = global_var:hdn_lb_xs_joined
+			NOT = { exists = global_var:hdn_lb_xs_recommended }
+			NOT = { exists = global_var:hdn_lb_xs_rec_pending }
+			NOT = { exists = global_var:hd_lbxz_zgl_resolved }
+			hdn_lb_xs_with_liu_trigger = yes
+		}
+		set_global_variable = { name = hdn_lb_xs_rec_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+		trigger_event = { id = hdn_lb.0810 days = 30 }
+	}
+	hdn_lb_xs_fate_effect = yes
+}
+
+# 徐母：徐庶有在世的生母就用她，否则新立一人，先留在徐庶来处。存 global_var:hdn_lb_xu_mu。
+# 库里的【徐母】xu_mu 是 190 年生的男性条目，不是徐庶之母，不能用。Scope：任意
+hdn_lb_xu_mu_ensure_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_lb_xu_mu } }
+		clear_saved_scope = hdn_lb_xu_mu_s
+		clear_saved_scope = hdn_lb_xs_home
+		character:xu_shu ?= {
+			mother ?= {
+				if = { limit = { is_alive = yes } save_scope_as = hdn_lb_xu_mu_s }
+			}
+			location ?= { save_scope_as = hdn_lb_xs_home }
+		}
+		if = {
+			limit = {
+				NOT = { exists = scope:hdn_lb_xu_mu_s }
+				exists = scope:hdn_lb_xs_home
+			}
+			create_character = {
+				location = scope:hdn_lb_xs_home
+				name = hdn_lb_xu_mu_name
+				age = 46
+				gender = female
+				dynasty = none
+				culture = character:xu_shu.culture
+				faith = character:xu_shu.faith
+				rite = rite:jingxue
+				trait = honest
+				trait = stubborn
+				trait = just
+				save_scope_as = hdn_lb_xu_mu_s
+			}
+		}
+		if = {
+			limit = { exists = scope:hdn_lb_xu_mu_s }
+			set_global_variable = { name = hdn_lb_xu_mu value = scope:hdn_lb_xu_mu_s }
+		}
+	}
+}
+
+# 徐庶入刘备帐下。世族之主（持世族头衔）改为连同世族头衔归附，刘备须至少是郡一级。
+# 入了帐才记完成，否则留待下月。Scope：任意
+hdn_lb_xs_join_effect = {
+	hdn_lb_xu_mu_ensure_effect = yes
+	character:xu_shu ?= {
+		if = {
+			limit = { hdn_lb_xs_candidate_trigger = yes }
+			if = {
+				limit = { is_ruler = yes }
+				if = {
+					limit = {
+						highest_held_title_tier <= tier_county
+						character:liu_bei = { is_landed = yes highest_held_title_tier >= tier_duchy }
+						NOT = { liege ?= character:liu_bei }
+					}
+					create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_lb_xs_change add_claim_on_loss = no }
+					change_liege = { liege = character:liu_bei change = scope:hdn_lb_xs_change }
+					resolve_title_and_vassal_change = scope:hdn_lb_xs_change
+				}
+			}
+			else_if = {
+				limit = { NOT = { is_courtier_of = character:liu_bei } }
+				set_employer = character:liu_bei
+			}
+		}
+	}
+	if = {
+		limit = { hdn_lb_xs_with_liu_trigger = yes }
+		set_global_variable = hdn_lb_xs_resolved
+		set_global_variable = hdn_lb_xs_joined
+		character:xu_shu = { add_opinion = { target = character:liu_bei modifier = hdn_lb_valued_opinion } }
+		set_global_variable = { name = hdn_lb_xs_rec_pending value = yes days = 120 } # 定时全局变量实测约一半时间到期，实际约 60 天
+		character:liu_bei = { trigger_event = { id = hdn_lb.0810 days = 30 } }
+		debug_log = "HDN LB XU_SHU_JOINED"
+	}
+	else = { debug_log = "HDN LB XU_SHU_JOIN_RETRY" }
+	remove_global_variable = hdn_lb_xs_pending
+}
+
+# 迎徐母到刘备宫廷。Scope：任意
+hdn_lb_xu_mu_fetch_effect = {
+	global_var:hdn_lb_xu_mu ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ruler = no
+				is_imprisoned = no
+				NOT = { is_courtier_of = character:liu_bei }
+			}
+			save_scope_as = hdn_lb_xu_mu_s
+			character:liu_bei = { add_courtier = scope:hdn_lb_xu_mu_s }
+		}
+		if = {
+			limit = { is_alive = yes is_courtier_of = character:liu_bei }
+			set_global_variable = hdn_lb_xu_mu_fetched
+			debug_log = "HDN LB XU_MU_FETCHED"
+		}
+	}
+	character:xu_shu ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_opinion = { target = character:liu_bei modifier = hdn_lb_mother_opinion }
+		}
+	}
+}
+
+# 徐庶荐卧龙：开启现有的三顾草庐（主入口）。玩家在这里允过，hd_lbxz.0400 不再问一遍。Scope：刘备
+hdn_lb_xs_recommend_effect = {
+	set_global_variable = hdn_lb_xs_recommended
+	set_global_variable = hd_lbxz_zgl_liu_agreed
+	remove_global_variable = hdn_lb_xs_rec_pending
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_lbxz_zgl_pending }
+			hd_lbxz_zgl_ready_trigger = yes
+		}
+		hd_lbxz_open_zgl_effect = yes
+	}
+	debug_log = "HDN LB XU_SHU_RECOMMENDED"
+}
+
+########## 刘备6 徐庶去留 ##########
+
+# 曹操（或同时持兖、豫者）对刘备所在势力开战时判定一次，无选项。Scope：刘备
+# 2026-12-01 赤壁第二拍（刘备南走，hdn_cb.0200）的入口：调用前存好 scope:hdn_cb_xs_hegemon（追兵之主曹操），
+# 不必有战事也判一次；未存此作用域时行为与原来相同。
+hdn_lb_xs_fate_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_lb_xs_joined
+			NOT = { exists = global_var:hdn_lb_xs_fate_resolved }
+			hdn_lb_xs_with_liu_trigger = yes
+			OR = {
+				hdn_lb_hegemon_attacks_trigger = yes
+				exists = scope:hdn_cb_xs_hegemon
+			}
+		}
+		set_global_variable = hdn_lb_xs_fate_resolved
+		clear_saved_scope = hdn_lb_hegemon
+		clear_saved_scope = hdn_lb_xu_mu_s
+		random_character_war = {
+			limit = { hdn_lb_hegemon_war_trigger = yes }
+			primary_attacker = { save_scope_as = hdn_lb_hegemon }
+		}
+		if = {
+			limit = { NOT = { exists = scope:hdn_lb_hegemon } }
+			top_liege = {
+				random_character_war = {
+					limit = { hdn_lb_hegemon_war_trigger = yes }
+					primary_attacker = { save_scope_as = hdn_lb_hegemon }
+				}
+			}
+		}
+		if = {	# 2026-12-01 赤壁第二拍入口
+			limit = {
+				NOT = { exists = scope:hdn_lb_hegemon }
+				exists = scope:hdn_cb_xs_hegemon
+			}
+			scope:hdn_cb_xs_hegemon = { save_scope_as = hdn_lb_hegemon }
+		}
+		global_var:hdn_lb_xu_mu ?= { save_scope_as = hdn_lb_xu_mu_s }
+		if = {
+			limit = {
+				exists = scope:hdn_lb_hegemon
+				exists = scope:hdn_lb_xu_mu_s
+				character:xu_shu = { is_ai = yes is_ruler = no }
+				scope:hdn_lb_xu_mu_s = {
+					is_alive = yes
+					hdn_lb_xu_mu_safe_trigger = no
+				}
+				scope:hdn_lb_hegemon = { is_alive = yes is_landed = yes }
+			}
+			# 徐母为曹军所获，徐庶辞别
+			scope:hdn_lb_xu_mu_s = {
+				if = {
+					limit = { is_ruler = no is_imprisoned = no NOT = { is_courtier_of = scope:hdn_lb_hegemon } }
+					save_scope_as = hdn_lb_moving
+					scope:hdn_lb_hegemon = { add_courtier = scope:hdn_lb_moving }
+				}
+			}
+			character:xu_shu = {
+				save_scope_as = hdn_lb_xu_shu_s
+				if = { limit = { is_imprisoned = yes } release_from_prison = yes }
+				scope:hdn_lb_hegemon = { add_courtier = scope:hdn_lb_xu_shu_s }
+				add_character_modifier = { modifier = hdn_lb_shen_zai_caoying_modifier }
+			}
+			set_global_variable = hdn_lb_xs_left
+			if = { limit = { is_ai = no } trigger_event = hdn_lb.0910 }
+			scope:hdn_lb_hegemon = {
+				if = { limit = { is_ai = no } trigger_event = hdn_lb.0911 }
+			}
+			debug_log = "HDN LB XU_SHU_LEFT"
+		}
+		else = {
+			set_global_variable = hdn_lb_xs_stayed
+			if = { limit = { is_ai = no } trigger_event = hdn_lb.0900 }
+			debug_log = "HDN LB XU_SHU_STAYED"
+		}
+	}
+}
+
+########## 月度心跳 ##########
+# 注意：带 days 的全局变量实测只过约一半时间就到期。本文件里这类变量只用作「等待回应」的锁，天数已按两倍写；
+# 真正的计时一律用月度计数：hdn_lb_guard_months（让徐州起）、hdn_lb_after_b2_months（第二拍了结起）、
+# hdn_lb_lubu_guest_months（吕布在陈留寄居）。人物旗标的时限按不受影响处理。
+
+# Scope：刘备（已过 hd_lb_actor_trigger）。由 hd_lbxz_tick_effect 末尾调用。
+hdn_lb_tick_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		# —— 守徐州 ——
+		if = {
+			limit = {
+				exists = global_var:hdn_lb_guard_started
+				NOT = { exists = global_var:hdn_lb_guard_done }
+			}
+			# 兜底期限的月度计数（旧存档没有这个变量时从零起算）
+			if = {
+				limit = { exists = global_var:hdn_lb_guard_months }
+				change_global_variable = { name = hdn_lb_guard_months add = 1 }
+			}
+			else = { set_global_variable = { name = hdn_lb_guard_months value = 0 } }
+			# 头两个月补记继承之战
+			if = {
+				limit = { global_var:hdn_lb_guard_months <= 2 }
+				hdn_lb_mark_inherited_wars_effect = yes
+			}
+			# 第二拍了结（吕布来投一节有了结果）后的月数，第三拍据此排期
+			if = {
+				limit = { exists = global_var:hd_lbxz_shelter_resolved }
+				if = {
+					limit = { exists = global_var:hdn_lb_after_b2_months }
+					change_global_variable = { name = hdn_lb_after_b2_months add = 1 }
+				}
+				else = { set_global_variable = { name = hdn_lb_after_b2_months value = 0 } }
+			}
+			if = {
+				limit = { NOT = { hd_lbxz_liu_holds_xuzhou_trigger = yes } }
+				hdn_lb_guard_close_effect = yes
+			}
+			# 第一拍事件落空（延迟期间被俘等）：补发
+			else_if = {
+				limit = {
+					NOT = { has_character_flag = hdn_lb_beat1_done }
+					NOT = { has_character_flag = hdn_lb_beat1_retry }
+				}
+				add_character_flag = { flag = hdn_lb_beat1_retry days = 60 }
+				trigger_event = { id = hdn_lb.0100 days = 5 }
+			}
+			# 第三拍：让徐州满 12 个月、第二拍已了结（或吕布已来不了），刘备率军出境或另有新敌；
+			# 第二拍了结满 6 个月、或吕布来不了而满 30 个月，不论战事照样出（见 hdn_lb_b3_ready_trigger）
+			else_if = {
+				limit = { hdn_lb_b3_ready_trigger = yes }
+				hdn_lb_b3_open_effect = yes
+			}
+			# 第四拍兜底：第三拍选完而结算事件落空，或硬上限（66 个月）到了仍没走完。
+			# 上限到了也走夜变结算：吕布在场就吕布得城，不在才是许耽。
+			else_if = {
+				limit = {
+					NOT = { exists = global_var:hdn_lb_night_pending }
+					NOT = { exists = global_var:hdn_lb_b3_pending }
+					NOT = { exists = global_var:hd_lbxz_shelter_pending }
+					OR = {
+						has_character_flag = hdn_lb_beat3_done
+						hdn_lb_guard_hard_cap_trigger = yes
+					}
+				}
+				hdn_lb_night_effect = yes
+			}
+		}
+		# 应刘表之召南下后的月数（三顾草庐应召入口：满 12 个月）
+		if = {
+			limit = {
+				exists = global_var:hdn_lb_jing_went
+				NOT = { exists = global_var:hd_lbxz_zgl_resolved }
+			}
+			if = {
+				limit = { exists = global_var:hdn_lb_jing_months }
+				change_global_variable = { name = hdn_lb_jing_months add = 1 }
+			}
+			else = { set_global_variable = { name = hdn_lb_jing_months value = 1 } }
+		}
+		# 吕布在陈留寄居的月数（吕布来投的门槛之一）
+		if = {
+			limit = {
+				character:lv_bu ?= { is_alive = yes has_character_flag = hdn_cc_lubu_guest }
+			}
+			if = {
+				limit = { exists = global_var:hdn_lb_lubu_guest_months }
+				change_global_variable = { name = hdn_lb_lubu_guest_months add = 1 }
+			}
+			else = { set_global_variable = { name = hdn_lb_lubu_guest_months value = 1 } }
+		}
+		# 玩家吕布收到密信三十天没回：许耽自己据城
+		if = {
+			limit = {
+				exists = global_var:hdn_lb_guard_done
+				NOT = { exists = global_var:hdn_lb_held_xuzhou }
+				NOT = { exists = global_var:hdn_lb_fall_started }
+				NOT = { exists = global_var:hdn_lb_lubu_letter }
+				hd_lbxz_liu_holds_xuzhou_trigger = yes
+				exists = global_var:hdn_lb_lixin
+				global_var:hdn_lb_lixin >= 50
+			}
+			hdn_lb_fall_xudan_effect = yes
+		}
+		# —— 曹操客将 ——
+		if = {
+			limit = {
+				NOT = { exists = global_var:hdn_lb_kj_pending }
+				hdn_lb_kj_ready_trigger = yes
+			}
+			hdn_lb_kj_open_effect = yes
+		}
+		hdn_lb_flavor_tick_effect = yes
+		hdn_lb_watch_effect = yes
+		# —— 刘表相召 ——
+		hdn_lb_jing_tick_effect = yes
+		# —— 徐庶 ——
+		hdn_lb_xs_tick_effect = yes
+		# —— 荆南四郡归附（2026-12-01 入蜀衔接）——
+		hdn_lb_jingnan_tick_effect = yes
+		# —— 乙线：卡点日志、电脑刘备直接求驻（2026-12-01 入蜀走错路修正）——
+		hdn_lb_shu_b_diag_effect = yes
+		hdn_lb_shu_b_ai_tick_effect = yes
+	}
+}

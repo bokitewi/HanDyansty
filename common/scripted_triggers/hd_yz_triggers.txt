@@ -1,0 +1,195 @@
+﻿# 2026-12-02 远征（hd_yz_）：宗主遣将率营出征邻州。
+# 变量约定（角色变量）：
+#   远征将：hd_yz_suzerain（宗主）、hd_yz_suzerain_title（宗主主头衔，宗主身故时据此认新宗主）、
+#           hd_yz_kingdom（目标法理王国/州）、hd_yz_first_target（首个目标）、hd_yz_camp_title（营地头衔）
+#   宗主：  hd_yz_active_leader（进行中的远征将）、hd_yz_cd_year（冷却起算年份）、
+#           hd_yz_pending（远征将身故、待宗主/继承人处置期间）、hd_yz_dead_*（身故快照）
+#   全局列表 hd_yz_leaders：进行中的远征将
+
+# 冷却已过（按年份计，实际 5~6 年）。Scope：宗主
+hd_yz_cooldown_ready_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_yz_cd_year }
+		var:hd_yz_cd_year <= {
+			value = current_year
+			subtract = 6
+		}
+	}
+}
+
+# 可发起远征的宗主（便宜的判断）。Scope：宗主
+hd_yz_can_be_suzerain_trigger = {
+	is_landed = yes
+	is_independent_ruler = yes
+	highest_held_title_tier >= tier_duchy
+	NOT = { government_has_flag = government_is_landless_adventurer }
+	NOT = { has_variable = hd_yz_suzerain }
+}
+
+# 没有进行中/待处置的远征。Scope：宗主
+hd_yz_no_active_trigger = {
+	NOT = { has_variable = hd_yz_active_leader }
+	NOT = { has_variable = hd_yz_pending }
+}
+
+# 可被选为远征将（宗主主动指派）。Scope：候选人；$LORD$ = 宗主
+# 廷臣、州级以下直属封臣，或 $LORD$ 的客将（2026-12-02 追加）；一律只收 AI，玩家客将走请缨互动
+hd_yz_leader_candidate_trigger = {
+	is_ai = yes
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { has_trait = incapable }
+	NOT = { this = $LORD$ }
+	NOT = { has_variable = hd_yz_suzerain }
+	OR = {
+		hd_yz_kejiang_of_trigger = { LORD = $LORD$ }
+		AND = {
+			NOT = { government_has_flag = government_is_landless_adventurer }
+			NOT = { is_spouse_of = $LORD$ }
+			NOT = { $LORD$.primary_heir ?= this }
+			OR = {
+				AND = {
+					is_ruler = no
+					is_courtier_of = $LORD$
+				}
+				AND = {
+					is_landed = yes
+					liege ?= $LORD$
+					highest_held_title_tier < tier_kingdom
+					is_at_war = no
+				}
+			}
+			can_be_combatant_based_on_gender_trigger = { ARMY_OWNER = $LORD$ }
+		}
+	}
+}
+
+# 是 $LORD$ 的客将，且可带营出征（无地冒险者、独立、未在交战、尚无远征）。Scope：客将
+# 客将关系照 hd_adv_kejiang：主公对客将有 hd_adv_kejiang 关系，客将对主公有 hd_adv_zhugong 关系
+hd_yz_kejiang_of_trigger = {
+	is_landless_adventurer = yes
+	is_landed = no
+	is_independent_ruler = yes
+	is_at_war = no
+	has_relation_hd_adv_zhugong = $LORD$
+}
+
+# 请缨的客将本人条件（不限 AI）。Scope：客将；$LORD$ = 主公
+hd_yz_kejiang_can_request_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { has_trait = incapable }
+	NOT = { has_variable = hd_yz_suzerain }
+	hd_yz_kejiang_of_trigger = { LORD = $LORD$ }
+}
+
+# 远征目标基本条件（不看兵力）。Scope：目标；$S$ = 宗主
+hd_yz_target_valid_trigger = {
+	is_independent_ruler = yes
+	is_landed = yes
+	NOT = { this = $S$ }
+	NOT = { government_has_flag = government_is_landless_adventurer }
+	NOT = { has_variable = hd_yz_suzerain }
+	capital_county ?= {
+		exists = kingdom
+		NOT = { $S$ = { has_title = prev.kingdom } }
+	}
+	NOR = {
+		is_allied_to = $S$
+		$S$ = { has_truce = prev }
+		is_tributary_of_suzerain_or_above = $S$
+		$S$ = { is_tributary_of_suzerain_or_above = prev }
+	}
+}
+
+# 目标首都所在法理王国存在，且不在发起者手里。scope:actor / scope:recipient
+hd_yz_target_kingdom_ok_trigger = {
+	scope:recipient.capital_county ?= {
+		exists = kingdom
+		NOT = { scope:actor = { has_title = prev.kingdom } }
+	}
+}
+
+# 目标与发起者之间无盟约、朝贡、停战、远征关系。scope:actor / scope:recipient
+hd_yz_target_relation_ok_trigger = {
+	NOR = {
+		scope:actor = { is_allied_to = scope:recipient }
+		scope:actor = { has_truce = scope:recipient }
+		scope:recipient = { is_tributary_of_suzerain_or_above = scope:actor }
+		scope:actor = { is_tributary_of_suzerain_or_above = scope:recipient }
+		scope:recipient.var:hd_yz_suzerain ?= scope:actor
+	}
+}
+
+# AI 选目标。Scope：目标；scope:hd_yz_s = 宗主
+hd_yz_ai_target_trigger = {
+	is_at_war = no
+	NOT = { has_title = title:h_china }
+	hd_yz_target_valid_trigger = { S = scope:hd_yz_s }
+	current_military_strength < scope:hd_yz_s.current_military_strength
+}
+
+# 法理王国内可作远征目标的县：持有者本人即独立统治者（地在别家封臣手里、在宗主或远征将手里的一概不算）。
+# Scope：县；$L$ = 远征将，$S$ = 宗主
+hd_yz_target_county_trigger = {
+	exists = holder
+	holder = {
+		is_independent_ruler = yes
+		NOT = { this = $L$ }
+		NOT = { this = $S$ }
+		NOT = { has_title = title:h_china }	# 天子直领的县不打，视为已完成
+		NOT = { is_allied_to = $S$ }
+		NOT = { is_tributary_of_suzerain_or_above = $S$ }
+		NOT = { var:hd_yz_suzerain ?= $S$ }
+	}
+}
+
+# 上面的县此刻就能开打（未在交战、远征将对其无停战；结盟的开战前自动毁约）。Scope：县
+hd_yz_target_county_ready_trigger = {
+	holder = {
+		NOT = { is_at_war_with = $L$ }
+		NOT = { $L$ = { has_truce = prev } }
+	}
+}
+
+# 宗主与远征将之间禁战（挂在 herders_and_tributary_constraints，全部 CB 组生效）。需 scope:attacker / scope:defender
+hd_yz_war_bond_trigger = {
+	OR = {
+		scope:attacker.var:hd_yz_suzerain ?= scope:defender
+		scope:defender.var:hd_yz_suzerain ?= scope:attacker
+		scope:attacker.var:hd_yz_suzerain ?= scope:defender.top_liege
+	}
+}
+
+# 忠诚特质，或原版意义上对 $S$ 忠顺（is_obedient_to），或自算忠顺分达到门槛：叛变/拒绝收编概率压到极小。
+# Scope：远征将或其继承人。自算分读 scope:hd_yz_s，所以调用时 $S$ 必须就是 scope:hd_yz_s
+# （三处调用：年度背叛 hd_yz_betray_check_effect、拒绝收编 hd_yz_refuse_chance_value、继承人去留 hd_yz.0310，均已存 scope:hd_yz_s）
+hd_yz_loyal_to_trigger = {
+	OR = {
+		has_trait = loyal
+		is_obedient_to = $S$
+		AND = {
+			exists = scope:hd_yz_s
+			hd_yz_loyalty_score_value >= hd_yz_loyalty_threshold_value
+		}
+	}
+}
+
+# 宗主有资格收编远征将（头衔须低于宗主）。Scope：远征将；$S$ = 宗主
+hd_yz_can_vassalize_trigger = {
+	is_alive = yes
+	is_landed = yes
+	$S$ = { is_alive = yes is_landed = yes }
+	highest_held_title_tier < $S$.highest_held_title_tier
+}
+
+# 可作朝贡傀儡。Scope：远征将；$S$ = 宗主
+hd_yz_can_puppet_trigger = {
+	is_alive = yes
+	is_landed = yes
+	is_independent_ruler = yes
+	is_tributary = no
+	$S$ = { is_alive = yes is_landed = yes is_independent_ruler = yes }
+}

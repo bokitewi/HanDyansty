@@ -1,0 +1,1436 @@
+﻿# 历史节点·曹操线（hdn_cc_）。2026-11-30。设计见 docs/历史节点设计_2026-11-30/曹操线/。
+# 本文件：两个入口、共用小效果、每月脉冲、节点1 黑山入东郡、节点2 青州黄巾入兖州（含州吏迎立、寿张之战）。
+# 其余节点见 zz_hdn_cc_xuzhou_effects.txt（征徐州、兖州之变）、zz_hdn_cc_tianzi_effects.txt（取许、迎天子）、
+# zz_hdn_cc_guandu_effects.txt（官渡）。调度在 common/on_action/zz_hdn_cc_on_actions.txt，事件在 events/zz_hdn_cc_events.txt。
+# 本线的战争都在战争上写 var:hdn_cc_war = flag:<场次>；脚本主动收掉的战争另写 var:hdn_cc_closing，结局钩子据此跳过。
+# 日志关键字 HDN CC。
+
+############################################################
+# 入口（由 zz_hdn_core_effects.txt 调用，名字不要改）
+############################################################
+
+# 进入群雄割据当天。时间窗一律从这一天起算。Scope：任意
+hdn_cc_era_begin_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		title:h_china = {
+			trigger_event = { on_action = hdn_cc_sched_dongjun days = 75 }		# 节点1：表为东郡太守（2026-12-01 改；原黑山之战排期 hdn_cc_sched_heishan 停用）
+			trigger_event = { on_action = hdn_cc_sched_qingzhou days = { 330 660 } }	# 节点2：6–24 个月内，且排在节点1 之后
+			trigger_event = { on_action = hdn_cc_pulse days = 30 }
+		}
+		hdn_yc_stage_advance_effect = { TO = 1 }
+	}
+	debug_log = "HDN CC ERA_BEGIN"
+}
+
+# 开局大厅结束后。Scope：任意
+hdn_cc_after_lobby_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		# 旧奉迎流程（zz_hd_cao_fengying_*、hd_fengying.0001）停用：它的入口只在这个变量未设时开启。2026-11-30 被 hdn_cc 节点6 取代
+		set_global_variable = hd_fengying_world_resolved
+		title:h_china = {
+			trigger_event = { on_action = hdn_cc_sched_tianzi_arm days = 2402 }	# 196.8.1 起：天子遭难且已东归才开始查（另由每月脉冲补查）
+		}
+		hdn_cc_refuse_appointments_effect = yes
+	}
+	debug_log = "HDN CC AFTER_LOBBY"
+}
+
+############################################################
+# 共用小效果
+############################################################
+
+# 给刚宣的战争打上本线标记，存为 scope:hdn_cc_new_war（调用前先 clear_saved_scope）。Scope：任意
+# K = 场次；ATT / DEF = 主攻、主守
+hdn_cc_mark_war_effect = {
+	$ATT$ = {
+		random_character_war = {
+			limit = {
+				using_cb = hd_dc_tunbing_cb
+				primary_attacker = $ATT$
+				primary_defender = $DEF$
+				NOT = { has_variable = hdn_cc_war }
+			}
+			set_variable = { name = hdn_cc_war value = flag:$K$ }
+			set_variable = { name = hd_world_war_kind value = flag:hdn_cc_$K$ }	# 史实战争：胜负按宣战理由直接结算，不走和约
+			save_scope_as = hdn_cc_new_war
+		}
+	}
+}
+
+# 脚本主动收掉某人名下本线的一场战争。HOW = white_peace / invalidated。Scope：任意
+hdn_cc_close_war_effect = {
+	$WHO$ ?= {
+		random_character_war = {
+			limit = { hdn_cc_war_is_trigger = { K = $K$ } }
+			set_variable = { name = hdn_cc_closing value = 1 }
+			end_war = $HOW$
+		}
+	}
+}
+
+# 表为太守：把一个郡从原持有者手里转给新太守。Scope：任意
+# 须先存好 scope:hdn_cc_gd_duchy（郡）、scope:hdn_cc_gd_from（原主，取其最高领主）、scope:hdn_cc_gd_to（新太守）。
+# 原主本人在郡内的县和郡头衔归新太守；原主在郡内的电脑下属改奉新太守。原主是玩家时不要调用（由调用方先问）。
+hdn_cc_grant_duchy_effect = {
+	scope:hdn_cc_gd_from = {
+		every_vassal = {
+			limit = {
+				is_ai = yes
+				capital_county ?= { duchy ?= scope:hdn_cc_gd_duchy }
+			}
+			add_to_list = hdn_cc_gd_vassals
+		}
+	}
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_gd_change add_claim_on_loss = no }
+	scope:hdn_cc_gd_duchy = {
+		every_de_jure_county = {
+			limit = { holder ?= scope:hdn_cc_gd_from }
+			change_title_holder = { holder = scope:hdn_cc_gd_to change = scope:hdn_cc_gd_change take_baronies = yes }
+		}
+		if = {
+			limit = {
+				OR = {
+					NOT = { exists = holder }
+					holder ?= scope:hdn_cc_gd_from
+				}
+			}
+			change_title_holder = { holder = scope:hdn_cc_gd_to change = scope:hdn_cc_gd_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hdn_cc_gd_change
+	create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_gd_change2 add_claim_on_loss = no }
+	every_in_list = {
+		list = hdn_cc_gd_vassals
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { is_vassal_or_below_of = scope:hdn_cc_gd_to }
+			highest_held_title_tier < scope:hdn_cc_gd_to.highest_held_title_tier
+		}
+		change_liege = { liege = scope:hdn_cc_gd_to change = scope:hdn_cc_gd_change2 }
+	}
+	resolve_title_and_vassal_change = scope:hdn_cc_gd_change2
+	debug_log = "HDN CC GRANT_DUCHY"
+}
+
+# 曹操与某人结盟（对方是玩家时不强加）。Scope：任意
+hdn_cc_ally_effect = {
+	$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_ruler = yes
+				NOT = { this = character:cao_cao }
+				NOT = { is_at_war_with = character:cao_cao }
+				NOT = { is_allied_to = character:cao_cao }
+				NOT = { is_vassal_or_below_of = character:cao_cao }
+				NOT = { character:cao_cao = { is_vassal_or_below_of = prev } }
+			}
+			save_scope_as = hdn_cc_ally
+			add_opinion = { modifier = event_negotiated_alliance_opinion target = character:cao_cao }
+			character:cao_cao = {
+				add_opinion = { modifier = event_negotiated_alliance_opinion target = scope:hdn_cc_ally }
+				create_alliance = {
+					target = scope:hdn_cc_ally
+					allied_through_owner = character:cao_cao
+					allied_through_target = scope:hdn_cc_ally
+				}
+			}
+		}
+	}
+}
+
+# 备用路线：启动陈留—兖州接力（zz_hd190_cao_relay_effects.txt）。只在黑山分支之后、或州牧落到别人头上时调用。Scope：任意
+hdn_cc_relay_start_effect = {
+	character:cao_cao ?= {
+		if = {
+			limit = {
+				hdn_enabled_trigger = yes
+				is_alive = yes
+				is_landed = yes
+				NOT = { has_character_flag = hd190_cao_relay_begun }
+				NOT = { hd184r_cao_yanzhou_secured_trigger = yes }
+				NOT = { exists = global_var:hdn_cc_yanzhou_done }
+				NOT = { exists = global_var:hdn_cc_yifu }
+			}
+			add_character_flag = hd190_cao_relay_begun
+			add_character_flag = hd190_cao_relay_active
+			add_character_flag = { flag = hd190_cao_relay_wait days = 60 }
+			trigger_event = { id = hd190.0104 days = 10 }
+			debug_log = "HDN CC RELAY_START"
+		}
+	}
+}
+
+# 接力打下兖州（hd190_cao_relay_next_effect 的 YANZHOU_SECURED 分支调用）。Scope：曹操
+hdn_cc_relay_secured_effect = {
+	if = {
+		limit = { hdn_enabled_trigger = yes }
+		hdn_cc_yanzhou_done_effect = yes
+		hdn_cc_hubaoqi_schedule_effect = yes	# 组建虎豹骑：节点 2 由接力了结，约 60 天后
+	}
+}
+
+# 2026-11-30：各线诸侯辞谢朝廷任命（照 zzzz_hd_historical_refuse_appointments_startup.txt 的写法）。
+# 只挡原版功绩池里的任命；挡不住脚本直接授的相国，也挡不住引擎改派州牧（后者由 hdn_cc_keep_titles_tick_effect 兜底）。Scope：任意
+hdn_cc_refuse_appointments_effect = {
+	character:cao_cao ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:yuan_shao ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:yuan_shu ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:liu_bei ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:gong_sun_zan ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:liu_biao ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:tao_qian ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:liu_yan_5 ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:liu_zhang_4 ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:sun_ce ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:sun_quan ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:lv_bu ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	character:zhang_xiu_3 ?= { if = { limit = { is_alive = yes appointment_timeout_days < 36500 } set_appointment_timeout = { years = 150 desc = appointment_timeout_desc_refusing } } }
+	debug_log = "HDN CC REFUSE_APPOINTMENTS"
+}
+
+# 记下曹操要保住的州牧头衔（兖州，以及当时持有的其他王国级实地头衔）。Scope：任意
+hdn_cc_keep_titles_snapshot_effect = {
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes }
+			every_held_title = {
+				limit = {
+					tier = tier_kingdom
+					is_landless_type_title = no
+					is_noble_family_title = no
+				}
+				save_scope_as = hdn_cc_keep_one
+				title:h_china = {
+					if = {
+						limit = { NOT = { is_target_in_variable_list = { name = hdn_cc_keep_titles target = scope:hdn_cc_keep_one } } }
+						add_to_variable_list = { name = hdn_cc_keep_titles target = scope:hdn_cc_keep_one }
+					}
+				}
+			}
+		}
+	}
+}
+
+# 守护：名单里的州牧头衔被（引擎改派、百官交接等）转给曹操体系内或天子体系内的电脑，就收回给曹操，原持有者及其在该州的下属改奉曹操。
+# 每个头衔最多收回 3 次；第 4 次被夺即停手并记 KEEP_FAILED，免得每月来回翻转。
+# 每月脉冲调用，奉天子后 3 天另调一次（hdn_cc_sched_keep_titles）。Scope：任意
+hdn_cc_keep_titles_tick_effect = {
+	if = {
+		limit = { exists = global_var:hdn_cc_yanzhou_done }
+		hdn_cc_keep_titles_snapshot_effect = yes
+		title:h_china = {
+			every_in_list = {
+				variable = hdn_cc_keep_titles
+				limit = {
+					exists = holder
+					NOT = { holder = character:cao_cao }
+				}
+				if = {
+					limit = { hdn_cc_keep_title_restorable_trigger = yes }
+					save_scope_as = hdn_cc_keep_title
+					holder = { save_scope_as = hdn_cc_keep_taker }
+					if = {
+						limit = { NOT = { has_variable = hdn_cc_keep_restores } }
+						set_variable = { name = hdn_cc_keep_restores value = 0 }
+					}
+					change_variable = { name = hdn_cc_keep_restores add = 1 }
+					scope:hdn_cc_keep_taker = {
+						every_vassal = {
+							limit = {
+								is_ai = yes
+								capital_county ?= { kingdom ?= scope:hdn_cc_keep_title }
+							}
+							add_to_list = hdn_cc_keep_vassals
+						}
+					}
+					create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_keep_change add_claim_on_loss = no }
+					change_title_holder = { holder = character:cao_cao change = scope:hdn_cc_keep_change }
+					resolve_title_and_vassal_change = scope:hdn_cc_keep_change
+					create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_cc_keep_change2 add_claim_on_loss = no }
+					scope:hdn_cc_keep_taker = {
+						if = {
+							limit = {
+								is_alive = yes
+								is_ruler = yes
+								NOT = { liege ?= character:cao_cao }
+								capital_county ?= { kingdom ?= scope:hdn_cc_keep_title }
+								highest_held_title_tier < character:cao_cao.highest_held_title_tier
+							}
+							change_liege = { liege = character:cao_cao change = scope:hdn_cc_keep_change2 }
+						}
+					}
+					every_in_list = {
+						list = hdn_cc_keep_vassals
+						limit = {
+							is_alive = yes
+							is_ruler = yes
+							NOT = { liege ?= character:cao_cao }
+							highest_held_title_tier < character:cao_cao.highest_held_title_tier
+						}
+						change_liege = { liege = character:cao_cao change = scope:hdn_cc_keep_change2 }
+					}
+					resolve_title_and_vassal_change = scope:hdn_cc_keep_change2
+					debug_log = "HDN CC KEEP_TITLE RESTORED"
+					debug_log_scopes = yes
+				}
+				else_if = {
+					limit = {
+						has_variable = hdn_cc_keep_restores
+						var:hdn_cc_keep_restores >= 3
+						NOT = { has_variable = hdn_cc_keep_failed_logged }
+					}
+					set_variable = hdn_cc_keep_failed_logged
+					debug_log = "HDN CC KEEP_TITLE KEEP_FAILED"
+					debug_log_scopes = yes
+				}
+			}
+		}
+	}
+}
+
+# 曹操已成为兖州之主（迎立或接力）。Scope：任意
+hdn_cc_yanzhou_done_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cc_yanzhou_done } }
+		set_global_variable = hdn_cc_yanzhou_done
+		hdn_yc_stage_advance_effect = { TO = 2 }
+		debug_log = "HDN CC YANZHOU_DONE"
+	}
+}
+
+############################################################
+# 每月脉冲（title:h_china 上自续，30 天一次）
+############################################################
+hdn_cc_pulse_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			# 曹操线的开局剧情到 220 年为止；官渡还没了结（或分河而治待再战）时脉冲继续
+			OR = {
+				current_date < 220.1.1
+				AND = {
+					NOT = { exists = global_var:hd_guandu_world_resolved }
+					NOT = { exists = global_var:hdn_cc_guandu_closed }
+				}
+				exists = global_var:hdn_cc_guandu_fenhe
+			}
+		}
+		set_global_variable = { name = hdn_cc_pulse_alive days = 75 }
+		hdn_cc_xu_state_effect = yes
+		hdn_cc_tianzi_arm_effect = yes	# 迎天子：东归晚于 196.8.1 时从这里开始查
+		hdn_cc_rear_tick_effect = yes
+		hdn_cc_keep_titles_tick_effect = yes	# 州牧头衔被改派走就收回
+		hdn_cc_yanbian_purge_title_effect = yes	# 旧档里第一版另立的「兖州」头衔：见到即销毁
+		hdn_cc_bafu_purge_effect = yes	# 旧档里建过的「霸府」：还原各州法理后销毁（2026-11-30 用户否决霸府）
+		hdn_cc_rupture_tick_effect = yes
+		hdn_cc_guandu_beats_effect = yes
+		# hdn_cc_guandu_try_effect：2026-11-30 被官渡决议取代，停用但保留
+		hdn_cc_qingzhou_bing_fallback_effect = yes
+		hdn_cc_hubaoqi_schedule_effect = yes	# 旧档已领兖州而未排虎豹骑时补排（只排一次）
+		hdn_cc_bd_check_done_effect = yes	# 北定河北：额外查一次「河北已定」（主查在战争了结后）
+		title:h_china = { trigger_event = { on_action = hdn_cc_pulse days = 30 } }
+	}
+}
+
+############################################################
+# 战争结局分发（on_war_won_attacker / defender / white_peace / invalidated）
+# R = att（攻方胜）/ def（守方胜）/ white / inv。Scope：on_action（scope:war / scope:attacker / scope:defender）
+############################################################
+hdn_cc_war_end_effect = {
+	scope:war ?= {
+		if = {
+			limit = { hdn_cc_war_live_trigger = yes }
+			save_scope_value_as = { name = hdn_cc_war_result value = flag:$R$ }
+			if = {
+				limit = { hdn_cc_war_is_trigger = { K = heishan } }
+				hdn_cc_heishan_end_effect = yes
+			}
+			else_if = {
+				limit = { hdn_cc_war_is_trigger = { K = qingzhou } }
+				hdn_cc_qingzhou_end_effect = yes
+			}
+			else_if = {
+				limit = { hdn_cc_war_is_trigger = { K = shouzhang } }
+				hdn_cc_shouzhang_end_effect = yes
+			}
+			else_if = {
+				limit = { hdn_cc_war_is_trigger = { K = xuzhou } }
+				hdn_cc_xuzhou_end_effect = yes
+			}
+			else_if = {
+				limit = { hdn_cc_war_is_trigger = { K = yanbian } }
+				hdn_cc_yanbian_end_effect = yes
+			}
+			else_if = {
+				limit = { hdn_cc_war_is_trigger = { K = hebei } }
+				hdn_cc_bd_end_effect = yes	# 北定河北（2026-12-01）
+			}
+		}
+		# 官渡白和：新增的「分河而治」结局
+		if = {
+			limit = {
+				hdn_enabled_trigger = yes
+				hdn_cc_is_guandu_war_trigger = yes
+			}
+			save_scope_value_as = { name = hdn_cc_gd_result value = flag:$R$ }
+			hdn_cc_guandu_end_effect = yes
+		}
+	}
+}
+
+############################################################
+# 节点1 黑山入东郡
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+# 下面从 hdn_cc_heishan_start_effect 到 hdn_cc_heishan_branch_effect 都已不再调用；新入口见本段末尾的 hdn_cc_dongjun_start_effect。
+############################################################
+
+# 排期到点。Scope：任意
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+hdn_cc_heishan_start_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_heishan_started }
+		}
+		set_global_variable = hdn_cc_heishan_started
+		clear_saved_scope = hdn_cc_hs_def
+		title:c_uuii_p_686.holder ?= { top_liege = { save_scope_as = hdn_cc_hs_def } }	# 濮阳之主
+		if = {
+			limit = {
+				exists = scope:hdn_cc_hs_def
+				scope:hdn_cc_hs_def = {
+					is_alive = yes
+					NOT = { has_title = title:h_china }
+				}
+				character:zhang_yan_7 ?= {
+					is_alive = yes
+					is_landed = yes
+					is_independent_ruler = yes
+					is_imprisoned = no
+					NOT = { this = scope:hdn_cc_hs_def }
+					NOT = { is_at_war_with = scope:hdn_cc_hs_def }
+				}
+			}
+			character:zhang_yan_7 = {
+				if = {
+					limit = { is_ai = yes }
+					hdn_cc_heishan_launch_effect = yes
+				}
+				else = { trigger_event = hdn_cc.1001 }	# 张燕是玩家：南下与否由他定
+			}
+		}
+		else = {
+			set_global_variable = { name = hdn_cc_heishan_result value = flag:skipped }
+			debug_log = "HDN CC HEISHAN SKIPPED"
+		}
+	}
+}
+
+# 黑山军南下。Scope：张燕；须有 scope:hdn_cc_hs_def
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+hdn_cc_heishan_launch_effect = {
+	save_scope_as = hdn_cc_hs_att
+	if = {
+		limit = { is_allied_to = scope:hdn_cc_hs_def }
+		break_alliance = scope:hdn_cc_hs_def
+	}
+	hd_tb_arm_effect = { KIND = historical }
+	start_war = {
+		cb = hd_dc_tunbing_cb
+		target = scope:hdn_cc_hs_def
+		target_title = title:d_dongjun
+	}
+	hd_tb_disarm_effect = yes
+	clear_saved_scope = hdn_cc_new_war
+	hdn_cc_mark_war_effect = { K = heishan ATT = scope:hdn_cc_hs_att DEF = scope:hdn_cc_hs_def }
+	if = {
+		limit = { exists = scope:hdn_cc_new_war }
+		set_global_variable = { name = hdn_cc_heishan_def value = scope:hdn_cc_hs_def }
+		spawn_army = {
+			name = hdn_cc_heishan_army
+			levies = 5000
+			men_at_arms = { type = armored_footmen stacks = 20 }
+			men_at_arms = { type = bowmen stacks = 10 }
+			location = title:c_uuii_p_684.title_province	# 白马津
+			uses_supply = no
+			inheritable = no
+			war = scope:hdn_cc_new_war
+			save_scope_as = hdn_cc_hs_army
+		}
+		clear_saved_scope = hdn_cc_hs_cmd
+		character:bai_rao ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_adult = yes
+					is_imprisoned = no
+					is_courtier_of = scope:hdn_cc_hs_att
+				}
+				save_scope_as = hdn_cc_hs_cmd
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hdn_cc_hs_cmd
+				exists = scope:hdn_cc_hs_army
+			}
+			scope:hdn_cc_hs_army = { assign_commander = scope:hdn_cc_hs_cmd }
+		}
+		every_player = {
+			limit = {
+				NOT = { this = scope:hdn_cc_hs_att }
+				NOT = { this = character:cao_cao }
+			}
+			trigger_event = hdn_cc.1003
+		}
+		hdn_cc_heishan_cao_effect = yes
+		debug_log = "HDN CC HEISHAN WAR_STARTED"
+	}
+	else = {
+		set_global_variable = { name = hdn_cc_heishan_result value = flag:skipped }
+		debug_log = "HDN CC HEISHAN WAR_FAILED"
+	}
+}
+
+# 曹操北上与否。Scope：任意；须有 scope:hdn_cc_hs_def / scope:hdn_cc_hs_att
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+hdn_cc_heishan_cao_effect = {
+	if = {
+		limit = { hdn_cc_cao_ok_trigger = yes }
+		character:cao_cao = {
+			if = {
+				limit = {
+					OR = {
+						this = scope:hdn_cc_hs_def
+						is_at_war_with = scope:hdn_cc_hs_att
+					}
+				}
+				add_character_flag = hdn_cc_heishan_joined	# 东郡本就是曹操的，或已在与黑山交战
+			}
+			else_if = {
+				limit = { is_at_war_with = scope:hdn_cc_hs_def }
+				debug_log = "HDN CC HEISHAN CAO_AT_WAR_WITH_DEFENDER"
+			}
+			else_if = {
+				limit = { is_ai = no }
+				trigger_event = hdn_cc.1002
+			}
+			else = {
+				random_list = {
+					0 = {
+						modifier = { add = hdn_hist_weight }
+						hdn_cc_heishan_join_effect = yes
+					}
+					0 = {
+						modifier = { add = hdn_nonhist_weight }
+						debug_log = "HDN CC HEISHAN CAO_STAYS"
+					}
+				}
+			}
+		}
+	}
+}
+
+# 曹操引兵入东郡：加入守方。Scope：曹操
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+hdn_cc_heishan_join_effect = {
+	clear_saved_scope = hdn_cc_hs_war
+	character:zhang_yan_7 ?= {
+		random_character_war = {
+			limit = { hdn_cc_war_is_trigger = { K = heishan } }
+			save_scope_as = hdn_cc_hs_war
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hdn_cc_hs_war
+			NOT = { is_at_war_with = character:zhang_yan_7 }
+		}
+		scope:hdn_cc_hs_war = { add_defender = character:cao_cao }
+		add_character_flag = hdn_cc_heishan_joined
+		hdn_busy_effect = { DAYS = 365 }
+		debug_log = "HDN CC HEISHAN CAO_JOINED"
+	}
+}
+
+# 战争结局。Scope：战争；scope:hdn_cc_war_result
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+hdn_cc_heishan_end_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cc_heishan_result } }
+		character:cao_cao ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_node_busy } }
+		if = {
+			limit = {
+				OR = {
+					scope:hdn_cc_war_result = flag:def
+					scope:hdn_cc_war_result = flag:white	# 黑山引去，也算解了东郡之围
+				}
+				hdn_cc_cao_ok_trigger = yes
+				character:cao_cao = { has_character_flag = hdn_cc_heishan_joined }
+			}
+			hdn_cc_dongjun_award_effect = yes
+		}
+		else_if = {
+			limit = { scope:hdn_cc_war_result = flag:att }
+			set_global_variable = { name = hdn_cc_heishan_result value = flag:lost }
+			hdn_cc_heishan_branch_effect = yes
+		}
+		else = {
+			set_global_variable = { name = hdn_cc_heishan_result value = flag:unaided }
+			hdn_cc_heishan_branch_effect = yes
+		}
+	}
+}
+
+# 分支「黑山据东郡」（或曹操未救）：没有「破黑山」，转备用路线。Scope：任意
+# 2026-12-01 用户取消黑山之战，节点 1 改为直接表为东郡太守：停用但保留，不再被调用。
+hdn_cc_heishan_branch_effect = {
+	title:h_china = { trigger_event = { on_action = hdn_cc_sched_relay days = 30 } }
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes is_ai = no }
+			trigger_event = hdn_cc.1030
+		}
+	}
+	debug_log = "HDN CC HEISHAN BRANCH"
+}
+
+# 东郡归曹操：原持有者是电脑则转郡，是玩家则问他（hdn_cc.1011）。袁绍是玩家而原主是电脑时由袁绍定（hdn_cc.1010）。Scope：任意
+# 2026-12-01 起由 hdn_cc_dongjun_biao_effect 调用（不再有黑山之战）。
+hdn_cc_dongjun_award_effect = {
+	clear_saved_scope = hdn_cc_gd_from
+	title:c_uuii_p_686.holder ?= { top_liege = { save_scope_as = hdn_cc_gd_from } }
+	title:d_dongjun = { save_scope_as = hdn_cc_gd_duchy }
+	character:cao_cao = { save_scope_as = hdn_cc_gd_to }
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_gd_from } }
+		hdn_cc_dongjun_done_effect = yes	# 东郡无主可夺：照样表为太守（只得名分与结盟）
+	}
+	else_if = {
+		limit = {
+			scope:hdn_cc_gd_from = {
+				OR = {
+					this = character:cao_cao
+					is_vassal_or_below_of = character:cao_cao
+				}
+			}
+		}
+		hdn_cc_dongjun_done_effect = yes
+	}
+	else_if = {
+		# 袁绍是玩家：由他决定表谁
+		limit = {
+			character:yuan_shao ?= {
+				is_alive = yes
+				is_ai = no
+				NOT = { this = scope:hdn_cc_gd_from }
+			}
+			scope:hdn_cc_gd_from = { is_ai = yes }
+			NOT = { exists = global_var:hdn_cc_dongjun_self }	# 曹操自领时不经袁绍
+		}
+		character:yuan_shao = { trigger_event = hdn_cc.1010 }
+	}
+	else_if = {
+		# 原持有者是玩家：让不让由他定
+		limit = { scope:hdn_cc_gd_from = { is_ai = no } }
+		scope:hdn_cc_gd_from = { trigger_event = hdn_cc.1011 }
+	}
+	else = {
+		hdn_cc_grant_duchy_effect = yes
+		hdn_cc_dongjun_done_effect = yes
+	}
+}
+
+# 曹操得东郡：写「已得东郡」状态（hdn_cc_dongjun_result = won、hdn_cc_dongjun_won），保持独立，与袁绍、兖州牧结盟。Scope：任意
+hdn_cc_dongjun_done_effect = {
+	set_global_variable = { name = hdn_cc_dongjun_result value = flag:won }
+	set_global_variable = hdn_cc_dongjun_won
+	hdn_yc_stage_advance_effect = { TO = 1 }
+	hdn_cc_ally_effect = { WHO = character:yuan_shao }
+	hdn_cc_ally_effect = { WHO = title:k_uuii_yanzhou.holder }
+	character:cao_cao = {
+		add_prestige = medium_prestige_gain
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hdn_cc.1020	# 2026-12-01：第二拍「于毒袭东武阳」（hdn_cc.1021）随黑山之战一并取消
+		}
+	}
+	debug_log = "HDN CC DONGJUN_WON"
+}
+
+# 东郡没有到曹操手里（袁绍不表、原主不让、曹操辞而不受）。曹操留在陈留三县，节点 2 照常；不再转备用接力。Scope：任意
+hdn_cc_dongjun_denied_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cc_dongjun_result } }
+		set_global_variable = { name = hdn_cc_dongjun_result value = flag:denied }
+	}
+	debug_log = "HDN CC DONGJUN_DENIED"
+}
+
+############################################################
+# 节点1（2026-12-01 起）：曹操表为东郡太守
+# 进入群雄割据 75 天后。袁绍在世：电脑袁绍直接表，玩家袁绍自定（hdn_cc.1010）；袁绍不在：曹操自领东郡。
+# 玩家曹操先得一个受或辞的抉择（hdn_cc.1040）。得郡沿用 hdn_cc_dongjun_award_effect / hdn_cc_grant_duchy_effect。
+# 出口：global_var:hdn_cc_dongjun_result = won / denied / declined / skipped；得郡另有 hdn_cc_dongjun_won。
+############################################################
+
+# 排期到点。Scope：任意
+hdn_cc_dongjun_start_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_dongjun_started }
+		}
+		set_global_variable = hdn_cc_dongjun_started
+		if = {
+			limit = { NOT = { hdn_cc_cao_ok_trigger = yes } }
+			set_global_variable = { name = hdn_cc_dongjun_result value = flag:skipped }
+			debug_log = "HDN CC DONGJUN SKIPPED"
+		}
+		else_if = {
+			limit = { character:cao_cao = { is_ai = no } }
+			character:cao_cao = { trigger_event = hdn_cc.1040 }	# 玩家曹操：受或辞
+		}
+		else = { hdn_cc_dongjun_biao_effect = yes }
+	}
+}
+
+# 表为太守。Scope：任意
+hdn_cc_dongjun_biao_effect = {
+	if = {
+		limit = { NOT = { character:yuan_shao ?= { is_alive = yes is_landed = yes } } }
+		set_global_variable = hdn_cc_dongjun_self	# 袁绍不在：曹操自领东郡（文本另换一段）
+	}
+	hdn_cc_dongjun_award_effect = yes
+}
+
+############################################################
+# 节点2 青州黄巾入兖州
+############################################################
+
+# 排期到点。目标是「兖州牧」这个位置的持有者，不绑定刘岱本人。Scope：任意
+hdn_cc_qingzhou_start_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_qingzhou_started }
+		}
+		set_global_variable = hdn_cc_qingzhou_started
+		clear_saved_scope = hdn_cc_qz_def
+		title:k_uuii_yanzhou.holder ?= {
+			if = {
+				limit = { is_alive = yes }
+				save_scope_as = hdn_cc_qz_def
+			}
+		}
+		if = {
+			limit = { exists = global_var:hdn_cc_yingli_started }
+			debug_log = "HDN CC QINGZHOU AFTER_YINGLI"	# 刘岱已先死，迎立已办过
+		}
+		else_if = {
+			limit = { scope:hdn_cc_qz_def ?= character:cao_cao }
+			hdn_cc_yanzhou_done_effect = yes	# 曹操已是兖州牧（接力先成）：不再有刘岱一节，直接打寿张
+			hdn_cc_shouzhang_start_effect = yes
+		}
+		else_if = {
+			limit = {
+				exists = scope:hdn_cc_qz_def
+				scope:hdn_cc_qz_def = {
+					is_independent_ruler = yes
+					NOT = { has_title = title:h_china }
+				}
+				character:guan_hai ?= {
+					is_alive = yes
+					is_ai = yes
+					is_landed = yes
+					is_independent_ruler = yes
+					is_imprisoned = no
+					NOT = { this = scope:hdn_cc_qz_def }
+					NOT = { is_at_war_with = scope:hdn_cc_qz_def }
+				}
+			}
+			hdn_cc_huangjin_war_effect = { K = qingzhou }
+			if = {
+				limit = { exists = scope:hdn_cc_new_war }
+				set_global_variable = { name = hdn_cc_qingzhou_def value = scope:hdn_cc_qz_def }
+				set_global_variable = hdn_cc_qingzhou_war_on
+				character:guan_hai = {
+					spawn_army = {
+						name = hdn_cc_huangjin_army
+						levies = 12000
+						men_at_arms = { type = armored_footmen stacks = 20 }
+						men_at_arms = { type = bowmen stacks = 20 }
+						location = scope:hdn_cc_qz_duchy.title_capital_county.title_province
+						uses_supply = no
+						inheritable = no
+						war = scope:hdn_cc_new_war
+					}
+				}
+				scope:hdn_cc_qz_def = {
+					add_character_flag = hdn_cc_yanzhou_lord	# 此人一死（不管怎么死）即开启州吏迎立
+					if = {
+						limit = { is_ai = no }
+						trigger_event = hdn_cc.2001	# 玩家州牧：出战还是固守
+					}
+				}
+				every_player = {
+					limit = { NOT = { this = scope:hdn_cc_qz_def } }
+					trigger_event = hdn_cc.2002
+				}
+				debug_log = "HDN CC QINGZHOU WAR_STARTED"
+			}
+			else = { hdn_cc_qingzhou_skip_effect = yes }
+		}
+		else = { hdn_cc_qingzhou_skip_effect = yes }
+	}
+}
+
+# 青州黄巾打不起来（管亥不在、兖州无主等）：节点作罢，转备用路线。Scope：任意
+hdn_cc_qingzhou_skip_effect = {
+	set_global_variable = { name = hdn_cc_qingzhou_result value = flag:skipped }
+	title:h_china = { trigger_event = { on_action = hdn_cc_sched_relay days = 30 } }
+	debug_log = "HDN CC QINGZHOU SKIPPED"
+}
+
+# 某郡里有守方的县：取作黄巾的目标郡。Scope：任意；须有 scope:hdn_cc_qz_def
+hdn_cc_qz_try_duchy_effect = {
+	if = {
+		limit = {
+			NOT = { exists = scope:hdn_cc_qz_duchy }
+			title:$D$ = { any_de_jure_county = { hdn_cc_county_under_trigger = { WHO = scope:hdn_cc_qz_def } } }
+		}
+		title:$D$ = { save_scope_as = hdn_cc_qz_duchy }
+	}
+}
+
+# 青州黄巾（管亥）对 scope:hdn_cc_qz_def 宣战，先任城、东平，再及其余。成功则有 scope:hdn_cc_new_war、scope:hdn_cc_qz_duchy。
+# K = qingzhou（对旧州牧）/ shouzhang（对新州牧）。Scope：任意
+hdn_cc_huangjin_war_effect = {
+	clear_saved_scope = hdn_cc_qz_duchy
+	clear_saved_scope = hdn_cc_new_war
+	hdn_cc_qz_try_duchy_effect = { D = d_rencheng }
+	hdn_cc_qz_try_duchy_effect = { D = d_dongping }
+	hdn_cc_qz_try_duchy_effect = { D = d_jibei_yanzhou }
+	hdn_cc_qz_try_duchy_effect = { D = d_shanyang }
+	hdn_cc_qz_try_duchy_effect = { D = d_taishan }
+	hdn_cc_qz_try_duchy_effect = { D = d_jiyin }
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_qz_duchy } }
+		scope:hdn_cc_qz_def.capital_county.duchy ?= { save_scope_as = hdn_cc_qz_duchy }
+	}
+	if = {
+		limit = { exists = scope:hdn_cc_qz_duchy }
+		character:guan_hai = {
+			if = {
+				limit = { is_allied_to = scope:hdn_cc_qz_def }
+				break_alliance = scope:hdn_cc_qz_def
+			}
+			hd_tb_arm_effect = { KIND = historical }
+			start_war = {
+				cb = hd_dc_tunbing_cb
+				target = scope:hdn_cc_qz_def
+				target_title = scope:hdn_cc_qz_duchy
+			}
+			hd_tb_disarm_effect = yes
+		}
+		hdn_cc_mark_war_effect = { K = $K$ ATT = character:guan_hai DEF = scope:hdn_cc_qz_def }
+	}
+}
+
+# 2026-12-01 用户：「ai刘岱只要参战，无论打没打赢都会死」（取代原「州牧输一场会战即死」，旧写法已删）。
+# 只对电脑刘岱本人；玩家刘岱、别的兖州牧不受影响（别的州牧照旧走固守未死的备用路线）。
+# 会战钩子（胜负两方都调）：刘岱是这场会战本方的统帅或骑士（亲临），会战一结束即战死。Scope：会战一方
+hdn_cc_combat_liudai_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_cc_qingzhou_war_on
+			exists = combat.combat_war
+			combat.combat_war = { hdn_cc_war_is_trigger = { K = qingzhou } }
+			character:liu_dai_3 ?= {
+				is_alive = yes
+				is_ai = yes
+			}
+			OR = {
+				side_commander ?= character:liu_dai_3
+				any_side_knight = { this = character:liu_dai_3 }
+			}
+		}
+		remove_global_variable = hdn_cc_qingzhou_war_on
+		set_global_variable = { name = hdn_cc_qingzhou_result value = flag:lord_killed }
+		character:liu_dai_3 = { hdn_cc_liudai_die_effect = yes }
+		debug_log = "HDN CC QINGZHOU LIUDAI_KILLED_IN_BATTLE"
+	}
+}
+
+# 电脑刘岱战死（死因战死，管亥在世则记为管亥所杀）。死后由 hdn_cc_on_death 照旧开启州吏迎立。Scope：刘岱
+hdn_cc_liudai_die_effect = {
+	if = {
+		limit = {
+			this = character:liu_dai_3
+			is_alive = yes
+			is_ai = yes
+		}
+		if = {
+			limit = { character:guan_hai ?= { is_alive = yes } }
+			death = { death_reason = death_battle killer = character:guan_hai }
+		}
+		else = { death = { death_reason = death_battle } }
+		debug_log = "HDN CC QINGZHOU LIUDAI_DIED"
+	}
+}
+
+# 寿张之战的头一场会战（胜负方钩子都调）：鲍信力战，有战死之险。Scope：会战一方
+hdn_cc_combat_baoxin_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_cc_baoxin_risk
+			exists = combat.combat_war
+			combat.combat_war = { hdn_cc_war_is_trigger = { K = shouzhang } }
+		}
+		remove_global_variable = hdn_cc_baoxin_risk
+		character:bao_xin ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes	# 鲍信是玩家：生死由他自己的仗说了算
+				}
+				random = {
+					chance = 60
+					set_global_variable = hdn_cc_baoxin_dead
+					death = { death_reason = death_battle }
+					character:cao_cao ?= {
+						if = {
+							limit = { is_alive = yes is_ai = no }
+							trigger_event = { id = hdn_cc.2025 days = 1 }
+						}
+					}
+					debug_log = "HDN CC BAOXIN_KILLED"
+				}
+			}
+		}
+	}
+}
+
+# 州牧（或刘岱本人）死亡钩子排的期：5 天后办迎立，其时继承人已先继承。Scope：任意
+hdn_cc_yingli_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_yingli_started }
+			NOT = { exists = global_var:hdn_cc_yanzhou_done }
+		}
+		set_global_variable = hdn_cc_yingli_started
+		remove_global_variable = hdn_cc_qingzhou_war_on
+		hdn_cc_pick_shuike_effect = yes
+		if = {
+			limit = {
+				hdn_cc_cao_ok_trigger = yes
+				character:cao_cao = { is_independent_ruler = yes }
+			}
+			if = {
+				# 鲍信是玩家：迎谁由他定
+				limit = {
+					character:bao_xin ?= { is_alive = yes is_ai = no }
+					character:cao_cao = { is_ai = yes }
+				}
+				character:bao_xin = { trigger_event = hdn_cc.2012 }
+			}
+			else_if = {
+				limit = { character:cao_cao = { is_ai = no } }
+				character:cao_cao = { trigger_event = hdn_cc.2010 }
+			}
+			else = {
+				random_list = {
+					0 = {
+						modifier = { add = hdn_hist_weight }
+						hdn_cc_yingli_cao_effect = yes
+					}
+					0 = {
+						modifier = { add = hdn_nonhist_weight }
+						hdn_cc_yingli_other_effect = yes
+					}
+				}
+			}
+		}
+		else = { hdn_cc_yingli_other_effect = yes }	# 曹操已死、被囚或已无地
+	}
+}
+
+# 说客三级替身：鲍信 → 万潜、荀彧、程昱 → 通用（不存 scope）。Scope：任意
+hdn_cc_pick_shuike_effect = {
+	clear_saved_scope = hdn_cc_shuike
+	character:bao_xin ?= {
+		if = {
+			limit = { is_alive = yes is_imprisoned = no }
+			save_scope_as = hdn_cc_shuike
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_shuike } }
+		character:wan_qian ?= {
+			if = {
+				limit = { is_alive = yes is_imprisoned = no }
+				save_scope_as = hdn_cc_shuike
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_shuike } }
+		character:xun_yu_2 ?= {
+			if = {
+				limit = { is_alive = yes is_imprisoned = no }
+				save_scope_as = hdn_cc_shuike
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdn_cc_shuike } }
+		character:cheng_yu ?= {
+			if = {
+				limit = { is_alive = yes is_imprisoned = no }
+				save_scope_as = hdn_cc_shuike
+			}
+		}
+	}
+}
+
+# 州吏迎曹操。当时的持有者（刘岱的继承人）是玩家时先问他。Scope：任意
+hdn_cc_yingli_cao_effect = {
+	clear_saved_scope = hdn_cc_yl_old
+	title:k_uuii_yanzhou.holder ?= { save_scope_as = hdn_cc_yl_old }
+	if = {
+		limit = {
+			scope:hdn_cc_yl_old ?= {
+				is_ai = no
+				NOT = { this = character:cao_cao }
+			}
+		}
+		scope:hdn_cc_yl_old = { trigger_event = hdn_cc.2013 }
+	}
+	else = { hdn_cc_yingli_transfer_effect = yes }
+}
+
+# 兖州牧转给曹操，州中电脑郡县之主归附，随即迎战黄巾。Scope：任意
+hdn_cc_yingli_transfer_effect = {
+	hdn_cc_close_war_effect = { WHO = character:guan_hai K = qingzhou HOW = invalidated }	# 黄巾对旧州牧的那场仗先收掉，换成对新州牧的寿张之战
+	if = {
+		limit = { NOT = { title:k_uuii_yanzhou.holder ?= character:cao_cao } }
+		create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_yl_change add_claim_on_loss = no }
+		title:k_uuii_yanzhou = {
+			change_title_holder = { holder = character:cao_cao change = scope:hdn_cc_yl_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cc_yl_change
+	}
+	every_independent_ruler = {
+		limit = { hdn_cc_yanzhou_lord_trigger = yes }
+		add_to_list = hdn_cc_yl_lords
+	}
+	create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdn_cc_yl_change2 add_claim_on_loss = no }
+	every_in_list = {
+		list = hdn_cc_yl_lords
+		limit = { highest_held_title_tier < character:cao_cao.highest_held_title_tier }
+		change_liege = { liege = character:cao_cao change = scope:hdn_cc_yl_change2 }
+		debug_log = "HDN CC YINGLI LORD_JOINED"	# 每归附一家记一行，实测时据此数人头
+		debug_log_scopes = yes
+	}
+	resolve_title_and_vassal_change = scope:hdn_cc_yl_change2
+	character:cao_cao = {
+		add_prestige = major_prestige_gain
+		if = {
+			limit = { has_character_flag = hd190_cao_relay_active }
+			hd190_cao_relay_end_effect = { WHY = HDN_YINGLI }
+		}
+	}
+	hdn_cc_yanzhou_done_effect = yes
+	every_player = {
+		limit = { NOT = { this = character:cao_cao } }
+		trigger_event = hdn_cc.2011
+	}
+	hdn_cc_shouzhang_start_effect = yes
+	debug_log = "HDN CC YINGLI CAO"
+}
+
+# 州牧落到别人头上（曹操不在、推辞，或随机档）：鲍信、张邈，或继承人自守。之后曹操走备用路线。Scope：任意
+hdn_cc_yingli_other_effect = {
+	set_global_variable = hdn_cc_yanzhou_other
+	clear_saved_scope = hdn_cc_yl_old
+	clear_saved_scope = hdn_cc_yl_new
+	title:k_uuii_yanzhou.holder ?= { save_scope_as = hdn_cc_yl_old }
+	random_list = {
+		40 = {
+			trigger = { character:bao_xin ?= { is_alive = yes is_landed = yes is_imprisoned = no is_independent_ruler = yes } }
+			character:bao_xin = { save_scope_as = hdn_cc_yl_new }
+		}
+		30 = {
+			trigger = { character:zhang_miao ?= { is_alive = yes is_landed = yes is_imprisoned = no is_independent_ruler = yes } }
+			character:zhang_miao = { save_scope_as = hdn_cc_yl_new }
+		}
+		30 = { debug_log = "HDN CC YINGLI HEIR_KEEPS" }
+	}
+	hdn_cc_yingli_other_transfer_effect = yes
+}
+
+# Scope：任意；scope:hdn_cc_yl_new（可无）/ scope:hdn_cc_yl_old（可无）
+hdn_cc_yingli_other_transfer_effect = {
+	if = {
+		limit = {
+			exists = scope:hdn_cc_yl_new
+			NOT = { scope:hdn_cc_yl_old ?= scope:hdn_cc_yl_new }
+			OR = {
+				NOT = { exists = scope:hdn_cc_yl_old }
+				scope:hdn_cc_yl_old = { is_ai = yes }	# 持有者是玩家：不夺
+			}
+		}
+		create_title_and_vassal_change = { type = granted save_scope_as = hdn_cc_yl_change add_claim_on_loss = no }
+		title:k_uuii_yanzhou = {
+			change_title_holder = { holder = scope:hdn_cc_yl_new change = scope:hdn_cc_yl_change }
+		}
+		resolve_title_and_vassal_change = scope:hdn_cc_yl_change
+	}
+	title:h_china = { trigger_event = { on_action = hdn_cc_sched_relay days = 60 } }
+	character:cao_cao ?= {
+		if = {
+			limit = { is_alive = yes is_ai = no }
+			trigger_event = hdn_cc.2015
+		}
+	}
+	debug_log = "HDN CC YINGLI OTHER"
+}
+
+# 寿张之战：黄巾对新州牧曹操。管亥不在则无战而降（三级）。Scope：任意
+hdn_cc_shouzhang_start_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hdn_cc_shouzhang_started } }
+		set_global_variable = hdn_cc_shouzhang_started
+		clear_saved_scope = hdn_cc_qz_def
+		clear_saved_scope = hdn_cc_new_war
+		character:cao_cao = { save_scope_as = hdn_cc_qz_def }
+		if = {
+			limit = {
+				character:guan_hai ?= {
+					is_alive = yes
+					is_ai = yes
+					is_landed = yes
+					is_independent_ruler = yes
+					is_imprisoned = no
+					NOT = { is_at_war_with = character:cao_cao }
+				}
+			}
+			hdn_cc_huangjin_war_effect = { K = shouzhang }
+		}
+		if = {
+			limit = { exists = scope:hdn_cc_new_war }
+			character:guan_hai = {
+				spawn_army = {
+					name = hdn_cc_huangjin_army
+					levies = 8000
+					men_at_arms = { type = armored_footmen stacks = 15 }
+					men_at_arms = { type = bowmen stacks = 15 }
+					location = scope:hdn_cc_qz_duchy.title_capital_county.title_province
+					uses_supply = no
+					inheritable = no
+					war = scope:hdn_cc_new_war
+				}
+			}
+			character:cao_cao = {
+				hdn_busy_effect = { DAYS = 365 }
+				if = {
+					limit = { character:bao_xin ?= { is_alive = yes is_ai = yes } }
+					set_global_variable = hdn_cc_baoxin_risk	# 史实：鲍信力战
+					if = {
+						limit = { is_ai = no }
+						trigger_event = hdn_cc.2020	# 玩家曹操：用兵选择可保住鲍信
+					}
+				}
+			}
+			debug_log = "HDN CC SHOUZHANG WAR_STARTED"
+		}
+		else = {
+			hdn_cc_qingzhou_bing_effect = yes
+			hdn_cc_hubaoqi_schedule_effect = yes	# 组建虎豹骑：节点 2 了结，约 60 天后
+			debug_log = "HDN CC SHOUZHANG NO_WAR"
+		}
+	}
+}
+
+# 青州黄巾对旧州牧的战争自己结束了（没被脚本收掉）。
+# 电脑刘岱参战而一直没有亲临会战：战争了结后 1 天战死（2026-12-01；隔一天，免得在战争结算当中换继承人）。
+# 否则州牧未死，曹操走备用路线。Scope：战争
+hdn_cc_qingzhou_end_effect = {
+	remove_global_variable = hdn_cc_qingzhou_war_on
+	if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_yingli_started }
+			NOT = { exists = global_var:hdn_cc_qingzhou_result }
+			character:liu_dai_3 ?= {
+				is_alive = yes
+				is_ai = yes
+			}
+			is_participant = character:liu_dai_3
+		}
+		set_global_variable = { name = hdn_cc_qingzhou_result value = flag:lord_killed }
+		character:liu_dai_3 = { trigger_event = { on_action = hdn_cc_sched_liudai_die days = 1 } }
+		debug_log = "HDN CC QINGZHOU LIUDAI_DIES_AT_WAR_END"
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hdn_cc_yingli_started }
+			NOT = { exists = global_var:hdn_cc_qingzhou_result }
+			global_var:hdn_cc_qingzhou_def ?= { is_alive = yes }
+		}
+		set_global_variable = { name = hdn_cc_qingzhou_result value = flag:lord_alive }
+		title:h_china = { trigger_event = { on_action = hdn_cc_sched_relay days = 30 } }
+		debug_log = "HDN CC QINGZHOU LORD_ALIVE"
+	}
+}
+
+# 寿张之战结局。Scope：战争；scope:hdn_cc_war_result
+hdn_cc_shouzhang_end_effect = {
+	remove_global_variable = hdn_cc_baoxin_risk
+	character:cao_cao ?= { if = { limit = { is_alive = yes } remove_character_flag = hdn_node_busy } }
+	if = {
+		limit = { scope:hdn_cc_war_result = flag:def }
+		set_global_variable = { name = hdn_cc_shouzhang_result value = flag:won }
+		hdn_cc_qingzhou_bing_effect = yes
+	}
+	else_if = {
+		limit = { scope:hdn_cc_war_result = flag:att }
+		set_global_variable = { name = hdn_cc_shouzhang_result value = flag:lost }	# 黄巾据兖州东部；曹操可自行再战
+	}
+	else = {
+		set_global_variable = { name = hdn_cc_shouzhang_result value = flag:draw }
+	}
+	hdn_cc_hubaoqi_schedule_effect = yes	# 组建虎豹骑：节点 2 了结，约 60 天后
+	debug_log = "HDN CC SHOUZHANG END"
+}
+
+# 接现有的青州兵受降事件（hd_huangjin.10）。Scope：任意
+hdn_cc_qingzhou_bing_effect = {
+	character:cao_cao ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				NOT = { has_character_flag = hd_hj_done }
+				NOT = { has_character_flag = hd_hj_cao_event_sent }
+				NOT = { exists = global_var:hd_hj_closed }
+			}
+			add_character_flag = hd_hj_cao_event_sent
+			trigger_event = { id = hd_huangjin.10 days = 10 }
+			debug_log = "HDN CC QINGZHOU_BING"
+		}
+	}
+}
+
+# 兜底：曹操走备用路线拿下兖州（没有寿张一战）满一年后，仍给受降事件，免得青州兵永远拿不到。脉冲调用。Scope：任意
+hdn_cc_qingzhou_bing_fallback_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_cc_yanzhou_done
+			NOT = { exists = global_var:hdn_cc_shouzhang_started }
+			current_date >= 193.1.1
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hdn_cc_qzb_wait } }
+			set_global_variable = { name = hdn_cc_qzb_wait value = 0 }
+		}
+		change_global_variable = { name = hdn_cc_qzb_wait add = 1 }
+		if = {
+			limit = { global_var:hdn_cc_qzb_wait >= 12 }
+			set_global_variable = hdn_cc_shouzhang_started
+			hdn_cc_qingzhou_bing_effect = yes
+		}
+	}
+}
+
+# 2026-11-30 旧档兼容：脉冲断了（旧版到 220 年即停、或排期丢失）就由每年的全局脉冲重新挂上。Scope：任意
+hdn_cc_pulse_rearm_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			exists = global_var:hdn_era_begun
+			NOT = { exists = global_var:hdn_cc_pulse_alive }
+			OR = {
+				current_date < 220.1.1
+				AND = {
+					NOT = { exists = global_var:hd_guandu_world_resolved }
+					NOT = { exists = global_var:hdn_cc_guandu_closed }
+				}
+				exists = global_var:hdn_cc_guandu_fenhe
+			}
+		}
+		set_global_variable = { name = hdn_cc_pulse_alive days = 75 }
+		title:h_china = { trigger_event = { on_action = hdn_cc_pulse days = 1 } }
+		debug_log = "HDN CC PULSE_REARMED"
+	}
+}
+
+# 旧档兼容：上一版建过的「霸府」。把挂进去的州的法理还原到原法理上级（记在 var:hdn_cc_orig_dejure），再销毁霸府（自造的假头衔）。Scope：任意
+hdn_cc_bafu_purge_effect = {
+	if = {
+		limit = { exists = global_var:hdn_cc_bafu }
+		global_var:hdn_cc_bafu = { save_scope_as = hdn_cc_bp_title }
+		title:h_china = {
+			every_in_list = {
+				variable = hdn_cc_keep_titles
+				limit = { has_variable = hdn_cc_orig_dejure }
+				set_de_jure_liege_title = var:hdn_cc_orig_dejure
+				remove_variable = hdn_cc_orig_dejure
+				remove_variable = hdn_cc_bafu_attached
+			}
+		}
+		scope:hdn_cc_bp_title = {
+			if = {
+				limit = { exists = holder }
+				holder = { destroy_title = scope:hdn_cc_bp_title }
+			}
+		}
+		remove_global_variable = hdn_cc_bafu
+		debug_log = "HDN CC BAFU PURGED"
+	}
+}
+
+############################################################
+# 组建虎豹骑（2026-12-01）
+# 曹操领兖州牧后约 60 天：曹仁统骑，立为先锋勋号骑士，随即首练虎豹骑。
+# 勋号用引擎效果 create_accolade（见 ck3.exe 效果文档字符串）；
+# 首练直接弹现有的 hd_maa_training.1100，教官存为 scope:hd_maa_trainer。
+# 全局变量 hdn_cc_hb_sched（已排期）、hdn_cc_hb_retry（重试次数）、
+# hdn_cc_hb_result（fired / accolade / accolade_failed / had_accolade / no_accolade / deferred / no_leader / skipped）。
+############################################################
+
+# 排期：节点 2 已了结（曹操领兖州、寿张之战不在进行）、未排过，则排在曹操身上，60 天后。
+# 调用处：寿张之战结束、寿张没打起来、接力打下兖州、每月脉冲（旧档补排）。Scope：任意
+hdn_cc_hubaoqi_schedule_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_hb_sched }
+			NOT = { exists = global_var:hdn_cc_hb_result }
+			character:cao_cao ?= { is_alive = yes }
+			hdn_cc_hb_node2_over_trigger = yes
+		}
+		set_global_variable = hdn_cc_hb_sched
+		character:cao_cao = { trigger_event = { on_action = hdn_cc_sched_hubaoqi days = 60 } }
+		debug_log = "HDN CC HUBAOQI_SCHED"
+	}
+}
+
+# 排期到点。曹操须在世、有地、未被囚；在世而暂不合条件则 30 天后再看，最多 6 次。Scope：曹操
+hdn_cc_hubaoqi_start_effect = {
+	if = {
+		limit = {
+			hdn_enabled_trigger = yes
+			NOT = { exists = global_var:hdn_cc_hb_result }
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hdn_cc_hb_retry } }
+			set_global_variable = { name = hdn_cc_hb_retry value = 0 }
+		}
+		if = {
+			limit = { NOT = { hdn_cc_hb_node2_over_trigger = yes } }
+			remove_global_variable = hdn_cc_hb_sched	# 寿张之战还在打：寿张结束时重新排期
+			debug_log = "HDN CC HUBAOQI_WAIT_SHOUZHANG"
+		}
+		else_if = {
+			limit = {
+				character:cao_cao ?= {
+					is_alive = yes
+					is_landed = yes
+					is_imprisoned = no
+				}
+			}
+			set_global_variable = { name = hdn_cc_hb_result value = flag:fired }
+			character:cao_cao = {
+				hdn_cc_hubaoqi_pick_effect = yes
+				trigger_event = hdn_cc.2030
+			}
+			debug_log = "HDN CC HUBAOQI_FIRED"
+		}
+		else_if = {
+			limit = {
+				character:cao_cao ?= { is_alive = yes }
+				global_var:hdn_cc_hb_retry < 6
+			}
+			change_global_variable = { name = hdn_cc_hb_retry add = 1 }
+			character:cao_cao = { trigger_event = { on_action = hdn_cc_sched_hubaoqi days = 30 } }
+		}
+		else = {
+			set_global_variable = { name = hdn_cc_hb_result value = flag:skipped }
+			debug_log = "HDN CC HUBAOQI_SKIPPED"
+		}
+	}
+}
+
+# 选统领者：曹仁 → 曹纯 → 曹操骑士里军事最高者。存为 scope:hdn_cc_hb_leader。Scope：曹操
+hdn_cc_hubaoqi_pick_effect = {
+	if = {
+		limit = { character:cao_ren ?= { hdn_cc_hb_leader_ok_trigger = yes } }
+		character:cao_ren = { save_scope_as = hdn_cc_hb_leader }
+	}
+	else_if = {
+		limit = { character:cao_chun ?= { hdn_cc_hb_leader_ok_trigger = yes } }
+		character:cao_chun = { save_scope_as = hdn_cc_hb_leader }
+	}
+	else_if = {
+		limit = {
+			any_knight = {
+				is_alive = yes
+				is_imprisoned = no
+			}
+		}
+		ordered_knight = {
+			limit = {
+				is_alive = yes
+				is_imprisoned = no
+			}
+			order_by = martial
+			save_scope_as = hdn_cc_hb_leader
+		}
+	}
+}
+
+# 组建：能立勋号就立，然后首练。Scope：曹操（hdn_cc.2030 的 root）
+hdn_cc_hubaoqi_form_effect = {
+	if = {
+		limit = { scope:hdn_cc_hb_leader ?= { is_alive = yes is_imprisoned = no } }
+		if = {
+			limit = { hdn_cc_hb_can_accolade_trigger = yes }
+			create_accolade = {
+				knight = scope:hdn_cc_hb_leader
+				primary = vanguard_attribute
+			}
+			if = {
+				limit = { hd_has_hubaoqi_accolade_trigger = yes }
+				set_global_variable = { name = hdn_cc_hb_result value = flag:accolade }
+				debug_log = "HDN CC HUBAOQI_ACCOLADE"
+			}
+			else = {
+				set_global_variable = { name = hdn_cc_hb_result value = flag:accolade_failed }	# 引擎没建成：看 error.log 的 Failed to create accolade
+				debug_log = "HDN CC HUBAOQI_ACCOLADE_FAILED"
+				debug_log_scopes = yes
+			}
+		}
+		else_if = {
+			limit = { hd_has_hubaoqi_accolade_trigger = yes }
+			set_global_variable = { name = hdn_cc_hb_result value = flag:had_accolade }
+			debug_log = "HDN CC HUBAOQI_HAD_ACCOLADE"
+		}
+		else = {
+			set_global_variable = { name = hdn_cc_hb_result value = flag:no_accolade }
+			debug_log = "HDN CC HUBAOQI_NO_ACCOLADE"
+		}
+		# 首练：这一次不看 hd_hubaoqi_trainer_trigger
+		scope:hdn_cc_hb_leader = { save_scope_as = hd_maa_trainer }
+		trigger_event = hd_maa_training.1100
+	}
+	else = {
+		set_global_variable = { name = hdn_cc_hb_result value = flag:no_leader }
+		debug_log = "HDN CC HUBAOQI_NO_LEADER"
+	}
+}

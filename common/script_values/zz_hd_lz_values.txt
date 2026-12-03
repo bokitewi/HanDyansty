@@ -1,0 +1,438 @@
+﻿# 凉州局势：脚本值（docs/凉州局势_设计草案.md §10）
+# 与原版 00_gdp_guelph_ghibelline_values.txt 一一对应（窗口里读的键标「窗口用」）：
+#   situation_guelph_group_score          → hd_lz_han_score
+#   situation_ghibelline_group_score      → hd_lz_hu_score
+#   situation_guelph_ghibelline_score_total → hd_lz_score_total
+#   situation_guelph_score_percentage     → hd_lz_han_score_percentage
+#   situation_ghibelline_score_percentage → hd_lz_hu_score_percentage
+#   situation_score_advantage_threshold   → hd_lz_score_advantage_threshold（占优 70%）
+#   situation_score_advantage_keep_threshold → hd_lz_score_advantage_keep_threshold（维持 60%）
+#   gg_involvement_position               → hd_lz_involvement_position
+#
+# 阵营分数（§10.1，boki 12-02 定）：凉州每县两笔，各占一半——
+#   控制 10 分：归县头衔持有人所在阵营（持有人不在局势里的县这一笔不计）；
+#   文化 10 分：县文化为汉传承且非融合文化归汉方，其余归胡方（不看持有人是否在局势里）。
+#   原因（12-02 进游戏反馈）：190 开局凉州县几乎都在汉人官员与内附首领手里，只看控制时汉方 88%，但其中很多是胡人文化的县。
+# 此前（12-01）：各方在凉州实际控制的县数 × 10，不再按头衔等级。
+#   原因：按头衔等级计分时，朝廷力量一解锁霸权领主就给汉方 +500，胡方县级首领每人只有 10，局势长期锁在汉人占优。
+#   县的归属看县头衔持有人本人所在的参与者组：汉方 = 汉人领袖、汉人军阀、内附胡人、朝廷力量；胡方 = 胡人领袖、胡人军阀。
+#   持有人不在局势里的县不计入任何一方。
+#   领袖被囚扣 30（原 250 配合 500 分量级，改小）。
+#   总分、百分比、占优 70% / 维持 60% 门槛、分差系数的键名与含义不变，窗口不用改。
+
+############################################################
+# 阵营分数（局势作用域内求值；窗口里用 EmptyScope 读，所以外层统一经 situation:hd_lz_liangzhou）
+############################################################
+
+hd_lz_county_score_weight = 10
+hd_lz_leader_imprisoned_penalty = 30
+
+# 局势范围内持有人属胡方的县数 × 10
+hd_lz_hu_county_control_score = {
+	value = 0
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			holder ?= { hd_lz_is_hu_side_trigger = yes }
+		}
+		add = hd_lz_county_score_weight
+	}
+}
+
+# 局势范围内持有人属汉方的县数 × 10
+hd_lz_han_county_control_score = {
+	value = 0
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			holder ?= { hd_lz_is_han_side_trigger = yes }
+		}
+		add = hd_lz_county_score_weight
+	}
+}
+
+# 局势范围内汉文化（汉传承且非融合）县数 × 10
+hd_lz_han_county_culture_score = {
+	value = 0
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			culture ?= { hd_lz_culture_is_han_trigger = yes }
+		}
+		add = hd_lz_county_score_weight
+	}
+}
+
+# 局势范围内其余（胡文化）县数 × 10
+hd_lz_hu_county_culture_score = {
+	value = 0
+	every_county_in_region = {
+		region = hd_rb_hexi_longyou_region
+		limit = {
+			NOT = { culture ?= { hd_lz_culture_is_han_trigger = yes } }
+		}
+		add = hd_lz_county_score_weight
+	}
+}
+
+# 窗口用
+hd_lz_hu_score = {
+	value = 0
+	situation:hd_lz_liangzhou ?= {
+		add = {
+			value = hd_lz_hu_county_control_score
+			desc = hd_lz_score_desc_hu_counties
+		}
+		add = {
+			value = hd_lz_hu_county_culture_score
+			desc = hd_lz_score_desc_hu_culture_counties
+		}
+		if = {
+			limit = {
+				any_situation_participant = {
+					has_variable = hd_lz_hu_leader
+					is_imprisoned = yes
+				}
+			}
+			subtract = {
+				value = hd_lz_leader_imprisoned_penalty
+				desc = hd_lz_score_desc_hu_leader_imprisoned
+			}
+		}
+	}
+	min = 0
+}
+
+# 窗口用
+hd_lz_han_score = {
+	value = 0
+	situation:hd_lz_liangzhou ?= {
+		add = {
+			value = hd_lz_han_county_control_score
+			desc = hd_lz_score_desc_han_counties
+		}
+		add = {
+			value = hd_lz_han_county_culture_score
+			desc = hd_lz_score_desc_han_culture_counties
+		}
+		if = {
+			limit = {
+				any_situation_participant = {
+					has_variable = hd_lz_han_leader
+					is_imprisoned = yes
+				}
+			}
+			subtract = {
+				value = hd_lz_leader_imprisoned_penalty
+				desc = hd_lz_score_desc_han_leader_imprisoned
+			}
+		}
+	}
+	min = 0
+}
+
+# 窗口用（悬停分解）
+hd_lz_score_total = {
+	value = 0
+	add = {
+		value = hd_lz_han_score
+		desc = hd_lz_score_desc_han_total
+	}
+	add = {
+		value = hd_lz_hu_score
+		desc = hd_lz_score_desc_hu_total
+	}
+}
+
+# 窗口用。总分为 0 时两边各显示 50，避免除零
+hd_lz_han_score_percentage = {
+	if = {
+		limit = { hd_lz_score_total > 0 }
+		value = hd_lz_han_score
+		divide = hd_lz_score_total
+		multiply = 100
+		round = yes
+	}
+	else = { value = 50 }
+}
+
+# 窗口用
+hd_lz_hu_score_percentage = {
+	if = {
+		limit = { hd_lz_score_total > 0 }
+		value = hd_lz_hu_score
+		divide = hd_lz_score_total
+		multiply = 100
+		round = yes
+	}
+	else = { value = 50 }
+}
+
+# 占优 / 维持（§10.1，照原版 0.7 / 0.6）。第二期的阶段自动切换读这两条
+hd_lz_advantage_threshold = 0.7
+hd_lz_score_advantage_threshold = {
+	value = hd_lz_score_total
+	multiply = hd_lz_advantage_threshold
+}
+
+hd_lz_advantage_keep_threshold = 0.6
+hd_lz_score_advantage_keep_threshold = {
+	value = hd_lz_score_total
+	multiply = hd_lz_advantage_keep_threshold
+}
+
+# 分差系数（照原版 situation_guelph_ghibelline_score_diff_factor），后续各期可用
+hd_lz_score_diff_factor = {
+	if = {
+		limit = { hd_lz_han_score >= hd_lz_hu_score }
+		value = hd_lz_han_score
+		subtract = hd_lz_hu_score
+	}
+	else = {
+		value = hd_lz_hu_score
+		subtract = hd_lz_han_score
+	}
+	divide = 100
+	min = 1
+}
+
+############################################################
+# 阶段切换积点门槛（§10.1，照原版）。局势定义里 takeover_points 只收整数，这里只作文档与后续各期读取
+############################################################
+hd_lz_takeover_zachu_to_qinyu = 40
+hd_lz_takeover_qinyu_to_bianxin = 75
+hd_lz_takeover_bianxin_to_xianggong = 75
+hd_lz_takeover_xiangan_to_xianggong = 15
+
+# 罢兵休养：相攻满 15 年可按；AI 领袖占优满 10 年自动按胜利（§10.1，照原版）
+hd_lz_agitation_weariness_years = 15
+hd_lz_advantage_ai_victory_years = 10
+
+############################################################
+# 参与度（§10.1，档位照原版）
+############################################################
+hd_lz_involvement_base_value = 0
+hd_lz_involvement_miniscule_value = 5
+hd_lz_involvement_minor_value = 10
+hd_lz_involvement_medium_value = 15
+hd_lz_involvement_major_value = 25
+hd_lz_involvement_massive_value = 50
+hd_lz_involvement_omega_value = 75
+hd_lz_involvement_capped_value = 100
+hd_lz_involvement_minimum_victory_value = hd_lz_involvement_medium_value
+
+# 窗口用：玩家参与度排名（root = 人物）
+hd_lz_involvement_position = {
+	save_temporary_scope_as = hd_lz_root_scope
+	if = {
+		limit = { has_variable = hd_lz_involvement }
+		situation:hd_lz_liangzhou ?= {
+			every_situation_participant = {
+				limit = {
+					has_variable = hd_lz_involvement
+					var:hd_lz_involvement > scope:hd_lz_root_scope.var:hd_lz_involvement
+				}
+				add = 1
+			}
+		}
+		add = 1
+	}
+	min = 1
+	round = yes
+}
+
+############################################################
+# 领袖（§10.2）
+############################################################
+
+# root = 现任领袖：挑战者总兵力须超过此值才换人（现任 × 1.2）
+hd_lz_leader_challenge_threshold_value = {
+	value = max_military_strength
+	multiply = 1.2
+}
+
+############################################################
+# 朝廷力量（§3.2 第 3 条）
+############################################################
+
+# root = 霸权领主：关中县中在其治下（含封臣）的比例。只在局势 on_monthly 刷新 hd_lz_court_active 时调用
+hd_lz_guanzhong_held_ratio_value = {
+	save_temporary_scope_as = hd_lz_gz_ruler
+	value = 0
+	every_county_in_region = {
+		region = hd_rb_guanzhong_region
+		limit = {
+			exists = holder
+			OR = {
+				holder = scope:hd_lz_gz_ruler
+				holder.top_liege = scope:hd_lz_gz_ruler
+			}
+		}
+		add = 1
+	}
+	divide = {
+		value = 0
+		every_county_in_region = {
+			region = hd_rb_guanzhong_region
+			add = 1
+		}
+		min = 1
+	}
+}
+
+############################################################
+# 第二期：诱因（§10.3）
+# hd_lz_pts_<键>：积点（与局势文件各阶段 catalysts 块一致；正 = 激化，负 = 缓和）。
+#   效果里只用它判断激化/缓和（异族政策法律加成、敌意记录），真正记点以局势文件为准。
+# hd_lz_acc_<键>：凉州汉文化与该胡人文化的接受度变化（已按 boki 12-01 减八成）。
+############################################################
+hd_lz_pts_massacre = 5
+hd_lz_pts_leader_killed = 3
+hd_lz_pts_capital_taken = 3
+hd_lz_pts_war_won = 2
+hd_lz_pts_forced_relocation = 2
+hd_lz_pts_levy_burden = 2
+hd_lz_pts_title_seized = 2
+hd_lz_pts_leader_imprisoned = 1
+hd_lz_pts_war_declared = 1
+hd_lz_pts_pay_arrears = 1
+hd_lz_pts_famine = 1
+hd_lz_pts_silk_hardship = 1
+hd_lz_pts_alliance = -2
+hd_lz_pts_pacified = -2
+hd_lz_pts_petition_accepted = -2
+hd_lz_pts_marriage = -1
+hd_lz_pts_appoint_hu = -1
+hd_lz_pts_relief = -1
+hd_lz_pts_release_leader = -1
+hd_lz_pts_silk_prosper = -1
+hd_lz_pts_hostility_decay = -1
+
+hd_lz_acc_massacre = -3
+hd_lz_acc_leader_killed = -2
+hd_lz_acc_capital_taken = -1
+hd_lz_acc_war_won = -1
+hd_lz_acc_forced_relocation = -2
+hd_lz_acc_levy_burden = -1
+hd_lz_acc_title_seized = -1
+hd_lz_acc_leader_imprisoned = -1
+hd_lz_acc_war_declared = -1
+hd_lz_acc_pay_arrears = 0
+hd_lz_acc_famine = -1
+hd_lz_acc_silk_hardship = 0
+hd_lz_acc_alliance = 1
+hd_lz_acc_pacified = 2
+hd_lz_acc_petition_accepted = 1
+hd_lz_acc_marriage = 1
+hd_lz_acc_appoint_hu = 1
+hd_lz_acc_relief = 1
+hd_lz_acc_release_leader = 1
+hd_lz_acc_silk_prosper = 1
+hd_lz_acc_hostility_decay = 1
+
+# 羁縻相安：接受度正向变化 ×1.1（§10.4「文化接受度增长 +10%」，对应阶段参数 hd_lz_acceptance_growth_bonus；
+# 原版脚本不读阶段参数，照原版做法按当前阶段判断）
+hd_lz_acceptance_growth_bonus_mult = 1.1
+
+# 内附胡人自动倒戈：该胡人文化与凉州汉文化（liangzhou）接受度低于此值（§10.3）
+hd_lz_neifu_rebel_threshold = 20
+# 可再招抚（第三期招抚读）：回升到此值以上
+hd_lz_neifu_return_threshold = 35
+
+# 开局闸门（局势变量 hd_lz_months_running，月度 +1）
+hd_lz_hook_grace_months = 1		# 诱因钩子：开局第 1 个月不记（开局脚本大批转手头衔、安置人物）
+hd_lz_phase_grace_months = 12		# 占优自动切换、一方归零判定：开局 12 个月后才开始
+
+# 夺地诱因每年上限（一次吞并会转手多个县）
+hd_lz_title_seized_yearly_cap = 4
+
+############################################################
+# 第二期：参与度（接口 hd_lz_add_involvement_effect）
+# 前奏三阶段减半，相攻与两个占优阶段翻倍（§10.1，照原版按阶段判断）
+############################################################
+hd_lz_involvement_mult_value = {
+	value = 1
+	situation:hd_lz_liangzhou ?= {
+		if = {
+			limit = { hd_lz_phase_is_prelude_trigger = yes }
+			multiply = 0.5
+		}
+		else_if = {
+			limit = {
+				OR = {
+					situation_current_phase = hd_lz_xianggong
+					situation_current_phase = hd_lz_han_advantage
+					situation_current_phase = hd_lz_hu_advantage
+				}
+			}
+			multiply = 2
+		}
+	}
+}
+
+# 钩子里给行动方的参与度（照原版 gg_involvement_triggered_catalyst_value 的基数 1，倍率在接口里乘）
+hd_lz_involvement_catalyst_value = 1
+hd_lz_involvement_war_won_value = 3
+
+############################################################
+# 第二期：凉州边将（§15.1）与行伍拔擢（§15.2）
+############################################################
+# 未得特质前的积累：满此值得一级（特质本身三级在 50 / 100 经验）
+hd_lz_bj_trait_gain_threshold = 30
+hd_lz_bj_xp_win_commander = 10
+hd_lz_bj_xp_win_knight = 5
+hd_lz_bj_xp_loss_commander = 3
+hd_lz_bj_xp_loss_knight = 2
+hd_lz_bj_xp_siege = 3
+# 经验只给像样的战斗：双方总兵力至少
+hd_lz_bj_min_battle_troops = 300
+# 行伍拔擢：双方总兵力至少
+hd_lz_bj_promote_min_troops = 1000
+
+# 行伍拔擢概率（交战一方作用域）：基础 1%，按烈度（双方兵力、本方杀敌、杀敌比例）最高 3%
+# num_total_troops / num_enemies_killed / percent_enemies_killed 是触发器（原版只当比较用），这里分档判断不当数值读
+hd_lz_bj_promote_chance_value = {
+	value = 1
+	if = {
+		limit = { combat ?= { num_total_troops >= 4000 } }
+		add = 0.5
+	}
+	if = {
+		limit = { combat ?= { num_total_troops >= 10000 } }
+		add = 0.5
+	}
+	if = {
+		limit = { num_enemies_killed >= 1000 }
+		add = 0.5
+	}
+	if = {
+		limit = { percent_enemies_killed >= 50 }
+		add = 0.5
+	}
+	max = 3
+	min = 1
+}
+
+# 行伍拔擢新人质量档（交战一方作用域）：0~4，按烈度；≥3 上等，≥1 中等
+hd_lz_bj_quality_value = {
+	value = 0
+	if = {
+		limit = { combat ?= { num_total_troops >= 5000 } }
+		add = 1
+	}
+	if = {
+		limit = { combat ?= { num_total_troops >= 12000 } }
+		add = 1
+	}
+	if = {
+		limit = { num_enemies_killed >= 1500 }
+		add = 1
+	}
+	if = {
+		limit = { percent_enemies_killed >= 60 }
+		add = 1
+	}
+}
+
+# 三级者子女成年时带一级的概率
+hd_lz_bj_inherit_chance = 25
