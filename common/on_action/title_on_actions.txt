@@ -28,6 +28,22 @@
 # Does *not* provide scope:transfer_type
 on_title_destroyed = {
 	effect = {
+		# 2026-12-03 诊断（只写日志，不改玩法）：1.21.1 引擎会销毁任命制下持有者领地内已无法理县的公国级以上头衔，
+		# 在 game.log 搜 HD_TITLE_DESTROYED 看郡国制郡/州头衔被销毁的频率；scope 列表含 root（持有者）和 landed_title（头衔）
+		if = {
+			limit = {
+				scope:landed_title ?= {
+					OR = {
+						tier = tier_duchy
+						tier = tier_kingdom
+					}
+				}
+				has_government = celestial_government
+			}
+			debug_log = "HD_TITLE_DESTROYED celestial duchy/kingdom title destroyed"
+			debug_log_date = yes
+			debug_log_scopes = yes
+		}
 		# If the title of an independent admin ruler is destroyed, let's make sure we handle any stray admin vassals
 		if = {
 			limit = {
@@ -143,6 +159,10 @@ on_title_destroyed = {
 				remove_character_modifier = coronated_confed_modifier
 			}
 		}
+		# 1.21.1: destroyed titles leave their confederation
+		scope:landed_title.title_confederation ?= {
+			remove_confederation_member_title = scope:landed_title
+		}
 	}
 }
 
@@ -152,6 +172,11 @@ on_title_destroyed = {
 # scope:previous_holder = previous holder. Might be dead
 on_title_gain = {
 	effect = {
+		# 1.21.1: a jester who becomes landed drops the jester outfit
+		if = {
+			limit = { has_character_flag = jester_outfit }
+			remove_character_flag = jester_outfit
+		}
 		######################
 		# COUNTY-TIER TITLES #
 		######################
@@ -802,7 +827,24 @@ on_title_gain = {
 						}
 					}
 				}
-				destroy_laamp_effect = { ADVENTURER = root }
+				# A player heir is still AI until the succession completes
+				if = {
+					limit = {
+						scope:previous_holder ?= {
+							OR = {
+								is_alive = no # Death
+								is_ai = no # Abdication
+							}
+						}
+					}
+					trigger_event = {
+						id = title_event.0032
+						days = 1
+					}
+				}
+				else = {
+					destroy_laamp_effect = { ADVENTURER = root }
+				}
 			}
 			# Holy Order Trait
 			else_if = {
@@ -1188,7 +1230,10 @@ on_title_gain = {
 						}
 						NOT = { has_trait = augustus }
 					}
-					trigger_event = roman_restoration.0005
+					trigger_event = {
+						id = roman_restoration.0005
+						days = 1
+					}
 				}
 				#Mongol empire and GoK should lose other empires
 				if = {
@@ -1926,8 +1971,11 @@ on_title_gain = {
 						}
 					}
 				}
-				scope:previous_holder.house_head = { save_scope_as = house_feud_rival }
-				trigger_event = bp1_house_feud.7000
+				scope:previous_holder.house.house_head = { save_scope_as = house_feud_rival }
+				trigger_event = {
+					id = bp1_house_feud.7000
+					days = 1
+				}
 			}
 		}
 
@@ -2200,7 +2248,24 @@ on_title_gain = {
 				}
 				is_independent_ruler = yes
 			}
-			house = { set_house_head = root }
+			# A player heir is still AI until the succession completes
+			if = {
+				limit = {
+					scope:previous_holder ?= {
+						OR = {
+							is_alive = no # Death
+							is_ai = no # Abdication
+						}
+					}
+				}
+				trigger_event = {
+					id = title_event.0033
+					days = 1
+				}
+			}
+			else = {
+				house = { set_house_head = root }
+			}
 		}
 
 		if = { # If courtiers get lost between governorship assignments, move them home
@@ -2287,6 +2352,13 @@ on_title_gain_inheritance = {
 		diarchy.0113
 	}
 	effect = {
+		# Republic election letter
+		save_scope_as = new_holder
+		# The new ruler's assembly is only built after the title gain on_actions have fired
+		trigger_event = {
+			on_action = on_term_ended_events
+			days = 1
+		}
 		if = {
 			limit = {
 				scope:title = {
@@ -2310,6 +2382,106 @@ on_title_gain_inheritance = {
 				}
 			}
 			set_variable = uses_custom_caesar_flavourization
+		}
+	}
+}
+
+# 2026-12-03 恢复 1.21.1 原版共和任期结束 on_action（mod 旧副本缺失）
+
+# A realm ruler's term has ended and the ruler for the next term has been decided (e.g. a republican election at term end)
+# Fired from code later the same day. If the realm changed hands, on_title_gain has already fired with scope:transfer_type = flag:term_end
+# root = the realm ruler for the next term
+# scope:title = the primary title of the realm
+# scope:previous_holder = the ruler whose term ended
+# scope:new_holder = the realm ruler for the next term. Same as scope:previous_holder if they kept the realm (e.g. were re-elected)
+# Does *not* provide scope:transfer_type
+on_term_ended = {
+	on_actions = { on_term_ended_events }
+	effect = {
+		if = {
+			limit = { scope:previous_holder = scope:new_holder }
+			every_player = {
+				limit = {
+					OR = {
+						this = root
+						is_vassal_or_below_of = root
+					}
+				}
+				if = {
+					limit = { this = root }
+					send_interface_toast = {
+						type = event_toast_effect_good
+						title = term_ended_reelected_toast_self
+						left_icon = scope:title
+						custom_tooltip = term_ended_reelected_toast_self.desc
+					}
+				}
+				else = {
+					send_interface_toast = {
+						type = event_toast_effect_neutral
+						title = term_ended_reelected_toast
+						left_icon = scope:new_holder
+						right_icon = scope:title
+						custom_tooltip = term_ended_reelected_toast.desc
+					}
+				}
+			}
+		}
+		# A player who loses the election while holding no other title would be left without a realm
+		if = {
+			limit = {
+				scope:previous_holder != scope:new_holder
+				scope:previous_holder = {
+					is_ai = no
+					is_alive = yes
+					is_ruler = no
+				}
+			}
+			scope:new_holder = {
+				save_scope_as = winner
+				save_scope_as = attacker
+			}
+			scope:previous_holder = {
+				set_variable = {
+					name = deposed_primary_title
+					value = scope:title
+					months = 1
+				}
+				trigger_event = ep3_laamps.0002
+			}
+		}
+	}
+}
+
+on_term_ended_events = {
+	trigger = {
+		government_has_flag = government_is_republic
+		exists = scope:title
+		scope:title = root.primary_title
+	}
+	effect = {
+		if = {
+			limit = { scope:previous_holder = scope:new_holder }
+			# Re-elected (root)
+			scope:title ?= {
+				every_full_assembly_member = {
+					limit = {
+						is_ai = no
+					}
+					trigger_event = republic_event.0051
+				}
+			}
+		}
+		else = {
+			# Elected (root = winner)
+			scope:title ?= {
+				every_full_assembly_member = {
+					limit = {
+						is_ai = no
+					}
+					trigger_event = republic_event.0050
+				}
+			}
 		}
 	}
 }
@@ -3273,7 +3445,6 @@ on_rank_up = { # Will not fire during history execution or for dying characters
 				NOT = {
 					has_game_rule = coronation_laws_off
 				}
-				is_ai = no
 				primary_title.tier >= tier_kingdom
 				has_realm_law = uncrowned
 				NOR = {
@@ -3327,33 +3498,17 @@ on_rank_up = { # Will not fire during history execution or for dying characters
 				remove_variable = crowned_king_var
 			}
 			add_realm_law_skip_effects = uncrowned
-			trigger_event = ach_yearly_events.1010
+			trigger_event = {
+				id = ach_yearly_events.1010
+				days = 1
+			}
 		}
+		# The player heir is still AI until the death succession completes
 		if = {
 			limit = { is_landed = yes }
-			add_achievement_flag_effect = { FLAG = achievement_moving_up_in_the_world_flag }
-		}
-		if = {
-			limit = {
-				is_ai = no
-				is_landed = yes
-				highest_held_title_tier = tier_empire
-			}
-			add_achievement_global_variable_effect = {
-				VARIABLE = rags_to_riches_to_rags_to_riches_first_empire
-				VALUE = yes
-			}
-		}
-		if = {
-			limit = {
-				is_ai = no
-				is_landed = yes
-				highest_held_title_tier = tier_empire
-				exists = global_var:rags_to_riches_to_rags_to_riches_adventurer
-			}
-			add_achievement_global_variable_effect = {
-				VARIABLE = finished_rags_to_riches_to_rags_to_riches_achievement
-				VALUE = yes
+			trigger_event = {
+				id = title_event.0031
+				days = 1
 			}
 		}
 		update_embassies_effect = yes
@@ -3953,6 +4108,23 @@ on_baron_found_or_created_for_title = {
 on_realm_capital_change = {
 	effect = {
 		holder ?= {
+			# 1.21.1: landed-only court relocation for ecclesiastical domiciles
+			if = {
+				limit = {
+					domicile ?= { is_domicile_type = ecclesiastical_domicile }
+					location != default_location
+					should_in_default_location_trigger = yes
+				}
+				location = { save_scope_as = stranded_location }
+				set_location_to_default = yes
+				every_courtier = {
+					limit = {
+						location = scope:stranded_location
+						should_in_default_location_trigger = yes
+					}
+					set_location_to_default = yes
+				}
+			}
 			# Do we need to refresh their vizier's modifiers?
 			if = {
 				limit = { has_diarchy_parameter = diarchy_is_vizierate }

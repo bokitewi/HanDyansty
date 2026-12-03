@@ -27,5 +27,5 @@ dependencies={
 	"Yingzao Fashi — 3D Models of Medieval Chinese Cities & Special Buildings"
 }
 picture="thumbnail.png"
-supported_version="1.20.*"
+supported_version="1.21.*"
 remote_file_id="3780919688"
