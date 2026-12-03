@@ -7,11 +7,13 @@ const {read,parse,byName,one}=require('./helpers/ck3_effect_harness');
 const {r,world,review,assign,positions,triggers,effects,values,external}=require('./tingyi_appointments.cjs');
 const defs=p=>byName(parse(read(p)));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_personnel_ai_triggers.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_regency_and_capital_triggers.txt'),defs('common/scripted_triggers/WJ_ty_support_triggers.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_tingyi_removal_triggers.txt'));
 triggers.WJ_ty_execute_valid=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_execute_valid;
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_personnel_ai_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt'));
 Object.assign(values,defs('common/script_values/WJ_ty_personnel_ai_values.txt'));
+values.WJ_ty_ai_case_bonus=defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_ai_case_bonus;
 const nativeBonus=values.WJ_ty_ai_reward_supervision;
 values.WJ_ty_total=c=>c.score;
 // Observe dispatch, without simulating an engine player inbox.
@@ -25,7 +27,7 @@ external.opinion=(c,s,n,p)=>{
 };
 function ready(office=2,occupied=false){
  const w=world(office,occupied);
- w.op.is_ai=true;w.emp.diarch=w.op;
+ w.op.is_ai=true;w.emp.diarch=w.op;w.emp.puppeteer=w.op;w.op.vars.wj_peer_rank=1;
  Object.assign(w.op.vars,{wj_ty_personnel_ai:1,wj_ty_proposer:w.op,wj_ty_tier:1});delete w.op.vars.wj_ty_open;
  r.run('WJ_ty_refresh_seats',w.op,w.s);review(w);
  return w;
@@ -59,7 +61,7 @@ test('refused score, imprisoned supervisor and changed incumbent cannot be turne
  }
 });
 test('the AI supervisor bonus is one total-only share and excludes public petitions and player proposals',()=>{
- for(const [ai,publicCase,supervisor,expected]of [[true,false,true,150],[true,true,true,0],[false,false,true,0],[true,false,false,0]]){
+ for(const [ai,publicCase,supervisor,expected]of [[true,false,true,100],[true,true,true,0],[false,false,true,0],[true,false,false,0]]){
   const w=ready();w.op.is_ai=ai;if(publicCase)w.op.vars.wj_ty_memorial=1;if(!supervisor)w.op.vars.wj_ty_seat_1=w.regent;
   assert.equal(r.resolve('WJ_ty_ai_reward_supervision',w.op,w.s),expected);
  }
@@ -106,6 +108,30 @@ test('seated AI can seek a vacant chancellorship through the actual TY38 commit,
   if(invalid==='occupied')assert.equal(x.old.council_task?.position,positions[1]);
  }
 });
+test('AI appointment under a player emperor spends either kind of usable hook after a successful vote',()=>{
+ for(const kind of ['weakHook','strongHook']){
+  const w=ready();
+  w.emp.is_ai=false;
+  delete w.emp.puppeteer;
+  const canSeek=()=>r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,w.op,w.s);
+  assert(!canSeek());
+  w.op[kind]=w.emp;
+  w.op.hookCooldown=true;
+  assert(!canSeek());
+  delete w.op.hookCooldown;
+  assert(canSeek());
+  r.run('WJ_ty_personnel_ai_seek_chancellor',w.op,w.s);
+  w.op.score=0;
+  r.run('WJ_ty_personnel_ai_submit',w.op,w.s);
+  assert.equal(w.op[kind],w.emp,'a refused vote spends no hook');
+  assert.notEqual(w.op.council_task?.position,positions[1]);
+  w.op.score=1400;
+  r.run('WJ_ty_personnel_ai_seek_chancellor',w.op,w.s);
+  r.run('WJ_ty_personnel_ai_submit',w.op,w.s);
+  assert.equal(w.op.council_task?.position,positions[1]);
+  assert.equal(w.op[kind],undefined);
+ }
+});
 test('AI selection uses actual job skills and bounded merit/power considerations; TY38 has no emperor-as-supervisor fallback',()=>{
  const w=ready(9);w.target.diplomacy=10;w.target.intrigue=20;w.target.merit_level=7;
  assert.equal(r.resolve('WJ_ty_personnel_ai_candidate_value',w.target,w.s),74);
@@ -115,7 +141,7 @@ test('AI selection uses actual job skills and bounded merit/power considerations
  assert(!r.check(triggers.WJ_ty_personnel_ai_case_legal.children,x.op,x.s),'TY38 requires the actual regent supervisor');
 });
 test('emperor/regent AI may consider all implemented portfolios; other seats stay in their own portfolio and public petition rights remain',()=>{
- for(const [office,appointment,removal,reward]of [[10,false,true,false],[7,false,false,false],[6,false,false,false],[8,false,false,true],[9,false,false,false]]){
+ for(const [office,appointment,removal,reward]of [[10,false,true,true],[7,false,false,false],[6,false,false,false],[8,false,false,true],[9,false,false,false]]){
   const w=world();delete w.op.vars.wj_ty_open;w.emp.diarch=w.regent;
   if([7,8,9].includes(office)){if(office===8)assign(w.op,w.emp,positions[13],w.s);w.op.court[positions[office]]=w.emp;w.emp.courtHolders[positions[office]]=w.op;}
   else assign(w.op,w.emp,positions[office],w.s);

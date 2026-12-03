@@ -6,14 +6,33 @@ const defs=f=>byName(parse(read(f)));
 const effects=defs('common/scripted_effects/WJ_mufu_effects.txt');
 const values={...defs('common/script_values/WJ_mufu_values.txt'),...defs('common/script_values/WJ_recommendation_values.txt'),...defs('common/script_values/00_scheme_values.txt'),major_influence_value:100,medium_prestige_value:150};
 const modifiers=defs('common/modifiers/WJ_mufu_modifiers.txt');
+const opinions=defs('common/opinion_modifiers/WJ_mufu_opinions.txt');
+const memberOpinion='WJ_mufu_member_opinion', ownerOpinion='WJ_mufu_owner_opinion';
+const lookupOpinion=(source,target,key)=>source.opinions?.get(target)?.get(key);
 const pay=[.3,.5,.7,.26,.4],skills=['stewardship','diplomacy','intrigue','martial','learning'],bonus=['domain_tax_mult','monthly_prestige','hostile_scheme_phase_duration_add','men_at_arms_maintenance','monthly_lifestyle_xp_gain_mult'];
 let r;
 r=runner({effects,values,triggers:{},primitives:{
  WJ_mufu_member_valid:(c,s,n)=>!!(c.valid&&c.vars?.wj_mufu_owner&&c.vars.wj_mufu_owner.vars['wj_mufu_slot_'+c.vars.wj_mufu_slot]===c)===(n.value==='yes'),
  has_character_modifier:(c,s,n)=>!!c.modifiers?.has(n.value),
  WJ_mufu_can_resign:()=>false,
+ WJ_ty_nine_rites_complete:()=>false, // Payroll fixtures hold no Nine Gifts.
+ has_strong_hook:()=>true,
+ has_opinion_modifier:(c,s,n)=>lookupOpinion(c,r.resolve(one(n,'target').value,c,s),one(n,'modifier').value)!==undefined,
 },onEffect(n,c,s){
- if(['WJ_mufu_index_edge','send_interface_toast'].includes(n.key))return true;
+ if(['WJ_mufu_index_edge','send_interface_toast','WJ_mufu_enter','create_character_memory'].includes(n.key))return true;
+ if(n.key==='add_opinion'||n.key==='remove_opinion'){
+  const target=r.resolve(one(n,'target').value,c,s),key=one(n,'modifier').value;
+  assert(target && target!==c, 'a staff opinion must be directed to the other character');
+  if(n.key==='remove_opinion')c.opinions?.get(target)?.delete(key);
+  else {
+   if(!c.opinions)c.opinions=new Map();
+   if(!c.opinions.has(target))c.opinions.set(target,new Map());
+   const pair=c.opinions.get(target);
+   assert(!pair.has(key),'no reapplication of an existing opinion');
+   pair.set(key,Number(one(opinions[key],'opinion').value));
+  }
+  return true;
+ }
  if(n.key==='WJ_mufu_refresh_up'){r.run('WJ_mufu_refresh_one',c,s);return true;}
  if(n.key==='add_character_modifier'){
   const id=one(n,'modifier').value,definition=modifiers[id];
@@ -48,11 +67,15 @@ for(let i=1;i<=5;i++){
  for(let tier=1;tier<=5;tier++)assert.equal(modifiers[`WJ_mufu_${i}_${tier}`].children.length,0,'legacy save IDs have no fixed effects');
  const oldBonus=o.applied[id][bonus[i-1]],oldSkill=o.applied[id][skills[i-1]];
  r.run('WJ_mufu_monthly_member',m);near(o.gold,20-pay[i-1]);near(m.gold,pay[i-1]);
+ assert.equal(lookupOpinion(o,m,memberOpinion),20,'existing member is filled in during the monthly pass');
+ assert.equal(lookupOpinion(m,o,ownerOpinion),30);
  o.gold=pay[i-1]-.01;r.run('WJ_mufu_monthly_member',m);near(o.gold,pay[i-1]-.01);near(m.gold,pay[i-1]);
  o.gold=m.WJ_mufu_member_salary;r.run('WJ_mufu_monthly_member',m);near(o.gold,0);near(m.gold,2*pay[i-1]);
  m[skills[i-1]]+=5;near(o.applied[id][bonus[i-1]],oldBonus,'native scale stays frozen until refresh');
  r.run('WJ_mufu_refresh_one',o);assert(o.applied[id][skills[i-1]]>oldSkill);assert(Math.abs(o.applied[id][bonus[i-1]])>Math.abs(oldBonus));near(m.WJ_mufu_member_salary,pay[i-1]+.1);
  r.run('WJ_mufu_leave',m);assert(!o.vars['wj_mufu_slot_'+i]);assert(!m.vars.wj_mufu_owner);
+ assert.equal(lookupOpinion(o,m,memberOpinion),undefined);
+ assert.equal(lookupOpinion(m,o,ownerOpinion),undefined);
  assert(![...o.modifiers].some(key=>key.startsWith(`WJ_mufu_${i}_`)),'vacancy clears every effect');near(m.WJ_mufu_member_salary,0);
 }
 {
@@ -64,7 +87,7 @@ for(let i=1;i<=5;i++){
  near(payroll(owner()),0);
  near(r.number(values.WJ_mufu_salary_receipt,memberAndPayer),.3);
  near(r.number(values.WJ_mufu_salary_receipt,payer),0);
- assert.equal(one(one(values.WJ_mufu_salary_receipt,'if').children.find(n=>n.key==='add'),'desc').value,'WJ_mufu_salary_source_owner');
+ assert.equal(one(one(one(one(values.WJ_mufu_salary_receipt,'if'),'if'),'add'),'desc').value,'WJ_mufu_salary_source_owner');
  const hud=read('gui/hud.gui');
  for(const key of ['WJ_mufu_salary_receipt','WJ_mufu_salary_total']){
   assert(hud.includes("GuiScope.SetRoot(GetPlayer.MakeScope).GetScriptValueBreakdown('"+key+"')"));
@@ -76,6 +99,25 @@ for(let i=1;i<=5;i++){
  assert.equal(hud.match(/Add_CFixedPoint\(InGameTopbar.GetGoldBalance, GetPlayer.MakeScope.ScriptValue\('WJ_mufu_payroll_balance_delta'\)\)/g)?.length,4);
  assert(hud.includes("Add_CFixedPoint(ValueBreakdown.GetFixedPointValue, GetPlayer.MakeScope.ScriptValue('WJ_mufu_member_salary'))"));
  assert(hud.includes("Subtract_CFixedPoint(ValueBreakdown.GetFixedPointValue, GetPlayer.MakeScope.ScriptValue('WJ_mufu_salary_total'))"));
+}
+{
+ const o=owner(),m=member(1,o);
+ delete o.vars.wj_mufu_slot_1;
+ m.vars={};
+ o.flags=['wj_mufu_monthly_running'];
+ o.is_ai=false;
+ r.run('WJ_mufu_attach_validated',o,{actor:o,recipient:m,mufu_role_1:true,current_date:0});
+ assert.equal(lookupOpinion(o,m,memberOpinion),20,'new appointment applies immediately');
+ assert.equal(lookupOpinion(m,o,ownerOpinion),30);
+ assert.equal(lookupOpinion(o,m,ownerOpinion),undefined);
+ assert.equal(lookupOpinion(m,o,memberOpinion),undefined);
+ r.run('WJ_mufu_swap',o,{target:m},{DEST:2});
+ assert.equal(lookupOpinion(o,m,memberOpinion),20);
+ assert.equal(lookupOpinion(m,o,ownerOpinion),30);
+ m.valid=false;
+ r.run('WJ_mufu_monthly_member',m);
+ assert.equal(lookupOpinion(o,m,memberOpinion),undefined,'invalid membership clears both directions');
+ assert.equal(lookupOpinion(m,o,ownerOpinion),undefined);
 }
 // Changing the actual role chooses the new associated skill, not the owner's ability.
 {
@@ -113,10 +155,14 @@ const types=one(gui('gui/WJ_mufu_recruit_ui.gui'),'types');
 const columns=one(one(types,'WJ_maocai_support_options'),'hbox').children.filter(n=>n.key==='vbox');
 assert.equal(columns.length,2);assert(one(columns[0],'datamodel').value.includes('DataModelFirst'));assert(one(columns[1],'datamodel').value.includes('DataModelSkipFirst'));
 for(const column of columns)assert.equal(one(column,'layoutpolicy_horizontal').value,'fixed');
-const tile=one(types,'WJ_maocai_support_item');assert.equal(one(one(tile,'button_checkbox'),'onclick').value,'"[OptionItem.OnClick]"');
+const tile=one(types,'WJ_maocai_support_item');
+// The same tile also has a mutually-exclusive impeachment-grade control;
+// ordinary recommendation payments keep the original single native callback.
+const ordinaryCheckbox=tile.children.find(n=>n.key==='button_checkbox'&&n.children.filter(x=>x.key==='onclick').length===1);
+assert(ordinaryCheckbox);assert.equal(one(ordinaryCheckbox,'onclick').value,'"[OptionItem.OnClick]"');
 assert.equal(one(one(tile,'text_multi'),'text').value,'"[OptionItem.GetName]"');
 const xy=(node,key)=>one(node,key).children.map(n=>+n.key);
-assert.deepEqual(xy(one(tile,'button_checkbox'),'position'),[10,12]);
+assert.deepEqual(xy(ordinaryCheckbox,'position'),[10,12]);
 assert.deepEqual(xy(one(tile,'text_multi'),'position'),[44,0]);
 assert.deepEqual(xy(one(tile,'text_multi'),'size'),[256,50]);
 assert.equal(one(one(tile,'text_multi'),'autoresize').value,'no','variable label width must never move the checkbox');
@@ -153,10 +199,10 @@ const scopes={actor:{gold:300},recipient:{highest_held_title_tier:4,friend:false
 assert.equal(score(scopes),160);
 assert.equal(score({...scopes,opinion:-80,jie:false,gift:false,prestige:false,influence:false,offer_hook:false}),-30);
 const summary=read('localization/simp_chinese/replace/zz_WJ_mufu_acceptance_l_simp_chinese.yml');
-assert(summary.includes('SelectLocalization(IsInteractionConfirmationWindowOpen,'),'do not query an absent confirmation context');
-assert(summary.includes("GetOptionsHeading, Localize('WJ_mufu_options')"),'only mufu gets a different summary');
-assert(summary.includes('GetAnswerProgress|+0%/]'),'use the actual native capped probability, never raw answer score as percent');
-assert(summary.includes('WJ_native_answer_sum_maybe:0 "#T 接受概率：$VALUE|0/%$#!"'),'all other probability callers retain native text');
+assert(summary.includes(' ANSWER_SUM_MAYBE:0 "#T 接受概率：$VALUE|0/%$#!"'),'native VALUE must be substituted on its original key');
+assert(!summary.includes('SelectLocalization'),'nested localization aliases lose the engine VALUE parameter');
+assert(summary.includes('WJ_mufu_attitude_heading:0 "#T '),'preserve the Mufu attitude heading separately');
+assert(confirmation.includes("'WJ_mufu_attitude_heading', 'WJ_name_empty'), CharacterInteractionConfirmationWindow.GetAnswerReason)"),'Mufu-only heading stays in the actual open UI; percentage and reasons still come from the native controller');
 for(const modifier of one(invite,'ai_accept').children.filter(n=>n.key==='modifier')){
  const key=one(modifier,'desc').value;
  const line=(key==='WJ_mufu_rank_reason'?read('localization/simp_chinese/mechanisms/WJ_court_and_mufu_l_simp_chinese.yml'):loc).split(/\r?\n/).find(l=>l.trimStart().startsWith(key+':'));

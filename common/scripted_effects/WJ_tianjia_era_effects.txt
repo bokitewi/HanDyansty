@@ -1,5 +1,8 @@
-﻿
+
 remove_all_NianHao = {
+ remove_variable = wj_era_inherited_name
+ remove_variable = wj_era_name_label
+	remove_variable = wj_life_era_label
 	remove_character_flag = SanGong_nianhao_ZiDingYi
 	# 南北朝剧本年号
 	remove_variable = SG_nianhao_jianing
@@ -2789,6 +2792,7 @@ GaiYuan_effect = {
         else = { add_character_flag = { flag = gaiyuan_flag years = { 15 20 } } }
         remove_character_flag = wj_ty_era_enacted
 		add_character_flag = SanGong_NianHao_flag
+        WJ_era_chronicle_record = yes
 		trigger_event = { id = SG_Nianhao_event.001 days = 1 }
 		every_vassal_or_below = {
 			trigger_event = { id = SG_Nianhao_event.001 days = 3 }
@@ -2824,26 +2828,777 @@ WJ_ty_era_submit = {
   if = { limit = { scope:wj_ty_manager_allowed = 1 scope:wj_ty_final_score >= scope:wj_ty_final_threshold }
    WJ_ty_era_offer = yes
   }
-  else = { WJ_ty_era_notice = { RESULT = refused } }
+  # Unapproved era proposals end silently; actual proclamations retain their event.
   WJ_ty_finish_case = yes
  }
 }
 
-WJ_ty_era_notice = {
- save_scope_value_as = { name = wj_ty_era_memorial_notice value = 0 }
- if = { limit = { has_variable = wj_ty_memorial } save_scope_value_as = { name = wj_ty_era_memorial_notice value = 1 } }
- WJ_ty_send_case_result = { FORM = scope:wj_ty_era_memorial_notice MEMORIAL = 1 EFFECT = WJ_ty_era_notice_message RESULT = $RESULT$ }
+# 年号纪年表：共用既有生平纪年标签，不按公元年份创建角色。
+# first_name is an actual string snapshot; later throne/country/name changes cannot rewrite it.
+WJ_era_chronicle_ensure_label = {
+ if = { limit = { NOT = { exists = var:wj_life_era_label } }
+  save_scope_as = wj_life_era_sovereign
+  create_character = { location = location culture = culture rite = rite dynasty = none gender = male age = 30 save_scope_as = wj_life_era_label }
+  scope:wj_life_era_label = {
+   set_variable = { name = wj_life_era_sovereign value = scope:wj_life_era_sovereign }
+   change_first_name = WJ_era_chronicle_frozen_name
+   give_nickname = WJ_life_frozen_era
+   death = natural
+   make_unprunable = yes
+  }
+  set_variable = { name = wj_life_era_label value = scope:wj_life_era_label }
+ }
 }
-WJ_ty_era_notice_message = {
- every_player = { limit = { WJ_ty_memorial_in_realm = yes }
-  send_interface_message = { type = $MESSAGE$
-   title = {
-    first_valid = {
-     triggered_desc = { trigger = { scope:wj_ty_era_memorial_notice = 1 } desc = WJ_ty_era_memorial_$RESULT$_title }
-     desc = WJ_ty_era_$RESULT$_title
+
+# Title scope; exclusive end at the instant this court next changes era or loses its sovereign.
+WJ_era_chronicle_close = {
+ if = { limit = { exists = var:wj_era_active_record }
+  var:wj_era_active_record = {
+   if = { limit = { NOT = { has_dead_character_variable = wj_era_end_year } }
+    set_dead_character_variable = { name = wj_era_end_year value = current_year years = 10000 }
+    set_dead_character_variable = { name = wj_era_end_month value = current_month years = 10000 }
+    set_dead_character_variable = { name = wj_era_end_day value = current_day years = 10000 }
+   }
+  }
+  remove_variable = wj_era_active_record
+ }
+}
+
+# A court-era name is frozen once and shared by its consecutive sovereign segments.
+# Native localized text cannot be assigned arbitrary strings by effect; reuse the proven name-label pattern.
+WJ_era_chronicle_ensure_name = {
+ if = { limit = { NOT = { exists = var:wj_era_name_label } }
+  save_scope_as = wj_era_record_sovereign
+  create_character = { location = location culture = culture rite = rite dynasty = none gender = male age = 30 save_scope_as = wj_era_name_label }
+  scope:wj_era_name_label = {
+   change_first_name = WJ_era_chronicle_frozen_era
+   death = natural
+   make_unprunable = yes
+  }
+  set_variable = { name = wj_era_name_label value = scope:wj_era_name_label }
+ }
+}
+
+# Character scope. One segment per actual title/sovereign/era interval; repeated callbacks are inert.
+WJ_era_chronicle_record = {
+ if = { limit = { is_alive = yes has_variable = data_nianhao_to_SG var:SG_NianHao_data >= 1 }
+  save_scope_as = wj_era_record_sovereign
+  top_liege.primary_title = { save_scope_as = wj_era_record_title }
+  if = { limit = { exists = var:wj_life_era_label var:wj_life_era_label = { has_dead_character_variable = wj_era_start_year } }
+   if = { limit = { NOT = { AND = { exists = scope:wj_era_record_title.var:wj_era_active_record scope:wj_era_record_title.var:wj_era_active_record = var:wj_life_era_label } } }
+    var:wj_life_era_label = {
+     save_scope_as = wj_era_previous_segment
+     dead_var:wj_era_title = {
+      if = { limit = { exists = var:wj_era_active_record var:wj_era_active_record = scope:wj_era_previous_segment } WJ_era_chronicle_close = yes }
+     }
+    }
+    remove_variable = wj_life_era_label
+   }
+  }
+  WJ_era_chronicle_ensure_label = yes
+  WJ_era_chronicle_ensure_name = yes
+  if = { limit = { var:wj_life_era_label = { NOT = { has_dead_character_variable = wj_era_start_year } } }
+   scope:wj_era_record_title = {
+    WJ_era_chronicle_close = yes
+    set_variable = { name = wj_era_active_record value = scope:wj_era_record_sovereign.var:wj_life_era_label }
+    add_to_variable_list = { name = wj_era_title_records target = scope:wj_era_record_sovereign.var:wj_life_era_label }
+    if = { limit = { NOT = { is_target_in_global_variable_list = { name = wj_era_chronicle_courts target = this } } }
+     add_to_global_variable_list = { name = wj_era_chronicle_courts target = this }
     }
    }
-   desc = WJ_ty_era_$RESULT$_desc left_icon = scope:wj_era_author
+   var:wj_life_era_label = {
+    set_dead_character_variable = { name = wj_era_title value = scope:wj_era_record_title years = 10000 }
+    set_dead_character_variable = { name = wj_era_sovereign value = scope:wj_era_record_sovereign years = 10000 }
+    set_dead_character_variable = { name = wj_era_name_label value = scope:wj_era_record_sovereign.var:wj_era_name_label years = 10000 }
+    set_dead_character_variable = { name = wj_era_start_year value = current_year years = 10000 }
+    set_dead_character_variable = { name = wj_era_start_month value = current_month years = 10000 }
+    set_dead_character_variable = { name = wj_era_start_day value = current_day years = 10000 }
+    set_dead_character_variable = { name = wj_era_base_year value = scope:wj_era_record_sovereign.var:SG_NianHao_data years = 10000 }
+    add_to_global_variable_list = { name = wj_era_chronicle_records target = this }
+    debug_log = "WJ_ERA_CHRONICLE: sovereign segment appended"
+    WJ_era_chronicle_refresh_viewers = yes
+   }
   }
  }
+}
+
+# Root is the new sovereign, scope:title the actual changed title (never fixed to h_china).
+# Continue the court's existing era without a proclamation, new year-one, fee or forced choice.
+WJ_era_chronicle_succession = {
+ save_scope_as = wj_era_successor
+ if = { limit = { exists = scope:title.var:wj_era_active_record }
+  scope:title.var:wj_era_active_record = { save_scope_as = wj_era_predecessor_record }
+  scope:title = { WJ_era_chronicle_close = yes }
+  if = { limit = { scope:title = top_liege.primary_title WJ_era_adopter_trigger = yes NOT = { has_variable = data_nianhao_to_SG }
+    scope:wj_era_predecessor_record = { has_dead_character_variable = wj_era_name_label } }
+   set_variable = data_nianhao_to_SG
+   set_variable = { name = SG_NianHao_data value = { value = scope:wj_era_predecessor_record.dead_var:wj_era_base_year add = current_year subtract = scope:wj_era_predecessor_record.dead_var:wj_era_start_year } }
+   set_variable = { name = wj_era_inherited_name value = scope:wj_era_predecessor_record.dead_var:wj_era_name_label }
+   set_variable = { name = wj_era_name_label value = scope:wj_era_predecessor_record.dead_var:wj_era_name_label }
+   add_character_flag = SanGong_NianHao_flag
+  }
+ }
+ if = { limit = { scope:title = top_liege.primary_title }
+  WJ_era_chronicle_record = yes
+ }
+ WJ_era_chronicle_refresh_viewers = yes
+}
+
+# One startup sweep of actual mechanism users; no new government/rank eligibility mirror.
+WJ_era_chronicle_initialize = {
+ WJ_era_chronicle_history_index = yes
+ if = { limit = { NOT = { has_global_variable = wj_era_chronicle_start_year } }
+  set_global_variable = { name = wj_era_chronicle_start_year value = current_year }
+ }
+ every_ruler = { limit = { has_variable = data_nianhao_to_SG var:SG_NianHao_data >= 1 } WJ_era_chronicle_record = yes }
+ debug_log = "WJ_ERA_CHRONICLE: startup registration finished"
+}
+
+# Player-local saved page years, read directly by the native GUI (as before the layout optimization).
+WJ_era_chronicle_page = {
+ WJ_era_chronicle_history_index = yes
+ set_variable = { name = wj_era_page_count value = { value = current_year subtract = 1 divide = 25 floor = yes add = 1 } }
+ set_variable = { name = wj_era_page value = { value = var:wj_era_page min = 0 max = { value = var:wj_era_page_count subtract = 1 } } }
+ set_variable = { name = wj_era_page_ui value = { value = var:wj_era_page add = 1 } }
+ set_variable = { name = wj_era_year_1 value = { value = current_year subtract = { value = var:wj_era_page multiply = 25 } } }
+ set_variable = { name = wj_era_page_low value = { value = var:wj_era_year_1 subtract = 24 min = 1 } }
+ set_variable = { name = wj_era_year_2 value = { value = var:wj_era_year_1 subtract = 1 } }
+ set_variable = { name = wj_era_year_3 value = { value = var:wj_era_year_1 subtract = 2 } }
+ set_variable = { name = wj_era_year_4 value = { value = var:wj_era_year_1 subtract = 3 } }
+ set_variable = { name = wj_era_year_5 value = { value = var:wj_era_year_1 subtract = 4 } }
+ set_variable = { name = wj_era_year_6 value = { value = var:wj_era_year_1 subtract = 5 } }
+ set_variable = { name = wj_era_year_7 value = { value = var:wj_era_year_1 subtract = 6 } }
+ set_variable = { name = wj_era_year_8 value = { value = var:wj_era_year_1 subtract = 7 } }
+ set_variable = { name = wj_era_year_9 value = { value = var:wj_era_year_1 subtract = 8 } }
+ set_variable = { name = wj_era_year_10 value = { value = var:wj_era_year_1 subtract = 9 } }
+ set_variable = { name = wj_era_year_11 value = { value = var:wj_era_year_1 subtract = 10 } }
+ set_variable = { name = wj_era_year_12 value = { value = var:wj_era_year_1 subtract = 11 } }
+ set_variable = { name = wj_era_year_13 value = { value = var:wj_era_year_1 subtract = 12 } }
+ set_variable = { name = wj_era_year_14 value = { value = var:wj_era_year_1 subtract = 13 } }
+ set_variable = { name = wj_era_year_15 value = { value = var:wj_era_year_1 subtract = 14 } }
+ set_variable = { name = wj_era_year_16 value = { value = var:wj_era_year_1 subtract = 15 } }
+ set_variable = { name = wj_era_year_17 value = { value = var:wj_era_year_1 subtract = 16 } }
+ set_variable = { name = wj_era_year_18 value = { value = var:wj_era_year_1 subtract = 17 } }
+ set_variable = { name = wj_era_year_19 value = { value = var:wj_era_year_1 subtract = 18 } }
+ set_variable = { name = wj_era_year_20 value = { value = var:wj_era_year_1 subtract = 19 } }
+ set_variable = { name = wj_era_year_21 value = { value = var:wj_era_year_1 subtract = 20 } }
+ set_variable = { name = wj_era_year_22 value = { value = var:wj_era_year_1 subtract = 21 } }
+ set_variable = { name = wj_era_year_23 value = { value = var:wj_era_year_1 subtract = 22 } }
+ set_variable = { name = wj_era_year_24 value = { value = var:wj_era_year_1 subtract = 23 } }
+ set_variable = { name = wj_era_year_25 value = { value = var:wj_era_year_1 subtract = 24 } }
+ # Select the page's actual intervals once, before joining its 25 year cards.
+ save_scope_as = wj_era_page_viewer
+ clear_variable_list = wj_era_page_records
+ every_in_global_list = { variable = wj_era_chronicle_records
+  limit = {
+   has_dead_character_variable = wj_era_start_year
+   dead_var:wj_era_start_year <= scope:wj_era_page_viewer.var:wj_era_year_1
+   OR = { NOT = { has_dead_character_variable = wj_era_end_year } dead_var:wj_era_end_year >= scope:wj_era_page_viewer.var:wj_era_page_low }
+  }
+  save_scope_as = wj_era_page_record
+  scope:wj_era_page_viewer = { add_to_variable_list = { name = wj_era_page_records target = scope:wj_era_page_record } }
+ }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 1 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 2 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 3 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 4 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 5 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 6 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 7 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 8 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 9 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 10 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 11 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 12 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 13 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 14 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 15 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 16 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 17 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 18 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 19 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 20 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 21 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 22 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 23 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 24 }
+ WJ_era_chronicle_prepare_page_slot = { SLOT = 25 }
+}
+
+# Display-only helpers. BuildTooltip executes these within show_as_tooltip, with saved numeric scope.
+WJ_era_chronicle_historical_row = {
+ if = { limit = {
+  scope:wj_era_query_year >= $FIRST$ scope:wj_era_query_year <= $LAST$
+  trigger_if = { limit = { exists = scope:wj_era_history_era } scope:wj_era_history_era = flag:$ID$ }
+ }
+  save_scope_value_as = { name = wj_era_row_year value = { value = scope:wj_era_query_year subtract = $FIRST$ add = $BASE$ } }
+  if = { limit = { scope:wj_era_row_year = 1 } custom_tooltip = WJ_era_chronicle_hist_$ID$_first }
+  else = { custom_tooltip = WJ_era_chronicle_hist_$ID$ }
+ }
+}
+
+WJ_era_chronicle_project_record = {
+ save_scope_as = wj_era_display_record
+ dead_var:wj_era_title = { save_scope_as = wj_era_display_title }
+ dead_var:wj_era_sovereign = { save_scope_as = wj_era_display_sovereign }
+ save_scope_value_as = { name = wj_era_row_year value = { value = dead_var:wj_era_base_year add = scope:wj_era_query_year subtract = dead_var:wj_era_start_year } }
+ if = { limit = { scope:wj_era_row_year = 1 } custom_tooltip = WJ_era_chronicle_record_first }
+ else = { custom_tooltip = WJ_era_chronicle_record_year }
+ custom_tooltip = WJ_era_chronicle_record_holder
+ save_scope_value_as = { name = wj_era_row_start_month value = 1 }
+ save_scope_value_as = { name = wj_era_row_start_day value = 1 }
+ if = { limit = { dead_var:wj_era_start_year = scope:wj_era_query_year }
+  save_scope_value_as = { name = wj_era_row_start_month value = dead_var:wj_era_start_month }
+  save_scope_value_as = { name = wj_era_row_start_day value = dead_var:wj_era_start_day }
+ }
+ if = { limit = { has_dead_character_variable = wj_era_end_year dead_var:wj_era_end_year = scope:wj_era_query_year }
+  save_scope_value_as = { name = wj_era_row_end_month value = dead_var:wj_era_end_month }
+  save_scope_value_as = { name = wj_era_row_end_day value = dead_var:wj_era_end_day }
+  if = { limit = { dead_var:wj_era_start_year = dead_var:wj_era_end_year dead_var:wj_era_start_month = dead_var:wj_era_end_month dead_var:wj_era_start_day = dead_var:wj_era_end_day }
+   custom_tooltip = WJ_era_chronicle_period_same_day
+  }
+  else = { custom_tooltip = WJ_era_chronicle_period_closed }
+ }
+ else_if = { limit = { scope:wj_era_query_year = current_year } custom_tooltip = WJ_era_chronicle_period_now }
+ else = { custom_tooltip = WJ_era_chronicle_period_year }
+}
+
+WJ_era_chronicle_project_history = {
+ if = { limit = { WJ_era_chronicle_historical_year = yes }
+  WJ_era_chronicle_historical_row = { ID = xin_shijian FIRST = 9 LAST = 13 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = xin_tianfeng FIRST = 14 LAST = 19 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = xin_dihuang FIRST = 20 LAST = 23 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jianwu FIRST = 25 LAST = 56 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = zhongyuan FIRST = 56 LAST = 57 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongping FIRST = 58 LAST = 75 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jianchu FIRST = 76 LAST = 84 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yuanhe FIRST = 84 LAST = 87 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = zhanghe FIRST = 87 LAST = 88 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongyuan FIRST = 89 LAST = 105 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yuanxing FIRST = 105 LAST = 105 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yanping FIRST = 106 LAST = 106 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongchu FIRST = 107 LAST = 113 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yuanchu FIRST = 114 LAST = 119 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongning FIRST = 120 LAST = 121 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jianguang FIRST = 121 LAST = 122 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yanguang FIRST = 122 LAST = 125 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongjian FIRST = 126 LAST = 132 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yangjia FIRST = 132 LAST = 135 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yonghe FIRST = 136 LAST = 141 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = hanan FIRST = 142 LAST = 144 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jiankang FIRST = 144 LAST = 144 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongjia FIRST = 145 LAST = 145 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = benchu FIRST = 146 LAST = 146 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jianhe FIRST = 147 LAST = 149 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = heping FIRST = 150 LAST = 150 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yuanjia FIRST = 151 LAST = 153 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongxing FIRST = 153 LAST = 154 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongshou FIRST = 155 LAST = 158 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yanxi FIRST = 158 LAST = 167 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yongkang FIRST = 167 LAST = 167 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jianning FIRST = 168 LAST = 172 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = xiping FIRST = 172 LAST = 178 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = guanghe FIRST = 178 LAST = 184 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = zhongping FIRST = 184 LAST = 189 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = guangxi FIRST = 189 LAST = 189 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = zhaoning FIRST = 189 LAST = 189 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yonghan FIRST = 189 LAST = 189 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = zhongping_return FIRST = 189 LAST = 189 BASE = 6 }
+  WJ_era_chronicle_historical_row = { ID = chuping FIRST = 190 LAST = 193 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = xingping FIRST = 194 LAST = 195 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = jianan FIRST = 196 LAST = 220 BASE = 1 }
+  WJ_era_chronicle_historical_row = { ID = yankang FIRST = 220 LAST = 220 BASE = 1 }
+
+ }
+ if = { limit = { WJ_era_chronicle_historical_year = no NOT = { any_in_global_list = { variable = wj_era_chronicle_records WJ_era_chronicle_record_in_year = yes } } }
+  custom_tooltip = WJ_era_chronicle_empty_year
+ }
+}
+
+WJ_era_chronicle_project_year = {
+ WJ_era_chronicle_project_history = yes
+ every_in_global_list = { variable = wj_era_chronicle_records limit = { WJ_era_chronicle_record_in_year = yes } WJ_era_chronicle_project_record = yes }
+}
+
+
+# Historical entries are flags, built once; no yearly character/story allocation.
+WJ_era_chronicle_history_index = {
+ if = { limit = { NOT = { has_global_variable = wj_era_history_ready } }
+  add_to_global_variable_list = { name = wj_era_history_xin target = flag:wj_era_hist_xin_shijian_wang_mang }
+  add_to_global_variable_list = { name = wj_era_history_xin target = flag:wj_era_hist_xin_tianfeng_wang_mang }
+  add_to_global_variable_list = { name = wj_era_history_xin target = flag:wj_era_hist_xin_dihuang_wang_mang }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jianwu_liu_xiu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhongyuan_liu_xiu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhongyuan_liu_yang }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongping_liu_yang }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongping_liu_da }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jianchu_liu_da }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yuanhe_liu_da }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhanghe_liu_da }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhanghe_liu_zhao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongyuan_liu_zhao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yuanxing_liu_zhao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yanping_liu_long }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yanping_liu_hu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongchu_liu_hu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yuanchu_liu_hu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongning_liu_hu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jianguang_liu_hu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yanguang_liu_hu }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yanguang_liu_yi_5 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yanguang_liu_bao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongjian_liu_bao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yangjia_liu_bao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yonghe_liu_bao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_hanan_liu_bao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jiankang_liu_bao }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jiankang_liu_bing_2 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongjia_liu_bing_2 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongjia_imperial_han_12 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_benchu_imperial_han_12 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_benchu_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jianhe_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_heping_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yuanjia_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongxing_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongshou_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yanxi_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yongkang_liu_zhi }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jianning_liu_hong_3 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_xiping_liu_hong_3 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_guanghe_liu_hong_3 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhongping_liu_hong_3 }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_guangxi_liu_bian }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhaoning_liu_bian }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yonghan_liu_xie }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_zhongping_return_liu_xie }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_chuping_liu_xie }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_xingping_liu_xie }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_jianan_liu_xie }
+  add_to_global_variable_list = { name = wj_era_history_han target = flag:wj_era_hist_yankang_liu_xie }
+  set_global_variable = { name = wj_era_history_ready value = yes }
+ }
+ WJ_era_chronicle_history_storage_index = yes
+}
+
+# Rebuild only reference indexes, including records made before the new UI was installed.
+WJ_era_chronicle_reindex = {
+ every_in_global_list = { variable = wj_era_chronicle_records
+  limit = { has_dead_character_variable = wj_era_title }
+  save_scope_as = wj_era_index_record
+  dead_var:wj_era_title = {
+   if = { limit = { NOT = { is_target_in_variable_list = { name = wj_era_title_records target = scope:wj_era_index_record } } }
+    add_to_variable_list = { name = wj_era_title_records target = scope:wj_era_index_record }
+   }
+   if = { limit = { NOT = { is_target_in_global_variable_list = { name = wj_era_chronicle_courts target = this } } }
+    add_to_global_variable_list = { name = wj_era_chronicle_courts target = this }
+   }
+  }
+ }
+}
+
+# All three native columns prepare the same participant/year context, just like life-memory annotations.
+WJ_era_chronicle_prepare_column = {
+ save_scope_as = wj_era_display_record
+ dead_var:wj_era_sovereign = { save_scope_as = wj_era_display_sovereign }
+ if = { limit = { has_dead_character_variable = wj_era_name_label }
+  dead_var:wj_era_name_label = { save_scope_as = wj_era_display_name }
+ }
+ save_scope_value_as = { name = wj_era_row_year value = { value = dead_var:wj_era_base_year add = scope:wj_era_query_year subtract = dead_var:wj_era_start_year } }
+ save_scope_value_as = { name = wj_era_row_start_month value = 1 }
+ save_scope_value_as = { name = wj_era_row_start_day value = 1 }
+ if = { limit = { dead_var:wj_era_start_year = scope:wj_era_query_year }
+  save_scope_value_as = { name = wj_era_row_start_month value = dead_var:wj_era_start_month }
+  save_scope_value_as = { name = wj_era_row_start_day value = dead_var:wj_era_start_day }
+ }
+}
+WJ_era_chronicle_column = {
+ WJ_era_chronicle_prepare_column = yes
+ if = { limit = { scope:wj_era_column = 1 }
+  if = { limit = { exists = scope:wj_era_display_name }
+   if = { limit = { scope:wj_era_row_year = 1 } custom_tooltip = WJ_era_chronicle_name_first }
+   else = { custom_tooltip = WJ_era_chronicle_name_year }
+  }
+  else = {
+   if = { limit = { scope:wj_era_row_year = 1 } custom_tooltip = WJ_era_chronicle_record_first }
+   else = { custom_tooltip = WJ_era_chronicle_record_year }
+  }
+ }
+ else_if = { limit = { scope:wj_era_column = 2 } custom_tooltip = WJ_era_chronicle_holder_column }
+ else = {
+  if = { limit = { has_dead_character_variable = wj_era_end_year dead_var:wj_era_end_year = scope:wj_era_query_year }
+   save_scope_value_as = { name = wj_era_row_end_month value = dead_var:wj_era_end_month }
+   save_scope_value_as = { name = wj_era_row_end_day value = dead_var:wj_era_end_day }
+   if = { limit = { dead_var:wj_era_start_year = dead_var:wj_era_end_year dead_var:wj_era_start_month = dead_var:wj_era_end_month dead_var:wj_era_start_day = dead_var:wj_era_end_day }
+    custom_tooltip = WJ_era_chronicle_period_same_day
+   }
+   else = { custom_tooltip = WJ_era_chronicle_column_closed }
+  }
+  else_if = { limit = { scope:wj_era_query_year = current_year } custom_tooltip = WJ_era_chronicle_column_now }
+  else = { custom_tooltip = WJ_era_chronicle_column_year }
+ }
+}
+
+# Historical era dates have year precision. Only actual holder changes receive a known boundary date.
+WJ_era_chronicle_history_segment = {
+ save_scope_value_as = { name = wj_era_history_era_key value = flag:$ERA$ }
+ save_scope_value_as = { name = wj_era_row_year value = { value = scope:wj_era_query_year subtract = $EPOCH$ add = $BASE$ } }
+ global_var:wj_era_history_group_$ERA$ = {
+  save_scope_as = wj_era_history_group
+  var:wj_era_actor_$PERSON$ = { save_scope_as = wj_era_display_sovereign }
+ }
+ if = { limit = { scope:wj_era_column = 1 }
+  if = { limit = { scope:wj_era_row_year = 1 } custom_tooltip = WJ_era_chronicle_hist_$ERA$_first }
+  else = { custom_tooltip = WJ_era_chronicle_hist_$ERA$ }
+ }
+ else_if = { limit = { scope:wj_era_column = 2 } custom_tooltip = WJ_era_chronicle_holder_column }
+ else_if = { limit = { scope:wj_era_column = 3 }
+  save_scope_value_as = { name = wj_era_row_start_month value = $SM$ }
+  save_scope_value_as = { name = wj_era_row_start_day value = $SD$ }
+  save_scope_value_as = { name = wj_era_row_end_month value = $EM$ }
+  save_scope_value_as = { name = wj_era_row_end_day value = $ED$ }
+  if = { limit = { scope:wj_era_query_year = $START$ scope:wj_era_query_year = $END$ } custom_tooltip = WJ_era_chronicle_history_both }
+  else_if = { limit = { scope:wj_era_query_year = $START$ } custom_tooltip = WJ_era_chronicle_history_from }
+  else_if = { limit = { scope:wj_era_query_year = $END$ } custom_tooltip = WJ_era_chronicle_history_until }
+  else = { custom_tooltip = WJ_era_chronicle_history_year }
+ }
+}
+WJ_era_chronicle_history_column = {
+ switch = {
+  trigger = scope:wj_era_history_segment
+  flag:wj_era_hist_xin_shijian_wang_mang = { WJ_era_chronicle_history_segment = { ERA = xin_shijian EPOCH = 9 BASE = 1 PERSON = wang_mang START = 9 SM = 1 SD = 10 END = 23 EM = 10 ED = 6 } }
+  flag:wj_era_hist_xin_tianfeng_wang_mang = { WJ_era_chronicle_history_segment = { ERA = xin_tianfeng EPOCH = 14 BASE = 1 PERSON = wang_mang START = 9 SM = 1 SD = 10 END = 23 EM = 10 ED = 6 } }
+  flag:wj_era_hist_xin_dihuang_wang_mang = { WJ_era_chronicle_history_segment = { ERA = xin_dihuang EPOCH = 20 BASE = 1 PERSON = wang_mang START = 9 SM = 1 SD = 10 END = 23 EM = 10 ED = 6 } }
+  flag:wj_era_hist_jianwu_liu_xiu = { WJ_era_chronicle_history_segment = { ERA = jianwu EPOCH = 25 BASE = 1 PERSON = liu_xiu START = 25 SM = 8 SD = 5 END = 57 EM = 3 ED = 29 } }
+  flag:wj_era_hist_zhongyuan_liu_xiu = { WJ_era_chronicle_history_segment = { ERA = zhongyuan EPOCH = 56 BASE = 1 PERSON = liu_xiu START = 25 SM = 8 SD = 5 END = 57 EM = 3 ED = 29 } }
+  flag:wj_era_hist_zhongyuan_liu_yang = { WJ_era_chronicle_history_segment = { ERA = zhongyuan EPOCH = 56 BASE = 1 PERSON = liu_yang START = 57 SM = 3 SD = 29 END = 75 EM = 9 ED = 5 } }
+  flag:wj_era_hist_yongping_liu_yang = { WJ_era_chronicle_history_segment = { ERA = yongping EPOCH = 58 BASE = 1 PERSON = liu_yang START = 57 SM = 3 SD = 29 END = 75 EM = 9 ED = 5 } }
+  flag:wj_era_hist_yongping_liu_da = { WJ_era_chronicle_history_segment = { ERA = yongping EPOCH = 58 BASE = 1 PERSON = liu_da START = 75 SM = 9 SD = 5 END = 88 EM = 4 ED = 9 } }
+  flag:wj_era_hist_jianchu_liu_da = { WJ_era_chronicle_history_segment = { ERA = jianchu EPOCH = 76 BASE = 1 PERSON = liu_da START = 75 SM = 9 SD = 5 END = 88 EM = 4 ED = 9 } }
+  flag:wj_era_hist_yuanhe_liu_da = { WJ_era_chronicle_history_segment = { ERA = yuanhe EPOCH = 84 BASE = 1 PERSON = liu_da START = 75 SM = 9 SD = 5 END = 88 EM = 4 ED = 9 } }
+  flag:wj_era_hist_zhanghe_liu_da = { WJ_era_chronicle_history_segment = { ERA = zhanghe EPOCH = 87 BASE = 1 PERSON = liu_da START = 75 SM = 9 SD = 5 END = 88 EM = 4 ED = 9 } }
+  flag:wj_era_hist_zhanghe_liu_zhao = { WJ_era_chronicle_history_segment = { ERA = zhanghe EPOCH = 87 BASE = 1 PERSON = liu_zhao START = 88 SM = 4 SD = 9 END = 106 EM = 2 ED = 13 } }
+  flag:wj_era_hist_yongyuan_liu_zhao = { WJ_era_chronicle_history_segment = { ERA = yongyuan EPOCH = 89 BASE = 1 PERSON = liu_zhao START = 88 SM = 4 SD = 9 END = 106 EM = 2 ED = 13 } }
+  flag:wj_era_hist_yuanxing_liu_zhao = { WJ_era_chronicle_history_segment = { ERA = yuanxing EPOCH = 105 BASE = 1 PERSON = liu_zhao START = 88 SM = 4 SD = 9 END = 106 EM = 2 ED = 13 } }
+  flag:wj_era_hist_yanping_liu_long = { WJ_era_chronicle_history_segment = { ERA = yanping EPOCH = 106 BASE = 1 PERSON = liu_long START = 106 SM = 2 SD = 13 END = 106 EM = 9 ED = 23 } }
+  flag:wj_era_hist_yanping_liu_hu = { WJ_era_chronicle_history_segment = { ERA = yanping EPOCH = 106 BASE = 1 PERSON = liu_hu START = 106 SM = 9 SD = 23 END = 125 EM = 5 ED = 18 } }
+  flag:wj_era_hist_yongchu_liu_hu = { WJ_era_chronicle_history_segment = { ERA = yongchu EPOCH = 107 BASE = 1 PERSON = liu_hu START = 106 SM = 9 SD = 23 END = 125 EM = 5 ED = 18 } }
+  flag:wj_era_hist_yuanchu_liu_hu = { WJ_era_chronicle_history_segment = { ERA = yuanchu EPOCH = 114 BASE = 1 PERSON = liu_hu START = 106 SM = 9 SD = 23 END = 125 EM = 5 ED = 18 } }
+  flag:wj_era_hist_yongning_liu_hu = { WJ_era_chronicle_history_segment = { ERA = yongning EPOCH = 120 BASE = 1 PERSON = liu_hu START = 106 SM = 9 SD = 23 END = 125 EM = 5 ED = 18 } }
+  flag:wj_era_hist_jianguang_liu_hu = { WJ_era_chronicle_history_segment = { ERA = jianguang EPOCH = 121 BASE = 1 PERSON = liu_hu START = 106 SM = 9 SD = 23 END = 125 EM = 5 ED = 18 } }
+  flag:wj_era_hist_yanguang_liu_hu = { WJ_era_chronicle_history_segment = { ERA = yanguang EPOCH = 122 BASE = 1 PERSON = liu_hu START = 106 SM = 9 SD = 23 END = 125 EM = 5 ED = 18 } }
+  flag:wj_era_hist_yanguang_liu_yi_5 = { WJ_era_chronicle_history_segment = { ERA = yanguang EPOCH = 122 BASE = 1 PERSON = liu_yi_5 START = 125 SM = 5 SD = 18 END = 125 EM = 12 ED = 16 } }
+  flag:wj_era_hist_yanguang_liu_bao = { WJ_era_chronicle_history_segment = { ERA = yanguang EPOCH = 122 BASE = 1 PERSON = liu_bao START = 125 SM = 12 SD = 16 END = 144 EM = 9 ED = 20 } }
+  flag:wj_era_hist_yongjian_liu_bao = { WJ_era_chronicle_history_segment = { ERA = yongjian EPOCH = 126 BASE = 1 PERSON = liu_bao START = 125 SM = 12 SD = 16 END = 144 EM = 9 ED = 20 } }
+  flag:wj_era_hist_yangjia_liu_bao = { WJ_era_chronicle_history_segment = { ERA = yangjia EPOCH = 132 BASE = 1 PERSON = liu_bao START = 125 SM = 12 SD = 16 END = 144 EM = 9 ED = 20 } }
+  flag:wj_era_hist_yonghe_liu_bao = { WJ_era_chronicle_history_segment = { ERA = yonghe EPOCH = 136 BASE = 1 PERSON = liu_bao START = 125 SM = 12 SD = 16 END = 144 EM = 9 ED = 20 } }
+  flag:wj_era_hist_hanan_liu_bao = { WJ_era_chronicle_history_segment = { ERA = hanan EPOCH = 142 BASE = 1 PERSON = liu_bao START = 125 SM = 12 SD = 16 END = 144 EM = 9 ED = 20 } }
+  flag:wj_era_hist_jiankang_liu_bao = { WJ_era_chronicle_history_segment = { ERA = jiankang EPOCH = 144 BASE = 1 PERSON = liu_bao START = 125 SM = 12 SD = 16 END = 144 EM = 9 ED = 20 } }
+  flag:wj_era_hist_jiankang_liu_bing_2 = { WJ_era_chronicle_history_segment = { ERA = jiankang EPOCH = 144 BASE = 1 PERSON = liu_bing_2 START = 144 SM = 9 SD = 20 END = 145 EM = 3 ED = 6 } }
+  flag:wj_era_hist_yongjia_liu_bing_2 = { WJ_era_chronicle_history_segment = { ERA = yongjia EPOCH = 145 BASE = 1 PERSON = liu_bing_2 START = 144 SM = 9 SD = 20 END = 145 EM = 3 ED = 6 } }
+  flag:wj_era_hist_yongjia_imperial_han_12 = { WJ_era_chronicle_history_segment = { ERA = yongjia EPOCH = 145 BASE = 1 PERSON = imperial_han_12 START = 145 SM = 3 SD = 6 END = 146 EM = 8 ED = 1 } }
+  flag:wj_era_hist_benchu_imperial_han_12 = { WJ_era_chronicle_history_segment = { ERA = benchu EPOCH = 146 BASE = 1 PERSON = imperial_han_12 START = 145 SM = 3 SD = 6 END = 146 EM = 8 ED = 1 } }
+  flag:wj_era_hist_benchu_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = benchu EPOCH = 146 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_jianhe_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = jianhe EPOCH = 147 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_heping_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = heping EPOCH = 150 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_yuanjia_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = yuanjia EPOCH = 151 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_yongxing_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = yongxing EPOCH = 153 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_yongshou_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = yongshou EPOCH = 155 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_yanxi_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = yanxi EPOCH = 158 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_yongkang_liu_zhi = { WJ_era_chronicle_history_segment = { ERA = yongkang EPOCH = 167 BASE = 1 PERSON = liu_zhi START = 146 SM = 8 SD = 1 END = 168 EM = 2 ED = 17 } }
+  flag:wj_era_hist_jianning_liu_hong_3 = { WJ_era_chronicle_history_segment = { ERA = jianning EPOCH = 168 BASE = 1 PERSON = liu_hong_3 START = 168 SM = 2 SD = 17 END = 189 EM = 5 ED = 15 } }
+  flag:wj_era_hist_xiping_liu_hong_3 = { WJ_era_chronicle_history_segment = { ERA = xiping EPOCH = 172 BASE = 1 PERSON = liu_hong_3 START = 168 SM = 2 SD = 17 END = 189 EM = 5 ED = 15 } }
+  flag:wj_era_hist_guanghe_liu_hong_3 = { WJ_era_chronicle_history_segment = { ERA = guanghe EPOCH = 178 BASE = 1 PERSON = liu_hong_3 START = 168 SM = 2 SD = 17 END = 189 EM = 5 ED = 15 } }
+  flag:wj_era_hist_zhongping_liu_hong_3 = { WJ_era_chronicle_history_segment = { ERA = zhongping EPOCH = 184 BASE = 1 PERSON = liu_hong_3 START = 168 SM = 2 SD = 17 END = 189 EM = 5 ED = 15 } }
+  flag:wj_era_hist_guangxi_liu_bian = { WJ_era_chronicle_history_segment = { ERA = guangxi EPOCH = 189 BASE = 1 PERSON = liu_bian START = 189 SM = 5 SD = 15 END = 189 EM = 9 ED = 28 } }
+  flag:wj_era_hist_zhaoning_liu_bian = { WJ_era_chronicle_history_segment = { ERA = zhaoning EPOCH = 189 BASE = 1 PERSON = liu_bian START = 189 SM = 5 SD = 15 END = 189 EM = 9 ED = 28 } }
+  flag:wj_era_hist_yonghan_liu_xie = { WJ_era_chronicle_history_segment = { ERA = yonghan EPOCH = 189 BASE = 1 PERSON = liu_xie START = 189 SM = 9 SD = 28 END = 220 EM = 12 ED = 11 } }
+  flag:wj_era_hist_zhongping_return_liu_xie = { WJ_era_chronicle_history_segment = { ERA = zhongping_return EPOCH = 189 BASE = 6 PERSON = liu_xie START = 189 SM = 9 SD = 28 END = 220 EM = 12 ED = 11 } }
+  flag:wj_era_hist_chuping_liu_xie = { WJ_era_chronicle_history_segment = { ERA = chuping EPOCH = 190 BASE = 1 PERSON = liu_xie START = 189 SM = 9 SD = 28 END = 220 EM = 12 ED = 11 } }
+  flag:wj_era_hist_xingping_liu_xie = { WJ_era_chronicle_history_segment = { ERA = xingping EPOCH = 194 BASE = 1 PERSON = liu_xie START = 189 SM = 9 SD = 28 END = 220 EM = 12 ED = 11 } }
+  flag:wj_era_hist_jianan_liu_xie = { WJ_era_chronicle_history_segment = { ERA = jianan EPOCH = 196 BASE = 1 PERSON = liu_xie START = 189 SM = 9 SD = 28 END = 220 EM = 12 ED = 11 } }
+  flag:wj_era_hist_yankang_liu_xie = { WJ_era_chronicle_history_segment = { ERA = yankang EPOCH = 220 BASE = 1 PERSON = liu_xie START = 189 SM = 9 SD = 28 END = 220 EM = 12 ED = 11 } }
+ }
+}
+
+
+# No world scan or journal repair on open. These are references on the viewing player.
+WJ_era_chronicle_refresh_viewers = {
+ every_player = { limit = { has_variable = wj_era_chronicle_open } WJ_era_chronicle_page = yes }
+}
+
+WJ_era_chronicle_prepare_page_slot = {
+ save_scope_as = wj_era_page_viewer
+ set_variable = { name = wj_era_live_rows_$SLOT$ value = 0 }
+ set_variable = { name = wj_era_history_rows_$SLOT$ value = 0 }
+ clear_variable_list = wj_era_courts_$SLOT$
+ clear_variable_list = wj_era_eras_$SLOT$
+ clear_variable_list = wj_era_records_$SLOT$
+ clear_variable_list = wj_era_xin_$SLOT$
+ clear_variable_list = wj_era_han_$SLOT$
+ clear_variable_list = wj_era_history_$SLOT$
+ save_scope_value_as = { name = wj_era_query_year value = var:wj_era_year_$SLOT$ }
+ if = { limit = { scope:wj_era_query_year >= 1 }
+  every_in_list = { variable = wj_era_page_records limit = { WJ_era_chronicle_record_in_year = yes }
+    save_scope_as = wj_era_page_record
+    dead_var:wj_era_title = { save_scope_as = wj_era_page_title }
+    scope:wj_era_page_viewer = {
+     add_to_variable_list = { name = wj_era_records_$SLOT$ target = scope:wj_era_page_record }
+     change_variable = { name = wj_era_live_rows_$SLOT$ add = 1 }
+     if = { limit = { NOT = { is_target_in_variable_list = { name = wj_era_courts_$SLOT$ target = scope:wj_era_page_title } } }
+      add_to_variable_list = { name = wj_era_courts_$SLOT$ target = scope:wj_era_page_title }
+     }
+     if = { limit = { NOT = { any_in_list = { variable = wj_era_eras_$SLOT$
+       dead_var:wj_era_title = scope:wj_era_page_title
+       dead_var:wj_era_name_label = scope:wj_era_page_record.dead_var:wj_era_name_label
+     } } }
+      add_to_variable_list = { name = wj_era_eras_$SLOT$ target = scope:wj_era_page_record }
+     }
+    }
+  }
+  if = { limit = { scope:wj_era_query_year < global_var:wj_era_chronicle_start_year }
+   WJ_era_chronicle_prepare_history_court = { SLOT = $SLOT$ COURT = xin }
+   WJ_era_chronicle_prepare_history_court = { SLOT = $SLOT$ COURT = han }
+  }
+ }
+ set_variable = { name = wj_era_card_height_$SLOT$ value = { value = var:wj_era_live_rows_$SLOT$ add = var:wj_era_history_rows_$SLOT$ multiply = 64 add = 38 } }
+ if = { limit = { var:wj_era_live_rows_$SLOT$ = 0 var:wj_era_history_rows_$SLOT$ = 0 }
+  change_variable = { name = wj_era_card_height_$SLOT$ add = 48 }
+ }
+ set_variable = { name = wj_era_history_height_$SLOT$ value = { value = var:wj_era_history_rows_$SLOT$ multiply = 64 } }
+}
+
+WJ_era_chronicle_prepare_history_court = {
+ every_in_global_list = { variable = wj_era_history_$COURT$
+  save_scope_as = wj_era_history_segment
+  if = { limit = { WJ_era_chronicle_history_segment_visible = yes }
+   save_scope_value_as = { name = wj_era_column value = 0 }
+   WJ_era_chronicle_history_column = yes
+   scope:wj_era_page_viewer = {
+    add_to_variable_list = { name = wj_era_history_$SLOT$ target = scope:wj_era_history_segment }
+    change_variable = { name = wj_era_history_rows_$SLOT$ add = 1 }
+    if = { limit = { NOT = { is_target_in_variable_list = { name = wj_era_$COURT$_$SLOT$ target = scope:wj_era_history_group } } }
+     add_to_variable_list = { name = wj_era_$COURT$_$SLOT$ target = scope:wj_era_history_group }
+    }
+   }
+  }
+ }
+}
+
+
+# Fixed historical display records. Reuse the regional archive's existing keeper selection;
+# neither the keeper nor the recorded dead people receive a title, trait, event or reward.
+WJ_era_chronicle_history_storage_index = {
+ if = { limit = { NOT = { has_global_variable = wj_era_history_storage_ready } }
+  hd_dc_select_record_keeper_effect = yes
+  if = { limit = { exists = scope:hd_dc_keeper }
+   scope:hd_dc_keeper = {
+    WJ_era_chronicle_history_create_group = { ERA = xin_shijian }
+    WJ_era_chronicle_history_create_group = { ERA = xin_tianfeng }
+    WJ_era_chronicle_history_create_group = { ERA = xin_dihuang }
+    WJ_era_chronicle_history_create_group = { ERA = jianwu }
+    WJ_era_chronicle_history_create_group = { ERA = zhongyuan }
+    WJ_era_chronicle_history_create_group = { ERA = yongping }
+    WJ_era_chronicle_history_create_group = { ERA = jianchu }
+    WJ_era_chronicle_history_create_group = { ERA = yuanhe }
+    WJ_era_chronicle_history_create_group = { ERA = zhanghe }
+    WJ_era_chronicle_history_create_group = { ERA = yongyuan }
+    WJ_era_chronicle_history_create_group = { ERA = yuanxing }
+    WJ_era_chronicle_history_create_group = { ERA = yanping }
+    WJ_era_chronicle_history_create_group = { ERA = yongchu }
+    WJ_era_chronicle_history_create_group = { ERA = yuanchu }
+    WJ_era_chronicle_history_create_group = { ERA = yongning }
+    WJ_era_chronicle_history_create_group = { ERA = jianguang }
+    WJ_era_chronicle_history_create_group = { ERA = yanguang }
+    WJ_era_chronicle_history_create_group = { ERA = yongjian }
+    WJ_era_chronicle_history_create_group = { ERA = yangjia }
+    WJ_era_chronicle_history_create_group = { ERA = yonghe }
+    WJ_era_chronicle_history_create_group = { ERA = hanan }
+    WJ_era_chronicle_history_create_group = { ERA = jiankang }
+    WJ_era_chronicle_history_create_group = { ERA = yongjia }
+    WJ_era_chronicle_history_create_group = { ERA = benchu }
+    WJ_era_chronicle_history_create_group = { ERA = jianhe }
+    WJ_era_chronicle_history_create_group = { ERA = heping }
+    WJ_era_chronicle_history_create_group = { ERA = yuanjia }
+    WJ_era_chronicle_history_create_group = { ERA = yongxing }
+    WJ_era_chronicle_history_create_group = { ERA = yongshou }
+    WJ_era_chronicle_history_create_group = { ERA = yanxi }
+    WJ_era_chronicle_history_create_group = { ERA = yongkang }
+    WJ_era_chronicle_history_create_group = { ERA = jianning }
+    WJ_era_chronicle_history_create_group = { ERA = xiping }
+    WJ_era_chronicle_history_create_group = { ERA = guanghe }
+    WJ_era_chronicle_history_create_group = { ERA = zhongping }
+    WJ_era_chronicle_history_create_group = { ERA = guangxi }
+    WJ_era_chronicle_history_create_group = { ERA = zhaoning }
+    WJ_era_chronicle_history_create_group = { ERA = yonghan }
+    WJ_era_chronicle_history_create_group = { ERA = zhongping_return }
+    WJ_era_chronicle_history_create_group = { ERA = chuping }
+    WJ_era_chronicle_history_create_group = { ERA = xingping }
+    WJ_era_chronicle_history_create_group = { ERA = jianan }
+    WJ_era_chronicle_history_create_group = { ERA = yankang }
+   }
+   global_var:wj_era_history_group_xin_shijian = {
+    set_variable = { name = wj_era_actor_wang_mang value = character:wang_mang }
+   }
+   global_var:wj_era_history_group_xin_tianfeng = {
+    set_variable = { name = wj_era_actor_wang_mang value = character:wang_mang }
+   }
+   global_var:wj_era_history_group_xin_dihuang = {
+    set_variable = { name = wj_era_actor_wang_mang value = character:wang_mang }
+   }
+   global_var:wj_era_history_group_jianwu = {
+    set_variable = { name = wj_era_actor_liu_xiu value = character:liu_xiu }
+   }
+   global_var:wj_era_history_group_zhongyuan = {
+    set_variable = { name = wj_era_actor_liu_xiu value = character:liu_xiu }
+   }
+   global_var:wj_era_history_group_zhongyuan = {
+    set_variable = { name = wj_era_actor_liu_yang value = character:liu_yang }
+   }
+   global_var:wj_era_history_group_yongping = {
+    set_variable = { name = wj_era_actor_liu_yang value = character:liu_yang }
+   }
+   global_var:wj_era_history_group_yongping = {
+    set_variable = { name = wj_era_actor_liu_da value = character:liu_da }
+   }
+   global_var:wj_era_history_group_jianchu = {
+    set_variable = { name = wj_era_actor_liu_da value = character:liu_da }
+   }
+   global_var:wj_era_history_group_yuanhe = {
+    set_variable = { name = wj_era_actor_liu_da value = character:liu_da }
+   }
+   global_var:wj_era_history_group_zhanghe = {
+    set_variable = { name = wj_era_actor_liu_da value = character:liu_da }
+   }
+   global_var:wj_era_history_group_zhanghe = {
+    set_variable = { name = wj_era_actor_liu_zhao value = character:liu_zhao }
+   }
+   global_var:wj_era_history_group_yongyuan = {
+    set_variable = { name = wj_era_actor_liu_zhao value = character:liu_zhao }
+   }
+   global_var:wj_era_history_group_yuanxing = {
+    set_variable = { name = wj_era_actor_liu_zhao value = character:liu_zhao }
+   }
+   global_var:wj_era_history_group_yanping = {
+    set_variable = { name = wj_era_actor_liu_long value = character:liu_long }
+   }
+   global_var:wj_era_history_group_yanping = {
+    set_variable = { name = wj_era_actor_liu_hu value = character:liu_hu }
+   }
+   global_var:wj_era_history_group_yongchu = {
+    set_variable = { name = wj_era_actor_liu_hu value = character:liu_hu }
+   }
+   global_var:wj_era_history_group_yuanchu = {
+    set_variable = { name = wj_era_actor_liu_hu value = character:liu_hu }
+   }
+   global_var:wj_era_history_group_yongning = {
+    set_variable = { name = wj_era_actor_liu_hu value = character:liu_hu }
+   }
+   global_var:wj_era_history_group_jianguang = {
+    set_variable = { name = wj_era_actor_liu_hu value = character:liu_hu }
+   }
+   global_var:wj_era_history_group_yanguang = {
+    set_variable = { name = wj_era_actor_liu_hu value = character:liu_hu }
+   }
+   global_var:wj_era_history_group_yanguang = {
+    set_variable = { name = wj_era_actor_liu_yi_5 value = character:liu_yi_5 }
+   }
+   global_var:wj_era_history_group_yanguang = {
+    set_variable = { name = wj_era_actor_liu_bao value = character:liu_bao }
+   }
+   global_var:wj_era_history_group_yongjian = {
+    set_variable = { name = wj_era_actor_liu_bao value = character:liu_bao }
+   }
+   global_var:wj_era_history_group_yangjia = {
+    set_variable = { name = wj_era_actor_liu_bao value = character:liu_bao }
+   }
+   global_var:wj_era_history_group_yonghe = {
+    set_variable = { name = wj_era_actor_liu_bao value = character:liu_bao }
+   }
+   global_var:wj_era_history_group_hanan = {
+    set_variable = { name = wj_era_actor_liu_bao value = character:liu_bao }
+   }
+   global_var:wj_era_history_group_jiankang = {
+    set_variable = { name = wj_era_actor_liu_bao value = character:liu_bao }
+   }
+   global_var:wj_era_history_group_jiankang = {
+    set_variable = { name = wj_era_actor_liu_bing_2 value = character:liu_bing_2 }
+   }
+   global_var:wj_era_history_group_yongjia = {
+    set_variable = { name = wj_era_actor_liu_bing_2 value = character:liu_bing_2 }
+   }
+   global_var:wj_era_history_group_yongjia = {
+    set_variable = { name = wj_era_actor_imperial_han_12 value = character:imperial_han_12 }
+   }
+   global_var:wj_era_history_group_benchu = {
+    set_variable = { name = wj_era_actor_imperial_han_12 value = character:imperial_han_12 }
+   }
+   global_var:wj_era_history_group_benchu = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_jianhe = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_heping = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_yuanjia = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_yongxing = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_yongshou = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_yanxi = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_yongkang = {
+    set_variable = { name = wj_era_actor_liu_zhi value = character:liu_zhi }
+   }
+   global_var:wj_era_history_group_jianning = {
+    set_variable = { name = wj_era_actor_liu_hong_3 value = character:liu_hong_3 }
+   }
+   global_var:wj_era_history_group_xiping = {
+    set_variable = { name = wj_era_actor_liu_hong_3 value = character:liu_hong_3 }
+   }
+   global_var:wj_era_history_group_guanghe = {
+    set_variable = { name = wj_era_actor_liu_hong_3 value = character:liu_hong_3 }
+   }
+   global_var:wj_era_history_group_zhongping = {
+    set_variable = { name = wj_era_actor_liu_hong_3 value = character:liu_hong_3 }
+   }
+   global_var:wj_era_history_group_guangxi = {
+    set_variable = { name = wj_era_actor_liu_bian value = character:liu_bian }
+   }
+   global_var:wj_era_history_group_zhaoning = {
+    set_variable = { name = wj_era_actor_liu_bian value = character:liu_bian }
+   }
+   global_var:wj_era_history_group_yonghan = {
+    set_variable = { name = wj_era_actor_liu_xie value = character:liu_xie }
+   }
+   global_var:wj_era_history_group_zhongping_return = {
+    set_variable = { name = wj_era_actor_liu_xie value = character:liu_xie }
+   }
+   global_var:wj_era_history_group_chuping = {
+    set_variable = { name = wj_era_actor_liu_xie value = character:liu_xie }
+   }
+   global_var:wj_era_history_group_xingping = {
+    set_variable = { name = wj_era_actor_liu_xie value = character:liu_xie }
+   }
+   global_var:wj_era_history_group_jianan = {
+    set_variable = { name = wj_era_actor_liu_xie value = character:liu_xie }
+   }
+   global_var:wj_era_history_group_yankang = {
+    set_variable = { name = wj_era_actor_liu_xie value = character:liu_xie }
+   }
+   set_global_variable = { name = wj_era_history_storage_ready value = yes }
+  }
+ }
+}
+WJ_era_chronicle_history_create_group = {
+ create_story = { type = WJ_era_history_group save_scope_as = wj_era_history_group }
+ scope:wj_era_history_group = { set_variable = { name = wj_era_history_key value = flag:$ERA$ } }
+ set_global_variable = { name = wj_era_history_group_$ERA$ value = scope:wj_era_history_group }
 }

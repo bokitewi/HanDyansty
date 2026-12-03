@@ -207,7 +207,7 @@ console.log('PASS: dedicated palace menu, enlarged reserved card boxes, health-a
  const all=definitions(['common/character_interactions/WJ_peerage_interactions.txt','common/character_interactions/WJ_harem_interactions.txt','common/character_interactions/WJ_tianjia_royal_interactions.txt']);
  assert.deepEqual(all.filter(n=>n.children?.some(c=>c.key==='filter_tags'&&c.children.some(x=>x.key==='wj_palace_management'))).map(n=>n.key).sort(),ids.sort());
  for(const id of ['CeLi_taizi_interaction','FeiChu_taizi_interaction','SanGong_CeliHuanghou_interaction','SanGong_divorce_character_interaction']){
-  const n=all.find(n=>n.key===id);assert.equal(one(n,'hidden').value,'yes');assert(!n.children.some(c=>c.key==='filter_tags'),'future Tingyi appointment/deposition routes are excluded from this batch');
+  const n=all.find(n=>n.key===id);assert(!n.children.some(c=>c.key==='hidden'));assert(!n.children.some(c=>c.key==='filter_tags'),'independent crowns use the ordinary character menu');
  }
  assert(!walk(member).some(n=>n.key==='button_standard'||n.key==='WJ_royal_peer_actions'),'no leftover blank footer action target');
 }

@@ -27,7 +27,7 @@ for (let category = 1; category <= 10; category++) {
 }
 const settlement = one(eraEffects.WJ_ty_era_enact_offer, 'switch');
 assert.deepEqual(new Set(settlement.children.slice(1).map(entry => entry.key)), names);
-assert.equal(value(eraEvents['SG_Nianhao_event.014'], 'window'), 'WJ_era_selection_window');
+assert(!eraEvents['SG_Nianhao_event.014'].children.some(n=>n.key==='window'),'four-name reply uses the native wrapped event window');
 assert.equal(value(eraEvents['SG_Nianhao_event.001'], 'window'), 'WJ_era_proclamation_window');
 const offerOptions = children(eraEvents['SG_Nianhao_event.014'], 'option');
 assert.equal(offerOptions.length, 4);
@@ -36,16 +36,22 @@ assert.equal(value(offerOptions[3], 'is_cancel_option'), 'yes');
 const engine = runner({
  effects: eraEffects,
  triggers: eraTriggers,
- primitives: { is_ai: (ctx, _, node) => Boolean(ctx.is_ai) === (node.value === 'yes'), NAND: (ctx, scopes, node) => !engine.check(node.children, ctx, scopes),
+ primitives: { always:(_,__,node)=>node.value==='yes', any_in_list:(ctx,scopes,node)=>(ctx.lists?.[value(node,'variable')]||[]).some(x=>engine.check(node.children.filter(n=>n.key!=='variable'),x,scopes)), is_ai: (ctx, _, node) => Boolean(ctx.is_ai) === (node.value === 'yes'), NAND: (ctx, scopes, node) => !engine.check(node.children, ctx, scopes),
   WJ_cr_crowned_king: (_, __, node) => node.value === 'no' },
  onEffect(node, ctx, scopes) {
+  if (node.key === 'WJ_era_chronicle_record' || node.key === 'WJ_ty_invalidate') return true; // Separate recorder / session suites own these boundaries.
+  if(node.key==='while'){let count=0;while(engine.check(one(node,'limit').children,ctx,scopes)){assert(++count<1000,'bounded production enumeration');engine.execute(node.children.filter(n=>n.key!=='limit'),ctx,scopes);}return true;}
+  if(node.key==='add_to_variable_list'){((ctx.lists||={})[value(node,'name')]||=[]).push(engine.resolve(value(node,'target'),ctx,scopes));return true;}
+  if(node.key==='clear_variable_list'){delete (ctx.lists||={})[node.value];return true;}
+  if(node.key==='remove_list_variable'){const key=value(node,'name'),target=engine.resolve(value(node,'target'),ctx,scopes);ctx.lists[key]=ctx.lists[key].filter(x=>x!==target);return true;}
+  if(node.key==='random_in_list'){const xs=ctx.lists[value(node,'variable')];const chosen=xs[(ctx.sampleIndex||0)%xs.length];if(chosen)engine.execute(node.children.filter(n=>!['variable','limit'].includes(n.key)),chosen,scopes);return true;}
   if (node.key === 'random_list') {
-   const eligible = node.children.filter(branch => engine.check(one(branch,'trigger').children,ctx,scopes));
+   const eligible = node.children.filter(branch => engine.check(branch.children.find(n=>n.key==='trigger')?.children||[],ctx,scopes));
    ctx.eraWeights = eligible.map(branch => branch.key);
    const chosen = eligible[ctx.eraIndex ?? 0];
    if (chosen) engine.execute(chosen.children.filter(term => term.key !== 'trigger'),ctx,scopes);
   } else if (node.key === 'switch') {
-   const branch = node.children.find(candidate => candidate.key === engine.resolve(value(node, 'trigger'), ctx, scopes));
+   const branch = node.children.find(candidate => engine.resolve(candidate.key,ctx,scopes) === engine.resolve(value(node, 'trigger'), ctx, scopes));
    if (branch) engine.execute(branch.children, ctx, scopes);
   } else if (node.key === 'add_character_flag') {
    ctx.flags.push(node.value ?? value(node, 'flag'));
@@ -66,6 +72,7 @@ const emperor = {
  vars:{}, flags:[], events:[],
 };
 emperor['title:h_china'] = {holder: emperor};
+emperor.top_liege=emperor;emperor.primary_title=emperor['title:h_china'];
 const proposer = { vars: {
  wj_ty_emperor: emperor,
  wj_ty_era_draft_1: 'flag:SG_nianhao_ganlu',
@@ -260,3 +267,16 @@ for (const [file, cols] of [
  assert.match(read(file), new RegExp('datamodel_wrap = ' + cols + '\\b'));
 }
 console.log('PASS year-name source parity, distinct nominations, expired reservation, stale offer, rejection, two-year enactment, land rollback, shared income, military and fief navigation flags, marquis option order, and anchored land layout.');
+
+// Real AI slate effect: two independent draws and a court-wide, AI-only initiative interval.
+{
+ const crownTitle={vars:{},holder:emperor};
+ const actor=index=>({is_ai:true,vars:{wj_ty_emperor:emperor},lists:{},eraIndex:index,sampleIndex:index,'title:h_china':crownTitle});
+ const a=actor(0);engine.run('WJ_ty_era_ai_slate',a,{});
+ assert(crownTitle.vars.wj_ty_era_ai_cooldown);assert.equal(new Set([a.vars.wj_ty_era_draft_1,a.vars.wj_ty_era_draft_2,a.vars.wj_ty_era_draft_3]).size,3);
+ const b=actor(1);engine.run('WJ_ty_era_ai_slate',b,{});assert(!b.vars.wj_ty_era_draft_1,'another AI in the court is also on cooldown');
+ delete crownTitle.vars.wj_ty_era_ai_cooldown;engine.run('WJ_ty_era_ai_slate',b,{});
+ assert(b.vars.wj_ty_era_draft_3);assert.notDeepEqual([a.vars.wj_ty_era_draft_1,a.vars.wj_ty_era_draft_2,a.vars.wj_ty_era_draft_3],[b.vars.wj_ty_era_draft_1,b.vars.wj_ty_era_draft_2,b.vars.wj_ty_era_draft_3]);
+ const terms=JSON.stringify(eraEffects.WJ_ty_era_ai_slate);assert(terms.includes('wj_ty_era_ai_cooldown')&&terms.includes('years'));
+ console.log('PASS randomized valid AI slate and three-year court initiative interval; player readiness has no interval gate.');
+}

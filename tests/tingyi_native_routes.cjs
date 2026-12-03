@@ -24,6 +24,7 @@ const court={7:'WJ_dasima_court_position',8:'favored_minister_court_position',9:
 const courtTypeIds=[...new Set([...read('common/scripted_triggers/WJ_tingyi_court_position_triggers.txt').matchAll(/court_position = ([A-Za-z0-9_]+)/g)].map(m=>m[1]))];
 let r;
 const primitive={
+ vassal_contract_has_flag:(c,s,n)=>(c.contracts||[]).includes(n.value), // Native contract flags; this suite defaults to no obligations.
  would_be_valid_for_court_position:(c,s,n)=>{const type=one(n,'court_position').value;assert(!type.startsWith('scope:')&&!type.startsWith('var:')&&type!=='prev','native candidate query requires a literal type ID');return c.qualified;},
  any_courtier_or_guest:(c,s,n,p)=>(c.courtiers||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
  any_vassal_or_below:(c,s,n,p)=>{const walk=x=>(x.vassals||[]).some(v=>r.check(n.children,v,{...s,prev:x},p)||walk(v));return walk(c);},
@@ -92,7 +93,7 @@ r=runner({effects,triggers,values:{},primitives:primitive,onEffect(n,c,s){
 function world(id=2,occupied=true){
  const han={},cx={},a=[];const char=name=>{const c={name,vars:{},lists:{},titles:[],traits:[],court:{},holders:{},is_alive:true,is_ai:false,is_imprisoned:false,qualified:true,'title:h_china':han,'title:e_WJ_minister_cheng_xiang':cx};a.push(c);return c;};
  const emp=char('emperor'),op=char('regent'),holder=char('incumbent'),candidate=char('nominee'),foreign=char('other emperor');han.holder=emp;emp.emperor=true;emp.titles.push(han);emp.diarch=op;
- for(const c of a){c.top_liege=emp;c.liege_or_court_owner=emp;for(const flag of ['WJ_sanjie','WJ_huangyue','WJ_kaifu','WJ_kaifu_office'])c['vassal_contract_obligation_level:'+flag]=0;}
+ for(const c of a){c.top_liege=emp;c.liege_or_court_owner=emp;for(const flag of ['WJ_sanjie','WJ_huangyue','WJ_kaifu','WJ_kaifu_office','celestial_provinces'])c['vassal_contract_obligation_level:'+flag]=0;}
  for(const [i,pos]of Object.entries(offices))emp['council_task:'+pos]={position:pos,owner:emp};
  for(const pos of courtTypeIds)for(const c of a)c['court_position_type:'+pos]={name:pos};
  // A database type is one shared object, as in the game.
@@ -169,6 +170,27 @@ test('dismiss routes capture actual holder and only open topic4 kind1; chancello
 // Actual GUI ancestry, including template declarations. Reuse the project parser.
 const guiTree=s=>parse(s.replace(/\b(types|template)\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));
 const walk=(n,p=[])=>[{n,p},...(n.children||[]).flatMap(x=>walk(x,[...p,n]))];
+test('both court-position interaction lists omit Dasima without hiding the office itself',()=>{
+ const nodes=walk(guiTree(read('gui/interaction_court_task.gui'))).map(x=>x.n);
+ const row=nodes.find(n=>n.key==='select_court_position_button'&&n.children?.some(x=>x.key==='datacontext'));
+ const list=nodes.find(n=>n.children?.some(x=>x.key==='datamodel'&&x.value==='"[CourtTaskInteractionWindow.AccessPositions]"'));
+ const send=nodes.find(n=>n.children?.some(x=>x.key==='name'&&x.value==='"send_offer_button"'));
+ assert.equal(one(list,'ignoreinvisible').value,'yes');
+ const dasima={Self:'dasima'},ordinary={Self:'court_physician'},none={Self:null};
+ const context={Not:a=>!a,And:(a,b)=>a&&b,Select_CString:(c,a,b)=>c?a:b,ObjectsEqual:(a,b)=>a===b,GetCourtPositionType:()=>dasima,Localize:x=>x};
+ const evaluate=(n,k)=>vm.runInNewContext(one(n,k).value.slice(2,-2),context);
+ for(const type of [dasima,ordinary]){
+  context.CourtPositionType=type;
+  context.CourtTaskInteractionWindow={CanSendOffer:true,GetSelectedPosition:type,GetSendOfferTooltip:'native explanation'};
+  assert.equal(evaluate(row,'visible'),type!==dasima);
+  assert.equal(evaluate(send,'enabled'),type!==dasima,'A stale/default hidden selection cannot be submitted');
+  assert.equal(evaluate(send,'tooltip'),type===dasima?'WJ_ty_dasima_native_picker_tt':'native explanation');
+ }
+ context.CourtTaskInteractionWindow={CanSendOffer:false,GetSelectedPosition:none,GetSendOfferTooltip:'not selected'};
+ assert(!evaluate(send,'enabled'));
+ const position=defs('common/court_positions/types/WJ_dasima_court_position.txt').WJ_dasima_court_position;
+ assert.equal(one(one(position,'is_shown'),'WJ_inner_emperor_trigger').value,'yes','Do not globally hide the real office');
+});
 const paths=['window_council.gui','window_court_positions.gui','hd_baiguan_dragon_window.gui'];
 test('IsShown and validity safely handle absent task/type without intercepting unrelated native entries',()=>{
  for(const id of [2,8,9])for(const occupied of [false,true]){

@@ -44,6 +44,7 @@ WJ_ty_peer_notice_message = {
     }
     desc = line_break
     first_valid = {
+     triggered_desc = { trigger = { scope:wj_ty_peer_outcome = flag:approved scope:wj_ty_peer_action >= 4 scope:wj_ty_emperor = { is_ai = no } } desc = WJ_ty_peer_advance_approved_desc }
      triggered_desc = { trigger = { scope:wj_ty_peer_action = 4 scope:wj_ty_peer_outcome = flag:granted } desc = WJ_ty_peer_duke_granted_desc }
      triggered_desc = { trigger = { scope:wj_ty_peer_action = 5 scope:wj_ty_peer_outcome = flag:granted } desc = WJ_ty_peer_expand_granted_desc }
      triggered_desc = { trigger = { scope:wj_ty_peer_action = 6 scope:wj_ty_peer_outcome = flag:granted } desc = WJ_ty_peer_king_granted_desc }
@@ -100,6 +101,7 @@ WJ_ty_peer_award_clear = {
  remove_variable = wj_ty_award_ai
  remove_variable = wj_ty_award_author remove_variable = wj_ty_award_target
  remove_variable = wj_ty_award_action remove_variable = wj_ty_award_form
+ remove_variable = wj_ty_award_naming_office
  remove_variable = wj_ty_award_name
  remove_variable = wj_ty_award_food
  remove_variable = wj_ty_award_capital
@@ -109,12 +111,18 @@ WJ_ty_peer_award_clear = {
  remove_variable = wj_ty_award_land
 }
 WJ_ty_peer_workflow_result = {
-title:h_china.holder = { save_scope_as = wj_ty_emperor }
  if = { limit = { exists = var:wj_ty_award_author exists = var:wj_ty_award_target }
+  title:h_china.holder = { save_scope_as = wj_ty_emperor }
   var:wj_ty_award_author = { save_scope_as = wj_ty_proposer }
   var:wj_ty_award_target = { save_scope_as = wj_ty_target }
   save_scope_value_as = { name = wj_ty_peer_action value = var:wj_ty_award_action }
   save_scope_value_as = { name = wj_ty_peer_form value = var:wj_ty_award_form }
+  clear_saved_scope = wj_ty_peer_decider
+  clear_saved_scope = wj_ty_peer_decider_office
+  if = { limit = { has_variable = wj_ty_award_naming_office }
+   save_scope_as = wj_ty_peer_decider
+   save_scope_value_as = { name = wj_ty_peer_decider_office value = var:wj_ty_award_naming_office }
+  }
  clear_saved_scope = wj_ty_peer_name
  var:wj_ty_award_name ?= { save_scope_as = wj_ty_peer_name }
  clear_saved_scope = wj_ty_peer_food
@@ -140,7 +148,22 @@ title:h_china.holder = { save_scope_as = wj_ty_emperor }
   }
   if = { limit = { var:wj_ty_award_action = 4 exists = scope:wj_rf_new_fief scope:wj_rf_new_fief.holder = var:wj_ty_award_target } scope:wj_rf_new_fief = { save_scope_as = wj_ty_peer_fief } }
   if = { limit = { var:wj_ty_award_action = 6 exists = scope:wj_rf_new_kingdom scope:wj_rf_new_kingdom.holder = var:wj_ty_award_target } scope:wj_rf_new_kingdom = { save_scope_as = wj_ty_peer_fief } }
-  WJ_ty_peer_notice = { RESULT = $RESULT$ } WJ_ty_peer_award_clear = yes
+  save_scope_value_as = { name = wj_ty_peer_outcome value = flag:$RESULT$ }
+  if = { limit = { scope:wj_ty_peer_outcome = flag:granted NOT = { scope:wj_ty_peer_action = 3 } }
+   WJ_ty_grant_gratitude = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer }
+  }
+  WJ_ty_peer_notice = { RESULT = $RESULT$ }
+  if = { limit = { scope:wj_ty_peer_outcome = flag:granted }
+   if = { limit = { OR = { scope:wj_ty_peer_action = 4 scope:wj_ty_peer_action = 6 } }
+    every_player = {
+     limit = { OR = { this = scope:wj_ty_emperor WJ_ty_memorial_in_realm = yes } }
+     trigger_event = WJ_ty_peerage.6
+    }
+    scope:wj_ty_emperor = { if = { limit = { is_ai = yes } trigger_event = WJ_ty_peerage.6 } }
+   }
+   else = { scope:wj_ty_emperor = { trigger_event = WJ_ty_peerage.6 } }
+  }
+  WJ_ty_peer_award_clear = yes
  }
 }
 WJ_ty_peer_submit = {
@@ -160,8 +183,11 @@ WJ_ty_peer_submit = {
   if = { limit = { scope:wj_ty_manager_allowed = 0 } WJ_ty_peer_notice = { RESULT = manager_refused } }
   else_if = { limit = { scope:wj_ty_final_score < scope:wj_ty_final_threshold } WJ_ty_peer_notice = { RESULT = refused } }
   else_if = { limit = { var:wj_ty_tier = 3 }
-   scope:wj_ty_target = { WJ_peer_clear = yes }
-   if = { limit = { scope:wj_ty_target = { NOT = { has_variable = wj_peer_rank } } } WJ_ty_peer_notice = { RESULT = revoked } }
+   scope:wj_ty_target = { WJ_life_revoke_peerage = yes }
+   if = { limit = { scope:wj_ty_target = { NOT = { has_variable = wj_peer_rank } } }
+    WJ_ty_grant_grievance = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer }
+    WJ_ty_peer_notice = { RESULT = revoked }
+   }
    else = { WJ_ty_peer_notice = { RESULT = incomplete } }
   }
   else = {
@@ -194,11 +220,22 @@ WJ_ty_peer_ai_consider = {
   else = { WJ_ty_memorial_open = yes }
   set_variable = { name = wj_ty_peer_ai value = 1 }
   if = { limit = { has_variable = wj_ty_memorial } WJ_ty_peer_prepare = { ACTION = 2 } }
-  else = { WJ_ty_peer_prepare = { ACTION = 4 } }
-  if = { limit = { NOT = { has_variable = wj_ty_memorial } WJ_ty_duke_candidate = yes
+  else_if = { limit = { WJ_ty_peer_advance_actor = yes WJ_ty_peer_king_candidate = yes OR = { has_trait = ambitious has_trait = arrogant } }
+   WJ_ty_peer_prepare = { ACTION = 6 } save_scope_as = wj_ty_peer_ai_target
+  }
+  else_if = { limit = { WJ_ty_peer_advance_actor = yes WJ_ty_peer_expand_candidate = yes OR = { has_trait = ambitious has_trait = diligent } }
+   WJ_ty_peer_prepare = { ACTION = 5 }
+   random_held_title = { limit = { tier = tier_kingdom var:wj_rf_rank = 1 }
+    scope:wj_ty_peer_ai_author = { set_variable = { name = wj_ty_peer_fief value = prev } }
+   }
+   if = { limit = { exists = var:wj_ty_peer_fief } save_scope_as = wj_ty_peer_ai_target }
+  }
+  else_if = { limit = { WJ_ty_peer_advance_actor = yes } WJ_ty_peer_prepare = { ACTION = 4 } }
+  else = { WJ_ty_peer_prepare = { ACTION = 2 } }
+  if = { limit = { var:wj_ty_tier = 4 WJ_ty_peer_advance_actor = yes NOT = { exists = scope:wj_ty_peer_ai_target } WJ_ty_duke_candidate = yes
    OR = { has_trait = ambitious has_trait_xp = { trait = WJ_mingshi_trait track = jungong value >= 75 } has_trait_xp = { trait = WJ_mingshi_trait track = zhengji value >= 75 } }
   } save_scope_as = wj_ty_peer_ai_target }
-  if = { limit = { NOT = { has_variable = wj_ty_memorial } NOT = { exists = scope:wj_ty_peer_ai_target } }
+  if = { limit = { var:wj_ty_tier = 4 WJ_ty_peer_advance_actor = yes NOT = { exists = scope:wj_ty_peer_ai_target } }
    title:h_china.holder = { random_vassal_or_below = {
     limit = { WJ_ty_duke_candidate = yes
      OR = { has_trait_xp = { trait = WJ_mingshi_trait track = jungong value >= 75 } has_trait_xp = { trait = WJ_mingshi_trait track = zhengji value >= 75 } }
@@ -241,13 +278,6 @@ WJ_ty_peer_ai_consider = {
    set_variable = { name = wj_ty_target value = scope:wj_ty_peer_ai_target }
    WJ_ty_ai_lobby_begin = yes
    if = { limit = { NOT = { has_variable = wj_ty_ai_player_gate } }
-WJ_ty_peer_ai_lobby = { SEAT = 5 }
-   WJ_ty_peer_ai_lobby = { SEAT = 0 }
-   WJ_ty_peer_ai_lobby = { SEAT = 1 }
-   WJ_ty_peer_ai_lobby = { SEAT = 2 }
-   WJ_ty_peer_ai_lobby = { SEAT = 3 }
-   WJ_ty_peer_ai_lobby = { SEAT = 4 }
-   WJ_ty_peer_ai_lobby = { SEAT = 6 }
    WJ_ty_ai_lobby_commit = yes
    WJ_ty_peer_submit = yes
  }
@@ -266,7 +296,10 @@ WJ_ty_peer_ai_lobby = {
 # The original pickers use ROOT for title tests. Enter them in a crown-rooted event.
 WJ_ty_peer_start_award = {
  if = { limit = { has_variable = wj_ty_award_ai } WJ_ty_peer_start_ai_award = yes }
- else = {
+ else = { WJ_ty_peer_apply_selected_award = yes }
+}
+# Both player drafts and the crown's mandatory acknowledgement execute the same selected grant.
+WJ_ty_peer_apply_selected_award = {
 if = { limit = { exists = var:wj_ty_award_author exists = var:wj_ty_award_target this = title:h_china.holder }
   save_scope_as = wj_ty_emperor
   var:wj_ty_award_author = { save_scope_as = wj_ty_proposer }
@@ -335,7 +368,6 @@ if = { limit = { exists = var:wj_ty_award_author exists = var:wj_ty_award_target
  }
  else = { WJ_ty_peer_workflow_result = { RESULT = incomplete } WJ_ty_peer_award_clear = yes }
 }
-}
 
 # At most the native kingdom/duchy/county/barony levels; no combination search.
 WJ_ty_peer_ai_pick_name = {
@@ -355,7 +387,9 @@ WJ_ty_peer_ai_pick_name = {
  else = { WJ_peer_end_workflow = yes }
 }
 WJ_ty_peer_show_fief = {
-if = { limit = { is_ai = yes } WJ_ty_peer_ai_pick_fief = yes }
+ if = { limit = { OR = { is_ai = yes AND = { has_variable = wj_ty_award_ai var:wj_ty_award_action >= 4 var:wj_ty_award_action <= 5 this = title:h_china.holder } } }
+  WJ_ty_peer_ai_pick_fief = yes
+ }
  else = { trigger_event = WJ_rf.1 }
 }
 # Native stages only move forward 0 -> 1 -> 2 -> 3. No retry enumeration for AI.
@@ -378,20 +412,49 @@ WJ_ty_peer_start_ai_award = {
   save_scope_value_as = { name = wj_ty_peer_action value = var:wj_ty_award_action }
   save_scope_value_as = { name = wj_ty_peer_form value = var:wj_ty_award_form }
   save_scope_value_as = { name = wj_ty_peer_ai value = 1 }
+  clear_saved_scope = wj_ty_peer_fief
+  var:wj_ty_award_fief ?= { save_scope_as = wj_ty_peer_fief }
   WJ_ty_peer_award_clear = yes
   if = { limit = { scope:wj_ty_peer_action = 4 }
    scope:wj_ty_target = { save_scope_as = wj_rf_recipient } WJ_rf_prepare_begin = yes
    WJ_ty_peer_award_metadata = yes WJ_ty_peer_show_fief = yes
   }
+  else_if = { limit = { scope:wj_ty_peer_action = 5 exists = scope:wj_ty_peer_fief }
+   WJ_rf_end = yes
+   set_variable = { name = wj_rf_target value = scope:wj_ty_target }
+   set_variable = { name = wj_rf_emperor value = this }
+   set_variable = { name = wj_rf_mode value = 2 } set_variable = { name = wj_rf_stage value = 2 }
+   set_variable = { name = wj_rf_fief value = scope:wj_ty_peer_fief }
+   if = { limit = { NOT = { has_variable = wj_rf_ticket } } set_variable = { name = wj_rf_ticket value = 0 } }
+   change_variable = { name = wj_rf_ticket add = 1 }
+   save_scope_value_as = { name = wj_rf_ticket value = var:wj_rf_ticket }
+   if = { limit = { WJ_rf_needs_reseat = yes } set_variable = { name = wj_rf_stage value = 0 } WJ_rf_collect_pool = yes }
+   WJ_ty_peer_award_metadata = yes WJ_rf_build_choices = yes WJ_ty_peer_show_fief = yes
+  }
+  else_if = { limit = { scope:wj_ty_peer_action = 6 exists = scope:wj_ty_peer_fief }
+   WJ_ty_peer_award_metadata = yes
+   scope:wj_ty_target = { trigger_event = WJ_ty_peerage.2 }
+  }
+  else_if = { limit = { scope:wj_ty_peer_action >= 5 }
+   WJ_ty_peer_award_metadata = yes WJ_ty_peer_workflow_result = { RESULT = incomplete }
+  }
   else = {
    save_scope_as = wj_ty_peer_decider
-   if = { limit = { exists = title:e_minister_chancellor.holder title:e_minister_chancellor.holder = { is_alive = yes is_imprisoned = no top_liege = title:h_china.holder } } title:e_minister_chancellor.holder = { save_scope_as = wj_ty_peer_decider } }
-   else_if = { limit = { exists = title:e_minister_of_rites.holder title:e_minister_of_rites.holder = { is_alive = yes is_imprisoned = no top_liege = title:h_china.holder } } title:e_minister_of_rites.holder = { save_scope_as = wj_ty_peer_decider } }
+   save_scope_value_as = { name = wj_ty_peer_decider_office value = flag:emperor }
+   if = { limit = { exists = title:e_minister_chancellor.holder title:e_minister_chancellor.holder = { is_alive = yes is_imprisoned = no top_liege = title:h_china.holder } }
+    title:e_minister_chancellor.holder = { save_scope_as = wj_ty_peer_decider }
+    save_scope_value_as = { name = wj_ty_peer_decider_office value = flag:situ }
+   }
+   else_if = { limit = { exists = title:e_minister_of_rites.holder title:e_minister_of_rites.holder = { is_alive = yes is_imprisoned = no top_liege = title:h_china.holder } }
+    title:e_minister_of_rites.holder = { save_scope_as = wj_ty_peer_decider }
+    save_scope_value_as = { name = wj_ty_peer_decider_office value = flag:taichang }
+   }
 
    scope:wj_ty_proposer = { save_scope_as = wj_ty_incoming_author }
    scope:wj_ty_target = { save_scope_as = wj_ty_incoming_target }
    save_scope_value_as = { name = wj_ty_incoming_action value = scope:wj_ty_peer_action }
    save_scope_value_as = { name = wj_ty_incoming_form value = scope:wj_ty_peer_form }
+   save_scope_value_as = { name = wj_ty_incoming_naming_office value = scope:wj_ty_peer_decider_office }
    scope:wj_ty_peer_decider = {
    WJ_peer_end_workflow = yes
    scope:wj_ty_incoming_author = { save_scope_as = wj_ty_proposer }
@@ -407,11 +470,33 @@ WJ_ty_peer_start_ai_award = {
    change_variable = { name = wj_peer_ticket add = 1 }
    save_scope_value_as = { name = wj_peer_ticket value = var:wj_peer_ticket }
    set_variable = { name = wj_peer_flow_version value = 2 }
-   WJ_ty_peer_award_metadata = yes trigger_event = WJ_ty_peerage.3
+   WJ_ty_peer_award_metadata = yes
+   # The picker owner is the real naming official; retain the office held when entrusted.
+   set_variable = { name = wj_ty_award_naming_office value = scope:wj_ty_incoming_naming_office }
+   trigger_event = WJ_ty_peerage.3
    }
   }
  }
  else = { WJ_ty_peer_workflow_result = { RESULT = incomplete } WJ_ty_peer_award_clear = yes }
+}
+
+# Freeze the completed AI choice before notifying the player crown; no grant happens here.
+WJ_ty_peer_ask_fief_confirmation = {
+ save_scope_as = wj_ty_emperor
+ var:wj_ty_award_author = { save_scope_as = wj_ty_proposer }
+ var:wj_ty_award_target = { save_scope_as = wj_ty_target }
+ save_scope_value_as = { name = wj_ty_peer_action value = var:wj_ty_award_action }
+ save_scope_value_as = { name = wj_ty_peer_form value = var:wj_ty_award_form }
+ save_scope_value_as = { name = wj_ty_peer_ai value = 1 }
+ if = { limit = { has_variable = wj_rf_target } save_scope_value_as = { name = wj_rf_ticket value = var:wj_rf_ticket } }
+ clear_saved_scope = wj_ty_peer_capital clear_saved_scope = wj_ty_peer_second clear_saved_scope = wj_ty_peer_third
+ clear_saved_scope = wj_ty_peer_fief clear_saved_scope = wj_ty_peer_land
+ var:wj_ty_award_capital ?= { save_scope_as = wj_ty_peer_capital }
+ var:wj_ty_award_second ?= { save_scope_as = wj_ty_peer_second }
+ var:wj_ty_award_third ?= { save_scope_as = wj_ty_peer_third }
+ var:wj_ty_award_fief ?= { save_scope_as = wj_ty_peer_fief }
+ var:wj_ty_award_land ?= { save_scope_as = wj_ty_peer_land }
+ trigger_event = WJ_ty_peerage.5
 }
 
 WJ_ty_peer_open_self = {

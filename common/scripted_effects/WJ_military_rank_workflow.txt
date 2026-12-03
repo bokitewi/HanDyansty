@@ -1,5 +1,10 @@
 ﻿# Called from recipient/beneficiary; serial survives cleanup to invalidate stale events.
 WJ_mr_end_request = {
+ if = { limit = { has_variable = WJ_mr_external_kind }
+  save_scope_as = WJ_mr_closing_subject
+  var:WJ_mr_asker ?= { remove_list_variable = { name = WJ_mr_external_requests target = scope:WJ_mr_closing_subject } }
+  var:WJ_mr_reviewer ?= { if = { limit = { this != scope:WJ_mr_closing_subject.var:WJ_mr_asker } remove_list_variable = { name = WJ_mr_external_requests target = scope:WJ_mr_closing_subject } } }
+ }
 	if = {
 		limit = { has_variable = WJ_mr_asker exists = global_var:hd_mr_active_request_count }
 		if = {
@@ -8,7 +13,7 @@ WJ_mr_end_request = {
 		}
 		else = { remove_global_variable = hd_mr_active_request_count }
 	}
-	remove_variable = WJ_mr_asker remove_variable = WJ_mr_reviewer remove_variable = WJ_mr_realm remove_variable = WJ_mr_choice remove_variable = WJ_mr_phase remove_variable = WJ_mr_editing
+	remove_variable = WJ_mr_asker remove_variable = WJ_mr_reviewer remove_variable = WJ_mr_realm remove_variable = WJ_mr_choice remove_variable = WJ_mr_phase remove_variable = WJ_mr_editing remove_variable = WJ_mr_recipient_accepted remove_variable = WJ_mr_external_kind remove_variable = wj_mr_offer_gold remove_variable = wj_mr_offer_prestige remove_variable = wj_mr_offer_influence remove_variable = wj_mr_offer_hook remove_variable = wj_mr_ask_gold remove_variable = wj_mr_ask_prestige remove_variable = wj_mr_ask_influence remove_variable = wj_mr_use_hook
 }
 # An obsolete reply must never clear a newer request on the same beneficiary.
 WJ_mr_reply_failure = {
@@ -25,14 +30,21 @@ WJ_mr_restore = {
  save_scope_as = WJ_mr_target
  var:WJ_mr_asker ?= { save_scope_as = WJ_mr_asker }
  var:WJ_mr_reviewer ?= { save_scope_as = WJ_mr_reviewer }
- save_scope_value_as = { name = WJ_mr_serial value = var:WJ_mr_serial }
+ if = { limit = { has_variable = WJ_mr_serial } save_scope_value_as = { name = WJ_mr_serial value = var:WJ_mr_serial } }
 }
 WJ_mr_find_local_reviewer = {
  if = { limit = { WJ_mr_eligible = yes primary_title = { tier = tier_kingdom } } save_scope_as = WJ_mr_reviewer }
  else_if = { limit = { exists = liege } liege = { WJ_mr_find_local_reviewer = yes } }
 }
 WJ_mr_find_central_reviewer = {
- WJ_save_military_handler = { SCOPE = WJ_mr_reviewer }
+ top_liege = {
+  if = { limit = { government_has_flag = government_is_celestial }
+   if = { limit = { WJ_mr_has_zw_reviewer = yes } var:wj_zw_holder = { save_scope_as = WJ_mr_reviewer } }
+   else_if = { limit = { WJ_mr_has_dasima_reviewer = yes } var:wj_dasima_holder = { save_scope_as = WJ_mr_reviewer } }
+   else = { save_scope_as = WJ_mr_reviewer }
+  }
+  else = { WJ_save_military_handler = { SCOPE = WJ_mr_reviewer } }
+ }
 }
 WJ_mr_begin = {
  if = { limit = { NOT = { has_variable = WJ_mr_asker } }
@@ -40,7 +52,7 @@ WJ_mr_begin = {
   change_variable = { name = WJ_mr_serial add = 1 }
   set_variable = { name = WJ_mr_asker value = scope:actor }
   set_variable = { name = WJ_mr_reviewer value = scope:WJ_mr_reviewer }
-  set_variable = { name = WJ_mr_realm value = top_liege.primary_title }
+  if = { limit = { NOT = { has_variable = WJ_mr_external_kind } } set_variable = { name = WJ_mr_realm value = top_liege.primary_title } }
   set_variable = { name = WJ_mr_phase value = 1 }
 		if = {
 			limit = { exists = global_var:hd_mr_active_request_count }
@@ -49,7 +61,11 @@ WJ_mr_begin = {
 		else = { set_global_variable = { name = hd_mr_active_request_count value = 1 } }
  }
  WJ_mr_restore = yes
- if = { limit = { scope:actor = { is_ai = yes } } WJ_mr_random_selection = yes WJ_mr_finish_choice = yes }
+ if = { limit = { scope:actor = { is_ai = yes } }
+  # An AI court grant may already have selected a rank using its original weighted bands.
+  if = { limit = { NOT = { AND = { has_variable = WJ_mr_external_kind var:WJ_mr_external_kind = 3 has_variable = WJ_mr_choice } } } WJ_mr_random_selection = yes }
+  WJ_mr_finish_choice = yes
+ }
  else = { scope:actor = { trigger_event = WJ_mr.1 } }
 }
 # Explain the first failed condition while the original request is still available.
@@ -82,7 +98,7 @@ WJ_mr_failure = {
    WJ_mr_close_failed_request = { REASON = proposer_died }
   }
   else_if = {
-   limit = { exists = var:WJ_mr_realm NOT = { top_liege.primary_title = var:WJ_mr_realm } }
+   limit = { NOT = { has_variable = WJ_mr_external_kind } exists = var:WJ_mr_realm NOT = { top_liege.primary_title = var:WJ_mr_realm } }
    WJ_mr_close_failed_request = { REASON = realm_changed }
   }
   else_if = {
@@ -120,7 +136,12 @@ WJ_mr_close_failed_request = {
   limit = { has_variable = WJ_mr_asker }
   save_scope_as = WJ_mr_target
   var:WJ_mr_asker ?= {
-   if = { limit = { is_alive = yes is_ai = no } WJ_mr_failure_toast = { REASON = $REASON$ } }
+   if = { limit = { is_alive = yes is_ai = no }
+    if = { limit = { scope:WJ_mr_target = { trigger_if = { limit = { has_variable = WJ_mr_external_kind } NOT = { var:WJ_mr_external_kind = 3 } } trigger_else = { always = no } } }
+     scope:WJ_mr_target = { WJ_mr_external_failure_reply = { REASON = $REASON$ } }
+    }
+    else = { WJ_mr_failure_toast = { REASON = $REASON$ } }
+   }
   }
   if = {
    limit = { is_alive = yes is_ai = no this != var:WJ_mr_asker }
@@ -146,7 +167,22 @@ WJ_mr_failure_toast = {
 WJ_mr_finish_choice = {
  if = { limit = { WJ_mr_pending_valid = yes WJ_mr_choice_valid = yes }
   WJ_mr_restore = yes
-  if = { limit = { OR = { var:WJ_mr_asker = var:WJ_mr_reviewer has_variable = WJ_mr_editing AND = { var:WJ_mr_asker = { is_ai = yes } var:WJ_mr_reviewer = { is_ai = yes } } } } WJ_mr_commit = yes }
+  if = { limit = { OR = { var:WJ_mr_asker = var:WJ_mr_reviewer has_variable = WJ_mr_editing AND = { NOT = { has_variable = WJ_mr_external_kind } var:WJ_mr_asker = { is_ai = yes } var:WJ_mr_reviewer = { is_ai = yes } } } } WJ_mr_commit = yes }
+  else_if = { limit = { has_variable = WJ_mr_external_kind }
+   if = { limit = { var:WJ_mr_phase = 1 }
+    scope:WJ_mr_asker = { save_scope_as = actor }
+    scope:WJ_mr_reviewer = { save_scope_as = recipient }
+    save_scope_value_as = { name = wj_mr_external_final value = yes }
+    if = { limit = { WJ_mr_external_submission_ready = yes WJ_mr_external_terms_valid = yes
+      OR = { scope:recipient = { is_ai = no } WJ_mr_external_score >= 0 }
+     }
+     set_variable = { name = WJ_mr_phase value = 2 }
+     WJ_mr_external_sent = yes
+     scope:WJ_mr_reviewer = { trigger_event = WJ_mr.2 }
+    }
+    else = { WJ_mr_reply_failure = { REASON = rejected } }
+   }
+  }
   else = {
    if = { limit = { scope:WJ_mr_asker = { is_ai = yes } }
     run_interaction = { interaction = WJ_mr_submit actor = scope:WJ_mr_asker recipient = scope:WJ_mr_reviewer secondary_recipient = scope:WJ_mr_target send_threshold = decline }
@@ -444,7 +480,8 @@ WJ_mr_apply_selected_rank = {
   if = { limit = { var:WJ_mr_choice = 284 } add_trait = WJ_mr_duwei_qi }
   if = { limit = { var:WJ_mr_choice = 285 } add_trait = WJ_mr_zhonglang_generic }
   if = { limit = { var:WJ_mr_choice = 286 } add_trait = WJ_mr_zhonglang_pingnan }
-  set_variable = { name = WJ_mr_award_realm value = top_liege.primary_title }
+  if = { limit = { exists = var:WJ_mr_realm } set_variable = { name = WJ_mr_award_realm value = var:WJ_mr_realm } }
+  else = { set_variable = { name = WJ_mr_award_realm value = top_liege.primary_title } }
   WJ_mingshi_on_formal_office = yes
   # Reconcile after the whole replacement, never while the old rank is temporarily cleared.
   WJ_reconcile_contract_privileges_effect = yes
@@ -456,15 +493,56 @@ WJ_mr_apply_selected_rank = {
 WJ_mr_commit = {
  if = { limit = { WJ_mr_pending_valid = yes WJ_mr_choice_valid = yes }
   WJ_mr_restore = yes
+  # A human external beneficiary consents to the chosen office before any grant or payment.
+  if = { limit = { has_variable = WJ_mr_external_kind is_ai = no NOT = { has_variable = WJ_mr_recipient_accepted } }
+   if = { limit = { NOT = { var:WJ_mr_phase = 4 } }
+    set_variable = { name = WJ_mr_phase value = 4 }
+    scope:WJ_mr_reviewer = { save_scope_as = WJ_mr_offer_sender }
+    trigger_event = WJ_mr.6
+   }
+  }
+  else = {
+
   save_scope_value_as = { name = WJ_mr_before value = WJ_mr_current_rank }
   save_scope_value_as = { name = WJ_mr_after value = WJ_mr_selected_rank }
+  # The grant itself invokes contract reconciliation; finish this valid transaction before rechecking pending eligibility.
+  set_variable = { name = WJ_mr_phase value = 3 }
   WJ_mr_apply_selected_rank = yes
-  if = { limit = { scope:WJ_mr_after > scope:WJ_mr_before this != scope:WJ_mr_asker scope:WJ_mr_asker != scope:WJ_mr_reviewer }
+  if = { limit = { has_variable = WJ_mr_external_kind }
+   scope:WJ_mr_asker = { save_scope_as = actor }
+   if = { limit = { var:WJ_mr_external_kind = 3 }
+    hd_court_rank_grant_terms_effect = yes
+   }
+   else = {
+    scope:WJ_mr_reviewer = { save_scope_as = recipient }
+    save_scope_value_as = { name = wj_mr_external_final value = yes }
+    WJ_mr_external_terms_effect = yes
+    if = { limit = { var:WJ_mr_external_kind = 2 }
+     hidden_effect = { scope:WJ_mr_asker = { add_to_variable_list = { name = WJ_mr_external_other_recent target = scope:WJ_mr_target years = 1 } } }
+    }
+   }
+  }
+  if = {
+   limit = { scope:WJ_mr_after > scope:WJ_mr_before exists = scope:WJ_mr_reviewer WJ_mr_current_rank = scope:WJ_mr_after }
+   WJ_life_record_military_rank = yes
+  }
+  if = { limit = { has_variable = WJ_mr_external_kind scope:WJ_mr_after > scope:WJ_mr_before }
+   if = { limit = { NOT = { var:WJ_mr_external_kind = 3 } }
+    add_opinion = { target = scope:WJ_mr_reviewer modifier = hd_court_honored_by_court_opinion }
+    WJ_mr_external_recommendation_reward = yes
+   }
+  }
+  else_if = { limit = { NOT = { has_variable = WJ_mr_external_kind } scope:WJ_mr_after > scope:WJ_mr_before this != scope:WJ_mr_asker scope:WJ_mr_asker != scope:WJ_mr_reviewer }
    add_opinion = { target = scope:WJ_mr_asker modifier = WJ_mr_recommended_opinion }
   }
   if = { limit = { this != scope:WJ_mr_asker } scope:WJ_mr_asker = { send_interface_toast = { title = WJ_mr_granted left_icon = scope:WJ_mr_target custom_tooltip = WJ_mr_granted_desc } } }
+  if = { limit = { has_variable = WJ_mr_external_kind }
+   scope:WJ_mr_reviewer = { if = { limit = { this != scope:WJ_mr_asker this != scope:WJ_mr_target } send_interface_toast = { title = WJ_mr_granted left_icon = scope:WJ_mr_target custom_tooltip = WJ_mr_granted_desc } } }
+  }
   WJ_mr_end_request = yes
- } else = { WJ_mr_failure = yes }
+
+  }
+} else = { WJ_mr_failure = yes }
 }
 # One-shot new-game initialization. Do not replace ranks or touch active applications.
 WJ_mr_initialize_rank = {
@@ -508,12 +586,118 @@ WJ_mr_reconcile = {
      is_independent_ruler = no
      OR = {
       NOT = { WJ_mr_eligible = yes }
-      AND = { exists = var:WJ_mr_award_realm top_liege.primary_title != var:WJ_mr_award_realm }
+      AND = { exists = var:WJ_mr_award_realm NOT = { WJ_mr_serves_awarding_realm = yes } }
      }
     }
    }
   }
   WJ_mr_clear_rank = yes remove_variable = WJ_mr_award_realm
  }
- if = { limit = { has_variable = WJ_mr_asker NOT = { WJ_mr_pending_valid = yes } } WJ_mr_failure = yes }
+ if = { limit = { has_variable = WJ_mr_asker }
+  if = { limit = { NOT = { var:WJ_mr_phase = 3 } NOT = { WJ_mr_pending_valid = yes } } WJ_mr_failure = yes }
+ }
+}
+
+# Beneficiary scope; native selection and serial ownership remain on this same subject.
+WJ_mr_begin_external = {
+ if = { limit = { NOT = { has_variable = WJ_mr_asker } }
+  scope:recipient = { save_scope_as = WJ_mr_reviewer }
+  set_variable = { name = WJ_mr_external_kind value = $KIND$ }
+  set_variable = { name = WJ_mr_realm value = title:h_china }
+  save_scope_as = WJ_mr_external_subject
+  scope:actor = { add_to_variable_list = { name = WJ_mr_external_requests target = scope:WJ_mr_external_subject } }
+  scope:WJ_mr_reviewer = { add_to_variable_list = { name = WJ_mr_external_requests target = scope:WJ_mr_external_subject } }
+ }
+ remove_variable = wj_mr_offer_gold
+ if = { limit = { scope:wj_mr_offer_gold = yes } set_variable = { name = wj_mr_offer_gold value = 1 } }
+ remove_variable = wj_mr_offer_prestige
+ if = { limit = { scope:wj_mr_offer_prestige = yes } set_variable = { name = wj_mr_offer_prestige value = 1 } }
+ remove_variable = wj_mr_offer_influence
+ if = { limit = { scope:wj_mr_offer_influence = yes } set_variable = { name = wj_mr_offer_influence value = 1 } }
+ remove_variable = wj_mr_offer_hook
+ if = { limit = { scope:wj_mr_offer_hook = yes } set_variable = { name = wj_mr_offer_hook value = 1 } }
+ remove_variable = wj_mr_ask_gold
+
+ remove_variable = wj_mr_ask_prestige
+
+ remove_variable = wj_mr_ask_influence
+
+ remove_variable = wj_mr_use_hook
+
+ WJ_mr_begin = yes
+}
+WJ_mr_external_sent = {
+ if = { limit = { has_variable = WJ_mr_external_kind var:WJ_mr_external_kind = 1 }
+  custom_tooltip = WJ_mr_external_sent_tt
+  hidden_effect = {
+   var:WJ_mr_asker = { set_variable = { name = WJ_mr_external_self_cooldown value = 1 years = 1 } }
+  }
+ }
+}
+
+WJ_mr_external_failure_reply = {
+ save_scope_value_as = { name = WJ_mr_reply_reason value = flag:$REASON$ }
+ if = { limit = { exists = var:WJ_mr_reviewer var:WJ_mr_reviewer = { is_alive = yes } }
+  var:WJ_mr_reviewer = { save_scope_as = WJ_mr_reply_sender }
+  var:WJ_mr_asker = { trigger_event = WJ_mr.5 }
+ }
+ else_if = { limit = { exists = var:WJ_mr_realm.holder var:WJ_mr_realm.holder = { is_alive = yes } }
+  var:WJ_mr_realm.holder = { save_scope_as = WJ_mr_reply_sender }
+  var:WJ_mr_asker = { trigger_event = WJ_mr.5 }
+ }
+ else = { var:WJ_mr_asker = { WJ_mr_failure_toast = { REASON = $REASON$ } } }
+}
+
+# Native effects print the same terms that the final successful commit executes.
+WJ_mr_external_terms_effect = {
+ if = { limit = { WJ_mr_external_option = { NAME = wj_mr_offer_gold } } scope:actor = { pay_short_term_gold = { gold = 150 target = scope:recipient } } }
+
+ if = { limit = { WJ_mr_external_option = { NAME = wj_mr_offer_prestige } } scope:actor = { add_prestige = -150 } scope:recipient = { add_prestige = 150 } }
+
+ if = { limit = { WJ_mr_external_option = { NAME = wj_mr_offer_influence } } scope:actor = { change_influence = -150 } scope:recipient = { change_influence = 150 } }
+
+ if = { limit = { WJ_mr_external_option = { NAME = wj_mr_offer_hook } } scope:recipient = { add_hook = { type = favor_hook target = scope:actor } } }
+
+}
+
+# Beneficiary scope; actor is the actual proposer in both native preview and successful commit.
+WJ_mr_external_recommendation_reward = {
+ if = { limit = { this != scope:actor }
+  add_opinion = { target = scope:actor modifier = WJ_mr_external_recommended_opinion }
+  scope:actor = { add_hook = { target = scope:WJ_mr_target type = favor_hook } }
+  if = { limit = { NOT = { is_allied_to = scope:actor } }
+   custom_tooltip = WJ_mr_external_alliance_duration_tt
+   hidden_effect = { scope:actor = { add_to_variable_list = { name = WJ_mr_external_alliance_partners target = scope:WJ_mr_target years = 1 } } }
+   create_alliance = { target = scope:actor allied_through_owner = scope:WJ_mr_target allied_through_target = scope:actor }
+  }
+ }
+}
+WJ_mr_external_prepare_preview = {
+ if = { limit = { WJ_mr_external_context = yes }
+  WJ_mr_external_terms_effect = yes
+  custom_tooltip = WJ_mr_external_prepare_tt
+  if = { limit = {
+   scope:WJ_mr_target != scope:actor
+   trigger_if = { limit = { exists = scope:wj_mr_external_final } scope:WJ_mr_target = { has_variable = WJ_mr_choice WJ_mr_selected_rank > WJ_mr_current_rank } }
+  }
+   custom_tooltip = WJ_mr_external_reward_condition_tt
+   scope:WJ_mr_target = { WJ_mr_external_recommendation_reward = yes }
+  }
+ }
+}
+
+# Read-only native offer preview; actual settlement remains exclusively in WJ_mr_commit.
+WJ_mr_recipient_preview = {
+ WJ_mr_restore = yes
+ scope:WJ_mr_asker = { save_scope_as = actor }
+ if = { limit = { var:WJ_mr_external_kind = 3 } hd_court_rank_grant_terms_effect = yes }
+ else = {
+  scope:WJ_mr_reviewer = { save_scope_as = recipient }
+  save_scope_value_as = { name = wj_mr_external_final value = yes }
+  WJ_mr_external_terms_effect = yes
+  if = { limit = { WJ_mr_selected_rank > WJ_mr_current_rank }
+   WJ_mr_external_recommendation_reward = yes
+   add_opinion = { target = scope:WJ_mr_reviewer modifier = hd_court_honored_by_court_opinion }
+  }
+ }
 }

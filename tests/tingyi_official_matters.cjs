@@ -7,21 +7,24 @@ const defs=f=>byName(parse(read(f)));
 const effects={...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt')};
 effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 for(const [file,names]of [
- ['WJ_tingyi_effects',['WJ_ty_commit','WJ_ty_leave_law']],
+ ['WJ_tingyi_effects',['WJ_ty_commit','WJ_ty_leave_law','WJ_ty_grant_gratitude','WJ_ty_grant_grievance']],
  ['WJ_tingyi_memorial_effects',['WJ_ty_memorial_submit','WJ_ty_reward_capture_votes']],
  ['WJ_office_roads_effects',['WJ_grant_road_xiaolian_effect','WJ_grant_road_maocai_effect']],
  ['WJ_ty_new_matters_ai_effects',['WJ_ty_new_ai_finish']]
 ])for(const key of names)effects[key]=defs('common/scripted_effects/'+file+'.txt')[key];
 const triggers={...defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt')};
-for(const key of ['WJ_ty_draft_valid','WJ_ty_execute_valid','WJ_ty_character_cooldown_ready','WJ_ty_topic_selected','WJ_ty_lobby_gold_valid','WJ_ty_lobby_prestige_valid'])triggers[key]=defs('common/scripted_triggers/WJ_tingyi_triggers.txt')[key];
+for(const key of ['WJ_ty_draft_valid','WJ_ty_execute_valid','WJ_ty_character_cooldown_ready','WJ_ty_topic_selected','WJ_ty_lobby_gold_valid','WJ_ty_lobby_prestige_valid','WJ_ty_support_payment_funds'])triggers[key]=defs('common/scripted_triggers/WJ_tingyi_triggers.txt')[key];
+triggers.WJ_ty_support_not_pending=defs('common/scripted_triggers/WJ_ty_support_triggers.txt').WJ_ty_support_not_pending;
 triggers.WJ_ty_memorial_can_submit=defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_memorial_can_submit;
 triggers.WJ_has_entry_road_trigger=defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt').WJ_has_entry_road_trigger;
 triggers.WJ_ty_target=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_target;
 const guis=defs('common/scripted_guis/WJ_ty_official_matters_guis.txt');
 const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,WJ_ty_total:c=>c.score,WJ_ty_manager_index:()=>5,WJ_ty_support_gold_available:c=>c.vars.wj_ty_proposer.gold-10,WJ_ty_support_gold_reserve:10};
-for(const key of ['WJ_ty_merit_amount','WJ_ty_censure_grievance'])values[key]=defs('common/script_values/WJ_tingyi_values.txt')[key];
+for(const key of ['WJ_ty_merit_amount','WJ_ty_censure_grievance','WJ_ty_support_prestige_reserve'])values[key]=defs('common/script_values/WJ_tingyi_values.txt')[key];
 let r;
 r=runner({effects,triggers,values,primitives:{
+ any_memory:()=>false, // Native character-memory store is empty in this case fixture.
+
  always:(c,s,n)=>n.value==='yes',
  has_trait:(c,s,n)=>c.traits.includes(n.value),
  has_relation_rival:(c,s,n,p)=>(c.rivals||[]).includes(r.resolve(n.value,c,s,p)),
@@ -35,10 +38,14 @@ r=runner({effects,triggers,values,primitives:{
  WJ_ty_new_ai_portfolio:c=>c.portfolio===5||c.universal===true,
  WJ_ty_close_relation:(c,s,n,p)=>(c.friends||[]).includes(r.resolve(one(n,'OTHER').value,c,s,p)),
 },onEffect(n,c,s,p){
+ if(n.key==='create_character_memory')return true; // Native memory insertion, outside case mechanics.
+ if(n.key==='WJ_mingshi_on_formal_office')return true; // Separate formal-office prestige/mingshi callback.
+ if(n.key.startsWith('WJ_life_'))return true; // Separate life-record module boundary.
+
  if(['WJ_ty_appointment_clear','WJ_ty_removal_clear','WJ_ty_peer_land_clear','WJ_ty_clear_reward_hooks','WJ_ty_new_matters_clear','WJ_temp_official_clear_effect','WJ_yangwang_exit_effect','WJ_clear_owned_appointment_timeout_effect','WJ_kaoke_reconcile_effect'].includes(n.key))return true;
  if(n.key==='WJ_ty_invalidate'){delete c.vars.wj_ty_confirmed;return true;}
  if(n.key==='WJ_ty_finish_case'||n.key==='WJ_ty_close'){c.closed=(c.closed||0)+1;delete c.vars.wj_ty_topic;delete c.vars.wj_ty_target;delete c.vars.wj_ty_new_ai;delete c.vars.wj_ty_confirmed;return true;}
- if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key))return true;
+ if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key)){if(n.key==='WJ_ty_ai_lobby_begin')c.lobbyAttempts=(c.lobbyAttempts||0)+1;return true;}
  if(n.key==='WJ_ty_new_ai_lobby'){c.lobbyAttempts=(c.lobbyAttempts||0)+1;return true;}
  if(n.key==='clear_variable_list'){delete c.lists[n.value];return true;}
  if(n.key==='every_player'){for(const x of s.wj_ty_emperor.players)if(r.check(one(n,'limit').children,x,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),x,s,p);return true;}
@@ -49,14 +56,14 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='remove_character_modifier'){c.modifiers=c.modifiers.filter(x=>x!==n.value);return true;}
  if(n.key==='add_trait'){if(!c.traits.includes(n.value))c.traits.push(n.value);return true;}
  if(n.key==='add_hook'){(c.hooks||=[]).push({target:r.resolve(one(n,'target').value,c,s,p),type:one(n,'type').value});return true;}
- if(n.key==='add_opinion'){(c.opinions||=[]).push({target:r.resolve(one(n,'target').value,c,s,p),value:r.number(one(n,'opinion'),c,s,p)});return true;}
+ if(n.key==='add_opinion'){const amount=n.children.find(x=>x.key==='opinion')||one(defs('common/opinion_modifiers/WJ_tingyi_opinions.txt')[one(n,'modifier').value],'opinion');(c.opinions||=[]).push({target:r.resolve(one(n,'target').value,c,s,p),value:r.number(amount,c,s,p)});return true;}
  if(['add_gold','add_prestige'].includes(n.key)){c[n.key==='add_gold'?'gold':'prestige']+=r.number(n,c,s,p);return true;}
  if(n.key==='random_list'){const choice=n.children[c.pickSecond?1:0];r.execute(choice.children,c,s,p);return true;}
  if(['random_courtier_or_guest','random_courtier','random_vassal','random_vassal_or_below'].includes(n.key)){const pool=n.key.includes('vassal')?c.vassals:c.courtiers;const other=(pool||[]).find(x=>r.check(one(n,'limit').children,x,s,p));if(other)r.execute(n.children.filter(x=>x.key!=='limit'),other,{...s,prev:c},p);return true;}
  if(n.key==='WJ_ty_memorial_open'||n.key==='WJ_ty_new_ai_open'){c.vars.wj_ty_emperor=s.root['title:h_china'].holder;c.vars.wj_ty_proposer=c;if(n.key==='WJ_ty_memorial_open')c.vars.wj_ty_memorial=1;return true;}
 }});
-const person=()=>({vars:{},lists:{},is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,governmentFlags:['government_is_celestial'],modifiers:[],traits:[],gold:100,prestige:100,merit:20000,session:true,current:true,manager:true,score:1000});
-function world({action=1,publicCase=false,score=1000,modifier='mod_yongbuluyong_1'}={}){
+const person=()=>({vars:{},lists:{},is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,governmentFlags:['government_is_celestial'],modifiers:[],traits:[],gold:100,treasury:0,prestige:100,merit:20000,session:true,current:true,manager:true,score:1000});
+function world({action=1,publicCase=false,score=1000,modifier='WJ_ty_disbarred_modifier'}={}){
  const emperor=person(),author=person(),target=person(),observer=person(),outsider=person();
  for(const x of [emperor,author,target,observer])x.top_liege=emperor;emperor.players=[author,observer,outsider];
  const crown={holder:emperor};for(const x of [emperor,author,target,observer,outsider])x['title:h_china']=crown;
@@ -67,8 +74,8 @@ function world({action=1,publicCase=false,score=1000,modifier='mod_yongbuluyong_
  return {emperor,author,target,observer,outsider,scopes:{root:author,current_date:1000}};
 }
 const check=(name,w)=>r.check(triggers[name].children,w.author,w.scopes),run=(name,w)=>r.execute(effects[name].children,w.author,w.scopes);
-// Clear both new/legacy disbarment; do not downgrade the road or restore any office.
-for(const modifier of ['mod_yongbuluyong_1','WJ_ty_disbarred_modifier'])for(const road of [null,'WJ_maocai_modifier','WJ_bizhao_modifier']){
+// Clear the shared disbarment; do not downgrade the road or restore any office.
+for(const modifier of ['WJ_ty_disbarred_modifier'])for(const road of [null,'WJ_maocai_modifier','WJ_bizhao_modifier']){
  const w=world({modifier});if(road)w.target.modifiers.push(road);assert(check('WJ_ty_draft_valid',w));run('WJ_ty_commit',w);
  assert(!w.target.modifiers.includes(modifier));assert(w.target.modifiers.includes(road||'WJ_xiaolian_modifier'));
  assert.equal(w.target.vars.wj_ty_official_restore_cooldown,1);assert.equal(w.author.gold,100);assert.equal(w.author.prestige,100);
@@ -79,7 +86,7 @@ for(const score of [1000,649]){
  const w=world({publicCase:true,score});assert(check('WJ_ty_memorial_can_submit',w));run('WJ_ty_memorial_submit',w);
  assert.equal(w.author.gold,90);assert.equal(w.author.prestige,80);assert.equal(w.author.vars.wj_ty_memorial_cooldown,1);assert.equal(w.author.toasts,1);
  assert.equal(w.observer.messages[0].form,1);assert.equal(w.observer.messages[0].result,score===1000?'granted':'refused');
- assert.equal(w.target.modifiers.includes('mod_yongbuluyong_1'),score!==1000);run('WJ_ty_commit',w);assert.equal(w.author.gold,90);assert.equal(w.observer.messages.length,1);
+ assert.equal(w.target.modifiers.includes('WJ_ty_disbarred_modifier'),score!==1000);run('WJ_ty_commit',w);assert.equal(w.author.gold,90);assert.equal(w.observer.messages.length,1);
 }
 // Named recommender earns the existing permanent hook/opinion once. No self relationship.
 for(const self of [false,true]){
@@ -94,17 +101,18 @@ for(const self of [false,true]){
 for(const change of [w=>{w.target.top_liege=w.outsider;},w=>{w.target.is_alive=false;},w=>{w.target.modifiers=[];},w=>{w.author.current=false;},w=>{w.target.vars.wj_ty_official_restore_cooldown=1;}]){
  const w=world();change(w);assert(!check('WJ_ty_draft_valid',w));run('WJ_ty_commit',w);assert(!w.observer.messages);assert.equal(w.author.gold,100);
 }
-for(const mod of ['WJ_maocai_modifier','WJ_bizhao_modifier','mod_yongbuluyong_1']){const w=world({action:2});w.target.modifiers=[mod];assert(!check('WJ_ty_draft_valid',w));}
-// Parent remains unselected; review is free; entering from law discards only its implicit emperor target.
+for(const mod of ['WJ_maocai_modifier','WJ_bizhao_modifier','WJ_ty_disbarred_modifier']){const w=world({action:2});w.target.modifiers=[mod];assert(!check('WJ_ty_draft_valid',w));}
+// Parent remains unselected; review is free; a selected person is never silently discarded.
 {const w=world();r.execute(one(guis.WJ_ty_gui_official,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_tier,0);assert(!check('WJ_ty_draft_valid',w));assert.equal(w.author.vars.wj_ty_target,w.target);assert.equal(w.author.gold,100);}
-{const w=world();w.author.vars.wj_ty_topic=8;w.author.vars.wj_ty_target=w.emperor;r.execute(one(guis.WJ_ty_gui_official_2,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,9);assert(!w.author.vars.wj_ty_target);}
+{const w=world();w.author.vars.wj_ty_topic=8;w.author.vars.wj_ty_target=w.emperor;r.execute(one(guis.WJ_ty_gui_official_2,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,8);assert.equal(w.author.vars.wj_ty_target,w.emperor);}
+{const w=world();w.author.vars.wj_ty_topic=8;delete w.author.vars.wj_ty_target;r.execute(one(guis.WJ_ty_gui_official_2,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,9);assert(!w.author.vars.wj_ty_target);}
 // Explicit AI dispatch supports both public self applications and seated proposals, without another queue.
 for(const publicCase of [false,true]){const w=world({action:2,publicCase});w.author.is_ai=true;w.author.portfolio=5;w.author.pickSecond=true;run('WJ_ty_official_ai_consider',w);assert(w.author.modifiers.includes('WJ_maocai_modifier'));assert.equal(w.observer.messages[0].form,publicCase?1:0);assert.equal(w.observer.messages[0].type,publicCase?'WJ_ty_memorial_result_message':'WJ_ty_deliberation_result_message');assert(w.author.lobbyAttempts>0);assert(!w.author.hooks);}
 {const w=world({action:2});w.author.is_ai=true;w.author.portfolio=3;run('WJ_ty_official_ai_consider',w);assert(!w.author.modifiers.includes('WJ_maocai_modifier'));assert(!w.observer.messages);}
 // Notification references use the established explicit SCOPE context and minister-name route.
 {const w=world({publicCase:true});w.author.vars.wj_ty_lobby=w.observer;
- w.author.gold=300;assert(!check('WJ_ty_lobby_gold_valid',w));w.author.gold=310;assert(check('WJ_ty_lobby_gold_valid',w));
- w.author.prestige=300;assert(!check('WJ_ty_lobby_prestige_valid',w));w.author.prestige=320;assert(check('WJ_ty_lobby_prestige_valid',w));
+ w.author.gold=159;assert(!check('WJ_ty_lobby_gold_valid',w));w.author.gold=160;assert(check('WJ_ty_lobby_gold_valid',w));
+ w.author.prestige=169;assert(!check('WJ_ty_lobby_prestige_valid',w));w.author.prestige=170;assert(check('WJ_ty_lobby_prestige_valid',w));
 }
 const loc=read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml');assert(loc.startsWith('\ufeffl_simp_chinese:'));assert(!loc.startsWith('\ufeff\ufeff'));assert(loc.includes("SCOPE.sC('wj_ty_target')"));assert(loc.includes('WJ_GetLinkedUIName'));
 assert(!read('common/scripted_effects/WJ_ty_official_matters_effects.txt').includes('WJ_maocai_interaction_accept_effect'));
@@ -133,7 +141,8 @@ for(const mode of ['manager','score','native']){
 }
 {const w=censure();w.target.merit=500;w.target.meritFloor=0;run('WJ_ty_commit',w);assert.equal(w.target.merit,0);assert.equal(w.observer.messages[0].meritLost,500,'report actual engine deduction, not requested maximum');}
 {const w=censure();r.execute(one(guis.WJ_ty_gui_censure,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_tier,0);assert.equal(w.author.vars.wj_ty_target,w.target);assert(!check('WJ_ty_draft_valid',w),'parent stays unconfirmed until a tier is selected');}
-{const w=censure();w.author.vars.wj_ty_topic=8;w.author.vars.wj_ty_target=w.emperor;r.execute(one(guis.WJ_ty_gui_censure_1,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,12);assert(!w.author.vars.wj_ty_target,'the law sovereign never pins the censure target');}
+{const w=censure();w.author.vars.wj_ty_topic=8;w.author.vars.wj_ty_target=w.emperor;r.execute(one(guis.WJ_ty_gui_censure_1,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,8);assert.equal(w.author.vars.wj_ty_target,w.emperor,'invalid selected person is never silently discarded');}
+{const w=censure();w.author.vars.wj_ty_topic=8;delete w.author.vars.wj_ty_target;r.execute(one(guis.WJ_ty_gui_censure_1,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,12);assert(!w.author.vars.wj_ty_target);}
 for(const [rival,poor,vengeful,tier]of [[true,false,false,1],[false,true,false,1],[true,true,false,2],[true,true,true,3]]){
  const w=censure();w.author.is_ai=true;w.author.portfolio=5;w.author.vars.wj_ty_new_ai=1;w.emperor.vassals=[w.target];
  if(rival)w.target.rivals=[w.author];if(poor){w.target.vars.wj_kaoke_last_date=900;w.target.vars.wj_kaoke_last_grade=1;}if(vengeful)w.author.traits=['vengeful'];

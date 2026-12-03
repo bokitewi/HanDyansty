@@ -6,6 +6,10 @@ const route = definitions('common/scripted_triggers/WJ_ty_route_triggers.txt');
 const era = definitions('common/scripted_triggers/WJ_tianjia_era_triggers.txt');
 const routeEffects = definitions('common/scripted_effects/WJ_ty_route_effects.txt');
 const eraEffects = definitions('common/scripted_effects/WJ_tianjia_era_effects.txt');
+const sharedEffects = definitions('common/scripted_effects/WJ_tingyi_effects.txt');
+for (const name of ['WJ_ty_grant_gratitude','WJ_ty_grant_grievance','WJ_ty_route_editor_clear']) {
+ routeEffects[name]=sharedEffects[name];
+}
 const editRoute = definitions('common/scripted_guis/WJ_ty_route_guis.txt');
 const provinces = 'vassal_contract_obligation_level:celestial_provinces';
 const salary = 'vassal_contract_obligation_level:celestial_salary';
@@ -29,11 +33,20 @@ const engine = runner({
   'vassal_contract:celestial_treasury': 'celestial_treasury',
  },
  primitives: {
-  WJ_ty_session: () => true, WJ_ty_roster_current: () => true,
+  always: (_, __, rule) => rule.value === 'yes',
+  has_changed_contract_obligation_trigger: () => true,
+  WJ_zhoumu_batch_allowed: () => true, WJ_dd_contract_change_allowed_trigger: () => true,
+  WJ_ty_session: ctx => ctx.sessionActive !== false, WJ_ty_roster_current: () => true,
+  has_title_law: (ctx, _, rule) => (ctx.laws || []).includes(rule.value),
+  hd_warlord_trigger: ctx => Boolean(ctx.warlord),
+  vassal_contract_has_flag: (ctx, _, rule) => (ctx.contractFlags || []).includes(rule.value),
+  WJ_zhoumu_structural_eligible: ctx => Boolean(ctx.zhoumu),
+  WJ_name_pass_county_trigger: ctx => Boolean(ctx.militaryQualified),
+  any_vassal: ctx => Boolean(ctx.militaryCapacityAvailable),
   any_in_list: (_, scopes, node) => (scopes.lists?.[one(node,'list').value] || []).some(item =>
    engine.check(node.children.filter(child => child.key !== 'list'),item,scopes)),
   WJ_contract_six_offices_trigger: (ctx, _, node) => Boolean(ctx.baseOffice) === (node.value === 'yes'),
-  WJ_ty_memorial_court: () => true, WJ_contract_local_official_trigger: () => true, WJ_contract_local_title_trigger: () => true,
+  WJ_ty_memorial_court: () => true, WJ_contract_local_official_trigger: ctx => !ctx.minister, WJ_contract_local_title_trigger: () => true,
   WJ_contract_kaifu_eligible_trigger: ctx => ctx.canOpenOffice, WJ_dd_contract_head_lock_trigger: ctx => ctx.districtHead,
   WJ_zw_realm_taken_over: ctx => ctx.takenOver,
   NAND: (ctx, scopes, node) => !engine.check(node.children, ctx, scopes),
@@ -43,6 +56,14 @@ const engine = runner({
  onEffect(node, ctx, scopes) {
   if (node.key === 'vassal_contract_set_obligation_level') {
    ctx['vassal_contract_obligation_level:'+one(node,'type').value] = Number(one(node,'level').value);
+  } else if (node.key === 'open_interaction_window') {
+   ctx.openedWindows ||= [];
+   ctx.openedWindows.push({
+    interaction:one(node,'interaction').value,
+    actor:engine.resolve(one(node,'actor').value,ctx,scopes),
+    recipient:engine.resolve(one(node,'recipient').value,ctx,scopes),
+    redirect:one(node,'redirect').value,
+   });
   } else if (node.key === 'trigger_event') {
    ctx.events.push(node.value || one(node,'id').value);
   } else if (node.key === 'add_character_flag') {
@@ -58,7 +79,7 @@ const engine = runner({
 });
 const ruler = {tgp_is_ceremonial_liege_trigger:false};
 const target = {
- 'title:h_china':{holder:ruler}, liege:ruler, primary_title:{tier:4}, vars:{},
+ 'title:h_china':{holder:ruler}, liege:ruler, top_liege:ruler, primary_title:{tier:4}, vars:{},
  vassal_contract_has_modifiable_obligations:true, subject_contract_is_blocked_from_modification:false,
  is_at_war_with:null, canOpenOffice:true, districtHead:false, takenOver:false,
  [provinces]:3, [salary]:2, [treasury]:2, [kaifu]:0,
@@ -124,11 +145,234 @@ for (const side of ['liege','vassal']) {
  assert(!JSON.stringify(first).includes('vassal_contract_set_obligation_level'));
 }
 const pane = read('gui/WJ_tingyi.gui');
-assert.match(pane,/OpenPlayerInteraction\('admin_liege_modify_vassal_contract_interaction'\)/);
-assert.match(pane,/OpenPlayerInteraction\('admin_vassal_modify_vassal_contract_interaction'\)/);
-assert(!pane.includes('WJ_ty_gui_route_salary'));
+const adjust = pane.slice(pane.indexOf('name = "WJ_ty_route_editor_button"'),pane.indexOf('name = "WJ_ty_route_opinion_result"'));
+assert.match(adjust,/WJ_ty_gui_route_editor_open.*Execute/);
+assert.doesNotMatch(adjust,/OpenPlayerInteraction/);
+assert(read('gui/scripted_widgets/WJ_tingyi_widgets.txt').includes('gui/WJ_tingyi.gui = WJ_ty_route_editor_window'));
+const modal = pane.slice(pane.indexOf('name = "WJ_ty_route_editor_window"'));
+assert.deepEqual([...modal.matchAll(/\btext = WJ_ty_route_(province_label_[035]|child_[1247]|editor_warlord)\b/g)].map(m=>m[1]),
+ ['province_label_0','province_label_3','province_label_5','child_1','child_2','child_7','child_4','editor_warlord']);
+assert.match(modal,/WJ_ty_gui_route_editor_cancel.*Execute/);
+assert.match(modal,/using = Background_Letter/);
+assert.match(modal,/eastern_fabric_pattern.dds/);
+assert.match(modal,/using = ChineseVassalBackground/);
+assert.match(modal,/text = WJ_ty_route_file_draft/);
+assert.doesNotMatch(modal,/ModifySubjectContractInteractionWindow|OpenPlayerInteraction|WJ_ty_button/);
+assert.equal((modal.match(/WJ_ty_route_funding_card = {/g) || []).length, 10);
+const inputBindings = modal.match(/\.AddScope\('(term|level)',\s*/g) || [];
+const typedInputs = modal.match(/\.AddScope\('(term|level)',\s*MakeScopeValue\('\(CFixedPoint\)\d+'\)\)/g) || [];
+assert(inputBindings.length > 0);
+assert.equal(typedInputs.length,inputBindings.length,'GUI must pass numeric inputs as Scope objects');
+const review = modal.slice(modal.indexOf('name = "WJ_ty_route_editor_review"'));
+assert.match(review,/scissor = yes/);
+assert.doesNotMatch(review,/\b[hv]box\s*=/,'automatic layout offsets overflow the fixed review panel');
+assert.match(review,/name = "WJ_ty_route_editor_profile"[\s\S]*?coa_realm_medium_crown[\s\S]*?portrait_head_small[\s\S]*?WJ_ty_route_editor_liege/);
+// The non-liege editor is deliberately a plain draft form; only failure reasons remain.
+assert.doesNotMatch(modal,/WJ_ty_route_editor_(?:levy|live_|opinion_tt|tooltip_\d)/);
+assert.doesNotMatch(modal,/GetEffectText|GetObligationLevel|GetLevyRatioForLiege|GetSubjectOpinionModification/);
+const routeLoc = read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml');
+assert.doesNotMatch(routeLoc,/^ WJ_ty_route_editor_(?:tooltip_\d_\d|live_|opinion_tt|current_level|zhoumu_desc):/m);
+assert(!definitions('common/script_values/WJ_tingyi_values.txt').WJ_ty_route_editor_opinion_delta);
+assert(!definitions('common/script_values/WJ_tingyi_values.txt').WJ_ty_route_editor_live_levies);
+assert.equal((modal.match(/tooltip = "\[Select_CString\(GetScriptedGui\('WJ_ty_gui_route_editor_(?:group|term)'\)/g)||[]).length,18,'Retain disabled-option qualification explanations');
+
+const editorRun = (action, author, inputs={}) => engine.execute(one(editRoute['WJ_ty_gui_route_editor_'+action],'effect').children,author,{...scopes,...inputs});
+const editorValid = (action, author, inputs={}) => engine.check(one(editRoute['WJ_ty_gui_route_editor_'+action],'is_valid').children,author,{...scopes,...inputs});
+const official = {...target, vars:{}, expiry:{}, districtHead:false, top_liege:ruler, primary_title:{tier:4}, [salary]:2, [treasury]:2, [kaifu]:0};
+const peer = {liege:ruler, vars:{wj_ty_topic:23,wj_ty_target:official,wj_ty_emperor:ruler}, score:700, confirmed:false};
+engine.run('WJ_ty_route_snapshot',peer,scopes);
+assert.notEqual(official.liege,peer);
+assert(editorValid('open',peer),'an authorized councillor can edit without being the subject’s direct lord');
+editorRun('open',peer);
+assert.equal(peer.vars.wj_ty_route_editor,official);
+assert.equal(peer.openedWindows,undefined,'A non-liege must not reach the native window');
+// The same qualified subject uses the real native liege window for its actual direct lord.
+ruler.vars={wj_ty_topic:23,wj_ty_target:official,wj_ty_emperor:ruler};
+engine.run('WJ_ty_route_snapshot',ruler,scopes);
+assert(editorValid('open',ruler));
+ruler.vars.wj_ty_route_editor=official; // Clear any stale independent editor before native opening.
+ruler.vars.wj_ty_route_edit_salary=4;
+editorRun('open',ruler);
+assert.equal(ruler.vars.wj_ty_route_editor,undefined);
+assert.equal(ruler.vars.wj_ty_route_edit_salary,undefined);
+assert.equal(ruler.openedWindows.length,1);
+assert.deepEqual(ruler.openedWindows[0],{interaction:'admin_liege_modify_vassal_contract_interaction',actor:ruler,recipient:official,redirect:'no'});
+assert.deepEqual([official[provinces],official[treasury],official[salary]],[3,2,2],'Opening either window must not enact a contract');
+assert.deepEqual([ruler.vars.wj_ty_route_new_treasury,ruler.vars.wj_ty_route_new_salary],[2,2]);
+// Invalid/stale targets must not open either window.
+official.liege={};
+editorRun('open',ruler);
+assert.equal(ruler.openedWindows.length,1);
+assert.equal(ruler.vars.wj_ty_route_editor,undefined);
+official.liege=ruler;
+
+assert.equal(peer.vars.wj_ty_route_edit_group,3);
+editorRun('group',peer,{level:0});
+assert.deepEqual([peer.vars.wj_ty_route_edit_group,peer.vars.wj_ty_route_edit_province],[0,0]);
+official.zhoumu=true;
+assert(!editorValid('term',peer,{term:1,level:7}),'select the military base before its subtype');
+editorRun('term',peer,{term:1,level:7});
+assert.equal(peer.vars.wj_ty_route_edit_province,0);
+official.zhoumu=false;
+editorRun('group',peer,{level:3});
+assert.deepEqual([peer.vars.wj_ty_route_edit_group,peer.vars.wj_ty_route_edit_province],[3,3]);
+assert(!editorValid('term',peer,{term:1,level:7}),'Zhoumu requires its real structural appointment rule');
+official.zhoumu=true;
+editorRun('term',peer,{term:1,level:7});
+assert.equal(peer.vars.wj_ty_route_edit_province,7);
+editorRun('term',peer,{term:1,level:7});
+assert.equal(peer.vars.wj_ty_route_edit_province,3,'unchecking a subtype returns to its base');
+editorRun('term',peer,{term:1,level:7});
+editorRun('reset',peer);
+assert.equal(peer.vars.wj_ty_route_edit_province,3);
+peer.sessionActive=false;
+assert(!editorValid('save',peer));
+peer.sessionActive=true;
+try {
+ assert(!editorValid('term',peer,{term:3,level:5}));
+ editorRun('term',peer,{term:3,level:5});
+ assert.equal(peer.vars.wj_ty_route_edit_salary,2);
+ official.primary_title.laws=['celestial_ministry_appointment_succession_law'];
+ assert(!editorValid('term',peer,{term:2,level:3}));
+ editorRun('term',peer,{term:2,level:3});
+ assert.equal(peer.vars.wj_ty_route_edit_treasury,2);
+} finally { delete official.primary_title.laws; }
+editorRun('term',peer,{term:3,level:3});
+assert.equal(peer.vars.wj_ty_route_edit_salary,3);
+assert(!editorValid('term',peer,{term:3,level:4}),'an intermediate draft click cannot extend the range');
+assert(!editorValid('term',peer,{term:3,level:0}),'the lower extreme is also disabled');
+assert(editorValid('term',peer,{term:3,level:1}),'the lower adjacent level is allowed');
+assert(!editorValid('term',peer,{term:2,level:4}),'treasury also uses the live tier');
+assert.equal(peer.vars.wj_ty_route_new_salary,2,'choosing a level only writes working values');
+editorRun('cancel',peer);
+assert.equal(peer.vars.wj_ty_route_editor,undefined);
+assert.equal(peer.vars.wj_ty_route_new_salary,2);
+editorRun('open',peer);
+editorRun('term',peer,{term:2,level:3});
+editorRun('reset',peer);
+assert.equal(peer.vars.wj_ty_route_edit_treasury,2);
+editorRun('term',peer,{term:2,level:3});
+editorRun('term',peer,{term:3,level:3});
+official.liege={};
+assert(!editorValid('save',peer),'changing the direct lord invalidates a working editor');
+editorRun('save',peer);
+assert.equal(peer.vars.wj_ty_route_new_salary,2);
+official.liege=ruler;
+official[treasury]=4;
+assert(!editorValid('save',peer),'changes to live contract prevent stale saving');
+official[treasury]=2;
+assert(editorValid('save',peer));
+editorRun('save',peer);
+assert.equal(peer.vars.wj_ty_route_editor,undefined);
+assert.deepEqual([peer.vars.wj_ty_route_new_treasury,peer.vars.wj_ty_route_new_salary],[3,3]);
+assert.deepEqual([official[treasury],official[salary]],[2,2]);
+engine.run('WJ_ty_route_submit',peer,scopes);
+assert.deepEqual([official[treasury],official[salary]],[2,2]);
+peer.confirmed=true;
+official.liege={};
+engine.run('WJ_ty_route_submit',peer,scopes);
+assert.deepEqual([official[treasury],official[salary]],[2,2],'an approved draft cannot apply after a lord changes');
+official.liege=ruler;
+engine.run('WJ_ty_route_submit',peer,scopes);
+assert.deepEqual([official[treasury],official[salary]],[3,3]);
+const nextCase = {...peer, confirmed:false, vars:{wj_ty_topic:23,wj_ty_target:official,wj_ty_emperor:ruler}};
+const candidate = definitions('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_candidate_for_draft;
+assert(engine.check(candidate.children,official,scopes,{OPERATOR:nextCase}),
+ 'an official with an active route cooldown remains in the Tingyi picker');
+assert(!engine.check(candidate.children,{...official, is_at_war_with:ruler},scopes,{OPERATOR:nextCase}),
+ 'the cooldown change does not remove the wartime filter');
+engine.run('WJ_ty_route_snapshot',nextCase,scopes);
+assert(editorValid('open',nextCase),'a cooling contract can be viewed and drafted');
+editorRun('open',nextCase);
+editorRun('term',nextCase,{term:3,level:4});
+editorRun('save',nextCase);
+assert.equal(nextCase.vars.wj_ty_route_new_salary,4);
+assert(!engine.check(route.WJ_ty_route_ready.children,nextCase,scopes),'cooldown blocks confirmation');
+nextCase.confirmed=true;
+engine.run('WJ_ty_route_submit',nextCase,scopes);
+assert.equal(official[salary],3,'cooldown also blocks a previously confirmed draft');
+delete official.vars.admin_contract_cooldown; // engine removes the timed variable at expiry
+assert(engine.check(route.WJ_ty_route_ready.children,nextCase,scopes),'the same draft can be confirmed after expiry');
+engine.run('WJ_ty_route_submit',nextCase,scopes);
+assert.equal(official[salary],4);
+// Lower ranks become valid docket targets without entering the mandatory native or self-memorial lane.
+const districtLord = {top_liege:ruler, titles:[], 'title:h_china':target['title:h_china']};
+const indirectCounty = {...target, liege:districtLord, primary_title:{tier:2}, vars:{}, expiry:{}, [salary]:2};
+const directDuchy = {...indirectCounty, liege:ruler, primary_title:{tier:3}};
+const nativeInteractions = definitions('common/character_interactions/zz_WJ_admin_contract_interactions.txt');
+const liegeInteraction = nativeInteractions.admin_liege_modify_vassal_contract_interaction;
+const vassalInteraction = nativeInteractions.admin_vassal_modify_vassal_contract_interaction;
+const send = one(liegeInteraction,'can_send');
+const nativeBranches = one(liegeInteraction,'on_accept').children;
+for (const [interaction,liegeScope] of [[liegeInteraction,'scope:actor'],[vassalInteraction,'scope:recipient']]) {
+ for (const section of ['can_send','on_accept']) {
+  const gate = one(one(interaction,section).children[0],'limit');
+  assert.equal(one(one(gate,liegeScope),'has_title').value,'title:h_china','the actual liege must be emperor before checking a court draft');
+ }
+}
+const localInteraction = {
+ ...scopes, actor:districtLord, recipient:indirectCounty,
+ lists:{changed_obligations:[{vassal_contract_type:'celestial_provinces'},level('celestial_salary',3)]},
+};
+assert(engine.check(send.children,districtLord,localInteraction),'a regional direct lord can send the original contract change');
+assert(!engine.check(one(nativeBranches[0],'limit').children,districtLord,localInteraction),'the local change is not captured as a court draft');
+assert(engine.check(one(nativeBranches[1],'limit').children,districtLord,localInteraction),'the local change enters the original execution branch');
+assert.match(JSON.stringify(nativeBranches[1]), /admin_contract_cooldown/,'native execution records the shared cooldown');
+indirectCounty.vars.admin_contract_cooldown=true;
+assert(!engine.check(send.children,districtLord,localInteraction),'local changes still obey the original cooldown');
+delete indirectCounty.vars.admin_contract_cooldown;
+for (const subject of [indirectCounty,directDuchy]) {
+ assert(engine.check(candidate.children,subject,scopes,{OPERATOR:nextCase}));
+ assert(!engine.check(route.WJ_ty_route_requires_tingyi.children,subject,scopes));
+ assert(engine.check(nativeAllowed,operator,changes,{SUBJECT:subject}));
+}
+assert(!engine.check(candidate.children,{...directDuchy,minister:true},scopes,{OPERATOR:nextCase}));
+assert(!engine.check(candidate.children,{...indirectCounty,top_liege:{}},scopes,{OPERATOR:nextCase}));
+ruler['title:h_china']=target['title:h_china'];
+ruler.titles=[target['title:h_china']];
+const imperialInteraction = {...localInteraction,actor:ruler,recipient:target};
+assert(engine.check(one(send.children[0],'limit').children,ruler,imperialInteraction),'the emperor still routes a direct king through court');
+assert(!engine.check(one(nativeBranches[1],'limit').children,ruler,imperialInteraction),'the emperor cannot directly enact a change that requires court');
+const memorial = definitions('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_memorial_session;
+assert.match(JSON.stringify(memorial), /wj_ty_topic["\s\S]*?23["\s\S]*?WJ_ty_route_requires_tingyi/);
+const localCase = {...operator, vars:{wj_ty_topic:23,wj_ty_target:indirectCounty,wj_ty_emperor:ruler}, confirmed:true};
+engine.run('WJ_ty_route_snapshot',localCase,scopes);
+editorRun('open',localCase);
+assert.equal(localCase.vars.wj_ty_route_editor,indirectCounty);
+editorRun('term',localCase,{term:3,level:3});
+editorRun('save',localCase);
+assert.equal(localCase.vars.wj_ty_route_new_salary,3);
+assert.equal(indirectCounty[salary],2,'the newly eligible target is still only a draft');
+indirectCounty.vars.admin_contract_cooldown=true;
+assert(!engine.check(route.WJ_ty_route_ready.children,localCase,scopes),'native cooldown also blocks court confirmation for the same local subject');
+engine.run('WJ_ty_route_submit',localCase,scopes);
+assert.equal(indirectCounty[salary],2,'even an already-confirmed court draft cannot bypass native cooldown');
+delete indirectCounty.vars.admin_contract_cooldown;
+indirectCounty.liege={top_liege:ruler};
+engine.run('WJ_ty_route_submit',localCase,scopes);
+assert.equal(indirectCounty[salary],2,'changing lords inside Han still invalidates the old draft');
+indirectCounty.liege=districtLord;
+engine.run('WJ_ty_route_submit',localCase,scopes);
+assert.equal(indirectCounty[salary],3,'approved local changes apply under the original direct liege');
+const civilian = {...official, vars:{}, militaryQualified:true, expiry:{}, [provinces]:0, [salary]:2, [treasury]:2};
+const civilianCase = {...peer, confirmed:false, vars:{wj_ty_topic:23,wj_ty_target:civilian,wj_ty_emperor:ruler}};
+engine.run('WJ_ty_route_snapshot',civilianCase,scopes);
+editorRun('open',civilianCase);
+assert.equal(civilianCase.vars.wj_ty_route_edit_group,0);
+assert(!editorValid('term',civilianCase,{term:1,level:7}));
+assert(!editorValid('group',civilianCase,{level:3}),'the military base still requires available capacity');
+ruler.militaryCapacityAvailable=true;
+editorRun('group',civilianCase,{level:3});
+editorRun('term',civilianCase,{term:1,level:7});
+editorRun('save',civilianCase);
+assert.equal(civilianCase.vars.wj_ty_route_new_province,7);
+assert.equal(civilian[provinces],0,'a base selection never writes an intermediate live contract');
+civilianCase.confirmed=true;
+engine.run('WJ_ty_route_submit',civilianCase,scopes);
+assert.equal(civilian[provinces],7,'one approved draft moves from county to Zhoumu');
+console.log('PASS hybrid route editor: native direct lord / independent non-liege, no preview widgets, rejected tiers, reset/cancel, stale lord/contract, draft save and final execution.');
 assert.match(read('gui/interaction_modify_vassal_window.gui'),/WJ_ty_route_file_draft/);
-assert.match(nativeContract,/ai_only_liege_modify_vassal_contract_admin_province_interaction = \{[\s\S]*?WJ_ty_route_subject = no/);
+assert.match(nativeContract,/ai_only_liege_modify_vassal_contract_admin_province_interaction = \{[\s\S]*?WJ_ty_route_requires_tingyi = no/);
 
 const child = {age:8,is_independent_ruler:true,is_alive:true,is_imprisoned:false,highest_held_title_tier:5,governmentFlags:['government_is_celestial'],vars:{SG_nianhao_old:true},flags:['gaiyuan_flag'],events:[]};
 const ready = () => engine.check(era.WJ_era_proclamation_ready.children,child);
@@ -182,3 +426,11 @@ feedback.execute([notification],observer,{root:observer,wj_era_author:child});
 assert.deepEqual(dispatched,[child,observer,courtier],'send once from the issuer, not again from each vassal’s event');
 assert(!read('common/scripted_effects/WJ_tianjia_era_effects.txt').includes('WJ_ty_era_notice = { RESULT = accepted }'));
 console.log('PASS route snapshot, delayed application, stale and district rejection, native guard, and child-era selection/cooldown.');
+
+// All unsuccessful era outcomes clean up silently; successful proclamation remains unchanged.
+assert(!eraEffects.WJ_ty_era_notice);assert(!eraEffects.WJ_ty_era_notice_message);
+assert(!read('common/scripted_effects/WJ_ty_era_nominations.txt').includes('send_interface_message'));
+assert(!read('common/scripted_effects/WJ_ty_era_nominations.txt').includes('WJ_ty_era_offer_reply'));
+const rejectOption=definitions('events/WJ_tianjia_era_events.txt')['SG_Nianhao_event.014'].children.find(n=>n.key==='option'&&one(n,'name').value==='WJ_ty_era_offer_reject');
+assert(JSON.stringify(rejectOption).includes('WJ_ty_era_end_offer'));
+console.log('PASS unapproved/unavailable/rejected era proposals silent; successful proclamation still dispatched.');

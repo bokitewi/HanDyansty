@@ -4,7 +4,8 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
-const triggers={...defs('common/scripted_triggers/WJ_military_transfer_triggers.txt'),WJ_mr_has_rank:defs('common/scripted_triggers/WJ_military_rank_names.txt').WJ_mr_has_rank};
+const triggers={...defs('common/scripted_triggers/WJ_military_transfer_triggers.txt'),
+ hd_military_colony_contract_trigger:defs('common/scripted_triggers/hd_special_military_contract_triggers.txt').hd_military_colony_contract_trigger,WJ_mr_has_rank:defs('common/scripted_triggers/WJ_military_rank_names.txt').WJ_mr_has_rank};
 const effects=defs('common/scripted_effects/WJ_military_transfer_effects.txt');
 const values={...defs('common/script_values/WJ_military_transfer_values.txt'),...defs('common/script_values/WJ_military_unit_values.txt')};
 const guis=defs('common/scripted_guis/WJ_military_transfer_guis.txt');
@@ -22,7 +23,7 @@ const body=(n,skip=[])=>n.children.filter(x=>!['limit',...skip].includes(x.key))
 const yes=(v,n)=>Boolean(v)===(n.value==='yes');
 let engine;
 engine=runner({effects,triggers,values,primitives:{
- is_maa_type:(c,s,n)=>c.type===n.value,
+ always:(_c,_s,n)=>n.value==='yes', is_maa_type:(c,s,n)=>c.type===n.value,
  custom_tooltip:(c,s,n,p)=>engine.check(body(n,['text']),c,s,p),
  WJ_zw_valid:(c,s,n)=>yes(c.zhongwai,n),
  WJ_zw_realm_taken_over:(c,s,n)=>yes(c.top_liege.taken,n),
@@ -131,6 +132,25 @@ function select(r,side,u){act(r,'WJ_mt_ui_v6_unit_'+side,{regiment:u});}
 function bank(r,side,kind){act(r,'WJ_mt_ui_bank_'+kind+'_'+side);}
 const entries=r=>r.op.lists.wj_mt_entries||[];
 function row(r,side,title){return r.op.lists['wj_mt_rows_'+side].find(x=>x.vars.wj_mt_title===title);}
+
+// The bulk indicator reflects the selected bank's actual draft, including manual undo.
+for(const [side,id] of [['a','WJ_mt_ui_all'],['b','WJ_mt_ui_all_b']]){
+ const r=start(),{op,s}=r,owner=side==='a'?r.emperor:r.other;
+ const shown=()=>engine.check(one(guis[id],'is_shown').children,op,s);
+ assert(!shown(),'an empty bank is not marked complete');
+ const first=regiment(owner,owner.primary_title);regiment(owner,owner.primary_title);
+ engine.run('WJ_mt_refresh',op,s);
+ assert(valid(r,id)&&!shown());
+ select(r,side,first);
+ assert(valid(r,id)&&!shown(),'partially staged stays unselected');
+ act(r,id);
+ assert(!valid(r,id)&&shown(),'all eligible units are staged');
+ bank(r,side,'private');assert(!shown(),'the other bank has its own state');
+ bank(r,side,'title');assert(shown(),'switching back restores the actual draft state');
+ select(r,side,first);
+ assert(valid(r,id)&&!shown(),'undoing one unit clears the highlight');
+ act(r,'WJ_mt_ui_none');assert(!shown());
+}
 
 // Four source/destination combinations execute the actual create/copy/verify/delete path.
 for(const sourceKind of ['title','private'])for(const destinationKind of ['title','private'])for(const fail of ['none','missing','strength']){
@@ -358,16 +378,23 @@ console.log('PASS: actual military pool projection sorts all candidates, reverse
  for(const retired of ['WJ_mt_pick_title_receiver','WJ_mt_pick_private_source','WJ_mt_pick_private_receiver'])assert(!menu[retired]);
  const r=realm(),{op,emperor,other}=r;
  const name=/^ WJ_mt_pair_toggle_name:0 "(.+)"$/m.exec(read('localization/simp_chinese/ui/WJ_military_transfer_v6_l_simp_chinese.yml'))[1];
- const label=person=>require('node:vm').runInNewContext(name.slice(1,-1),{actor:{MakeScope:{Var:k=>({Char:op.vars[k],IsSet:Object.hasOwn(op.vars,k)})}},recipient:{Self:person},ObjectsEqual:(a,b)=>a===b,Select_CString:(b,t,f)=>b?t:f,Localize:k=>k});
+ other.GetNameNoTooltip='董卓';
+ const empty={GetNameNoTooltip:''};
+ const label=person=>require('node:vm').runInNewContext(name.slice(1,-1),{
+  actor:{MakeScope:{Var:k=>({Char:op.vars[k]??empty,IsSet:Object.hasOwn(op.vars,k)})}},
+  recipient:{Self:person},ObjectsEqual:(a,b)=>a===b,Select_CString:(b,t,f)=>b?t:f,
+  And:(a,b)=>a&&b,Or:(a,b)=>a||b,Concatenate:(a,b)=>a+b,Localize:k=>k
+ });
  const can=person=>engine.check(one(pick,'is_valid_showing_failures_only').children,person,{root:person,actor:op,recipient:person});
  const click=person=>engine.execute(one(pick,'on_accept').children,person,{root:person,actor:op,recipient:person});
  const civil=character();civil.top_liege=emperor;civil['title:h_china']=emperor.primary_title;assert(!can(civil),'one action must not broaden the military pool');
- assert.equal(label(emperor),'WJ_mt_pair_choose_a');assert(can(emperor));click(emperor);assert.equal(op.vars.wj_mt_title_source,emperor);assert.equal(op.vars.wj_mt_private_source,emperor);assert.equal(label(emperor),'WJ_mt_pair_cancel_a');
- assert.equal(label(other),'WJ_mt_pair_choose_b');click(other);assert.equal(op.vars.wj_mt_title_receiver,other);assert.equal(op.vars.wj_mt_private_receiver,other);assert.equal(label(other),'WJ_mt_pair_cancel_b');
+ assert.equal(label(emperor),'WJ_mt_pair_add');assert(can(emperor));click(emperor);assert.equal(op.vars.wj_mt_title_source,emperor);assert.equal(op.vars.wj_mt_private_source,emperor);assert.equal(label(emperor),'WJ_mt_pair_remove');
+ assert.equal(label(other),'WJ_mt_pair_add');click(other);assert.equal(op.vars.wj_mt_title_receiver,other);assert.equal(op.vars.wj_mt_private_receiver,other);assert.equal(label(other),'WJ_mt_pair_remove');
+ assert.equal(label(op),'WJ_mt_pair_replace董卓','the menu names the person that the action replaces');
  click(op);assert.equal(op.vars.wj_mt_title_source,emperor);assert.equal(op.vars.wj_mt_title_receiver,op,'third person replaces B');
  click(op);assert(!op.vars.wj_mt_title_receiver&&!op.vars.wj_mt_private_receiver);click(other);
  click(emperor);assert(!op.vars.wj_mt_title_source&&!op.vars.wj_mt_private_source);assert.equal(op.vars.wj_mt_title_receiver,other);
- click(op);assert.equal(op.vars.wj_mt_title_source,op,'next selection fills the vacant A slot');
+ assert.equal(label(op),'WJ_mt_pair_add');click(op);assert.equal(op.vars.wj_mt_title_source,op,'next selection fills the vacant A slot');
  zw(op,false);assert(can(other),'an already-selected person can still be cancelled after authority expires');click(other);assert(!op.vars.wj_mt_title_receiver);
  assert(!can(emperor));click(emperor);assert(!op.vars.wj_mt_title_receiver,'cancel permission cannot grant new selection permission');
  assert.equal(op.treasury,1000);assert.equal(other.gold,0);assert.deepEqual(other.regiments,[]);
@@ -435,7 +462,7 @@ for(const side of ['a','b']){
 }
 console.log('PASS: zero-regiment eligible title bank, direct empty-title rows/native tier filtering, self exactly 100 in either orientation and repeated automatic refresh without losing draft or spending resources. Native timer/render NOT_RUN.');
 
-// Both banks must open for legal empty titles, while an explicitly private-only contract stays private.
+// Both banks open for legal empty titles. The paused colony contract no longer provides an active classification.
 for(const side of ['a','b']){
  const r=start(),person=r.other;
  Object.assign(r.op.vars,{wj_mt_title_source:side==='a'?person:r.emperor,wj_mt_title_receiver:side==='a'?r.emperor:person});
@@ -447,16 +474,17 @@ for(const side of ['a','b']){
  assert.equal(r.op.vars['wj_mt_bank_'+side],1);assert.deepEqual(r.op.lists['wj_mt_titles_'+side],titles);assert.equal(person.regiments.length,0);
  assert.equal(r.op.lists['wj_mt_rows_'+side+'_active'].length,3,'all legal empty title rows are shown');
  person.emperor=false;person.contracts.push('hd_military_colony');
- assert(!valid(r,'WJ_mt_ui_bank_title_'+side),'native private-only military colony does not gain title troop rights');
+ assert(!engine.check(triggers.hd_military_colony_contract_trigger.children,person,r.s),'military colonization is paused');
+ assert(valid(r,'WJ_mt_ui_bank_title_'+side),'an obsolete colony flag does not override the real military appointment');
  const definition=guis['WJ_mt_ui_bank_title_'+side];
  assert(JSON.stringify(definition).includes('WJ_mt_title_bank_valid'),'tab enabled state and click guard share the same explanatory condition');
  assert(JSON.stringify(triggers.WJ_mt_title_bank_valid).includes('WJ_mt_v6_no_title_bank'));
- bank(r,side,'private');act(r,'WJ_mt_ui_bank_title_'+side);assert.equal(r.op.vars['wj_mt_bank_'+side],2,'an invalid direct callback cannot switch banks');
  person.contracts=['celestial_military_appointment'];
  const county={tier:2,is_noble_family_title:false,holder:person,vars:{},lists:{}};
  const family={tier:7,is_noble_family_title:true,holder:person,vars:{},lists:{}};
  person.titles=[county,family];person.primary_title=county;
  assert(!valid(r,'WJ_mt_ui_bank_title_'+side),'below-native-minimum and noble-family titles cannot receive');
+ bank(r,side,'private');act(r,'WJ_mt_ui_bank_title_'+side);assert.equal(r.op.vars['wj_mt_bank_'+side],2,'an invalid direct callback cannot switch banks');
  assert(!engine.check(triggers.WJ_mt_title_receivable.children,county,{...r.s,prev:{min_title_maa_tier:0}}),'the actual title holder decides the minimum, not an unrelated PREV');
  person.min_title_maa_tier=2;
  assert(valid(r,'WJ_mt_ui_bank_title_'+side),'native county minimum is honored when the holder actually has it');

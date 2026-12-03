@@ -4,8 +4,11 @@
 const assert = require('node:assert/strict');
 const {read, parse, byName, one, runner} = require('./helpers/ck3_effect_harness');
 const defs = p => byName(parse(read(p)));
-const effects = {...defs('common/scripted_effects/WJ_real_fief_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt')};
+const effects = {...defs('common/scripted_effects/WJ_real_fief_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt'),...defs('common/scripted_effects/WJ_life_memory_effects.txt')};
+Object.assign(effects,defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'));
+Object.assign(effects,defs('common/scripted_effects/WJ_ministry_refusal_effects.txt'));
 const triggers = {...defs('common/scripted_triggers/WJ_real_fief_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt')};
+triggers.WJ_appointment_protected_holder=defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt').WJ_appointment_protected_holder;
 const events = defs('events/WJ_real_fief_events.txt');
 const ancestor = (item, target, key) => {
   for (let x = item?.[key]; x; x = x[key]) if (x === target) return true;
@@ -26,7 +29,14 @@ r = runner({effects, triggers, values: {}, primitives: {
   },
   is_target_in_variable_list: (c,s,n) => (c.lists?.[one(n,'name').value] || []).includes(r.resolve(one(n,'target').value,c,s)),
   always: (c,s,n) => n.value === 'yes',
+  has_title_law:(c,s,n)=>(c.laws||[]).includes(n.value),
 }, onEffect(n,c,s) {
+  if(n.key==='set_appointment_timeout'){c.appointment_timeout_days=Math.max(c.appointment_timeout_days||0,r.number(one(n,'years'),c,s)*365);return true;}
+  if(n.key==='create_character_memory'){
+    const memory={type:one(n,'type').value,vars:{}};
+    (c.memories||=[]).push(memory);
+    s.new_memory=memory;return true;
+  }
   const lists = {every_held_title:c.titles, every_de_jure_county:c.counties,
     every_sub_realm_county:c.counties, every_direct_de_jure_vassal_title:c.children,
     every_neighboring_county:c.neighbors};
@@ -71,7 +81,7 @@ r = runner({effects, triggers, values: {}, primitives: {
 }});
 function setup(rank=1) {
   const emperor={emperor:true,titles:[],vars:{},counties:[],capital_county:{duchy:{}}};emperor.top_liege=emperor;
-  const ruler={is_alive:true,is_ai:false,titles:[],vars:{},lists:{},top_liege:emperor,liege:emperor,highest_held_title_tier:rank+3};
+  const ruler={is_alive:true,is_ai:false,titles:[],vars:{},lists:{},appointment_timeout_days:0,top_liege:emperor,liege:emperor,highest_held_title_tier:rank+3};
   const fief={tier:rank+3,vars:{wj_rf_rank:rank},lists:{},holder:ruler,counties:[]};ruler.titles=[fief];
   const oldOfficer={titles:[],vars:{},top_liege:emperor,liege:emperor,highest_held_title_tier:3};
   const oldCounty={tier:2,holder:oldOfficer,vars:{wj_rf_capital_of:fief},laws:['noble_family_succession_law'],de_jure_liege:fief};
@@ -96,10 +106,13 @@ for(const rank of [1,2]) {
   assert.equal(f.seat.vars.wj_rf_capital_of,f.fief);assert.equal(f.oldCounty.vars.wj_rf_capital_of,undefined);
   assert(!f.oldCounty.laws.includes('noble_family_succession_law'));
   assert.equal(f.ruler.expiry.wj_rf_cooldown,365*3);assert.equal(f.ruler.titles.length,1,'no replacement peerage');
+  assert.equal(f.ruler.memories.length,1);
+  assert.equal(f.ruler.memories[0].type,'wj_life_fief_expanded');
   assert.equal(f.s.events.at(-1),'WJ_rf.2');assert(f.s.events.includes('WJ_rf.4'));
   r.execute(one(events['WJ_rf.4'],'immediate').children,f.ruler,f.s);
   assert.deepEqual(f.seat.laws,['noble_family_succession_law']);assert(f.fief.destroyNoHeir,'invalid-heir cleanup is not disabled');
   r.run('WJ_rf_refresh_holder',f.ruler,f.s);assert(f.fief.is_landless_type_title);
+  assert.equal(f.ruler.appointment_timeout_days,54750,'actual fief refresh installs native appointment refusal');
 }
 for(const failure of ['foreign','capital','other-fief','cooldown','recovered','stale-ticket','capital-lost']) {
   const f=setup();start(f);select(f,f.state);

@@ -13,12 +13,12 @@ function read(file) {
 }
 const one = (n, k) => { const a = n.children.filter(e => e.key === k); assert.equal(a.length, 1, 'Expected one ' + k); return a[0]; };
 const byName = ast => Object.fromEntries(ast.children.map(e => [e.key, e]));
-function runner({ effects, triggers, values, primitives = {}, onEffect, onValueSource } = {}) {
+function runner({ effects, triggers, values, primitives = {}, onEffect, onValueSource, readOnly = false } = {}) {
   effects ||= byName(parse(read('common/scripted_effects/WJ_kaoke_effects.txt')));
   triggers ||= byName(parse(read('common/scripted_triggers/WJ_kaoke_triggers.txt')));
   values ||= byName(parse(read('common/script_values/WJ_kaoke_values.txt')));
   const expand = (token, params) => typeof token === 'string'
-    ? token.replace(/\$([A-Za-z_][A-Za-z_0-9]*)\$/g, (whole, key) => ['string','number'].includes(typeof params[key]) ? String(params[key]) : whole) : token;
+    ? token.replace(/\$([A-Za-z_][A-Za-z_0-9]*)\$/g, (whole, key) => typeof params[key] === 'boolean' ? (params[key] ? 'yes' : 'no') : ['string','number'].includes(typeof params[key]) ? String(params[key]) : whole) : token;
   // CK3 substitutes macro arguments in primitive child fields too, before execution.
   const expandNode = (n, params) => ({ ...n, key: expand(n.key, params), value: expand(n.value, params),
     ...(n.children ? { children: n.children.map(c => expandNode(c, params)) } : {}) });
@@ -180,6 +180,10 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
     for (let e of nodes) {
       e = expandNode(e, params);
       const k = e.key;
+      // Native tooltip projection preserves scopes/values but never performs world writes.
+      // Other engine primitives remain explicit per-suite fixtures in onEffect.
+      if (readOnly && ['set_variable','change_variable','remove_variable','remove_character_flag','set_landless_title'].includes(k)) continue;
+      if (readOnly && k === 'hidden_effect') continue;
       if (['if', 'else_if', 'else'].includes(k)) {
         if (k === 'if') taken = false;
         const limit = e.children.find(x => x.key === 'limit');
@@ -188,7 +192,7 @@ function runner({ effects, triggers, values, primitives = {}, onEffect, onValueS
           taken = true;
         }
       } else if (k === 'hidden_effect') execute(e.children, ctx, scopes, params);
-      else if (k === 'show_as_tooltip') continue; // Native description-only; never mutate the execution fixture.
+      else if (k === 'show_as_tooltip') { if (readOnly) execute(e.children, ctx, scopes, params); } // Normal execution never performs description-only effects.
       else if (k === 'save_scope_as') scopes[e.value] = ctx;
       // Native event-chain lists survive draft variable cleanup. Model the primitive
       // once; production still owns which exact offices/titles enter each list.

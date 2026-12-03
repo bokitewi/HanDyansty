@@ -19,6 +19,7 @@ const values = defs('common/script_values/WJ_regent_petition_values.txt');
 let e;
 e = runner({effects:{...life,...petition}, triggers:{...gates,...chancellorGates,hd_dc_phase_is_luanshi_trigger,WJ_court_inheriting_from_trigger}, values:{...values,WJ_pr_support_bonus:c=>c.bonus||0,WJ_ep_support_people:2}, primitives:{
  situation_current_phase:phaseIs,
+ game_start_date:(c,_,n)=>c.bookmark===n.value,
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
  has_title_law:(c,s,n)=>c.laws.includes(n.value), has_realm_law:(c,s,n)=>c.law===n.value,
  WJ_cx_heir_can_serve:(c,s,n)=>c.eligible===(n.value==='yes'),
@@ -44,7 +45,7 @@ e = runner({effects:{...life,...petition}, triggers:{...gates,...chancellorGates
  if(n.key==='WJ_name_before_death'){c.memorial=true;return true;}
  if(n.key==='hd_court_release_effect'){delete c['title:h_china'].vars.hd_court_regent;return true;}
  if(n.key==='WJ_zw_clear'){c.militaryPower=false;return true;}
- if(n.key==='WJ_reconcile_contract_privileges_effect'){return true;}
+ if(['WJ_reconcile_contract_privileges_effect','WJ_protect_hereditary_appointments'].includes(n.key)){return true;}
  if(n.key==='create_title_and_vassal_change'){s[one(n,'save_scope_as').value]={changes:[]};return true;}
  if(n.key==='change_liege'){e.resolve(one(n,'change').value,c,s,p).changes.push([c,e.resolve(one(n,'liege').value,c,s,p)]);return true;}
  if(n.key==='resolve_title_and_vassal_change'){for(const[v,l]of e.resolve(n.value,c,s,p).changes)v.liege=l;return true;}
@@ -93,9 +94,9 @@ function setup(){
   assert(!valid.children.some(n=>n.key===key),key+' is omitted from the checklist');
  }
  assert(one(valid,'has_title'));
- assert.deepEqual(one(valid,'OR').children.map(n=>one(n,'text').value),['WJ_cx_duke_with_fief_tt','WJ_cx_king_with_fief_tt']);
+ assert(!valid.children.some(n=>n.key==='OR'),'a fief is no longer required to make the chancellery hereditary');
  const heirRow=valid.children.find(n=>n.key==='custom_description'&&one(n,'text').value==='WJ_cx_legal_heir_tt');
- assert.equal(one(heirRow,'WJ_cx_has_fief_heir').value,'yes');
+ assert.equal(one(heirRow,'WJ_cx_has_eligible_heir').value,'yes');
  const player=one(valid,'trigger_if');
  assert.equal(one(player,'prestige_level').value,'4');
  assert.equal(one(player,'OR').children.length,3);
@@ -114,12 +115,14 @@ function setup(){
  const callbackGate=one(parse('callback = { WJ_cx_hereditary_requirements = yes trigger_if = { limit = { top_liege = { is_ai = no } } WJ_pr_can_petition = { KIND = hereditary } } trigger_else = { exists = top_liege.puppeteer top_liege.puppeteer = this } }'),'callback');
  const rules=runner({effects:{},triggers:{...gates,...chancellorGates,WJ_cx_heir_can_serve:liveHeirRule,hd_dc_phase_is_luanshi_trigger},values:{WJ_ep_support_people:c=>c.supporters},primitives:{
   situation_current_phase:phaseIs,
+ game_start_date:(c,_,n)=>c.bookmark===n.value,
   custom_description:(c,s,n,p)=>rules.check(n.children.filter(x=>x.key!=='text'),c,s,p),
   has_title_law:(c,s,n)=>c.laws.includes(n.value),
   has_council_position:(c,s,n)=>c.position===n.value,
   is_councillor_of:(c,s,n,p)=>c.councilLiege===rules.resolve(n.value,c,s,p),
   is_diarch_of_target:(c,s,n,p)=>rules.resolve(n.value,c,s,p)?.diarch===c,
   has_diarchy_type:(c,s,n)=>c.diarchy===n.value,
+  is_noble_family_title:(c,_,n)=>Boolean(c.is_noble_family_title)===(n.value==='yes'),
   WJ_rf_has_fief:c=>c.titles.some(t=>Object.hasOwn(t.vars,'wj_rf_rank')),
   WJ_yinshi_not_hermit_trigger:c=>!c.hermit,
   tgp_can_be_a_minister_trigger:c=>!c.barredFromCabinet,
@@ -149,7 +152,9 @@ function setup(){
   ['emperor\'s council',false,({c})=>c.councilLiege={}],
   ['acting regent',false,({emperor})=>delete emperor.diarch],
   ['office law already hereditary',false,({title})=>title.laws=[familyLaw]],
-  ['no fief',false,({c})=>c.titles.pop()],
+  ['no fief with a player heir',true,({c,fief})=>{c.titles.pop();c.player_heir=fief.current_heir;}],
+  ['no fief with a family-title heir',true,({c,fief})=>{c.titles.pop();c.titles.push({is_noble_family_title:true,current_heir:fief.current_heir,vars:{}});}],
+  ['no fief and no heir',false,({c})=>c.titles.pop()],
   ['king with a fief',true,({fief})=>fief.vars.wj_rf_rank=2],
   ['unsupported fief rank',false,({fief})=>fief.vars.wj_rf_rank=3],
   ['no heir',false,({fief})=>delete fief.current_heir],
@@ -202,7 +207,6 @@ function setup(){
  }
  const f=setup();
  f.c.titles.push({vars:{wj_rf_rank:1}},{vars:{wj_rf_rank:2}});
- assert.deepEqual(one(valid,'OR').children.map(n=>rules.check([n],f.c,f.s)),[false,true],'a king can still hold his former duke fief');
  const seat=one(defs('common/council_positions/WJ_ministry_positions.txt').WJ_minister_cheng_xiang,'valid_character');
  Object.assign(f.c,{liege_or_court_owner:f.emperor,hermit:true,barredFromCabinet:true});
  f.title.laws=[familyLaw];
@@ -216,7 +220,82 @@ function setup(){
  const handoff=one(defs('common/on_action/WJ_chengxiang_ministry_on_actions.txt').WJ_cheng_xiang_title_gain,'effect').children[0];
  const exitRetirement=handoff.children.find(node=>node.key==='if'&&node.children.some(n=>n.key==='WJ_yangwang_exit_effect'));
  assert(one(one(exitRetirement,'limit'),'has_council_position'),'retirement ends only after the heir takes the seat');
- console.log('PASS: '+scenarios.length+' hereditary cases, duke/king rows, seat handoff and normal appointment boundaries.');
+ console.log('PASS: '+scenarios.length+' hereditary cases before and after a fief, seat handoff and normal appointment boundaries.');
+}
+
+{
+ const appointment=defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt').WJ_ty_appointment_chancellor;
+ const rankGate=defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt').WJ_ty_peer_advance_actor;
+ const promotionRules=runner({
+  effects:{},triggers:chancellor,values:{},
+  primitives:{
+   WJ_peer_valid:c=>c.validGrant,
+   has_strong_hook:(c,s,n)=>c.strongHook===promotionRules.resolve(n.value,c,s),
+   has_usable_hook:(c,s,n)=>!c.hookCooldown&&(c.strongHook??c.weakHook)===promotionRules.resolve(n.value,c,s),
+   has_council_position:(c,_,n)=>c.position===n.value,
+   is_councillor_of:(c,s,n)=>c.councilLiege===promotionRules.resolve(n.value,c,s),
+   has_title_law:(t,_,n)=>t.laws.includes(n.value),
+  },
+ });
+ const {c,emperor,title,s}=setup();
+ c.validGrant=true;
+ c.vars.wj_peer_rank=2;
+ const gates=appointment.children.filter(n=>n.key==='custom_tooltip'||n.key.startsWith('trigger_'));
+ assert.equal(gates.length,3);
+ s.wj_ty_emperor=emperor;
+ emperor.is_ai=true;
+ emperor.puppeteer=c;
+ assert(promotionRules.check(gates,c,s));
+ c.vars.wj_peer_rank=3;
+ assert(!promotionRules.check(gates,c,s),'a royal rank cannot substitute for a marquisate at appointment');
+ c.vars.wj_peer_rank=1;
+ delete emperor.puppeteer;
+ assert(!promotionRules.check(gates,c,s),'the AI emperor must be the nominee’s puppet');
+ emperor.is_ai=false;
+ assert(!promotionRules.check(gates,c,s),'the player emperor must be subject to a hook');
+ c.weakHook=emperor;
+ for(const isAI of [true,false]){
+  c.is_ai=isAI;
+  assert(promotionRules.check(gates,c,s),'both human and AI nominees can use a weak hook on a player emperor');
+ }
+ c.hookCooldown=true;
+ assert(!promotionRules.check(gates,c,s),'an unavailable hook cannot open this appointment');
+ assert(!promotionRules.check(rankGate.children,c,s));
+ title.laws=['noble_family_succession_law'];
+ for(const isAi of [true,false]){
+  c.is_ai=isAi;
+  assert(promotionRules.check(rankGate.children,c,s));
+ }
+ delete c.position;
+ assert(!promotionRules.check(rankGate.children,c,s),'holding the title without the seat is insufficient');
+
+ const appoint=defs('common/scripted_effects/WJ_tingyi_appointment_effects.txt').WJ_ty_appointment_commit_ordinary;
+ const appointIf=appoint.children.find(n=>n.key==='if'&&one(n,'limit').children.some(k=>k.key==='WJ_ty_execute_valid'));
+ const commit=appointIf.children.find(n=>n.key==='else_if'&&one(n,'limit').children.some(k=>k.key==='var:wj_ty_office'&&k.value==='1'));
+ const caseRunner=runner({
+  effects:{},triggers:{},values:{},
+  primitives:{WJ_ty_appointment_destination_valid:(_,scope)=>scope.wj_ty_target.assigned},
+  onEffect(n,character,scope){
+   if(n.key==='got_minister_position_effect'){character.assigned=scope.canAppoint;return true;}
+   if(n.key==='remove_hook'){
+    assert.equal(character,scope.wj_ty_target);
+    assert.equal(caseRunner.resolve(one(n,'target').value,character,scope),scope.wj_ty_emperor);
+    delete character.strongHook;
+    scope.removals++;
+    return true;
+   }
+  },
+ });
+ for(const [ai,canAppoint,removals] of [[false,false,0],[false,true,1],[true,true,0]]){
+  const crown={is_ai:ai};
+  const nominee={strongHook:crown};
+  const operator={vars:{}};
+  const scope={root:operator,wj_ty_emperor:crown,wj_ty_target:nominee,canAppoint,removals:0};
+  caseRunner.execute(commit.children.filter(n=>n.key!=='limit'),operator,scope);
+  assert.equal(scope.removals,removals);
+  assert.equal(nominee.strongHook,removals?undefined:crown);
+ }
+ console.log('PASS: TY38 removes the usable hook only after delivery to the actual nominee with a player on the throne.');
 }
 
 // The five-hop scope search executes normally but never leaks a "5 times" effect.
@@ -269,19 +348,19 @@ for(const eligible of [true,false]){
   assert(!e.check(one(actions.WJ_cx_resigned,'trigger').children,f.emperor,s),'duplicate resignation is inert');
  }
 }
-// The other petitions still settle through their original automatic route.
+// The retired petition entry cannot grant fiefs or bypass the succession workflow.
 for(const kind of ['duke','king','abdicate']){
  const f=setup();
  Object.assign(f.c,{qualified:true,dukeEligible:true,hereditaryEligible:true,kingEligible:true,abdicateEligible:true});
  e.run('WJ_pr_begin',f.c,f.s,{KIND:kind});
- assert.equal(f.c.awards,1);
+ assert.equal(f.c.awards,undefined);
  assert.equal(f.emperor.vars.wj_pr_petitioner,undefined);
  assert.equal(f.c.vars.wj_pr_authorized_emperor,undefined);
  assert.equal(f.emperor.diarchy_swing,60,'automatic consent does not roll or change swing');
  assert.equal(f.emperor.events,undefined,'no emperor-facing window');
  assert.equal(f.c.events,undefined,'no resistance callback');
  e.run('WJ_pr_resolve',f.c,f.s);
- assert.equal(f.c.awards,1,'queued callback cannot award twice');
+ assert.equal(f.c.awards,undefined,'a pre-existing reply cannot award from the retired entry');
 }
 // The player emperor receives one mandatory approval. Both click and timeout use this option.
 {

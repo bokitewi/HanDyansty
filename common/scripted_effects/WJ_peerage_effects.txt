@@ -287,32 +287,48 @@ WJ_peer_commit = {
 }
 WJ_peer_finish_grant = {
  if = { limit = { var:wj_peer_pending_rank = 4 NOT = { has_variable = wj_ab_placement } } WJ_peer_pay_grant_cost = yes }
- var:wj_peer_target = { trigger_event = WJ_peer.020 }
- if = { limit = { has_variable = wj_ab_placement } WJ_ab_cleanup = yes }
+ var:wj_peer_target = {
+  WJ_life_record_peerage = { CROWN = scope:wj_peer_issuer.var:wj_peer_crown }
+  trigger_event = WJ_peer.020
+ }
+ if = { limit = { has_variable = wj_ab_placement }
+  WJ_ty_succession_completed = yes
+  WJ_ab_cleanup = yes
+ }
  WJ_ty_peer_workflow_result = { RESULT = granted }
  WJ_peer_end_workflow = yes
 }
 WJ_peer_pay = {
- if = { limit = { WJ_peer_valid = yes NOT = { has_variable = wj_peer_income_pending } OR = {
-  AND = { has_variable = wj_peer_personal var:wj_peer_last_paid < current_year }
-  AND = { exists = var:wj_peer_family var:wj_peer_family = { var:wj_peer_last_paid < current_year } }
- } }
-  var:wj_peer_family ?= { set_variable = { name = wj_peer_last_paid value = current_year } }
-  set_variable = { name = wj_peer_last_paid value = current_year }
-  set_variable = { name = wj_peer_amount value = WJ_peer_annual_gold }
-  # Reserve the year even if the fief is abroad: no payment or relief rewards this year.
-  if = { limit = { WJ_peer_income_in_realm = no }
-   if = { limit = { is_ai = no }
-    var:wj_peer_food = { save_scope_as = wj_peer_income_food }
-    trigger_event = WJ_peer.101
+ if = { limit = {
+  WJ_peer_valid = yes
+  NOT = { has_variable = wj_peer_income_pending }
+  OR = {
+   AND = {
+    has_variable = wj_peer_personal
+    current_year >= { value = var:wj_peer_last_paid add = 3 }
+   }
+   AND = {
+    exists = var:wj_peer_family
+    var:wj_peer_family = { current_year >= { value = var:wj_peer_last_paid add = 3 } }
    }
   }
-  else_if = { limit = { is_ai = yes } add_gold = var:wj_peer_amount }
-  else = {
-   set_variable = { name = wj_peer_income_pending value = current_year }
-   save_scope_value_as = { name = wj_peer_income_year value = current_year }
+ }
+  var:wj_peer_family ?= { set_variable = { name = wj_peer_last_paid value = current_year } }
+  set_variable = { name = wj_peer_last_paid value = current_year }
+  if = { limit = { WJ_peer_income_in_realm = yes }
+   set_variable = { name = wj_peer_amount value = { value = WJ_peer_annual_gold multiply = 3 } }
+   if = { limit = { is_ai = yes } add_gold = var:wj_peer_amount }
+   else = {
+    set_variable = { name = wj_peer_income_pending value = current_year }
+    save_scope_value_as = { name = wj_peer_income_year value = current_year }
+    save_scope_value_as = { name = wj_peer_income_period value = 3 }
+    var:wj_peer_food = { save_scope_as = wj_peer_income_food }
+    trigger_event = WJ_peer.100
+   }
+  }
+  else_if = { limit = { is_ai = no }
    var:wj_peer_food = { save_scope_as = wj_peer_income_food }
-   trigger_event = WJ_peer.100
+   trigger_event = WJ_peer.101
   }
  }
 }
@@ -323,25 +339,34 @@ WJ_peer_resolve_income = {
   if = { limit = { $SHARE$ > 0 } add_gold = { value = var:wj_peer_amount multiply = $SHARE$ } }
   if = { limit = { $SHARE$ < 1 var:wj_peer_amount > 0 }
    save_scope_value_as = { name = wj_peer_forgone value = { value = 1 subtract = $SHARE$ multiply = var:wj_peer_amount } }
-   add_prestige = { value = scope:wj_peer_forgone multiply = 15 min = 50 max = 500 }
-   dynasty ?= { add_dynasty_prestige = { value = scope:wj_peer_forgone multiply = 10 min = 30 max = 200 } }
+   add_prestige = { value = scope:wj_peer_forgone multiply = 15
+    min = { value = 50 multiply = WJ_peer_income_period_years }
+    max = { value = 500 multiply = WJ_peer_income_period_years }
+   }
+   dynasty ?= { add_dynasty_prestige = { value = scope:wj_peer_forgone multiply = 10
+    min = { value = 30 multiply = WJ_peer_income_period_years }
+    max = { value = 200 multiply = WJ_peer_income_period_years }
+   } }
   }
   if = { limit = { $SHARE$ < 1 }
    scope:wj_peer_income_county = {
     remove_county_modifier = WJ_peer_half_relief_modifier
     remove_county_modifier = WJ_peer_full_relief_modifier
     if = { limit = { $SHARE$ = 0 }
-     add_county_modifier = { modifier = WJ_peer_full_relief_modifier years = 1 }
+     add_county_modifier = { modifier = WJ_peer_full_relief_modifier years = WJ_peer_income_period_years }
     }
-    else = { add_county_modifier = { modifier = WJ_peer_half_relief_modifier years = 1 } }
+    else = { add_county_modifier = { modifier = WJ_peer_half_relief_modifier years = WJ_peer_income_period_years } }
    }
   }
-  if = { limit = { $SHARE$ = 0 exists = scope:wj_peer_income_official scope:wj_peer_income_official = { is_alive = yes NOT = { this = root } } }
-   scope:wj_peer_income_official = { add_opinion = { target = root modifier = WJ_peer_relief_gratitude years = 5 } }
+  hidden_effect = {
+   send_interface_toast = { title = WJ_peer_income_settled left_icon = root
+    custom_tooltip = WJ_peer_income_result_$RESULT$_tt
+    if = { limit = { $SHARE$ = 0 exists = scope:wj_peer_income_official scope:wj_peer_income_official = { is_alive = yes NOT = { this = root } } }
+     hidden_effect = { scope:wj_peer_income_official = { add_opinion = { target = root modifier = WJ_peer_relief_gratitude years = 5 } } }
+     custom_tooltip = WJ_peer_income_gratitude_tt
+    }
+   }
   }
-  hidden_effect = { send_interface_toast = { title = WJ_peer_income_settled left_icon = root
-   custom_tooltip = WJ_peer_income_result_$RESULT$_tt
-  } }
  }
 }
 # Family title scope; preserve an existing different grant if two family titles converge.

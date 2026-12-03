@@ -1,37 +1,126 @@
-﻿# AI interaction and player roster use the same guarded native title transaction.
-WJ_capital_grant_effect = {
- if = {
-  limit = { WJ_capital_grant_selected_valid = yes }
-  if = {
-   limit = { scope:WJ_capital_grant_selected_title = { NOT = { exists = holder } } }
-   scope:actor = { remove_short_term_gold = 50 add_prestige = -50 }
-  }
-  create_title_and_vassal_change = { type = granted save_scope_as = WJ_capital_title_change add_claim_on_loss = no }
-  scope:recipient = { change_liege = { liege = scope:actor change = scope:WJ_capital_title_change } }
-  scope:WJ_capital_grant_selected_title = { change_title_holder = { holder = scope:recipient change = scope:WJ_capital_title_change } }
-  resolve_title_and_vassal_change = scope:WJ_capital_title_change
-  if = {
-   limit = { scope:WJ_capital_grant_selected_title = scope:actor.capital_province.kingdom }
-   scope:recipient = { WJ_sili_grant_capital_holder_effect = yes }
-  }
-  scope:actor = {
-   WJ_baiguan_refresh_display_effect = yes
-   send_interface_toast = {
-    type = event_toast_effect_good title = WJ_capital_grant_success
-    desc = WJ_capital_grant_success_desc left_icon = scope:recipient
+﻿# Called by the existing appointment snapshot/commit dispatch; operator owns the draft.
+WJ_ty_capital_select = {
+ WJ_ty_appointment_clear = yes
+ set_variable = { name = wj_ty_topic value = 3 }
+ set_variable = { name = wj_ty_office value = 18 }
+ set_variable = { name = wj_ty_appointment_group value = 2 }
+ WJ_ty_appointment_snapshot = yes
+}
+# Former-holder scope. Merge the two title holders' actual legal vassals once.
+WJ_ty_capital_collect_vassals = {
+ every_vassal = {
+  limit = { WJ_ty_capital_vassal_handoff = { OPERATOR = scope:wj_ty_capital_operator } }
+  save_scope_as = wj_ty_capital_vassal
+  scope:wj_ty_capital_operator = {
+   if = { limit = { NOT = { is_target_in_variable_list = { name = wj_ty_capital_vassals target = scope:wj_ty_capital_vassal } } }
+    add_to_variable_list = { name = wj_ty_capital_vassals target = scope:wj_ty_capital_vassal }
    }
   }
  }
- else = {
-  scope:actor = { send_interface_toast = { type = event_toast_effect_bad title = WJ_capital_grant_invalid } }
+}
+WJ_ty_capital_collect_jurisdiction = {
+ clear_variable_list = wj_ty_capital_counties clear_variable_list = wj_ty_capital_vassals
+ save_scope_as = wj_ty_capital_operator
+ var:wj_ty_capital_kingdom = { every_de_jure_county = {
+  limit = { WJ_ty_capital_county_handoff = { OPERATOR = scope:wj_ty_capital_operator } }
+  save_scope_as = wj_ty_capital_county
+  scope:wj_ty_capital_operator = { add_to_variable_list = { name = wj_ty_capital_counties target = scope:wj_ty_capital_county } }
+ } }
+ var:wj_ty_capital_old_kingdom ?= { WJ_ty_capital_collect_vassals = yes }
+ var:wj_ty_capital_old_duchy ?= { WJ_ty_capital_collect_vassals = yes }
+}
+WJ_ty_capital_snapshot = {
+ WJ_ty_appointment_clear_snapshot = yes WJ_ty_invalidate = yes
+ set_variable = { name = wj_ty_appointment_group value = 2 }
+ if = { limit = { WJ_ty_capital_environment = yes }
+  set_variable = { name = wj_ty_capital_kingdom value = var:wj_ty_emperor.capital_county.kingdom }
+  set_variable = { name = wj_ty_capital_duchy value = var:wj_ty_emperor.capital_county.duchy }
+  if = { limit = { exists = var:wj_ty_capital_kingdom.holder } set_variable = { name = wj_ty_capital_old_kingdom value = var:wj_ty_capital_kingdom.holder } }
+  if = { limit = { exists = var:wj_ty_capital_duchy.holder } set_variable = { name = wj_ty_capital_old_duchy value = var:wj_ty_capital_duchy.holder } }
+  set_variable = { name = wj_ty_appointment_office value = 18 }
+  set_variable = { name = wj_ty_appointment_emperor value = var:wj_ty_emperor }
+  set_variable = { name = wj_ty_appointment_mode value = 1 }
+  set_variable = { name = wj_ty_had_incumbent value = 0 }
+  if = { limit = { exists = var:wj_ty_target }
+   set_variable = { name = wj_ty_appointment_target value = var:wj_ty_target }
+   WJ_ty_appointment_capture_source = yes
+   if = { limit = { exists = var:wj_ty_target.primary_title } set_variable = { name = wj_ty_capital_source_title value = var:wj_ty_target.primary_title } }
+  }
+  if = { limit = { exists = var:wj_ty_capital_old_kingdom }
+  if = { limit = { NOT = { var:wj_ty_capital_old_kingdom = var:wj_ty_emperor } trigger_if = { limit = { exists = var:wj_ty_target } NOT = { var:wj_ty_capital_old_kingdom = var:wj_ty_target } } }
+   set_variable = { name = wj_ty_incumbent value = var:wj_ty_capital_old_kingdom }
+   set_variable = { name = wj_ty_had_incumbent value = 1 }
+  }
+  }
+  if = { limit = { exists = var:wj_ty_capital_old_duchy }
+  if = { limit = { NOT = { var:wj_ty_capital_old_duchy = var:wj_ty_emperor } trigger_if = { limit = { exists = var:wj_ty_target } NOT = { var:wj_ty_capital_old_duchy = var:wj_ty_target } } }
+   if = { limit = { NOT = { exists = var:wj_ty_incumbent } } set_variable = { name = wj_ty_incumbent value = var:wj_ty_capital_old_duchy } }
+   set_variable = { name = wj_ty_had_incumbent value = 1 }
+  }
+  }
+  WJ_ty_capital_collect_jurisdiction = yes
+  set_variable = { name = wj_ty_appointment_snapshot value = 1 }
  }
 }
-
-# Called only when the player opens the list; reuse the roster's local pools.
-WJ_capital_collect_candidate = {
- save_scope_as = recipient
- if = {
-  limit = { WJ_capital_grant_selected_valid = yes }
-  scope:actor = { add_to_variable_list = { name = wj_capital_candidates target = scope:recipient } }
+WJ_ty_capital_commit = {
+ remove_variable = wj_ty_appointment_failed
+ save_scope_value_as = { name = wj_ty_appointment_success value = no }
+ save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:preflight }
+ if = { limit = { WJ_ty_execute_valid = yes WJ_ty_capital_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  # Approve the capital office, then derive its actual legal jurisdiction once.
+  # Preview lists (including older/stale drafts) never authorize a title transfer.
+  WJ_ty_capital_collect_jurisdiction = yes
+  # Consume approval before any native resignation callbacks can re-enter.
+  WJ_ty_invalidate = yes remove_variable = wj_ty_appointment_snapshot
+  # The existing exact ministry exit retains its native job/title callbacks.
+  save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:release_old_job }
+  WJ_ty_removal_release_outer = yes
+  if = { limit = { exists = scope:wj_ty_target.council_task }
+   var:wj_ty_appointment_source_employer = { fire_councillor = scope:wj_ty_target }
+  }
+  if = { limit = { NOT = { exists = scope:wj_ty_target.council_task } }
+  save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:native_handoff }
+  # Native resignation gives the old local offices to their lawful heirs.
+  scope:wj_ty_target = { if = { limit = { is_landed = yes } governor_resignation_title_transfer_effect = yes } }
+  # Native succession can replace the nominee's former local seat with its heir.
+  # Include that generated legal vassal within the already approved jurisdiction.
+  save_scope_as = wj_ty_capital_operator
+  var:wj_ty_capital_old_kingdom ?= { WJ_ty_capital_collect_vassals = yes }
+  var:wj_ty_capital_old_duchy ?= { WJ_ty_capital_collect_vassals = yes }
+  scope:wj_ty_emperor = { create_title_and_vassal_change = { type = appointment save_scope_as = WJ_capital_title_change add_claim_on_loss = no } }
+  scope:wj_ty_target = { change_liege = { liege = scope:wj_ty_emperor change = scope:WJ_capital_title_change } }
+  var:wj_ty_capital_kingdom = { change_title_holder = { holder = scope:wj_ty_target change = scope:WJ_capital_title_change government_base = scope:wj_ty_emperor } }
+  var:wj_ty_capital_duchy = { change_title_holder = { holder = scope:wj_ty_target change = scope:WJ_capital_title_change } }
+  every_in_list = { variable = wj_ty_capital_counties
+   change_title_holder = { holder = scope:wj_ty_target change = scope:WJ_capital_title_change }
+  }
+  every_in_list = { variable = wj_ty_capital_vassals
+   change_liege = { liege = scope:wj_ty_target change = scope:WJ_capital_title_change }
+  }
+  resolve_title_and_vassal_change = scope:WJ_capital_title_change
+  if = { limit = { WJ_ty_capital_handoff_reached = yes }
+   save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:capital_contract }
+   # Title-loss reconciliation normally waits one day. Release its stale unique
+   # capital slot now, then grant the real current holder through that same helper.
+   scope:wj_ty_emperor = { WJ_sili_reconcile_subrealm_effect = yes }
+   if = { limit = { scope:wj_ty_target = { vassal_contract_has_flag = WJ_celestial_province_sili } }
+    scope:wj_ty_emperor = { WJ_baiguan_refresh_display_effect = yes }
+    save_scope_value_as = { name = wj_ty_appointment_success value = yes }
+   }
+  }
+  }
+ }
+ if = { limit = { scope:wj_ty_appointment_success = no }
+  set_variable = { name = wj_ty_appointment_failed value = 1 }
+  set_variable = { name = wj_ty_capital_failed_stage value = scope:wj_ty_capital_failure_stage }
+  # One failure report, with actual people/titles and the last reached native stage.
+  error_log = "WJ_TY_CAPITAL: appointment failed; see wj_ty_capital_failure_stage and actual title/liege scopes"
+  var:wj_ty_capital_kingdom.holder ?= { save_scope_as = wj_ty_capital_actual_kingdom_holder }
+  var:wj_ty_capital_duchy.holder ?= { save_scope_as = wj_ty_capital_actual_duchy_holder }
+  var:wj_ty_target.liege ?= { save_scope_as = wj_ty_capital_actual_nominee_liege }
+  error_log_scopes = yes
  }
 }

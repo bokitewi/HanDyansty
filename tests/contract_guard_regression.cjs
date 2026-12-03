@@ -28,9 +28,9 @@ assert(!valid('celestial_minister_civil'),'a foreign court does not inherit Han 
 
 const route=defs('common/scripted_triggers/WJ_ty_route_triggers.txt');
 const session=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_session;
-const safe = runner({effects:{},values:{},triggers:{...Object.fromEntries(Object.entries(route).filter(([key])=>key!=='WJ_ty_route_candidate')),WJ_ty_session:session},primitives:{
+const safe = runner({effects:{},values:{},triggers:{...Object.fromEntries(Object.entries(route).filter(([key])=>!['WJ_ty_route_candidate','WJ_ty_route_requires_tingyi'].includes(key))),WJ_ty_session:session},primitives:{
  always:(c,s,n)=>n.value==='yes',
- WJ_ty_route_candidate:()=>true,WJ_ty_can_open:()=>true,
+ WJ_ty_route_candidate:()=>true,WJ_ty_route_requires_tingyi:()=>true,WJ_ty_can_open:()=>true,
  WJ_ty_new_ai_session:()=>true,WJ_ty_peer_ai_session:()=>true,WJ_ty_personnel_ai_session:()=>true,WJ_ty_memorial_session:()=>true,
  WJ_ty_inner:()=>true,WJ_ty_war_player:()=>true,
 }});

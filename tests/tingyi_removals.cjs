@@ -10,7 +10,7 @@ const triggers=load('scripted_triggers',['WJ_tingyi_court_position_triggers','WJ
 // explicit fixture boundaries. All removal, title and private-property logic runs.
 // Appointment eligibility is outside this dismissal suite; dismissal runs its real native/tenure triggers.
 for(const k of ['WJ_ty_appointment_can_leave']) delete triggers[k];
-Object.assign(triggers,Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers'])).filter(([k])=>k.startsWith('WJ_ty_pinned_dismiss_')||['WJ_ty_topic_selected','WJ_ty_candidate_for_draft'].includes(k))));
+Object.assign(triggers,Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers'])).filter(([k])=>k.startsWith('WJ_ty_pinned_dismiss_')||['WJ_ty_topic_selected','WJ_ty_candidate_for_draft','WJ_ty_picker_close_relation'].includes(k))));
 const courtTypeIds=[...read('common/scripted_triggers/WJ_tingyi_court_position_triggers.txt').matchAll(/court_position = ([A-Za-z0-9_]+)/g)].map(m=>m[1]);
 const nativeEffects=byName(parse(read('common/scripted_effects/07_dlc_ep3_scripted_effects.txt')));effects.governor_resignation_title_transfer_effect=nativeEffects.governor_resignation_title_transfer_effect;
 Object.assign(effects,load('scripted_effects',['WJ_tingyi_picker_effects','WJ_tingyi_local_picker_effects']));
@@ -35,11 +35,14 @@ const eq=(a,e,c,s,p)=>{const b=engine.resolve(e.value,c,s,p);return {'=':a===b,'
 const any=(items,e,c,s,p)=>items.some(x=>engine.check(e.children.filter(n=>n.key!=='variable'),x,{...s,prev:c},p));
 function primitive(k,fn){return [k,fn];}
 const primitives=Object.fromEntries([
+ primitive('game_start_date',(c,s,e)=>e.value==='190.1.1'), // Current 190 lifecycle; no fief in the chancellor-exit fixture.
+ primitive('WJ_rf_has_fief',c=>c.titles.some(t=>Object.hasOwn(t.vars,'wj_rf_rank'))),
  ...['holder','liege','de_jure_liege'].map(k=>primitive(k,(c,s,e,p)=>e.children ? !!c[k]&&engine.check(e.children,c[k],{...s,prev:c},p) : c[k]!=null&&eq(c[k],e,c,s,p))),
  primitive('this',(c,s,e,p)=>engine.resolve(e.value,c,s,p)!=null&&eq(c,e,c,s,p)),
  // Native optional block variable contributes no blocker when absent (OR context).
  primitive('var:block_fire_councillor',(c,s,e,p)=>c.vars.block_fire_councillor!=null&&c.vars.block_fire_councillor===engine.resolve(e.value,c,s,p)),
  primitive('always',(c,s,e)=>e.value==='yes'),
+ primitive('WJ_celestial_is_governor_trigger',(c,s,e)=>!!c.is_governor===(e.value==='yes')),
  primitive('has_relation_rival',(c,s,e,p)=>(c.rivals||[]).includes(engine.resolve(e.value,c,s,p))),
  primitive('opinion',(c,s,e,p)=>{const t=val(e,'target',c,s,p),n=one(e,'value'),a=c.relations?.get(t)||0,b=engine.resolve(n.value,c,s,p);return {'<':a<b,'>':a>b,'>=':a>=b,'<=':a<=b,'=':a===b}[n.op];}),
  primitive('WJ_ty_session',c=>c===world.operator&&c.vars.wj_ty_topic!=null),
@@ -49,6 +52,7 @@ const primitives=Object.fromEntries([
  primitive('WJ_has_celestial_province_contract_trigger',c=>c.appointed!==false),
  primitive('vassal_contract_has_flag',(c,s,e)=>(c.appointmentFlags||[]).includes(e.value)),
  primitive('has_relation_disciple',(c,s,e,p)=>(c.disciples||[]).includes(engine.resolve(e.value,c,s,p))),
+ primitive('has_relation_elder',(c,s,e,p)=>(c.elders||[]).includes(engine.resolve(e.value,c,s,p))),
  primitive('is_ai',(c,s,e)=>!!c.is_ai===(e.value==='yes')),
  primitive('can_fire_position',(c,s,e)=>(c.can_fire_position!==false)===(e.value==='yes')),
  primitive('custom_description',(c,s,e,p)=>engine.check(e.children.filter(n=>!['text','subject','object'].includes(n.key)),c,s,p)),
@@ -184,7 +188,7 @@ function privateFief(w){
  const name=title('name'),food=title('food');family.vars={wj_peer_rank:4,wj_peer_name:name,wj_peer_food:food,wj_peer_bearer:w.target};w.target.vars={...w.target.vars,wj_peer_rank:4,wj_peer_name:name,wj_peer_food:food};name.vars.wj_peer_name_family=family;food.vars.wj_peer_food_family=family;world.globals.wj_peer_families=[family];
  return {country,king,old,duchy,county,subject,subCounty,family,name,food};
 }
-let count=0;function test(name,fn){try{fn();count++;console.log('PASS '+name);}catch(e){console.error('FAIL '+name);throw e;}}
+let count=0;function test(name,fn){if(process.argv.includes('--picker-only')&&!name.includes('picker'))return;try{fn();count++;console.log('PASS '+name);}catch(e){console.error('FAIL '+name);throw e;}}
 
 test('removal mode tooltips guard an absent target and describe inner-post availability',()=>{
  const guis=byName(parse(read('common/scripted_guis/WJ_tingyi_removal_guis.txt')));
@@ -296,7 +300,7 @@ test('real imperial non-seat ministers petition the assessment range; kingdom au
 });
 test('prepared AI dismissal uses the same real outer and all-inner removal scripts; native retirement selects the emperor assessment pool',()=>{
  for(const inner of [false,true]){
-  const w=setup();w.scopes.wj_ty_operator=w.operator;w.operator.relations=new Map([[w.target,-80]]);
+  const w=setup();w.operator.is_ai=true;w.scopes.wj_ty_operator=w.operator;w.operator.relations=new Map([[w.target,-80]]);
   w.operator.vars.wj_ty_incumbent=w.target;w.operator.vars.wj_ty_office=inner?7:2;
   if(inner)w.target.posts.set('WJ_dasima_court_position',w.emperor);
   review(w); // Install fixture native contract readers before the AI's own fresh snapshot.
@@ -305,7 +309,7 @@ test('prepared AI dismissal uses the same real outer and all-inner removal scrip
   assert.equal(!!w.target.council_task,inner);assert(!w.target.posts.has('WJ_dasima_court_position'));
  }
  for(const rival of [false,true]){
-  const w=setup(),land=local(w,3);w.scopes.wj_ty_operator=w.operator;
+  const w=setup(),land=local(w,3);w.operator.is_ai=true;w.scopes.wj_ty_operator=w.operator;
   w.target.liege=w.heir;w.target.rivals=rival?[w.operator]:[];
   // No current assessment failure and no rivalry means no retirement motive.
   review(w);
@@ -410,28 +414,19 @@ test('native effect description cannot execute a removal, consume confirmation o
  }
 });
 
-test('local results call the unchanged native retirement tooltip for the actual target only',()=>{
+test('local preview validates the selected target, lists lost offices, and retains native recipient calculation',()=>{
  const preview=byName(parse(read('common/scripted_guis/WJ_tingyi_removal_guis.txt'))).WJ_ty_gui_removal_result;
  const body=one(one(one(preview,'effect'),'show_as_tooltip'),'if');
- const details=body.children.find(n=>n.key==='if'&&one(n,'limit').children.some(x=>x.key==='var:wj_ty_dismiss_kind'&&x.value==='2'));
+ const guard=body.children.find(n=>n.key==='if');
+ assert(one(guard,'limit').children.some(n=>n.key==='scope:wj_ty_target'),'Qualification must run on the selected target, including emperor-originated drafts');
+ const details=guard.children.find(n=>n.key==='if'&&one(n,'limit').children.some(x=>x.key==='var:wj_ty_dismiss_kind'&&x.value==='2'));
+ const target=one(details,'scope:wj_ty_target');assert.equal(one(target,'tgp_step_down_title_recipient_tooltip_effect').value,'yes');
+ assert(one(target,'every_held_title').children.some(n=>n.key==='custom_tooltip'&&n.value==='WJ_ty_preview_office_loss'));
  const nativeName='tgp_step_down_title_recipient_tooltip_effect';
- assert.equal(one(one(details,'scope:wj_ty_target'),nativeName).value,'yes');
  const native=byName(parse(read('common/scripted_effects/10_dlc_tgp_scripted_effects.txt')))[nativeName];
  const installed=byName(parse(require('node:fs').readFileSync('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/scripted_effects/10_dlc_tgp_scripted_effects.txt','utf8')))[nativeName];
  const definition=n=>JSON.stringify(n,(key,value)=>['start','end','openEnd','closeStart'].includes(key)?undefined:value);
- assert.equal(definition(native),definition(installed),'reuse the current native helper without copying or modifying it');
- // The native helper owns recipient computation and auto-generated transfer text.
- // This dispatch probe checks our caller; it does not model engine rendering.
- const calls=[];
- const probe=runner({onEffect(e,c){if(e.key!==nativeName)return false;calls.push(c);return true;}});
- for(const kind of [1,2,3]){
-  const w=setup();w.operator.vars.wj_ty_dismiss_kind=kind;calls.length=0;
-  probe.execute([details],w.operator,{root:w.operator,wj_ty_target:w.target});
-  assert.deepEqual(calls,kind===2?[w.target]:[]);
-  assert.equal(w.nativeRetireCalls,undefined);
- }
- const keys=[];function scan(n){keys.push(n.key);for(const child of n.children||[])scan(child);}scan(body);
- assert(!keys.some(k=>['every_in_list','custom_tooltip','custom_description'].includes(k)),'no parallel local consequence renderer');
+ assert.equal(definition(native),definition(installed),'Native inheritance/recipient calculation remains unchanged');
 });
 
 test('removed all-offices mode is rejected without touching offices or military rights',()=>{
@@ -477,8 +472,8 @@ test('assessment picker uses the imperial all-vassal roster, pages without trunc
  engine.execute(one(localGuis.WJ_ty_local_filter_reset,'effect').children,w.operator,w.scopes);
  engine.execute(one(localGuis.WJ_ty_local_filter_grade_5,'effect').children,w.operator,w.scopes);assert.equal(w.operator.lists.wj_ty_local_filtered_roster.length,23);
  engine.execute(one(localGuis.WJ_ty_local_filter_reset,'effect').children,w.operator,w.scopes);
- w.operator.dynasty={name:'same clan'};w.target.dynasty=w.operator.dynasty;w.operator.disciples=[w.people[5]];w.people[6].vars.wj_mufu_owner=w.operator;
- engine.execute(one(localGuis.WJ_ty_local_filter_relations,'effect').children,w.operator,w.scopes);assert.equal(w.operator.lists.wj_ty_local_filtered_roster.length,3);
+ w.operator.dynasty={name:'same clan'};w.target.dynasty=w.operator.dynasty;w.operator.disciples=[w.people[5]];w.people[5].elders=[w.operator];w.people[6].vars.wj_mufu_owner=w.operator;w.operator.elders=[w.people[7]];w.people[7].disciples=[w.operator];
+ engine.execute(one(localGuis.WJ_ty_local_filter_relations,'effect').children,w.operator,w.scopes);assert.equal(w.operator.lists.wj_ty_local_filtered_roster.length,4);
  engine.execute(one(localGuis.WJ_ty_local_filter_relations,'effect').children,w.operator,w.scopes);assert.equal(w.operator.lists.wj_ty_local_filtered_roster.length,47);
  const removalGuis=load('scripted_guis',['WJ_tingyi_removal_guis']);
  const chosen=w.operator.lists.wj_ty_local_page_roster[0];engine.execute(one(localGuis.WJ_ty_gui_target,'effect').children,w.operator,{...w.scopes,candidate:chosen});assert.equal(w.operator.vars.wj_ty_target,chosen);assert.equal(w.operator.vars.wj_ty_picker,undefined);assert.equal(w.nativeRetireCalls,undefined);
@@ -546,8 +541,33 @@ test('display uses the reviewed set and changing target replaces the old affecte
  const w=setup();w.operator.vars.wj_ty_removal_mode=2;w.target.posts.set('favored_minister_court_position',w.emperor);review(w);
  const old=w.target;w.heir.posts.set('WJ_dasima_court_position',w.emperor);w.heir.posts.set('court_physician_court_position',old);w.operator.vars.wj_ty_target=w.heir;review(w);
  assert.deepEqual(w.operator.lists.wj_ty_selected_court_positions,['WJ_dasima_court_position']);assert(valid(w));
- assert(read('gui/WJ_tingyi.gui').includes("datamodel = \"[GetPlayer.MakeScope.GetList('wj_ty_selected_court_positions')]\""));
+ assert(read('gui/WJ_tingyi.gui').includes("[GetScriptedGui('WJ_ty_gui_removal_result').BuildTooltip"));
+ assert(JSON.stringify(effects.WJ_ty_removal_apply).includes('wj_ty_selected_court_positions'),'native consequences still use the reviewed position set');
  assert.equal(old.posts.get('favored_minister_court_position'),w.emperor);assert.equal(w.heir.posts.get('court_physician_court_position'),old);
+});
+test('removal results use top-left anchored siblings and a bounded viewport above the footer',()=>{
+ const src=read('gui/WJ_tingyi.gui'),a=src.search(/^widget = \{[^\n]*name = "WJ_ty_dismiss_pane"/m),z=src.slice(a).search(/^widget = \{[^\n]*name = "WJ_ty_empty_issue"/m)+a,section=src.slice(a,z);
+ // Inspect source structure, including anchors. Coordinates alone do not imply
+ // top-left positioning; this still does not emulate native text rendering.
+ const pane=parse(section.replace(/\b(blockoverride|block)\s+"[^\"]+"\s*\{/g,'$1 = {')).children[0];
+ const named=(n,name)=>n.children.find(x=>x.children?.some(y=>y.key==='name'&&y.value===JSON.stringify(name)));
+ const scroll=named(pane,'WJ_ty_removal_details');assert(scroll,'viewport is a direct child of the established pane');
+ assert(!named(pane,'WJ_ty_removal_body'),'no new intermediate coordinate origin');
+ assert(!pane.children.some(n=>n.key==='hbox'),'mode controls are not centered by a layout wrapper');
+ for(const control of pane.children.filter(n=>n.children?.some(x=>x.key==='position'))){
+  assert.equal(one(control,'parentanchor').value,'top|left');assert.equal(one(control,'widgetanchor').value,'top|left');
+ }
+ const modes=pane.children.filter(n=>n.key==='WJ_ty_button'&&n.children.some(x=>x.key==='text'&&['WJ_ty_dismiss_outer','WJ_ty_dismiss_inner'].includes(x.value)));
+ assert.equal(modes.length,2);assert(modes.every(n=>Number(one(n,'position').children[1].key)===36));
+ assert.equal(one(scroll,'layoutpolicy_vertical').value,'fixed');assert.equal(one(scroll,'scissor').value,'yes');
+ assert.equal(one(scroll,'maximumsize').value,one(scroll,'size').value);
+ const vectors=n=>[...n.value.matchAll(/\(CVector2f\)(-?\d+),(-?\d+)/g)].map(m=>[Number(m[1]),Number(m[2])]);
+ const pos=vectors(one(scroll,'position')),size=vectors(one(scroll,'size'));assert.equal(pos.length,2);assert.equal(size.length,2);
+ const confirm=pane.children.find(n=>n.key==='WJ_ty_button'&&n.children.some(x=>x.key==='text'&&x.value==='WJ_ty_confirm')),confirmTop=Number(one(confirm,'position').children[1].key);
+ assert(pos[0][1]>=36+34+8,'results must begin below the fixed mode row');
+ for(let i=0;i<2;i++){assert(size[i][1]>0);assert(pos[i][1]+size[i][1]+6<=confirmTop,'both profiles end above the fixed footer');assert(pos[i][0]+size[i][0]<=586);}
+ assert(!section.includes('WJ_ty_included_court_positions'));
+ assert(section.includes("GetScriptedGui('WJ_ty_gui_opinion_result').BuildTooltip"));
 });
 test('native employer queries are guarded by literal matching held-position checks before they execute',()=>{
  const branches=triggers.WJ_ty_court_position_employed.children.filter(n=>['trigger_if','trigger_else_if'].includes(n.key));

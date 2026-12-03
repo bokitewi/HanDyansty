@@ -36,9 +36,10 @@ function play(properties = {}, agenda = {}) {
     effects, triggers,
     values: {
       WJ_ty_manager_index: values.WJ_ty_manager_index,
+      WJ_ty_ai_political_capacity:20, WJ_ty_ai_case_bonus:values.WJ_ty_ai_case_bonus, WJ_ty_ai_persuasion_gain:values.WJ_ty_ai_persuasion_gain,
       WJ_ty_threshold: 400,
       WJ_ty_total: c => (agenda.score ?? 400) +
-        Object.entries(c.lists || {}).filter(([name])=>name.startsWith('wj_ty_ai_offer_')).reduce((total,[,list])=>total+list.length*(agenda.scoreGain ?? 100),0),
+        (c.lists?.wj_ty_ai_persuaded?.length||0)*(agenda.scoreGain ?? 100),
       WJ_ty_ai_next_gold: c => c.vars.wj_ty_ai_gold_spend + 150,
       WJ_ty_ai_next_treasury: c => c.vars.wj_ty_ai_treasury_spend + 200,
       WJ_ty_support_prestige_reserve: c => c.vars.wj_ty_memorial ? 20:0,
@@ -64,7 +65,7 @@ function play(properties = {}, agenda = {}) {
       WJ_ty_memorial_in_realm: () => !agenda.foreign,
       WJ_ty_memorial_recipient: ctx => ctx !== king && !ctx.foreign,
       WJ_ty_memorial_can_submit: () => !agenda.blocked,
-      WJ_ty_manager_ready: c => !agenda.managerOpposed || Object.values(c.lists || {}).some(list=>list.length),
+      WJ_ty_manager_ready: c => !agenda.managerOpposed || (c.lists?.wj_ty_ai_persuaded?.length||0)>0,
       WJ_ty_roster_current: () => true,
       is_target_in_variable_list: (c, s, n, p) => (c.lists?.[one(n,'name').value] || []).includes(r.resolve(one(n,'target').value,c,s,p)),
       WJ_ty_lobby_hook_valid: () => !!agenda.hook,
@@ -104,6 +105,7 @@ function play(properties = {}, agenda = {}) {
         steps.push(n.key);
         ctx.vars[n.key === 'WJ_ty_memorial_open' ? 'wj_ty_memorial' : 'wj_ty_reward_ai'] = 1;
         for (const [index, person] of Object.entries(seats)) ctx.vars['wj_ty_seat_' + index] = person;
+        ctx.vars.wj_ty_topic=2;ctx.vars.wj_ty_tier=1;
         ctx.vars.wj_ty_emperor = king;
         ctx.vars.wj_ty_proposer = ctx;
         return true;
@@ -129,7 +131,7 @@ function play(properties = {}, agenda = {}) {
 const greedy = { traits: ['greedy'] };
 const governor=character({localEligible:true,rival:true});
 const removal=play({highest_held_title_tier:5, random_vassal:[character({localEligible:false,rival:true}),governor]}, {managerOpposed:true, hook:true});
-assert.deepEqual(removal.steps,['WJ_ty_memorial_open','prepare local',['review',governor],['WJ_ty_pay_hook',removal.steward],['submit',governor],'close']);
+assert.deepEqual(removal.steps,['WJ_ty_memorial_open','prepare local',['review',governor],['submit',governor],'close']);
 for (const props of [{}, { ...greedy, is_ai: false }, { ...greedy, vars: { wj_ty_open: 1 } },
   { ...greedy, is_imprisoned: true }]) assert.deepEqual(play(props).steps, []);
 assert.deepEqual(play({...greedy,prestige:0}).steps,[],'public filing still needs its base charge');
@@ -146,20 +148,20 @@ const disciple = character();
 s = play({ disciple: [character({ foreign: true }), disciple] }, { seated: true });
 assert.deepEqual(s.steps, ['WJ_ty_reward_ai_open', ['submit', disciple], 'close']);
 s = play(greedy, { managerOpposed: true, hook: true });
-assert.deepEqual(s.steps[1], ['WJ_ty_pay_hook', s.steward]);
+assert(!s.steps.some(x=>Array.isArray(x)&&x[0].startsWith('WJ_ty_pay_')));
 s = play(greedy, { score: 300, puppet: true });
-assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['WJ_ty_pay_gold', s.regent], ['submit', s.author], 'close']);
+assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
 s = play({ ...greedy, gold: 159 }, { managerOpposed: true, manager: 10 });
-assert.deepEqual(s.steps[1], ['WJ_ty_pay_prestige', s.steward]);
+assert(!s.steps.some(x=>Array.isArray(x)&&x[0].startsWith('WJ_ty_pay_')));
 s = play(greedy, { score: 250, royal: -150, regent: -150 });
 assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
 
 s = play(greedy, { score: 300, puppet: true, treasury: 200 });
-assert.deepEqual(s.steps[1], ['WJ_ty_pay_treasury', s.regent]);
+assert(!s.steps.some(x=>Array.isArray(x)&&x[0].startsWith('WJ_ty_pay_')));
 const planned = play(greedy,{score:200,royal:-50,regent:-50,manager:-50});
 const payments = planned.steps.filter(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_'));
-assert.equal(payments.length,2,'a feasible two-voter plan pays only the selected amount');
-assert.equal(new Set(payments.map(([,person])=>person)).size,2);
+assert.equal(payments.length,0,'NPC political calculation never settles support resources');
+assert.equal(new Set(planned.author.lists.wj_ty_ai_persuaded).size,2,'one calculation per actual voter, even with multiple seats');
 const short = play(greedy,{score:50,puppet:true});
 assert(!short.steps.some(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_')),'a plan short of the threshold pays nothing');
 
@@ -177,7 +179,7 @@ for (const [term, treasury, privateGold, expectedTreasury, expectedGold, payout]
   ['treasury', 199, 500, 199, 500, 0],
   ['gold', 500, 159, 500, 159, 0],
 ]) {
-  const sovereign = {treasury}, payer = {gold:privateGold}, observer = {gold:0};
+  const sovereign = {treasury:9999}, payer = {gold:privateGold,treasury}, observer = {gold:0};
   const filing = {vars:{wj_ty_memorial:true,wj_ty_topic:24,wj_ty_emperor:sovereign,wj_ty_proposer:payer,wj_ty_lobby:observer}};
   const r = runner({effects:supportEffects,values,triggers:{
     WJ_ty_support_payment_funds: courtTriggers.WJ_ty_support_payment_funds,
@@ -193,7 +195,8 @@ for (const [term, treasury, privateGold, expectedTreasury, expectedGold, payout]
     return true;
   }});
   r.run('WJ_ty_pay_'+term,filing,{});
-  assert.deepEqual([sovereign.treasury,payer.gold,observer.gold],[expectedTreasury,expectedGold,payout]);
+  assert.deepEqual([payer.treasury,payer.gold,observer.gold],[expectedTreasury,expectedGold,payout]);
+  assert.equal(sovereign.treasury,9999,'Support spends the proposer treasury, never the emperor treasury');
 }
 const kingdom = { holder: character({is_alive: true, is_ai: false, governmentFlags: ['government_is_celestial'], highest_held_title_tier: 6}) };
 const court = { top_liege: kingdom.holder, governmentFlags: ['government_is_celestial'] };
@@ -224,7 +227,7 @@ const recipients = one(actualBroadcast, 'every_player');
 assert.equal(recipients.children.filter(n => n.key === 'send_interface_message').length, 1);
 assert.deepEqual([...locals, foreignPlayer].filter(c => realGates.check(one(recipients, 'limit').children, c)), locals);
 assert(!gate('WJ_ty_memorial_can_open', { ...oldCourtier, is_independent_ruler: true }));
-console.log('PASS: annual AI route, motives, distinct signatures, affordable useful lobby, formal filing and actor-local cleanup.');
+console.log('PASS: annual AI route, motives, distinct signatures, bounded zero-transaction political calculation, formal filing and actor-local cleanup.');
 
 const merit=play({traits:['ambitious']});
 assert.deepEqual(merit.steps,['WJ_ty_memorial_open','prepare merit',['submit',merit.author],'close']);
@@ -240,13 +243,13 @@ for(const [properties,agenda,term] of [
  [{influence:199},{manager:10},'weak'],
 ]){
  const x=play({...greedy,gold:159,prestige:169,...properties},{managerOpposed:true,...agenda});
- assert.deepEqual(x.steps[1],['WJ_ty_pay_'+term,x.steward],term);
+ assert(!x.steps.some(v=>Array.isArray(v)&&v[0].startsWith('WJ_ty_pay_')),'no NPC payment even if '+term+' would have been available');
 }
 for(const agenda of [{manager:-150},{manager:10,influence:false,weak:false}]){
  const x=play({...greedy,gold:159,prestige:169,influence:200},{managerOpposed:true,...agenda});
  assert(!x.steps.some(step=>Array.isArray(step)&&step[0].startsWith('WJ_ty_pay_')));
 }
-console.log('PASS: influence affordability, ordinary favor fallback and useful attitude-band gains.');
+console.log('PASS: NPC persuasion remains independent of old influence/favor affordability.');
 
 
 // The retired solo inquiry cannot hold a current AI draft or replace its vote.

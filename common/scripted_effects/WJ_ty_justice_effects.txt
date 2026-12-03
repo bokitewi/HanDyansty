@@ -9,10 +9,14 @@
 }
 # Typed opinions give genuine native imprisonment reasons. Rebinding retains the original expiry.
 WJ_ty_charge_bind = {
- if = { limit = { scope:wj_ty_charge_subject = { has_variable = wj_ty_charge_$CRIME$ } NOT = { this = scope:wj_ty_charge_subject } }
-  if = { limit = { scope:wj_ty_charge_subject = { has_variable = wj_ty_charge_timed_$CRIME$ } }
+ WJ_ty_charge_bind_prefix = { CRIME = $CRIME$ PREFIX = wj_ty_charge }
+}
+# Same native reason/remaining-time binder for Han and independent court records.
+WJ_ty_charge_bind_prefix = {
+ if = { limit = { scope:wj_ty_charge_subject = { has_variable = $PREFIX$_$CRIME$ } NOT = { this = scope:wj_ty_charge_subject } }
+  if = { limit = { scope:wj_ty_charge_subject = { has_variable = $PREFIX$_timed_$CRIME$ } }
    # 时长不能内联 value（只认 { 最小 最大 } 区间），先存成作用域值再由具名值读出。
-   save_scope_value_as = { name = wj_ty_charge_days_left value = { value = 3650 subtract = { value = current_date subtract = scope:wj_ty_charge_subject.var:wj_ty_charge_$CRIME$ } min = 1 } }
+   save_scope_value_as = { name = wj_ty_charge_days_left value = { value = 3650 subtract = { value = current_date subtract = scope:wj_ty_charge_subject.var:$PREFIX$_$CRIME$ } min = 1 } }
    add_opinion = { target = scope:wj_ty_charge_subject modifier = WJ_ty_charge_$CRIME$
     days = WJ_ty_charge_days_left_value
    }
@@ -26,8 +30,15 @@ WJ_ty_charge_record = {
   if = { limit = { scope:wj_ty_crime_grade <= 2 }
    set_variable = { name = wj_ty_charge_$CRIME$ value = current_date days = 3650 }
    set_variable = { name = wj_ty_charge_timed_$CRIME$ value = 1 days = 3650 }
+   # Wait until the timed marker has expired, including after save/load.
+   trigger_event = { id = WJ_ty_crime_infamy.1 days = 3651 }
   }
   else = { set_variable = { name = wj_ty_charge_$CRIME$ value = current_date } }
+  add_trait = WJ_ty_infamy_$CRIME$
+  if = {
+   limit = { exists = scope:wj_ty_crime_number scope:wj_ty_crime_number = $CRIME$ exists = scope:wj_ty_proposer }
+   WJ_life_record_charge = { KIND = false_charge CRIME = $CRIME$ ACCUSER = scope:wj_ty_proposer CROWN = scope:wj_ty_emperor }
+  }
  }
  title:h_china = {
   if = { limit = { scope:wj_ty_crime_grade <= 2 } add_to_variable_list = { name = wj_ty_charged_$CRIME$ target = scope:wj_ty_target days = 3650 } }
@@ -51,26 +62,17 @@ WJ_ty_crime_apply = {
   else_if = { limit = { var:wj_ty_crime = 9 } WJ_ty_charge_record = { CRIME = 9 } }
   if = { limit = { var:wj_ty_tier = 1 }
    scope:wj_ty_emperor = { add_legitimacy = -15 add_tyranny = 15 }
-   scope:wj_ty_target = { add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_grievance opinion = -20 years = 10 } }
   }
   else_if = { limit = { var:wj_ty_tier = 2 }
    scope:wj_ty_emperor = { add_legitimacy = -30 add_tyranny = 25 }
-   scope:wj_ty_target = { add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_grievance opinion = -40 years = 10 } }
   }
   else = {
    scope:wj_ty_emperor = { add_legitimacy = -50 add_tyranny = 35 }
    scope:wj_ty_target = {
-    add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_grievance opinion = -60 years = 10 }
     set_relation_rival_effect = { TARGET = scope:wj_ty_emperor REASON = rival_wj_ty_false_charge }
    }
   }
-  scope:wj_ty_target = { if = { limit = { exists = house }
-   house = { every_house_member = { limit = { is_alive = yes NOT = { this = scope:wj_ty_target } NOT = { this = scope:wj_ty_emperor } }
-    if = { limit = { scope:wj_ty_crime_grade = 1 } add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_house opinion = -5 years = 10 } }
-    else_if = { limit = { scope:wj_ty_crime_grade = 2 } add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_house opinion = -10 years = 10 } }
-    else = { add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_house opinion = -20 years = 10 } }
-   } }
-  } }
+  WJ_ty_crime_opinions = yes
  }
 }
 WJ_ty_crime_notice = {
@@ -106,7 +108,10 @@ WJ_ty_crime_submit = {
   else_if = { limit = { scope:wj_ty_final_score < scope:wj_ty_final_threshold } WJ_ty_crime_notice = { RESULT = refused } }
   else = {
    WJ_ty_crime_apply = yes
-   if = { limit = { WJ_ty_crime_new = no } WJ_ty_crime_notice = { RESULT = granted } }
+   if = { limit = { WJ_ty_crime_new = no }
+    if = { limit = { NOT = { scope:wj_ty_proposer = scope:wj_ty_emperor } } WJ_ty_grant_grievance = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer } }
+    WJ_ty_crime_notice = { RESULT = granted }
+   }
    else = { WJ_ty_crime_notice = { RESULT = incomplete } }
   }
   WJ_ty_finish_case = yes
@@ -127,13 +132,39 @@ WJ_ty_crime_ai_consider = {
  if = { limit = { is_ai = yes is_imprisoned = no WJ_ty_actual_seat = yes has_variable = wj_ty_new_ai NOT = { has_variable = wj_ty_memorial } WJ_ty_new_ai_portfolio = { SEAT = 6 }
   OR = { has_trait = deceitful has_trait = arbitrary has_trait = vengeful }
  }
-  WJ_ty_crime_prepare = { GRADE = 1 }
-  set_variable = { name = wj_ty_crime value = 3 }
+  random_list = {
+   3 = { WJ_ty_crime_prepare = { GRADE = 1 } set_variable = { name = wj_ty_crime value = 1 } }
+   3 = { WJ_ty_crime_prepare = { GRADE = 1 } set_variable = { name = wj_ty_crime value = 2 } }
+   3 = { WJ_ty_crime_prepare = { GRADE = 1 } set_variable = { name = wj_ty_crime value = 3 } }
+   2 = { WJ_ty_crime_prepare = { GRADE = 2 } set_variable = { name = wj_ty_crime value = 4 } }
+   2 = { WJ_ty_crime_prepare = { GRADE = 2 } set_variable = { name = wj_ty_crime value = 5 } }
+   1 = { WJ_ty_crime_prepare = { GRADE = 3 } set_variable = { name = wj_ty_crime value = 6 } }
+   1 = { WJ_ty_crime_prepare = { GRADE = 3 } set_variable = { name = wj_ty_crime value = 7 } }
+   1 = { WJ_ty_crime_prepare = { GRADE = 3 } set_variable = { name = wj_ty_crime value = 8 } }
+   1 = { WJ_ty_crime_prepare = { GRADE = 3 } set_variable = { name = wj_ty_crime value = 9 } }
+  }
   save_scope_as = wj_ty_operator remove_variable = wj_ty_target
   title:h_china.holder = {
    random_vassal_or_below = {
-    limit = { WJ_ty_crime_candidate = { OPERATOR = scope:wj_ty_operator } has_relation_rival = scope:wj_ty_operator.var:wj_ty_proposer }
+    limit = {
+     WJ_ty_crime_candidate = { OPERATOR = scope:wj_ty_operator }
+     OR = { has_character_flag = wj_rf_forfeited has_relation_rival = scope:wj_ty_operator.var:wj_ty_proposer }
+     save_temporary_scope_as = wj_ty_ai_charge_candidate
+     scope:wj_ty_operator = { WJ_ty_crime_new_for = { TARGET = scope:wj_ty_ai_charge_candidate } }
+    }
+    weight = { base = 1 modifier = { factor = 20 has_character_flag = wj_rf_forfeited } }
     scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+   }
+   if = { limit = { NOT = { exists = scope:wj_ty_operator.var:wj_ty_target } }
+    random_courtier = {
+     limit = {
+      has_character_flag = wj_rf_forfeited
+      WJ_ty_crime_candidate = { OPERATOR = scope:wj_ty_operator }
+      save_temporary_scope_as = wj_ty_ai_charge_candidate
+      scope:wj_ty_operator = { WJ_ty_crime_new_for = { TARGET = scope:wj_ty_ai_charge_candidate } }
+     }
+     scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
+    }
    }
   }
   WJ_ty_new_ai_finish = yes
@@ -163,6 +194,7 @@ WJ_ty_justice_take_custody = {
    save_scope_as = new_target scope:wj_ty_justice = { save_scope_as = imprisoner }
    rightfully_imprison_character_effect = { TARGET = scope:wj_ty_custody_target IMPRISONER = scope:wj_ty_justice }
   }
+  if = { limit = { is_imprisoned_by = scope:wj_ty_justice } WJ_ty_grant_grievance = { PERSON = this PATRON = scope:wj_ty_proposer } }
  }
 }
 WJ_ty_arrest_apply = {
@@ -217,6 +249,7 @@ WJ_ty_arrest_submit = {
     scope:wj_ty_emperor = { if = { limit = { has_imprisonment_reason = scope:wj_ty_target } consume_imprisonment_reasons = scope:wj_ty_target } }
     scope:wj_ty_justice = { if = { limit = { has_imprisonment_reason = scope:wj_ty_target } consume_imprisonment_reasons = scope:wj_ty_target } }
     if = { limit = { scope:wj_ty_arrest_action = 2 } scope:wj_ty_target.house = { set_variable = { name = wj_ty_house_arrest_cooldown value = 1 years = 5 } } }
+    if = { limit = { scope:wj_ty_arrest_action = 1 } WJ_ty_grant_grievance = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer } }
     WJ_ty_arrest_notice = { RESULT = granted }
    }
    else = { WJ_ty_arrest_notice = { RESULT = incomplete } }
@@ -263,8 +296,8 @@ WJ_ty_disbar_apply = {
   scope:wj_ty_target = {
    WJ_trial_retire_local_offices_effect = yes
    remove_character_modifier = WJ_bizhao_modifier remove_character_modifier = WJ_xiaolian_modifier remove_character_modifier = WJ_maocai_modifier
-   remove_character_modifier = mod_yongbuluyong_1
    add_character_modifier = { modifier = WJ_ty_disbarred_modifier }
+   create_character_memory = { type = wj_life_disbarred }
    add_opinion = { target = scope:wj_ty_emperor modifier = villain_opinion opinion = -100 }
   }
  }
@@ -303,6 +336,10 @@ WJ_ty_confiscate_apply = {
 # No voluntary-adventure event reward and no second UI approval.
 WJ_ty_exile_apply = {
  if = { limit = { WJ_ty_penalty_ready = yes var:wj_ty_topic = 16 }
+  # Landed officials hand their offices to the native successors first; exile
+  # must never turn an existing landed realm into an adventurer's possession.
+  scope:wj_ty_target = { if = { limit = { is_landed = yes } governor_resignation_title_transfer_effect = yes } }
+  if = { limit = { scope:wj_ty_target = { is_landed = no } }
   if = { limit = { NOT = { scope:wj_ty_emperor = { has_banish_reason = scope:wj_ty_target } } NOT = { title:e_minister_of_justice.holder = { has_banish_reason = scope:wj_ty_target } } }
    scope:wj_ty_emperor = { add_tyranny = banishment_tyranny_gain }
   }
@@ -313,14 +350,18 @@ WJ_ty_exile_apply = {
    create_title_and_vassal_change = { type = independency save_scope_as = wj_ty_exile_change add_claim_on_loss = yes }
    becomes_independent = { change = scope:wj_ty_exile_change }
    resolve_title_and_vassal_change = scope:wj_ty_exile_change
+   # Creation only: the factory's flag:exile route also forces immediate travel.
+   # The user's chosen ordinary eviction below owns its native AI stay/leave response.
    create_landless_adventurer_title_effect = { REASON = flag:banished FLAVOR_CHAR = scope:wj_ty_emperor }
    if = { limit = { is_landless_adventurer = yes }
-    add_opinion = { target = scope:wj_ty_emperor modifier = demanded_eviction_opinion }
-    domicile.domicile_location ?= { save_scope_as = wj_ty_exile_camp }
-    if = { limit = { exists = scope:wj_ty_exile_camp } remove_laamp_from_exiled_county_automatically_effect = { PROVINCE = scope:wj_ty_exile_camp LAAMP = this } }
+    scope:wj_ty_emperor = { save_scope_as = actor save_scope_as = puppet_or_actor }
+    save_scope_as = recipient
+    WJ_laamp_eviction_send_effect = yes
+    WJ_laamp_eviction_accept_effect = yes
     save_scope_as = wj_ty_exiled_character
     every_held_title = { limit = { is_noble_family_title = yes } scope:wj_ty_exiled_character = { destroy_title = prev } }
    }
+  }
   }
  }
 }
@@ -362,13 +403,19 @@ WJ_ty_penalty_submit = {
      NOT = { WJ_ty_court_position_employed = { TYPE = court_position_type:WJ_dasima_court_position OWNER = scope:wj_ty_emperor } }
      NOT = { WJ_ty_court_position_employed = { TYPE = court_position_type:chief_eunuch_court_position OWNER = scope:wj_ty_emperor } } } }
     AND = { var:wj_ty_topic = 15 OR = { scope:wj_ty_confiscated_gold > 0 scope:wj_ty_confiscated_artifacts > 0 } }
-    AND = { var:wj_ty_topic = 16 scope:wj_ty_target = { is_landless_adventurer = yes is_imprisoned = no top_liege = this } }
+    AND = { var:wj_ty_topic = 16 scope:wj_ty_target = { is_landless_adventurer = yes is_imprisoned = no top_liege = this
+     has_opinion_modifier = { target = scope:wj_ty_emperor modifier = demanded_eviction_opinion }
+     var:adventurer_expeller = scope:wj_ty_emperor
+    } }
    } }
+    if = { limit = { OR = { var:wj_ty_topic = 15 NOT = { scope:wj_ty_proposer = scope:wj_ty_emperor } } }
+     WJ_ty_grant_grievance = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer }
+    }
     save_scope_value_as = { name = wj_ty_penalty_success value = 1 }
     WJ_ty_penalty_notice = { RESULT = granted }
     if = { limit = { var:wj_ty_topic = 15 OR = { scope:wj_ty_confiscated_gold > 0 scope:wj_ty_confiscated_artifacts > 0 } }
-     scope:wj_ty_emperor = { if = { limit = { is_ai = no } send_interface_toast = { type = event_generic_neutral title = WJ_ty_confiscation_toast desc = { first_valid = { triggered_desc = { trigger = { scope:wj_ty_confiscated_gold > 0 } desc = WJ_ty_confiscation_payment } desc = WJ_ty_confiscation_artifacts } } right_icon = scope:wj_ty_target } } }
-     scope:wj_ty_target = { if = { limit = { is_ai = no } send_interface_toast = { type = event_generic_bad title = WJ_ty_confiscation_toast desc = { first_valid = { triggered_desc = { trigger = { scope:wj_ty_confiscated_gold > 0 } desc = WJ_ty_confiscation_payment } desc = WJ_ty_confiscation_artifacts } } right_icon = scope:wj_ty_emperor } } }
+     scope:wj_ty_emperor = { if = { limit = { is_ai = no } WJ_ty_confiscation_result_toast = { TYPE = event_generic_neutral OTHER = scope:wj_ty_target } } }
+     scope:wj_ty_target = { if = { limit = { is_ai = no } WJ_ty_confiscation_result_toast = { TYPE = event_generic_bad OTHER = scope:wj_ty_emperor } } }
     }
    }
    else = { WJ_ty_penalty_notice = { RESULT = incomplete } }
@@ -376,6 +423,17 @@ WJ_ty_penalty_submit = {
   WJ_ty_finish_case = yes
  }
 }
+
+WJ_ty_confiscation_result_toast = {
+ send_interface_toast = {
+  type = $TYPE$
+  title = WJ_ty_confiscation_toast
+  right_icon = $OTHER$
+  if = { limit = { scope:wj_ty_confiscated_gold > 0 } custom_tooltip = WJ_ty_confiscation_payment }
+  if = { limit = { scope:wj_ty_confiscated_artifacts > 0 } custom_tooltip = WJ_ty_confiscation_artifacts }
+ }
+}
+
 WJ_ty_penalty_ai_consider = {
  if = { limit = { is_ai = yes WJ_ty_actual_seat = yes has_variable = wj_ty_new_ai WJ_ty_new_ai_portfolio = { SEAT = $SEAT$ } }
   WJ_ty_penalty_prepare = { TOPIC = $TOPIC$ }
@@ -438,13 +496,26 @@ WJ_ty_pardon_clear_authority = {
   WJ_ty_pardon_clear_opinion = { OPINION = WJ_ty_charge_9 }
  }
 }
+WJ_ty_expire_charge_trait = {
+ if = { limit = { has_trait = WJ_ty_infamy_$CRIME$ NOT = { has_variable = wj_ty_charge_timed_$CRIME$ } }
+  remove_trait = WJ_ty_infamy_$CRIME$
+ }
+}
+WJ_ty_pardon_charge_trait = {
+ if = { limit = { scope:wj_ty_pardon_tier >= 2 has_trait = WJ_ty_infamy_$CRIME$ }
+  remove_trait = WJ_ty_infamy_$CRIME$
+  remove_variable = wj_ty_charge_timed_$CRIME$
+  save_scope_value_as = { name = wj_ty_pardon_changed value = yes }
+ }
+}
 WJ_ty_amnesty_clear_charge = {
  if = { limit = { has_variable = wj_ty_charge_$CRIME$ }
   remove_variable = wj_ty_charge_$CRIME$
-  remove_variable = wj_ty_charge_timed_$CRIME$
   save_scope_value_as = { name = wj_ty_pardon_changed value = yes }
   title:h_china = { remove_list_variable = { name = wj_ty_charged_$CRIME$ target = scope:wj_ty_amnesty_subject } }
  }
+ # A low pardon leaves public infamy and its original expiration marker.
+ WJ_ty_pardon_charge_trait = { CRIME = $CRIME$ }
 }
 WJ_ty_pardon_clear_person = {
  save_scope_as = wj_ty_amnesty_subject
@@ -459,23 +530,7 @@ WJ_ty_pardon_clear_person = {
   WJ_ty_amnesty_clear_charge = { CRIME = 8 }
   WJ_ty_amnesty_clear_charge = { CRIME = 9 }
  }
- if = { limit = { scope:wj_ty_pardon_tier >= 2 WJ_ty_memorial_in_realm = yes }
-  if = { limit = { has_trait = adulterer WJ_ty_pardon_adultery_crime = yes } remove_trait = adulterer save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = fornicator WJ_ty_pardon_adultery_crime = yes } remove_trait = fornicator save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = deviant title:h_china.holder.faith = { has_doctrine_parameter = deviancy_illegal } } remove_trait = deviant save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = sodomite title:h_china.holder.faith = { has_doctrine_parameter = homosexuality_illegal } } remove_trait = sodomite save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = witch title:h_china.holder.faith = { has_doctrine_parameter = witchcraft_illegal } } remove_trait = witch save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = excommunicated faith = title:h_china.holder.faith } remove_trait = excommunicated save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = denounced faith = title:h_china.holder.faith exists = dynasty dynasty = title:h_china.holder.dynasty } remove_trait = denounced save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
- }
- if = { limit = { scope:wj_ty_pardon_tier = 3 }
-  if = { limit = { has_trait = murderer } remove_trait = murderer save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = kinslayer_1 } remove_trait = kinslayer_1 save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = kinslayer_2 } remove_trait = kinslayer_2 save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = kinslayer_3 } remove_trait = kinslayer_3 save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = cannibal } remove_trait = cannibal save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
-  if = { limit = { has_trait = incestuous } remove_trait = incestuous save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
- }
+ WJ_ty_pardon_clear_traits = yes
  scope:wj_ty_emperor = { WJ_ty_pardon_clear_authority = yes }
  title:e_minister_of_justice.holder ?= { if = { limit = { WJ_ty_memorial_in_realm = yes } WJ_ty_pardon_clear_authority = yes } }
  every_liege_or_above = { limit = { WJ_ty_memorial_in_realm = yes }
@@ -530,7 +585,7 @@ WJ_ty_amnesty_apply = {
   WJ_ty_amnesty_award = yes
   add_stress = -60
   capital_county ?= { add_county_modifier = { modifier = WJ_ty_amnesty_capital years = 5 } }
-  diarch ?= { if = { limit = { is_alive = yes NOT = { this = scope:wj_ty_emperor } is_diarch_of_target = scope:wj_ty_emperor } WJ_ty_amnesty_award = yes } }
+  diarch ?= { if = { limit = { WJ_ty_amnesty_current_regent = { CROWN = scope:wj_ty_emperor } } WJ_ty_amnesty_award = yes } }
  }
  if = { limit = { scope:wj_ty_amnesty_released = yes }
   hd_dc_kit_fire_effect = { CATALYST = catalyst_hd_grand_amnesty_full ACTOR = scope:wj_ty_emperor }
@@ -559,7 +614,6 @@ WJ_ty_pardon_prepare = {
  WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes
  WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
  remove_variable = wj_ty_catalog
- if = { limit = { exists = var:wj_ty_target NOT = { var:wj_ty_target = { WJ_ty_pardon_candidate = yes } } } remove_variable = wj_ty_target }
  set_variable = { name = wj_ty_topic value = 21 }
  set_variable = { name = wj_ty_tier value = 0 }
  set_variable = { name = wj_ty_role value = 2 }
@@ -600,7 +654,11 @@ WJ_ty_pardon_submit = {
   WJ_ty_reward_capture_votes = yes
   if = { limit = { scope:wj_ty_manager_allowed = 1 scope:wj_ty_final_score >= scope:wj_ty_final_threshold }
    var:wj_ty_target = { WJ_ty_pardon_clear_person = yes }
-   if = { limit = { scope:wj_ty_pardon_changed = yes } WJ_ty_pardon_notice = { RESULT = granted } }
+   if = { limit = { scope:wj_ty_pardon_changed = yes }
+    scope:wj_ty_target = { create_character_memory = { type = wj_life_pardoned } }
+    WJ_ty_grant_gratitude = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer }
+    WJ_ty_pardon_notice = { RESULT = granted }
+   }
    else = { WJ_ty_pardon_notice = { RESULT = incomplete } }
   }
   else = { WJ_ty_pardon_notice = { RESULT = refused } }
@@ -649,5 +707,137 @@ WJ_ty_pardon_open_for = {
   else = { WJ_ty_memorial_open = yes }
   WJ_ty_pardon_prepare = yes
   set_variable = { name = wj_ty_target value = $SUBJECT$ }
+ }
+}
+
+WJ_ty_crime_opinions = {
+ save_scope_value_as = { name = wj_ty_crime_grade value = var:wj_ty_tier }
+ save_scope_value_as = { name = wj_ty_crime_hurt value = { value = -20 multiply = var:wj_ty_tier } }
+ scope:wj_ty_target = { add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_grievance opinion = scope:wj_ty_crime_hurt years = 10 } }
+ scope:wj_ty_target = { if = { limit = { exists = house }
+   house = { every_house_member = { limit = { is_alive = yes NOT = { this = scope:wj_ty_target } NOT = { this = scope:wj_ty_emperor } }
+    if = { limit = { scope:wj_ty_crime_grade = 1 } add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_house opinion = -5 years = 10 } }
+    else_if = { limit = { scope:wj_ty_crime_grade = 2 } add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_house opinion = -10 years = 10 } }
+    else = { add_opinion = { target = scope:wj_ty_emperor modifier = WJ_ty_false_charge_house opinion = -20 years = 10 } }
+   } }
+  } }
+}
+
+# Same native trait effects in execution and read-only projection.
+WJ_ty_pardon_clear_traits = {
+ if = { limit = { scope:wj_ty_pardon_tier >= 2 WJ_ty_memorial_in_realm = yes }
+  if = { limit = { has_trait = adulterer WJ_ty_pardon_adultery_crime = yes } remove_trait = adulterer save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = fornicator WJ_ty_pardon_adultery_crime = yes } remove_trait = fornicator save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = deviant title:h_china.holder.faith = { has_doctrine_parameter = deviancy_illegal } } remove_trait = deviant save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = sodomite title:h_china.holder.faith = { has_doctrine_parameter = homosexuality_illegal } } remove_trait = sodomite save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = witch title:h_china.holder.faith = { has_doctrine_parameter = witchcraft_illegal } } remove_trait = witch save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = excommunicated faith = title:h_china.holder.faith } remove_trait = excommunicated save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = denounced faith = title:h_china.holder.faith exists = dynasty dynasty = title:h_china.holder.dynasty } remove_trait = denounced save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+ }
+ if = { limit = { scope:wj_ty_pardon_tier = 3 }
+  if = { limit = { has_trait = murderer } remove_trait = murderer save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = kinslayer_1 } remove_trait = kinslayer_1 save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = kinslayer_2 } remove_trait = kinslayer_2 save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = kinslayer_3 } remove_trait = kinslayer_3 save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = cannibal } remove_trait = cannibal save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+  if = { limit = { has_trait = incestuous } remove_trait = incestuous save_scope_value_as = { name = wj_ty_pardon_changed value = yes } }
+ }
+}
+
+WJ_ty_penalty_preview = {
+ if = { limit = { WJ_ty_penalty_ready = yes }
+  save_scope_as = wj_ty_operator
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
+  if = { limit = { var:wj_ty_topic = 14 }
+   scope:wj_ty_target = {
+    every_held_title = { limit = {
+     tier >= tier_county tier <= tier_kingdom
+     is_noble_family_title = no is_landless_type_title = no tgp_is_minister_title = no
+     NOT = { has_variable = wj_rf_rank }
+     trigger_if = { limit = { exists = scope:wj_ty_target.var:wj_rf_owned_title }
+      NOT = { scope:wj_ty_target.var:wj_rf_owned_title = { is_de_jure_liege_or_above_target = prev } }
+     }
+    }
+     save_scope_as = wj_ty_preview_title
+     custom_tooltip = WJ_ty_preview_office_loss
+    }
+   }
+   WJ_ty_disbar_apply = yes
+   custom_tooltip = WJ_ty_preview_local_retains_family
+  }
+  else_if = { limit = { var:wj_ty_topic = 15 }
+   # Project the pre-write amount; the actual settlement retains its debit/refund validation.
+   save_scope_value_as = { name = wj_ty_preview_confiscation value = { value = scope:wj_ty_target.gold min = 0 } }
+   if = { limit = { scope:wj_ty_preview_confiscation > 0 }
+    scope:wj_ty_target = { add_gold = { value = scope:wj_ty_preview_confiscation multiply = -1 } }
+    scope:wj_ty_emperor = { add_treasury = scope:wj_ty_preview_confiscation }
+   }
+   scope:wj_ty_target = { every_character_artifact = { limit = { WJ_ty_penalty_artifact = yes }
+    set_owner = { target = scope:wj_ty_emperor history = { actor = scope:wj_ty_target recipient = scope:wj_ty_emperor type = stolen location = scope:wj_ty_target.location } }
+   } }
+  }
+  else = {
+   WJ_ty_exile_apply = yes
+   # These conditional outcomes used to disappear because the adventurer does not exist yet.
+   custom_tooltip = WJ_ty_preview_exile_evicted
+   scope:wj_ty_target = { every_held_title = { limit = { is_noble_family_title = yes }
+    save_scope_as = wj_ty_preview_title
+    custom_tooltip = WJ_ty_preview_exile_family_title
+   } }
+  }
+ }
+}
+WJ_ty_pardon_preview = {
+ if = { limit = { exists = var:wj_ty_target var:wj_ty_topic = 21 var:wj_ty_tier >= 1 var:wj_ty_tier <= 3 }
+  var:wj_ty_target = { save_scope_as = wj_ty_target }
+  save_scope_value_as = { name = wj_ty_pardon_tier value = var:wj_ty_tier }
+  if = {
+   limit = { scope:wj_ty_pardon_tier < 3 scope:wj_ty_target = { WJ_ty_pardon_heavy_case = yes } }
+   custom_tooltip = WJ_ty_pardon_no_heavy_tt
+  }
+  else = {
+   scope:wj_ty_target = {
+    WJ_ty_pardon_preview_charge = { CRIME = 1 LOWER = yes }
+    WJ_ty_pardon_preview_charge = { CRIME = 2 LOWER = yes }
+    WJ_ty_pardon_preview_charge = { CRIME = 3 LOWER = yes }
+    WJ_ty_pardon_preview_charge = { CRIME = 4 LOWER = yes }
+    WJ_ty_pardon_preview_charge = { CRIME = 5 LOWER = yes }
+    WJ_ty_pardon_preview_charge = { CRIME = 6 LOWER = no }
+    WJ_ty_pardon_preview_charge = { CRIME = 7 LOWER = no }
+    WJ_ty_pardon_preview_charge = { CRIME = 8 LOWER = no }
+    WJ_ty_pardon_preview_charge = { CRIME = 9 LOWER = no }
+    WJ_ty_pardon_clear_traits = yes
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = adulterer } custom_tooltip = WJ_ty_preview_keep_adulterer }
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = fornicator } custom_tooltip = WJ_ty_preview_keep_fornicator }
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = deviant } custom_tooltip = WJ_ty_preview_keep_deviant }
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = sodomite } custom_tooltip = WJ_ty_preview_keep_sodomite }
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = witch } custom_tooltip = WJ_ty_preview_keep_witch }
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = excommunicated } custom_tooltip = WJ_ty_preview_keep_excommunicated }
+    if = { limit = { scope:wj_ty_pardon_tier <= 1 has_trait = denounced } custom_tooltip = WJ_ty_preview_keep_denounced }
+   }
+   if = { limit = { scope:wj_ty_target = { is_imprisoned = yes } } custom_tooltip = WJ_ty_preview_pardon_custody }
+  }
+ }
+}
+WJ_ty_pardon_preview_charge = {
+ if = { limit = { has_variable = wj_ty_charge_$CRIME$ }
+  if = { limit = { OR = { scope:wj_ty_pardon_tier = 3 always = $LOWER$ } } custom_tooltip = WJ_ty_preview_clear_charge_$CRIME$ }
+  else = { custom_tooltip = WJ_ty_preview_keep_charge_$CRIME$ }
+ }
+ if = { limit = { OR = { scope:wj_ty_pardon_tier = 3 always = $LOWER$ } }
+  WJ_ty_pardon_charge_trait = { CRIME = $CRIME$ }
+ }
+}
+
+WJ_ty_arrest_preview = {
+ if = { limit = { var:wj_ty_topic = 11 var:wj_ty_tier = 1 exists = var:wj_ty_target exists = title:e_minister_of_justice.holder }
+  var:wj_ty_target = { save_scope_as = recipient save_scope_as = imprisonment_target }
+  title:e_minister_of_justice.holder = { save_scope_as = actor save_scope_as = puppet_or_actor save_scope_as = imprisoner }
+  if = { limit = { scope:recipient = { is_imprisoned = no } }
+   scope:imprisoner = { imprison_tyranny_effect = yes }
+   scope:recipient = { add_opinion = { target = scope:imprisoner modifier = imprisoned_me } }
+  }
+  else = { custom_tooltip = WJ_ty_preview_transfer_custody }
  }
 }

@@ -7,7 +7,12 @@ const effects=merge('scripted_effects','WJ_ty_law_matters_effects','WJ_ty_milita
 effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law','WJ_ty_law_record_success'])effects[key]=defs('common/scripted_effects/WJ_tingyi_effects.txt')[key];
 Object.assign(effects,...['WJ_ty_peerage_land_effects','WJ_tingyi_appointment_effects','WJ_tingyi_removal_effects'].map(n=>defs('common/scripted_effects/'+n+'.txt')));
+effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_gratitude;
+effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const triggers=merge('scripted_triggers','WJ_ty_law_matters_triggers','WJ_ty_military_matters_triggers','WJ_ty_peerage_land_triggers','WJ_district_triggers','WJ_zhongwai_triggers');
+Object.assign(triggers,defs('common/scripted_triggers/WJ_qin_succession_triggers.txt'));
+triggers.WJ_ty_no_selected_target=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_no_selected_target;
+triggers.WJ_inner_emperor_trigger=defs('common/scripted_triggers/WJ_inner_court_triggers.txt').WJ_inner_emperor_trigger;
 const values=merge('script_values','WJ_ty_law_matters_values','WJ_ty_new_matters_values');
 Object.assign(values,defs('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/script_values/00_law_values.txt'));
 const guis=defs('common/scripted_guis/WJ_ty_law_matters_guis.txt');
@@ -22,6 +27,7 @@ const primitives={
  WJ_ty_actual_seat:c=>c.seated===true,WJ_ty_can_open:c=>!c.is_ai&&c.seated,
  WJ_ty_memorial_in_realm:(c,s)=>c.top_liege===s.wj_ty_emperor,
  has_realm_law:(c,s,n)=>c.laws.has(n.value),
+ WJ_cr_crowned_king:(c,s,n)=>Boolean(c.vars.wj_cr_independent_king)===(n.value==='yes'),
  can_afford_enact_treasury_budget_costs:c=>c.prestige>=200,
  is_vassal_of:(c,s,n,p)=>c.liege===r.resolve(n.value,c,s,p),
  has_subject_contract_group:(c,s,n)=>c.groups.includes(n.value),
@@ -41,7 +47,13 @@ const primitives={
  is_diarch_valid_trigger:c=>c.is_diarch_valid!==false,
 };
 function cmp(a,op,b){return {'=':a===b,'>':a>b,'<':a<b,'>=':a>=b,'<=':a<=b}[op]}
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ty_support_triggers.txt'));
 r=runner({effects,triggers,values,primitives,onEffect(n,c,s,p){
+ // The native memory creation API is outside this law/budget integration fixture.
+ if(n.key==='create_character_memory'){(c.memoryCalls||=[]).push(n);return true;}
+ if(n.key.startsWith('WJ_life_')){(c.memoryCalls||=[]).push(n);return true;}
+
+ if(n.key==='add_opinion'){(c.gratitude||=new Map()).set(r.resolve(one(n,'target').value,c,s,p),{modifier:one(n,'modifier').value,years:r.number(one(n,'years'),c,s,p)});return true;}
 
  // Native candidate enumeration and support availability are explicit fixture boundaries.
  if(n.key==='random_vassal_or_below'){const target=(c.vassals||[]).find(x=>r.check(one(n,'limit').children,x,{...s,prev:c},p));if(target){const previous=s.prev;s.prev=c;try{r.execute(n.children.filter(x=>x.key!=='limit'),target,s,p);}finally{s.prev=previous;}}return true;}
@@ -133,13 +145,14 @@ for(const topic of [6,7]){
  assert(w.check('WJ_ty_military_ready'));
  if(topic===6){w.target.primary_title=w.province;assert(!w.check('WJ_ty_military_ready'),'freeze the chosen head office');w.target.primary_title=w.core;}
  w.run('WJ_ty_military_submit');assert.equal(a.prestige,2000);assert.equal(a.influence,2000);assert.equal(a.messages.at(-1).result,'executed');
+ assert.equal(w.target.gratitude.get(a).modifier,'WJ_ty_recommended_gratitude','actual district/military grant thanks its proposer');
  if(topic===6){assert.equal(w.core.vars.wj_dd_core,w.core);assert.equal(w.target.levels.WJ_sanjie,2);}
  else {assert(w.target.traits.includes('WJ_zhongwai'));assert.equal(w.target.levels.WJ_huangyue,1);assert.equal(w.emperor.vars.wj_zw_holder,w.target,'middle military power needs no regent identity');}
  const spent=a.prestige;w.run('WJ_ty_military_submit');assert.equal(a.prestige,spent);
 }
 {
  const w=world(),a=w.author;Object.assign(a.vars,{wj_ty_topic:7,wj_ty_tier:2,wj_ty_target:w.target});w.target.traits.push('WJ_zhongwai');w.target.levels.WJ_huangyue=1;w.target.vars.wj_zw_emperor=w.emperor;w.emperor.vars.wj_zw_holder=w.target;
- const titles=[...w.target.titles];w.run('WJ_ty_military_submit');assert(!w.target.traits.includes('WJ_zhongwai'));assert.equal(w.target.levels.WJ_huangyue,0);assert.deepEqual(w.target.titles,titles,'independent military revocation does not dismiss an official');
+ const titles=[...w.target.titles];w.run('WJ_ty_military_submit');assert(!w.target.traits.includes('WJ_zhongwai'));assert.equal(w.target.levels.WJ_huangyue,0);assert.deepEqual(w.target.titles,titles,'independent military revocation does not dismiss an official');assert.equal(w.target.gratitude.get(a).modifier,'WJ_ty_proposal_grievance','actual military revocation resents its named proposer');
 }
 {
  const w=world(),fief={tier:4,holder:w.author,vars:{wj_rf_rank:1},children:Array.from({length:6},()=>({tier:3}))};
@@ -244,8 +257,8 @@ for(const [kind,seat] of [[1,0],[2,0],[3,0],[4,4],[5,4],[6,4],[7,3],[8,2],[9,2],
  const gui=defs('common/scripted_guis/WJ_ty_peerage_guis.txt').WJ_ty_gui_peer_tab_2;
  const a={vars:{},is_alive:true,is_adult:true,is_male:true,session:true,titles:[],dynasty:{}},emperor={dynasty:{}};a['title:h_china']={holder:emperor};a.vars.wj_ty_proposer=a;
  let action=null;
- const q=runner({effects:{},triggers:{WJ_ty_peer_advanced_available:triggers.WJ_ty_peer_advanced_available,WJ_ty_peer_advance_allowed:defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt').WJ_ty_peer_advance_allowed},values:{},primitives:{always:(c,s,n)=>n.value==='yes',
- is_diarch_valid_trigger:c=>c.is_diarch_valid!==false,WJ_ty_session:c=>c.session,WJ_ty_duke_candidate:c=>!!c.duke,WJ_ty_peer_fief_holder:c=>!!c.fief,WJ_rf_has_fief:c=>!!c.fief,WJ_peer_valid:c=>!!c.marquis},onEffect(n,c,sc,p){if(n.key==='WJ_ty_peer_prepare'){action=+one(n,'ACTION').value;return true;}}});
+ const q=runner({effects:{},triggers:{WJ_ty_no_attached_self:triggers.WJ_ty_no_attached_self,WJ_ty_peer_advanced_available:triggers.WJ_ty_peer_advanced_available,WJ_ty_peer_advance_allowed:defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt').WJ_ty_peer_advance_allowed},values:{},primitives:{always:(c,s,n)=>n.value==='yes',
+ WJ_ty_peer_advance_actor:()=>true,is_diarch_valid_trigger:c=>c.is_diarch_valid!==false,WJ_ty_session:c=>c.session,WJ_ty_duke_candidate:c=>!!c.duke,WJ_ty_peer_fief_holder:c=>!!c.fief,WJ_rf_has_fief:c=>!!c.fief,WJ_peer_valid:c=>!!c.marquis},onEffect(n,c,sc,p){if(n.key==='WJ_ty_peer_prepare'){action=+one(n,'ACTION').value;return true;}}});
  const scopes={root:a},allowed=()=>q.check(one(gui,'is_valid').children,a,scopes),click=()=>q.execute(one(gui,'effect').children,a,scopes);
  assert(!allowed(),'unqualified person sees disabled advancement tab');click();assert.equal(action,null,'a direct disabled callback cannot change the draft');
  for(const key of ['duke','fief']){
@@ -354,13 +367,24 @@ console.log('PASS: consistent matter state art and native selected-law failure r
 
 // Crown-authority circles use a direct Enact path, not the ordinary law-change dialog.
 {
- const source=read('gui/window_my_realm.gui').replace(/\r\n/g,'\n'),native=read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gui/window_my_realm.gui').replace(/\r\n/g,'\n');
+ let source=read('gui/window_my_realm.gui').replace(/\r\n/g,'\n');
+ const native=read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gui/window_my_realm.gui').replace(/\r\n/g,'\n');
+ const genderRows=source.split('\n').filter(line=>line.includes('visible =')&&line.includes('WJ_qin_gui_gender_fixed'));
+ assert.equal(genderRows.length,2);
+ const genderSuffix=", Not(And(GetScriptedGui('WJ_qin_gui_gender_fixed').IsShown(GuiScope.SetRoot(GetPlayer.MakeScope).End), GuiLawGroup.GetLawGroup.HasFlag('succession_gender_laws'))))]";
+ for(const row of genderRows){
+  const expression=/visible = "(\[.+\])"/.exec(row)[1];
+  assert(expression.startsWith('[And(')&&expression.endsWith(genderSuffix));
+  const original='['+expression.slice(5,-genderSuffix.length)+']';
+  assert(native.includes(original),'preserve the original law-group visibility inside the gender guard');
+  source=source.replace(expression,original);
+ }
  const norm=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btemplate\s+(\w+)\s*\{/g,'template_$1 = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
  const tree=parse(norm(source)),walk=n=>[n,...(n.children||[]).flatMap(walk)],p=(n,k)=>n.children?.find(x=>x.key===k),named=name=>walk(tree).find(n=>p(n,'name')?.value==='"'+name+'"');
  const root=named('WJ_ty_authority_route'),original=named('WJ_ty_authority_native'),managed=named('WJ_ty_authority_deliberation');assert(root&&original&&managed);assert.deepEqual(one(root,'size').children.map(n=>+n.key),[55,55]);
  assert(!p(root,'onclick'));assert(!p(original,'onclick'),'fallback inherits the exact native Enact and native tooltip');assert.equal(managed.key,'WJ_ty_authority_law_button');const managedType=walk(tree).find(n=>n.key==='WJ_ty_authority_law_button'&&!p(n,'name'));assert(managedType);assert(!one(managedType,'onclick').value.includes('.Enact'),'managed type cannot inherit the native Enact handler');assert(!p(managed,'onclick'));const effective={children:[...managed.children,...managedType.children]};const nativeType=walk(tree).find(n=>n.key==='button_realm_law'&&!p(n,'name'));const art=n=>JSON.stringify(n.children.filter(n=>!['onclick','enabled'].includes(n.key)),(k,v)=>['start','end','openEnd','closeStart'].includes(k)?undefined:v);assert(art(managedType)===art(nativeType),'reuse the exact native icon, tooltip, state and geometry body');
  const marker='\t'.repeat(7),start=source.indexOf(marker+'# Crown authority has a direct Enact path'),end=source.indexOf('\n'+marker+'}',start)+marker.length+2;assert(start>=0&&end>start);
- const typeStart=source.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {');assert(typeStart>=0);let typeEnd=source.indexOf('{',typeStart)+1,depth=1;while(depth){if(source[typeEnd]==='{')depth++;else if(source[typeEnd]==='}')depth--;typeEnd++;}const withoutItem=source.slice(0,start)+marker+'button_realm_law = {}'+source.slice(end);const ts=withoutItem.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {'),te=ts+(typeEnd-typeStart);assert(withoutItem.slice(0,ts-2)+withoutItem.slice(te)===native,'entire current native window remains identical outside one item and the isolated managed button');
+ const typeStart=source.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {');assert(typeStart>=0);let typeEnd=source.indexOf('{',typeStart)+1,depth=1;while(depth){if(source[typeEnd]==='{')depth++;else if(source[typeEnd]==='}')depth--;typeEnd++;}const withoutItem=source.slice(0,start)+marker+'button_realm_law = {}'+source.slice(end);const ts=withoutItem.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {'),te=ts+(typeEnd-typeStart);assert(withoutItem.slice(0,ts-2)+withoutItem.slice(te)===native,'native window remains identical outside the authority route and the two verified gender visibility guards');
  const vm=require('node:vm');
  for(const han of [true,false])for(const group of ['celestial_bureaucracy','crown_authority','tribal_authority','celestial_army_liege_law'])for(let level=0;level<4;level++)for(const can of [true,false])for(const valid of [true,false]){
   const emperor={},player=han?emperor:{},key=(group==='celestial_bureaucracy'?group:'other')+'_'+level,calls=[],scope={};
@@ -422,14 +446,15 @@ console.log('PASS: revoke-middle motives, scored refusal, no office removal, no 
   const w=world({kind});w.author.is_ai=ai;w.author.vars.wj_ty_law_selected='flag:'+key;
   // Native conditions are covered separately; here exercise the actual capture/dispatch/notice/cleanup chain.
   w.run('WJ_ty_law_submit');assert.equal(w.scopes.wj_ty_law_notice_id,id,key);
-  assert(w.emperor.laws.has(key),key+' reaches its own native execution');
+  const fixedGender=id>=11&&id<=15;
+  assert.equal(w.emperor.laws.has(key),!fixedGender,key+' respects the fixed hegemon gender policy');
   assert.equal(w.author.messages.at(-1).request,'WJ_ty_law_result_'+key,key+' never claims a budget');
-  assert.equal(w.author.messages.at(-1).result,'executed',key);
+  assert.equal(w.author.messages.at(-1).result,fixedGender?'incomplete':'executed',key);
  }
  delete primitives.WJ_ty_law_ready;triggers.WJ_ty_law_ready=old;
  const w=world();w.plan();w.emperor.prestige=0;w.run('WJ_ty_law_submit');assert.equal(w.author.messages.at(-1).request,'WJ_ty_budget_result');assert.equal(w.emperor.prestige,0);
  const same=world();same.run('WJ_ty_budget_begin_edit');same.run('WJ_ty_budget_store');same.emperor.prestige=0;same.run('WJ_ty_law_submit');assert.equal(same.emperor.budgetRuns,1);assert.equal(same.emperor.prestige,0,'unchanged allocation recalculation is also free');
- console.log('PASS: all40 non-budget law executions / descriptions for both player-vassal and AI, real budget-only text, and free unchanged-budget recalculation.');
+ console.log('PASS: permitted non-budget enactments and descriptions for player-vassal/AI, fixed hegemon gender-law execution denied even with readiness bypassed, and budget-only recalculation.');
 }
 
 // The native cost field is zero only for Han; keep foreign formula bodies intact.
@@ -474,8 +499,9 @@ console.log('PASS: revoke-middle motives, scored refusal, no office removal, no 
   if(key==='WJ_grand_chengxiang_law'){assert(JSON.stringify(guis[name]).includes('always'));assert.equal(one(guis[name],'effect').children.length,0,'chancellorship cannot be conferred by generic law route');continue;}
   const expected=['potential','can_have','can_pass'].flatMap(k=>law.children.find(x=>x.key===k)?.children||[]),title=law.children.find(n=>n.key==='can_title_have');if(title)expected.push({key:'primary_title',op:'=',children:title.children});
   const conditions=triggers['WJ_ty_law_legal_'+key].children;
-  if(group==='succession_order_laws')assert(conditions.some(n=>n.key==='NOT'&&n.children?.some(c=>c.key==='has_realm_law'&&c.value==='WJ_qin_succession_law')),'fixed imperial law blocks replacement');
-  assert.deepEqual(clean(conditions.filter(n=>!n.children?.some(c=>c.key==='has_realm_law'&&c.value==='WJ_qin_succession_law'))),clean(expected),key+' preserves all current adoption conditions');checked++;
+  const fixedImperialOrder=n=>n.key==='WJ_inner_emperor_trigger'&&n.value==='no';
+  if(group==='succession_order_laws')assert(conditions.some(fixedImperialOrder),'imperial identity blocks replacement');
+  assert.deepEqual(clean(conditions.filter(n=>!fixedImperialOrder(n))),clean(expected),key+' preserves all current adoption conditions');checked++;
  }
  assert.equal(checked,113);assert.equal(Object.keys(groups).length,16); // Includes ten policy/tax/commerce laws in three current groups.
  const gui=read('gui/WJ_tingyi.gui');assert.equal((gui.match(/GetEffectDescription/g)||[]).length,12,'all current non-budget panes keep native law consequences');assert(gui.includes('name = "WJ_ty_footer_expense"')&&gui.includes('text = WJ_ty_current_expense'),'the cost display component remains');assert(read('gui/window_treasury_budget_change.gui').includes('GetBudgetEnactEffectDescription'),'budget keeps the real native effect preview');

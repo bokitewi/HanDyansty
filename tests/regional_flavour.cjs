@@ -12,6 +12,13 @@ const native = read('localization/replace/simp_chinese/WJ_190_court_ranks_l_simp
 const loc = source => Object.fromEntries([...source.matchAll(/^ +(\w+): "([^"]*)"/gm)].map(match => match.slice(1)));
 const texts = { ...loc(zh), ...loc(native) };
 assert.deepEqual(Object.keys(loc(zh)).sort(), Object.keys(loc(en)).sort());
+for (const region of ['default', 'west']) {
+  const key = 'WJ_rf_feudal_' + region + '_duchy_';
+  assert.equal(loc(zh)[key + 'holder'], '王');
+  assert.equal(loc(zh)[key + 'land'], '王国');
+  assert.equal(loc(en)[key + 'holder'], 'King');
+  assert.equal(loc(en)[key + 'land'], 'Kingdom');
+}
 assert.equal(new Set(rules.map(n => n.key)).size, rules.length);
 
 const value = (node, key) => node.children?.find(n => n.key === key)?.value;
@@ -35,7 +42,7 @@ const actor = (government, heritage, extra = {}) => ({
   government, culture: { heritage }, governmentFlags: [], independent: true, tier: 'duchy', ...extra
 });
 for (const [heritage, ruler, land] of [
-  ['heritage_uuii_kucha', '封君', '封地'],
+  ['heritage_uuii_kucha', '王', '王国'],
   ['heritage_goguryeo', '部君', '部'],
   ['heritage_samhan', '邦君', '邦'],
   ['heritage_wa', '国主', '小国'],
@@ -50,7 +57,7 @@ assert.equal(tierName(actor('nomad_government', 'heritage_qiang')), '部帅');
 assert.equal(tierName(actor('tribal_government', 'heritage_samhan')), '臣智');
 assert.equal(tierName(actor('tribal_government', 'heritage_uuii_xiongnu', { title: 'd_xihe' })), '南单于');
 assert.equal(tierName(actor('feudal_government', 'heritage_ancient_greek', { title: 'd_dawan' })), '王');
-assert.equal(tierName(actor('feudal_government', 'heritage_ancient_greek', { title: 'd_dawan', independent: false })), '封君');
+assert.equal(tierName(actor('feudal_government', 'heritage_ancient_greek', { title: 'd_dawan', independent: false })), '王');
 assert.equal(tierName(actor('nomad_government', 'heritage_ancient_greek', { title: 'd_dawan', gender: 'female' })), '女王');
 assert.equal(tierName(actor('theocracy_government', 'heritage_wa', { tier: 'county', faith: { religion: 'buddhism_religion' } })), '寺主');
 assert.equal(tierName(actor('theocracy_government', 'heritage_wa', { tier: 'county', faith: { religion: 'shamanism_religion' } })), undefined);

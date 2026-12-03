@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { read, parse, byName, one, runner } = require('./helpers/ck3_effect_harness');
 const defs = path => byName(parse(read(path)));
 const triggers = defs('common/scripted_triggers/WJ_ty_war_triggers.txt');
+triggers.WJ_ty_no_selected_target = defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_no_selected_target;
 const effects = defs('common/scripted_effects/WJ_ty_war_effects.txt');
 const actions = defs('common/on_action/WJ_ty_war_on_actions.txt');
 const guis = defs('common/scripted_guis/WJ_ty_war_guis.txt');
@@ -80,6 +81,7 @@ const action = (name, scopes) => {
 
 assert(canOpen(emperor));
 assert(canOpen(minister));
+minister.vars.wj_ty_target=outsider;assert(!canOpen(minister),'carried person must be removed before war permission');delete minister.vars.wj_ty_target;assert(canOpen(minister));
 assert(!canOpen(outsider));
 assert(!isPermitted(emperor));
 assert(isPermitted(minister), 'foreign and subordinate declarations retain their rules');

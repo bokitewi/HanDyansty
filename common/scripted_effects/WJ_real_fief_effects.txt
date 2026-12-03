@@ -1,6 +1,6 @@
 ﻿# Picker ROOT stays the chooser, not necessarily the emperor.
 WJ_rf_end = {
- if = { limit = { has_variable = wj_ty_award_author var:wj_ty_award_action = 4 } WJ_ty_peer_workflow_result = { RESULT = incomplete } }
+ if = { limit = { has_variable = wj_ty_award_author OR = { var:wj_ty_award_action = 4 var:wj_ty_award_action = 5 } } WJ_ty_peer_workflow_result = { RESULT = incomplete } }
  remove_variable = wj_ty_peer_drafting
  if = { limit = { has_variable = wj_ty_land_window var:wj_ty_land_window = 2 } remove_variable = wj_ty_land_window }
  remove_variable = wj_rf_target remove_variable = wj_rf_emperor remove_variable = wj_rf_mode
@@ -413,7 +413,15 @@ WJ_rf_expand = {
      trigger_event = WJ_rf.4
     }
    }
-   scope:wj_rf_beneficiary = { set_variable = { name = wj_rf_cooldown value = yes years = 3 } }
+   scope:wj_rf_beneficiary = {
+    set_variable = { name = wj_rf_cooldown value = yes years = 3 }
+    create_character_memory = { type = wj_life_fief_expanded }
+    scope:new_memory = {
+     set_variable = { name = wj_life_land value = scope:wj_rf_choice }
+     set_variable = { name = landed_title value = scope:wj_rf_new_fief }
+    }
+    WJ_life_stamp_era = { CROWN = scope:wj_rf_sovereign }
+   }
    WJ_ty_peer_workflow_result = { RESULT = granted }
    WJ_rf_end = yes if = { limit = { NOT = { has_variable = wj_ty_peer_native_exec } } trigger_event = WJ_rf.2 }
   }
@@ -459,6 +467,7 @@ WJ_rf_promote = {
 }
 # One reference to an actually held title for display; no separate inheritance/state ledger.
 WJ_rf_refresh_holder = {
+ WJ_protect_hereditary_appointments = yes
  remove_variable = wj_rf_owned_title
  every_held_title = { limit = { has_variable = wj_rf_rank var:wj_rf_rank = 1 } set_landless_title = yes prev = { set_variable = { name = wj_rf_owned_title value = prev } } }
  every_held_title = { limit = { has_variable = wj_rf_rank var:wj_rf_rank = 2 } set_landless_title = yes prev = { set_variable = { name = wj_rf_owned_title value = prev } } }
@@ -541,7 +550,11 @@ WJ_rf_restore_destroyed_fief = {
   limit = { de_jure_liege = scope:wj_rf_destroyed_fief }
   save_scope_as = wj_rf_restoring_duchy
   clear_saved_scope = wj_rf_restored_parent
-  if = { limit = { exists = var:wj_rf_original_liege.holder var:wj_rf_original_liege = { tier = tier_kingdom NOT = { has_variable = wj_rf_rank } } }
+  if = { limit = {
+   exists = var:wj_rf_original_liege
+   var:wj_rf_original_liege = { tier = tier_kingdom NOT = { has_variable = wj_rf_rank } }
+   OR = { exists = var:wj_rf_original_liege.holder exists = scope:wj_rf_seizing_crown }
+  }
    var:wj_rf_original_liege = { save_scope_as = wj_rf_restored_parent }
   }
   else = {
@@ -581,4 +594,59 @@ WJ_rf_restore_destroyed_fief = {
   }
  }
  clear_variable_list = wj_rf_duchies
+}
+
+# Lost offices and inherited fiefs share one check after title/council handover.
+WJ_rf_queue_forfeiture = {
+ if = { limit = { game_start_date = 190.1.1 is_alive = yes WJ_rf_has_fief = yes NOT = { has_character_flag = wj_rf_forfeiture_pending } }
+  add_character_flag = wj_rf_forfeiture_pending
+  trigger_event = { id = WJ_rf.6 days = 1 }
+ }
+}
+
+WJ_rf_forfeit = {
+ save_scope_as = wj_rf_removed_holder
+ top_liege = { save_scope_as = wj_rf_seizing_crown }
+ clear_saved_scope = wj_rf_removed_title
+ var:wj_rf_owned_title ?= {
+  if = { limit = { holder = scope:wj_rf_removed_holder has_variable = wj_rf_rank } save_scope_as = wj_rf_removed_title }
+ }
+ if = { limit = { NOT = { exists = scope:wj_rf_removed_title } }
+  random_held_title = { limit = { has_variable = wj_rf_rank } save_scope_as = wj_rf_removed_title }
+ }
+ create_title_and_vassal_change = { type = revoked save_scope_as = wj_rf_forfeiture_change add_claim_on_loss = no }
+ every_vassal = {
+  change_liege = { liege = scope:wj_rf_seizing_crown change = scope:wj_rf_forfeiture_change }
+ }
+ every_held_title = {
+  limit = {
+   is_noble_family_title = no
+   hd_is_any_ministry_title_trigger = no
+   NOT = { has_variable = wj_rf_rank }
+   save_temporary_scope_as = wj_rf_forfeiture_land
+   scope:wj_rf_removed_holder = {
+    any_held_title = {
+     has_variable = wj_rf_rank
+     is_de_jure_liege_or_above_target = scope:wj_rf_forfeiture_land
+    }
+   }
+  }
+  change_title_holder = { holder = scope:wj_rf_seizing_crown change = scope:wj_rf_forfeiture_change }
+ }
+ resolve_title_and_vassal_change = scope:wj_rf_forfeiture_change
+
+ every_held_title = {
+  limit = { var:wj_rf_rank = 1 }
+  WJ_rf_restore_destroyed_fief = yes
+  scope:wj_rf_removed_holder = { destroy_title = prev }
+ }
+ every_held_title = {
+  limit = { var:wj_rf_rank = 2 }
+  scope:wj_rf_removed_holder = { destroy_title = prev }
+ }
+ WJ_rf_refresh_holder = yes
+ if = { limit = { WJ_rf_has_fief = no }
+  add_character_flag = { flag = wj_rf_forfeited years = 10 }
+  if = { limit = { is_ai = no } trigger_event = WJ_rf.7 }
+ }
 }

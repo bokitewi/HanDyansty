@@ -42,16 +42,21 @@ WJ_ty_appointment_release_ministry = {
   # Describe that exact reviewed title here; show_as_tooltip never destroys it.
   show_as_tooltip = {
    if = { limit = { has_title = title:$TITLE$ }
-    scope:wj_ty_emperor = { destroy_title = title:$TITLE$ }
+    title:$TITLE$ = { save_scope_as = wj_ty_preview_title }
+    custom_tooltip = WJ_ty_preview_ministry_departure
    }
   }
-  if = { limit = { scope:wj_ty_departing_minister = { WJ_ty_imperial_release_context = yes } }
-   # Same native final primitive used by destroy_and_fire_minister_effect,
-   # without copying treasury or deleting any unrelated title.
-   scope:wj_ty_emperor = { always_fire_councillor = scope:wj_ty_departing_minister }
+  # One explicit departure row avoids the native title-prefixed character name
+  # and the duplicate title/council lines. The real release and callbacks are unchanged.
+  hidden_effect = {
+   if = { limit = { scope:wj_ty_departing_minister = { WJ_ty_imperial_release_context = yes } }
+    # Same native final primitive used by destroy_and_fire_minister_effect,
+    # without copying treasury or deleting any unrelated title.
+    scope:wj_ty_emperor = { always_fire_councillor = scope:wj_ty_departing_minister }
+   }
+   else = { scope:wj_ty_emperor = { fire_councillor = scope:wj_ty_departing_minister } }
+   WJ_ty_appointment_finish_ministry = { TITLE = $TITLE$ POSITION = $POSITION$ }
   }
-  else = { scope:wj_ty_emperor = { fire_councillor = scope:wj_ty_departing_minister } }
-  WJ_ty_appointment_finish_ministry = { TITLE = $TITLE$ POSITION = $POSITION$ }
  }
 }
 # Operator scope. Unified removal owns snapshot, confirmation and exactly-once
@@ -218,12 +223,19 @@ WJ_ty_native_swap_finish = {
  }
 }
 WJ_ty_appointment_clear = {
+ remove_variable = wj_ty_capital_failed_stage
+ remove_variable = wj_ty_appointment_group
  WJ_ty_native_picker_close = yes
  remove_variable = wj_ty_appointment_mode
  remove_variable = wj_ty_appointment_ty38
  WJ_ty_appointment_clear_snapshot = yes
 }
 WJ_ty_appointment_clear_snapshot = {
+ clear_variable_list = wj_ty_capital_counties clear_variable_list = wj_ty_capital_vassals
+ remove_variable = wj_ty_capital_jurisdiction_snapshot
+ remove_variable = wj_ty_capital_source_title
+ remove_variable = wj_ty_capital_kingdom remove_variable = wj_ty_capital_duchy
+ remove_variable = wj_ty_capital_old_kingdom remove_variable = wj_ty_capital_old_duchy
  remove_variable = wj_ty_party_nominee
  WJ_ty_native_swap_clear_authorization = yes
  remove_variable = wj_ty_appointment_snapshot_mode
@@ -244,6 +256,23 @@ WJ_ty_appointment_clear_snapshot = {
  remove_variable = wj_ty_appointment_zhongwai
 }
 WJ_ty_appointment_snapshot = {
+ if = { limit = { var:wj_ty_office = 18 } WJ_ty_capital_snapshot = yes }
+ else = { set_variable = { name = wj_ty_appointment_group value = 1 } WJ_ty_appointment_snapshot_ordinary = yes }
+}
+# Both ordinary and capital appointments review the same source job and employer.
+WJ_ty_appointment_capture_source = {
+ set_variable = { name = wj_ty_appointment_had_source_task value = 0 }
+ set_variable = { name = wj_ty_appointment_had_source_employer value = 0 }
+ if = { limit = { exists = var:wj_ty_target.council_task }
+  set_variable = { name = wj_ty_appointment_had_source_task value = 1 }
+  set_variable = { name = wj_ty_appointment_source_task value = var:wj_ty_target.council_task }
+ }
+ if = { limit = { exists = var:wj_ty_target.liege_or_court_owner }
+  set_variable = { name = wj_ty_appointment_had_source_employer value = 1 }
+  set_variable = { name = wj_ty_appointment_source_employer value = var:wj_ty_target.liege_or_court_owner }
+ }
+}
+WJ_ty_appointment_snapshot_ordinary = {
  # Selecting an ordinary office leaves TY38. Candidate recapture keeps its entry.
  if = { limit = { NOT = { AND = { has_variable = wj_ty_office var:wj_ty_office = 1 } } } remove_variable = wj_ty_appointment_ty38 }
  WJ_ty_appointment_clear_snapshot = yes
@@ -255,17 +284,7 @@ WJ_ty_appointment_snapshot = {
   set_variable = { name = wj_ty_appointment_emperor value = var:wj_ty_emperor }
   if = { limit = { exists = var:wj_ty_target }
    set_variable = { name = wj_ty_appointment_target value = var:wj_ty_target }
-   # Capture both ends of a transfer when selecting, not after confirmation.
-   set_variable = { name = wj_ty_appointment_had_source_task value = 0 }
-   set_variable = { name = wj_ty_appointment_had_source_employer value = 0 }
-   if = { limit = { exists = var:wj_ty_target.council_task }
-    set_variable = { name = wj_ty_appointment_had_source_task value = 1 }
-    set_variable = { name = wj_ty_appointment_source_task value = var:wj_ty_target.council_task }
-   }
-   if = { limit = { exists = var:wj_ty_target.liege_or_court_owner }
-    set_variable = { name = wj_ty_appointment_had_source_employer value = 1 }
-    set_variable = { name = wj_ty_appointment_source_employer value = var:wj_ty_target.liege_or_court_owner }
-   }
+   WJ_ty_appointment_capture_source = yes
   }
   if = { limit = { var:wj_ty_office = 1 exists = title:e_WJ_minister_cheng_xiang.holder } set_variable = { name = wj_ty_incumbent value = title:e_WJ_minister_cheng_xiang.holder } }
   if = { limit = { var:wj_ty_office = 2 exists = var:wj_ty_emperor.council_task:councillor_chancellor.councillor } set_variable = { name = wj_ty_incumbent value = var:wj_ty_emperor.council_task:councillor_chancellor.councillor } }
@@ -315,6 +334,18 @@ WJ_ty_appointment_assign_council = {
   scope:wj_ty_emperor = { assign_councillor_type = { type = $POSITION$ target = scope:wj_ty_target remove_existing_councillor = yes fire_on_actions = yes } }
  }
  if = { limit = { WJ_ty_appointment_destination_valid = { TITLE = $TITLE$ POSITION = $POSITION$ } }
+  # Titleless ministers do not go through the native title memory callback.
+  if = { limit = { scope:wj_ty_target = { NOT = { has_title = title:$TITLE$ } } }
+   WJ_life_record_court_office = { CROWN = scope:wj_ty_emperor NOMINEE = scope:wj_ty_target OFFICE = title:$TITLE$ }
+   scope:wj_ty_target = {
+    create_character_memory = { type = wj_life_court_appointed participants = { issuer = scope:wj_ty_emperor } }
+    scope:new_memory = {
+     set_variable = { name = landed_title value = title:$TITLE$ }
+     set_variable = wj_life_court_office
+    }
+    WJ_life_stamp_era = { CROWN = scope:wj_ty_emperor }
+   }
+  }
   save_scope_value_as = { name = wj_ty_appointment_success value = yes }
  }
 }
@@ -341,6 +372,7 @@ WJ_ty_appointment_assign_court = {
   else = { scope:wj_ty_emperor = { appoint_court_position = { recipient = scope:wj_ty_target court_position = $POSITION$ } } }
  }
  if = { limit = { scope:wj_ty_target = { has_court_position = $POSITION$ is_court_position_employer = { court_position = $POSITION$ who = scope:wj_ty_emperor } } }
+  WJ_life_record_court_position = { POSITION = $POSITION$ }
   save_scope_value_as = { name = wj_ty_appointment_success value = yes }
  }
  else_if = { limit = { var:wj_ty_office = 7 }
@@ -437,6 +469,10 @@ WJ_ty_appointment_swap_apply = {
  }
 }
 WJ_ty_appointment_commit = {
+ if = { limit = { var:wj_ty_office = 18 } WJ_ty_capital_commit = yes }
+ else = { WJ_ty_appointment_commit_ordinary = yes }
+}
+WJ_ty_appointment_commit_ordinary = {
  remove_variable = wj_ty_appointment_failed
  save_scope_value_as = { name = wj_ty_appointment_success value = no }
  if = { limit = { WJ_ty_execute_valid = yes WJ_ty_appointment_valid = yes }
@@ -456,6 +492,9 @@ WJ_ty_appointment_commit = {
    scope:wj_ty_emperor = { save_scope_as = councillor_liege }
    scope:wj_ty_target = { got_minister_position_effect = { MINISTER_TITLE = e_WJ_minister_cheng_xiang MINISTER_POSITION = WJ_minister_cheng_xiang } }
    if = { limit = { WJ_ty_appointment_destination_valid = { TITLE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang } }
+    if = { limit = { scope:wj_ty_emperor = { is_ai = no } }
+     scope:wj_ty_target = { remove_hook = { target = scope:wj_ty_emperor } }
+    }
     if = { limit = { exists = var:wj_ty_appointment_zhongwai NOT = { var:wj_ty_appointment_zhongwai = scope:wj_ty_target } }
      var:wj_ty_appointment_zhongwai = { WJ_zw_clear = yes }
     }
