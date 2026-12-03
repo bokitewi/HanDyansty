@@ -74,8 +74,12 @@ assert.equal(childName({...zhuFu,WJ_name_basic_office_trigger:true,father:empero
 assert.equal(childName({...zhuFu,father:{...governor,WJ_inner_emperor_trigger:true}}),'WJ_name_fathers_son');
 const luBu = {...zhuFu,vars:{wj_name_adoptive_father:governor}};
 assert.equal(childName(luBu),'WJ_name_fathers_adopted_son');
+assert.equal(childName({...luBu,WJ_name_basic_office_trigger:true}),'WJ_name_empty');
+assert.equal(childName({...zhuFu,is_female:true,father:undefined,mother:governor,
+ vars:{wj_name_adoptive_mother:governor},WJ_peer_valid:true}),'WJ_name_empty');
 assert.equal(childName({...luBu,father:{...governor},adoptionMemory:governor}),'WJ_name_fathers_son');
 assert.equal(childName({...zhuFu,is_female:true,father:emperor,adoptionMemory:emperor}),'WJ_name_fathers_adopted_daughter');
+assert.equal(childName({...zhuFu,is_female:true,father:emperor,adoptionMemory:emperor,WJ_name_basic_office_trigger:true}),'WJ_name_empty');
 for(const key of ['WJ_NativeImperialChild','WJ_NativeLocalChild']){
  const branch=childDefs[key];
  assert.equal(nameKey(branch,luBu),'WJ_native_current_child');
@@ -93,6 +97,17 @@ for(const key of ['WJ_name_fathers_son','WJ_name_fathers_daughter','WJ_name_moth
 }
 assert(!names.split('\n').find(l=>l.startsWith(' WJ_name_parent_family:')).includes('家主'));
 const loc=read('localization/simp_chinese/replace/WJ_native_overrides_l_simp_chinese.yml');
+const game=process.env.CK3_GAME_PATH||'E:/SteamLibrary/steamapps/common/Crusader Kings III/game';
+const memberRow=read(game+'/gui/window_confederation.gui').split('type widget_confederation_member_list_item = widget {')[1];
+assert.match(memberRow,/text\s*=\s*"CHARACTER_UI_NAME_NOT_ME"/,'the original confederation member row must reach the shared override');
+for(const lang of ['simp_chinese','english','japanese','korean']){
+ const lines=read('localization/'+lang+'/replace/zzzzzzzz_WJ_name_validity_l_'+lang+'.yml').split(/\r?\n/);
+ assert.match(lines.find(line=>line.startsWith(' CHARACTER_UI_NAME_NOT_ME:'))||'',
+  /SelectLocalization\( Character\.IsValid, 'WJ_UI_FULL_NAME_VALID', '' \)/,lang+' shared original roster name');
+ assert.match(lines.find(line=>line.startsWith(' WJ_UI_FULL_NAME_VALID:')),/Custom\('WJ_GetUIName'\)/);
+}
+assert.match(loc.split('\n').find(line=>line.startsWith(' CHARACTER_TT_NAME:')),/Custom\('WJ_GetUIName'\)/);
+assert.match(names.split('\n').find(line=>line.startsWith(' WJ_name_native_full:')),/ROOT\.Char\.GetUINameNotMeNoTooltip/,'native getter fallback uses engine formats, not the UI key');
 for(const [key,label] of [['county_celestial_chinese_vassal','县'],['duchy_celestial_chinese_vassal','郡'],['kingdom_celestial_chinese_vassal','刺史部'],['empire_celestial_chinese_vassal','']])assert(loc.split('\n').find(l=>l.startsWith(' '+key+':')).includes('"'+label+'"'));
 assert(names.split('\n').find(l=>l.startsWith(' WJ_title_local_king:')).includes('""'));
 const fiefs=defs('common/scripted_effects/WJ_real_fief_effects.txt');

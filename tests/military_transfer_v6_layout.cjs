@@ -27,6 +27,30 @@ for(const id of ['original','out','in']){
  for(const line of lines)assert.equal(value(line,'alwaystransparent'),'yes');
  assert.equal(value(one(mark,'text_single'),'text'),'WJ_mt_v6_legend_'+id);
 }
+for(const [side,id] of [['a','WJ_mt_ui_all'],['b','WJ_mt_ui_all_b']]){
+ const button=at(named('WJ_mt_v6_party_'+side),'button',[4,416]);
+ const state=`[GetScriptedGui('${id}').IsShown(GuiScope.SetRoot(GetPlayer.MakeScope).End)]`;
+ const active=one(button,'widget');
+ assert.equal(value(active,'visible'),JSON.stringify(state));
+ assert.equal(value(active,'alwaystransparent'),'yes');
+ assert.equal(one(one(active,'background'),'color').children.map(n=>n.key).join(' '),'0.235 0.31 0.25 1');
+ const [off,on]=button.children.filter(n=>n.key==='text_single');
+ assert.equal(value(off,'text'),value(on,'text'));
+ assert.equal(value(on,'visible'),JSON.stringify(state));
+ assert.equal(value(on,'default_format'),'"#high"');
+}
+const resultTooltip=type('WJ_mt_result_tooltip');
+assert(walk(resultTooltip).some(n=>n.key==='datamodel'&&n.value.includes("GetList('wj_mt_entries')")));
+const resultEntry=walk(resultTooltip).find(n=>value(n,'text')==='WJ_mt_result_entry');
+assert(value(resultEntry,'visible').includes("ObjectsEqual(Scope.Var('wj_mt_receiver').Char, Character.Self)"));
+for(const [s,other] of [['a','b'],['b','a']]){
+ const result=named('WJ_mt_v6_result_'+s);
+ assert(value(result,'datacontext').includes("Var('wj_mt_"+s+"').Char"));
+ assert(walk(result).some(n=>n.key==='visible'&&n.value.includes("Var('wj_mt_count_"+other+"')")));
+}
+const transferLoc=read('localization/simp_chinese/ui/WJ_military_transfer_v6_l_simp_chinese.yml');
+assert(!/甲方|乙方/.test(transferLoc));
+assert(transferLoc.split('\n').find(line=>line.includes('WJ_mt_result_entry:')).includes("Scope.Var('wj_mt_to_title').Title"));
 assert(!/\btext\s*=\s*"(?:×|99\+|\+\d+)"/.test(raw),'literal text uses raw_text, not missing localization keys');
 const title=walk(canvas).find(n=>value(n,'text')==='WJ_mt_window_title');near(pair(title,'position'),[443,60]);near(pair(title,'size'),[234,36]);
 for(const [s,x] of [['a',56],['b',578]]){

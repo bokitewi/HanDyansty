@@ -55,19 +55,30 @@ WJ_ty_support_send = {
  var:wj_ty_proposer = { remove_variable = wj_ty_support_operator }
 }
 WJ_ty_support_snapshot = {
+ clear_saved_scope = wj_ty_support_courtier
  scope:actor = {
   save_scope_as = wj_ty_payer
   var:wj_ty_support_operator = {
-   var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+   var:wj_ty_proposer = { save_scope_as = wj_ty_treasury_owner }
    save_scope_value_as = { name = wj_ty_support_gain value = WJ_ty_lobby_selected }
    save_scope_value_as = { name = wj_ty_support_coin_bundle value = 0 }
-   if = { limit = { is_ai = yes has_variable = wj_ty_choice_prestige OR = { has_variable = wj_ty_choice_gold has_variable = wj_ty_choice_treasury } }
+   save_scope_value_as = { name = wj_ty_support_auto value = 0 }
+   save_scope_value_as = { name = wj_ty_support_family value = 0 }
+   save_scope_value_as = { name = wj_ty_support_deadline value = { value = current_date add = 60 } }
+   if = { limit = { is_ai = yes has_variable = wj_ty_ai_lobby_active }
+    save_scope_value_as = { name = wj_ty_support_auto value = 1 }
+    if = { limit = { has_variable = wj_ty_personnel_ai } save_scope_value_as = { name = wj_ty_support_family value = 1 } }
+    else_if = { limit = { has_variable = wj_ty_peer_ai } save_scope_value_as = { name = wj_ty_support_family value = 2 } }
+    else_if = { limit = { has_variable = wj_ty_new_ai } save_scope_value_as = { name = wj_ty_support_family value = 3 } }
+    else = { save_scope_value_as = { name = wj_ty_support_family value = 4 } }
+   }
+   if = { limit = { scope:wj_ty_support_auto = 1 has_variable = wj_ty_choice_prestige OR = { has_variable = wj_ty_choice_gold has_variable = wj_ty_choice_treasury } }
     save_scope_value_as = { name = wj_ty_support_coin_bundle value = 1 }
     save_scope_value_as = { name = wj_ty_support_gain value = WJ_ty_chip_gain_coin_bundle }
    }
    save_scope_value_as = { name = wj_ty_support_memorial value = 0 }
    save_scope_value_as = { name = wj_ty_support_expectation value = 0 }
-   if = { limit = { is_ai = yes }
+   if = { limit = { scope:wj_ty_support_auto = 1 }
     if = { limit = { has_variable = wj_ty_choice_hook } save_scope_value_as = { name = wj_ty_support_expectation value = 3 } }
     else_if = { limit = { has_variable = wj_ty_choice_weak } save_scope_value_as = { name = wj_ty_support_expectation value = 2 } }
     else = { save_scope_value_as = { name = wj_ty_support_expectation value = 1 } }
@@ -79,12 +90,22 @@ WJ_ty_support_snapshot = {
    WJ_ty_support_snapshot_term = { TERM = influence }
    WJ_ty_support_snapshot_term = { TERM = weak }
    WJ_ty_support_snapshot_term = { TERM = hook }
+   if = { limit = { has_variable = wj_ty_auto_package } WJ_ty_support_package_snapshot = yes }
   }
  }
  scope:recipient = {
   save_scope_as = wj_ty_member
   # Only this actual pair is reserved; native interaction expiry is 60 days.
   add_to_variable_list = { name = WJ_ty_support_pending target = scope:wj_ty_payer days = 60 }
+  if = { limit = { scope:wj_ty_support_auto = 1 } add_to_variable_list = { name = WJ_ty_support_contacted target = scope:wj_ty_payer months = 6 } }
+ }
+ # Prepare only after the real native send, never during quote evaluation.
+ if = { limit = { exists = scope:wj_ty_support_package WJ_ty_support_personnel_package = yes }
+  WJ_ty_support_recruit = yes
+  scope:wj_ty_support_courtier = {
+   add_character_flag = WJ_ty_support_offer_pending
+   trigger_event = { id = WJ_ty_support.2 days = 60 }
+  }
  }
 }
 WJ_ty_support_snapshot_term = {
@@ -93,20 +114,93 @@ WJ_ty_support_snapshot_term = {
 }
 WJ_ty_support_release_pending = {
  scope:wj_ty_member = { remove_list_variable = { name = WJ_ty_support_pending target = scope:wj_ty_payer } }
+ WJ_ty_support_discard_courtier = yes
+}
+# The offer flag belongs only to this generated person; acceptance removes it.
+WJ_ty_support_discard_courtier = {
+ if = { limit = { exists = scope:wj_ty_support_courtier scope:wj_ty_support_courtier = { is_alive = yes has_character_flag = WJ_ty_support_offer_pending } }
+  scope:wj_ty_support_courtier = {
+   remove_character_flag = WJ_ty_support_offer_pending
+   death = { death_reason = death_wj_ty_support_unseen }
+  }
+ }
 }
 WJ_ty_support_describe = {
+ if = { limit = { exists = scope:wj_ty_support_package } WJ_ty_support_package_describe = yes }
+ else = {
  if = { limit = { scope:wj_ty_support_gold = 1 } scope:wj_ty_payer = { remove_short_term_gold = 150 } scope:wj_ty_member = { add_gold = 150 } }
  if = { limit = { scope:wj_ty_support_treasury = 1 } scope:wj_ty_treasury_owner = { remove_treasury = 200 } scope:wj_ty_member = { add_gold = 150 } }
  if = { limit = { scope:wj_ty_support_prestige = 1 } scope:wj_ty_payer = { add_prestige = -150 } scope:wj_ty_member = { add_prestige = 150 } }
  if = { limit = { scope:wj_ty_support_influence = 1 } scope:wj_ty_payer = { change_influence = -200 } scope:wj_ty_member = { change_influence = 200 } }
  if = { limit = { scope:wj_ty_support_weak = 1 } scope:wj_ty_member = { add_hook = { type = favor_hook target = scope:wj_ty_payer } } }
  if = { limit = { scope:wj_ty_support_hook = 1 } scope:wj_ty_payer = { use_hook = scope:wj_ty_member } }
+ }
  custom_tooltip = WJ_ty_support_gain_tt
  if = { limit = { scope:wj_ty_support_expectation = 1 } custom_tooltip = WJ_ty_support_expect_neutral }
  else_if = { limit = { scope:wj_ty_support_expectation = 2 } custom_tooltip = WJ_ty_support_expect_support }
  else_if = { limit = { scope:wj_ty_support_expectation = 3 } custom_tooltip = WJ_ty_support_expect_strong }
 }
+
+WJ_ty_support_notify_unsettled = {
+ scope:wj_ty_member ?= {
+  if = { limit = { is_alive = yes is_ai = no }
+   send_interface_toast = { type = WJ_ty_support_expired title = WJ_ty_support_expired_title desc = WJ_ty_support_failed_$REASON$ left_icon = scope:wj_ty_payer }
+  }
+ }
+ scope:wj_ty_payer ?= {
+  if = { limit = { is_alive = yes is_ai = no NOT = { this = scope:wj_ty_member } }
+   send_interface_toast = { type = WJ_ty_support_expired title = WJ_ty_support_expired_title desc = WJ_ty_support_failed_$REASON$ left_icon = scope:wj_ty_member }
+  }
+ }
+}
+
+WJ_ty_support_notify_invalid_reply = {
+ if = { limit = { NOT = { exists = scope:wj_ty_payer exists = scope:wj_ty_member } }
+  scope:recipient ?= {
+   if = { limit = { is_alive = yes is_ai = no }
+    send_interface_toast = { type = WJ_ty_support_expired title = WJ_ty_support_expired_title desc = WJ_ty_support_failed_pending left_icon = scope:actor }
+   }
+  }
+  scope:actor ?= {
+   if = { limit = { is_alive = yes is_ai = no NOT = { this = scope:recipient } }
+    send_interface_toast = { type = WJ_ty_support_expired title = WJ_ty_support_expired_title desc = WJ_ty_support_failed_pending left_icon = scope:recipient }
+   }
+  }
+ }
+ else_if = { limit = { WJ_ty_support_reply_payer = no } WJ_ty_support_notify_unsettled = { REASON = payer } }
+ else_if = { limit = { WJ_ty_support_reply_member = no } WJ_ty_support_notify_unsettled = { REASON = member } }
+ else_if = { limit = { WJ_ty_support_reply_parties = no } WJ_ty_support_notify_unsettled = { REASON = parties } }
+ else_if = { limit = { WJ_ty_support_reply_pending = no } WJ_ty_support_notify_unsettled = { REASON = pending } }
+ else_if = { limit = { exists = scope:wj_ty_support_package }
+  save_scope_value_as = { name = wj_ty_package_id value = scope:wj_ty_support_package }
+  save_scope_value_as = { name = wj_ty_package_gain value = scope:wj_ty_support_gain }
+  if = { limit = { WJ_ty_support_package_not_paid = no } WJ_ty_support_notify_unsettled = { REASON = paid } }
+  else_if = { limit = { scope:wj_ty_package_id = 14 scope:wj_ty_member = { has_hook = scope:wj_ty_payer } } WJ_ty_support_notify_unsettled = { REASON = hook_already } }
+  else_if = { limit = { scope:wj_ty_package_id = 23 scope:wj_ty_payer = { NOT = { has_usable_hook = scope:wj_ty_member } } } WJ_ty_support_notify_unsettled = { REASON = hook_lost } }
+  else_if = { limit = { WJ_ty_support_package_recipient_valid = no } WJ_ty_support_notify_unsettled = { REASON = recipient } }
+  else_if = { limit = { scope:wj_ty_payer = { gold < scope:wj_ty_support_gold_cost } } WJ_ty_support_notify_unsettled = { REASON = gold } }
+  else_if = { limit = { scope:wj_ty_payer = { prestige < scope:wj_ty_support_prestige_cost } } WJ_ty_support_notify_unsettled = { REASON = prestige } }
+  else_if = { limit = { scope:wj_ty_payer = { influence < scope:wj_ty_support_influence_cost } } WJ_ty_support_notify_unsettled = { REASON = influence } }
+  else_if = { limit = { scope:wj_ty_support_treasury_cost > 0 WJ_ty_support_reply_treasury = no } WJ_ty_support_notify_unsettled = { REASON = treasury_owner } }
+  else_if = { limit = { scope:wj_ty_support_treasury_cost > 0 scope:wj_ty_treasury_owner = { treasury < scope:wj_ty_support_treasury_cost } } WJ_ty_support_notify_unsettled = { REASON = treasury_funds } }
+  else_if = { limit = { WJ_ty_support_uses_artifact = yes WJ_ty_support_reply_artifact = no } WJ_ty_support_notify_unsettled = { REASON = artifact } }
+  else_if = { limit = { WJ_ty_support_personnel_package = yes WJ_ty_support_reply_courtier = no } WJ_ty_support_notify_unsettled = { REASON = courtier } }
+  else = { WJ_ty_support_notify_unsettled = { REASON = unavailable } }
+ }
+ else_if = { limit = { scope:wj_ty_support_gold = 1 scope:wj_ty_payer = { gold < 150 } } WJ_ty_support_notify_unsettled = { REASON = gold } }
+ else_if = { limit = { scope:wj_ty_support_treasury = 1 WJ_ty_support_reply_treasury = no } WJ_ty_support_notify_unsettled = { REASON = treasury_owner } }
+ else_if = { limit = { scope:wj_ty_support_treasury = 1 scope:wj_ty_treasury_owner = { treasury < 200 } } WJ_ty_support_notify_unsettled = { REASON = treasury_funds } }
+ else_if = { limit = { scope:wj_ty_support_prestige = 1 scope:wj_ty_payer = { prestige < 150 } } WJ_ty_support_notify_unsettled = { REASON = prestige } }
+ else_if = { limit = { scope:wj_ty_support_influence = 1 scope:wj_ty_payer = { influence < 200 } } WJ_ty_support_notify_unsettled = { REASON = influence } }
+ else_if = { limit = { scope:wj_ty_support_weak = 1 scope:wj_ty_member = { has_hook = scope:wj_ty_payer } } WJ_ty_support_notify_unsettled = { REASON = hook_already } }
+ else_if = { limit = { scope:wj_ty_support_hook = 1 scope:wj_ty_payer = { NOT = { has_usable_hook = scope:wj_ty_member } } } WJ_ty_support_notify_unsettled = { REASON = hook_lost } }
+ else = { WJ_ty_support_notify_unsettled = { REASON = unavailable } }
+}
+
 WJ_ty_support_commit = {
+ save_scope_value_as = { name = wj_ty_support_settled value = 1 }
+ if = { limit = { exists = scope:wj_ty_support_package } WJ_ty_support_package_commit = yes }
+ else = {
  if = { limit = { scope:wj_ty_support_gold = 1 } WJ_ty_support_pay_gold = yes }
  if = { limit = { scope:wj_ty_support_treasury = 1 } WJ_ty_support_pay_treasury = yes }
  if = { limit = { scope:wj_ty_support_prestige = 1 } WJ_ty_support_pay_prestige = yes }
@@ -119,13 +213,21 @@ WJ_ty_support_commit = {
    add_character_modifier = { modifier = WJ_ty_support_coin_bundle years = 1 }
   }
  }
+ }
+ if = { limit = { scope:wj_ty_support_settled = 0 }
+  if = { limit = { WJ_ty_support_personnel_package = yes } WJ_ty_support_notify_unsettled = { REASON = courtier_handoff } }
+  else = { WJ_ty_support_notify_unsettled = { REASON = artifact_handoff } }
+ }
  WJ_ty_support_release_pending = yes
+ if = { limit = { WJ_ty_support_automatic_request = yes scope:wj_ty_support_settled = 1 }
+  scope:wj_ty_payer = { trigger_event = { id = WJ_ty_support.1 days = 7 } }
+ }
 }
 WJ_ty_support_pay_selected = {
  save_scope_as = wj_ty_operator
  var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
  var:wj_ty_lobby = { save_scope_as = wj_ty_member }
- var:wj_ty_emperor = { save_scope_as = wj_ty_treasury_owner }
+ var:wj_ty_proposer = { save_scope_as = wj_ty_treasury_owner }
  if = { limit = { has_variable = wj_ty_choice_gold } WJ_ty_pay_gold = yes }
  if = { limit = { has_variable = wj_ty_choice_treasury } WJ_ty_pay_treasury = yes }
  if = { limit = { has_variable = wj_ty_choice_prestige } WJ_ty_pay_prestige = yes }
@@ -139,37 +241,297 @@ WJ_ty_support_clear_choices = {
  remove_variable = wj_ty_choice_weak remove_variable = wj_ty_choice_hook
 }
 
-# This runs once inside the existing bounded consideration, before NPC payments.
-# The native reply never resumes or retains a discarded AI proposal.
+# Always identify the supervisor, including an already favorable human.
 WJ_ty_support_ai_manager = {
- if = { limit = { NOT = { WJ_ty_manager_ready = yes } }
-  if = { limit = { WJ_ty_manager_index = 0 } WJ_ty_support_ai_manager_seat = { SEAT = 0 } }
-  else_if = { limit = { WJ_ty_manager_index = 1 } WJ_ty_support_ai_manager_seat = { SEAT = 1 } }
-  else_if = { limit = { WJ_ty_manager_index = 2 } WJ_ty_support_ai_manager_seat = { SEAT = 2 } }
-  else_if = { limit = { WJ_ty_manager_index = 3 } WJ_ty_support_ai_manager_seat = { SEAT = 3 } }
-  else_if = { limit = { WJ_ty_manager_index = 4 } WJ_ty_support_ai_manager_seat = { SEAT = 4 } }
-  else_if = { limit = { WJ_ty_manager_index = 5 } WJ_ty_support_ai_manager_seat = { SEAT = 5 } }
-  else_if = { limit = { WJ_ty_manager_index = 6 } WJ_ty_support_ai_manager_seat = { SEAT = 6 } }
- }
+ if = { limit = { WJ_ty_manager_index = 0 } WJ_ty_support_ai_manager_seat = { SEAT = 0 QUOTE = $QUOTE$ } }
+ else_if = { limit = { WJ_ty_manager_index = 1 } WJ_ty_support_ai_manager_seat = { SEAT = 1 QUOTE = $QUOTE$ } }
+ else_if = { limit = { WJ_ty_manager_index = 2 } WJ_ty_support_ai_manager_seat = { SEAT = 2 QUOTE = $QUOTE$ } }
+ else_if = { limit = { WJ_ty_manager_index = 3 } WJ_ty_support_ai_manager_seat = { SEAT = 3 QUOTE = $QUOTE$ } }
+ else_if = { limit = { WJ_ty_manager_index = 4 } WJ_ty_support_ai_manager_seat = { SEAT = 4 QUOTE = $QUOTE$ } }
+ else_if = { limit = { WJ_ty_manager_index = 5 } WJ_ty_support_ai_manager_seat = { SEAT = 5 QUOTE = $QUOTE$ } }
+ else_if = { limit = { WJ_ty_manager_index = 6 } WJ_ty_support_ai_manager_seat = { SEAT = 6 QUOTE = $QUOTE$ } }
 }
 WJ_ty_support_ai_manager_seat = {
- if = { limit = { exists = var:wj_ty_seat_$SEAT$ var:wj_ty_seat_$SEAT$ = { is_ai = no is_alive = yes is_imprisoned = no } }
-  set_variable = wj_ty_ai_player_gate
-  set_variable = { name = wj_ty_lobby value = var:wj_ty_seat_$SEAT$ }
-  save_scope_value_as = { name = wj_ty_ai_support_attitude value = WJ_ty_agreement_$SEAT$ }
-  WJ_ty_support_clear_choices = yes
-  if = { limit = { WJ_ty_support_ai_gain_sufficient = { GAIN = WJ_ty_chip_gain_coin_bundle }
-   OR = { var:wj_ty_proposer = var:wj_ty_emperor AND = { exists = var:wj_ty_seat_1 var:wj_ty_proposer = var:wj_ty_seat_1 } }
-   WJ_ty_lobby_prestige_valid = yes
-   OR = { WJ_ty_lobby_treasury_valid = yes WJ_ty_lobby_gold_valid = yes }
+ if = { limit = { exists = var:wj_ty_seat_$SEAT$ var:wj_ty_seat_$SEAT$ = { is_alive = yes is_imprisoned = no } }
+  var:wj_ty_seat_$SEAT$ = { save_scope_as = wj_ty_observer }
+  set_variable = { name = wj_ty_lobby value = scope:wj_ty_observer }
+  if = { limit = { WJ_ty_row_mode = 4 } set_variable = { name = wj_ty_lobby value = scope:wj_ty_observer.puppeteer } }
+  if = { limit = { exists = scope:wj_ty_reconsider_member NOT = { var:wj_ty_lobby = scope:wj_ty_reconsider_member } }
+   set_variable = wj_ty_ai_player_gate
   }
-   if = { limit = { WJ_ty_lobby_treasury_valid = yes } set_variable = wj_ty_choice_treasury }
-   else = { set_variable = wj_ty_choice_gold }
-   set_variable = wj_ty_choice_prestige
+  else_if = { limit = { var:wj_ty_lobby = { is_ai = no is_alive = yes is_imprisoned = no } }
+   if = { limit = { WJ_ty_support_ai_refused = yes } set_variable = wj_ty_ai_player_gate }
+   else_if = { limit = { WJ_ty_support_ai_consent = yes WJ_ty_manager_ready = yes } }
+   else_if = { limit = { WJ_ty_support_ai_contacted = yes } set_variable = wj_ty_ai_player_gate }
+   else_if = { limit = { OR = { always = $QUOTE$ exists = scope:wj_ty_reconsider_member } }
+    set_variable = wj_ty_ai_player_gate
+    # A granted reconsideration never opens another negotiation.
+    if = { limit = { always = $QUOTE$ NOT = { exists = scope:wj_ty_reconsider_member } }
+     save_scope_value_as = { name = wj_ty_ai_support_attitude value = WJ_ty_agreement_$SEAT$ }
+     WJ_ty_support_clear_choices = yes
+     remove_variable = wj_ty_auto_package
+     remove_variable = wj_ty_auto_artifact
+     if = { limit = { WJ_ty_support_ai_gain_sufficient = { GAIN = 20 } } WJ_ty_support_choose_20 = yes }
+     if = { limit = { NOT = { has_variable = wj_ty_auto_package } WJ_ty_support_ai_gain_sufficient = { GAIN = 50 } } WJ_ty_support_choose_50 = yes }
+     if = { limit = { NOT = { has_variable = wj_ty_auto_package } WJ_ty_support_ai_gain_sufficient = { GAIN = 100 } } WJ_ty_support_choose_100 = yes }
+     if = { limit = { has_variable = wj_ty_auto_package WJ_ty_support_not_pending = yes } WJ_ty_support_send = yes }
+     remove_variable = wj_ty_auto_package
+     remove_variable = wj_ty_auto_artifact
+     WJ_ty_support_clear_choices = yes
+    }
+   }
   }
-  else_if = { limit = { WJ_ty_support_ai_gain_sufficient = { GAIN = WJ_ty_chip_gain_weak } WJ_ty_lobby_weak_valid = yes } set_variable = wj_ty_choice_weak }
-  else_if = { limit = { WJ_ty_support_ai_gain_sufficient = { GAIN = WJ_ty_chip_gain_hook } WJ_ty_lobby_hook_valid = yes } set_variable = wj_ty_choice_hook }
-  if = { limit = { WJ_ty_lobby_batch_valid = yes } WJ_ty_support_send = yes }
-  WJ_ty_support_clear_choices = yes
+ }
+ else_if = { limit = { exists = scope:wj_ty_reconsider_member } set_variable = wj_ty_ai_player_gate }
+}
+# Native decline preview and settlement share the same real conditional effects.
+WJ_ty_support_decline_effects = {
+ custom_tooltip = WJ_ty_support_refusal_pause_tt
+ hidden_effect = {
+  scope:wj_ty_member = { add_to_variable_list = { name = WJ_ty_support_refused target = scope:wj_ty_payer years = 1 } }
+ }
+ scope:wj_ty_payer = { add_opinion = { target = scope:wj_ty_member modifier = WJ_ty_support_declined_opinion } }
+}
+WJ_ty_support_reconsider = {
+ if = { limit = { scope:wj_ty_support_family = 1 } WJ_ty_personnel_ai_consider = yes }
+ else_if = { limit = { scope:wj_ty_support_family = 2 } WJ_ty_peer_ai_consider = yes }
+ else_if = { limit = { scope:wj_ty_support_family = 3 }
+  if = { limit = { WJ_ty_actual_seat = yes } WJ_ty_new_ai_consider = yes }
+  else_if = { limit = { WJ_ty_memorial_can_open = yes NOT = { has_variable = wj_ty_memorial_cooldown } }
+   random_list = {
+    1 = { WJ_ty_pardon_ai_consider = yes }
+    1 = { WJ_ty_official_ai_consider = yes }
+    1 = { if = { limit = { WJ_dd_head_candidate_trigger = yes realm_size >= 15 } WJ_ty_new_ai_public_district = yes } }
+   }
+  }
+ }
+ else_if = { limit = { scope:wj_ty_support_family = 4 } WJ_ty_reward_ai_consider = yes }
+}
+
+# Automatic AI->human reward catalogue. Native letter still owns pause / reply / expiry.
+WJ_ty_support_choose_20 = {
+ random_list = {
+  30 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 1 } } WJ_ty_support_choose_package = { PACKAGE = 1 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 2 } } WJ_ty_support_choose_package = { PACKAGE = 2 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 3 } } WJ_ty_support_choose_package = { PACKAGE = 3 } }
+  14 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 4 } } WJ_ty_support_choose_package = { PACKAGE = 4 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 5 } } WJ_ty_support_choose_package = { PACKAGE = 5 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 6 } } WJ_ty_support_choose_package = { PACKAGE = 6 } }
+ }
+}
+WJ_ty_support_choose_50 = {
+ random_list = {
+  30 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 7 } } WJ_ty_support_choose_package = { PACKAGE = 7 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 8 } } WJ_ty_support_choose_package = { PACKAGE = 8 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 9 } } WJ_ty_support_choose_package = { PACKAGE = 9 } }
+  14 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 10 } } WJ_ty_support_choose_package = { PACKAGE = 10 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 11 } } WJ_ty_support_choose_package = { PACKAGE = 11 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 12 } } WJ_ty_support_choose_package = { PACKAGE = 12 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 13 } } WJ_ty_support_choose_package = { PACKAGE = 13 } }
+  1 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 14 } } WJ_ty_support_choose_package = { PACKAGE = 14 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 24 } } WJ_ty_support_choose_package = { PACKAGE = 24 } }
+ }
+}
+WJ_ty_support_choose_100 = {
+ random_list = {
+  30 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 15 } } WJ_ty_support_choose_package = { PACKAGE = 15 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 16 } } WJ_ty_support_choose_package = { PACKAGE = 16 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 17 } } WJ_ty_support_choose_package = { PACKAGE = 17 } }
+  14 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 18 } } WJ_ty_support_choose_package = { PACKAGE = 18 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 19 } } WJ_ty_support_choose_package = { PACKAGE = 19 } }
+  12 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 20 } } WJ_ty_support_choose_package = { PACKAGE = 20 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 21 } } WJ_ty_support_choose_package = { PACKAGE = 21 } }
+  10 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 22 } } WJ_ty_support_choose_package = { PACKAGE = 22 } }
+  1 = { trigger = { WJ_ty_support_offer_available = { PACKAGE = 23 } } WJ_ty_support_choose_package = { PACKAGE = 23 } }
+ }
+}
+WJ_ty_support_choose_package = {
+ set_variable = { name = wj_ty_auto_package value = $PACKAGE$ }
+ save_scope_value_as = { name = wj_ty_package_id value = $PACKAGE$ }
+ save_scope_as = wj_ty_offer_operator
+ var:wj_ty_proposer = { save_scope_as = wj_ty_payer }
+ var:wj_ty_lobby = { save_scope_as = wj_ty_member }
+ if = { limit = { OR = { scope:wj_ty_package_id = 6 scope:wj_ty_package_id = 20 scope:wj_ty_package_id = 24 } }
+  scope:wj_ty_payer = { random_character_artifact = {
+   limit = { WJ_ty_support_artifact_eligible = yes }
+   save_scope_as = wj_ty_offer_artifact
+   scope:wj_ty_offer_operator = { set_variable = { name = wj_ty_auto_artifact value = scope:wj_ty_offer_artifact } }
+  } }
+ }
+}
+WJ_ty_support_package_snapshot = {
+ save_scope_value_as = { name = wj_ty_package_id value = var:wj_ty_auto_package }
+ save_scope_value_as = { name = wj_ty_support_package value = var:wj_ty_auto_package }
+ save_scope_value_as = { name = wj_ty_support_gain value = WJ_ty_package_gain }
+ save_scope_value_as = { name = wj_ty_support_expectation value = 1 }
+ if = { limit = { WJ_ty_package_gain = 50 } save_scope_value_as = { name = wj_ty_support_expectation value = 2 } }
+ else_if = { limit = { WJ_ty_package_gain = 100 } save_scope_value_as = { name = wj_ty_support_expectation value = 3 } }
+ save_scope_value_as = { name = wj_ty_support_gold_cost value = WJ_ty_package_gold_cost }
+ save_scope_value_as = { name = wj_ty_support_treasury_cost value = 0 }
+ if = { limit = { NOT = { WJ_ty_support_payment_funds = { GOLD = WJ_ty_package_gold_cost TREASURY = 0 } } }
+  save_scope_value_as = { name = wj_ty_support_gold_cost value = 0 }
+  save_scope_value_as = { name = wj_ty_support_treasury_cost value = WJ_ty_package_treasury_cost }
+ }
+ save_scope_value_as = { name = wj_ty_support_prestige_cost value = WJ_ty_package_prestige_cost }
+ save_scope_value_as = { name = wj_ty_support_influence_cost value = WJ_ty_package_influence_cost }
+ if = { limit = { has_variable = wj_ty_auto_artifact } var:wj_ty_auto_artifact = { save_scope_as = wj_ty_support_artifact } }
+}
+WJ_ty_support_package_costs = {
+ if = { limit = { scope:wj_ty_support_gold_cost > 0 } scope:wj_ty_payer = { remove_short_term_gold = scope:wj_ty_support_gold_cost } }
+ if = { limit = { scope:wj_ty_support_treasury_cost > 0 } scope:wj_ty_treasury_owner = { remove_treasury = scope:wj_ty_support_treasury_cost } }
+ if = { limit = { scope:wj_ty_support_prestige_cost > 0 } scope:wj_ty_payer = { add_prestige = { value = scope:wj_ty_support_prestige_cost multiply = -1 } } }
+ if = { limit = { scope:wj_ty_support_influence_cost > 0 } scope:wj_ty_payer = { change_influence = { value = scope:wj_ty_support_influence_cost multiply = -1 } } }
+}
+# Used identically for preview and settlement; the offered person is frozen on send.
+WJ_ty_support_package_benefits = {
+ scope:wj_ty_member = {
+  if = { limit = { WJ_ty_package_gold > 0 } add_gold = WJ_ty_package_gold }
+  if = { limit = { WJ_ty_package_prestige > 0 } add_prestige = WJ_ty_package_prestige }
+  if = { limit = { WJ_ty_package_influence > 0 } change_influence = WJ_ty_package_influence }
+  if = { limit = { WJ_ty_package_stress > 0 } add_stress = { value = WJ_ty_package_stress multiply = -1 } }
+  if = { limit = { scope:wj_ty_package_id = 5 } add_character_modifier = { modifier = WJ_ty_support_health_small years = 2 } }
+  else_if = { limit = { scope:wj_ty_package_id = 11 }
+   if = { limit = { has_character_modifier = WJ_ty_support_health_small } remove_character_modifier = WJ_ty_support_health_small }
+   add_character_modifier = { modifier = WJ_ty_support_health_medium years = 3 }
+  }
+  else_if = { limit = { scope:wj_ty_package_id = 19 }
+   if = { limit = { has_character_modifier = WJ_ty_support_health_small } remove_character_modifier = WJ_ty_support_health_small }
+   if = { limit = { has_character_modifier = WJ_ty_support_health_medium } remove_character_modifier = WJ_ty_support_health_medium }
+   add_character_modifier = { modifier = WJ_ty_support_health_great years = 0.5 }
+  }
+  if = { limit = { scope:wj_ty_package_id = 14 } add_hook = { type = favor_hook target = scope:wj_ty_payer } }
+ }
+ if = { limit = { scope:wj_ty_package_id = 23 } scope:wj_ty_payer = { use_hook = scope:wj_ty_member } }
+}
+WJ_ty_support_package_describe = {
+ save_scope_value_as = { name = wj_ty_package_id value = scope:wj_ty_support_package }
+ WJ_ty_support_package_costs = yes
+ WJ_ty_support_package_benefits = yes
+ if = { limit = { OR = { scope:wj_ty_package_id = 6 scope:wj_ty_package_id = 20 scope:wj_ty_package_id = 24 } }
+  scope:wj_ty_support_artifact = { set_owner = scope:wj_ty_member }
+ }
+ if = { limit = { exists = scope:wj_ty_support_courtier WJ_ty_support_personnel_package = yes }
+  # Character-scoped native effect feeds the notification's other-character portrait row.
+  scope:wj_ty_support_courtier = { set_employer = scope:wj_ty_member }
+ }
+}
+WJ_ty_support_package_commit = {
+ save_scope_value_as = { name = wj_ty_package_id value = scope:wj_ty_support_package }
+ if = { limit = { WJ_ty_support_personnel_package = yes }
+  save_scope_value_as = { name = wj_ty_support_settled value = 0 }
+  if = { limit = { exists = scope:wj_ty_support_courtier }
+   scope:wj_ty_member = { add_courtier = scope:wj_ty_support_courtier }
+   if = { limit = { scope:wj_ty_support_courtier = { is_courtier_of = scope:wj_ty_member } }
+    scope:wj_ty_support_courtier = { remove_character_flag = WJ_ty_support_offer_pending }
+    save_scope_value_as = { name = wj_ty_support_settled value = 1 }
+   }
+  }
+ }
+ else_if = { limit = { OR = { scope:wj_ty_package_id = 6 scope:wj_ty_package_id = 20 scope:wj_ty_package_id = 24 } }
+  scope:wj_ty_support_artifact = { set_owner = scope:wj_ty_member }
+  if = { limit = { NOT = { scope:wj_ty_support_artifact = { artifact_owner = scope:wj_ty_member } } }
+   save_scope_value_as = { name = wj_ty_support_settled value = 0 }
+  }
+ }
+ if = { limit = { scope:wj_ty_support_settled = 1 }
+  WJ_ty_support_package_costs = yes
+  WJ_ty_support_package_benefits = yes
+  if = { limit = { scope:wj_ty_support_gain = 20 } WJ_ty_support_record_package = { GAIN = 20 } }
+  else_if = { limit = { scope:wj_ty_support_gain = 50 } WJ_ty_support_record_package = { GAIN = 50 } }
+  else_if = { limit = { scope:wj_ty_support_gain = 100 } WJ_ty_support_record_package = { GAIN = 100 } }
+ }
+}
+WJ_ty_support_record_package = {
+ scope:wj_ty_member = {
+  add_to_variable_list = { name = WJ_ty_lobby_package_$GAIN$ target = scope:wj_ty_payer years = 1 }
+  add_character_modifier = { modifier = WJ_ty_support_package_$GAIN$ years = 1 }
+ }
+}
+WJ_ty_support_recruit = {
+ if = { limit = { OR = { scope:wj_ty_package_id = 5 scope:wj_ty_package_id = 11 scope:wj_ty_package_id = 19 } }
+  create_character = {
+   age = { 30 55 } gender = male dynasty = none random_traits = no
+   random_traits_list = { count = 2 diligent = { } patient = { } temperate = { } generous = { } humble = { } gregarious = { } }
+   trait = lifestyle_physician
+   trait = education_learning_3
+   diplomacy = { 8 16 }
+   martial = { 4 10 }
+   stewardship = { 10 18 }
+   intrigue = { 8 16 }
+   learning = { 16 26 }
+   prowess = { 4 10 }
+   culture = scope:wj_ty_member.culture faith = scope:wj_ty_member.faith rite = scope:wj_ty_member.rite
+   location = scope:wj_ty_member.location save_scope_as = wj_ty_support_courtier
+  }
+  scope:wj_ty_support_courtier = {
+   if = { limit = { scope:wj_ty_package_id = 11 } add_trait_xp = { trait = lifestyle_physician value = 50 } }
+   else_if = { limit = { scope:wj_ty_package_id = 19 } add_trait_xp = { trait = lifestyle_physician value = 100 } }
+  }
+ }
+ else_if = { limit = { scope:wj_ty_package_id = 12 }
+  create_character = {
+   age = { 18 28 } gender = male dynasty = none random_traits = no
+   random_traits_list = { count = 2 diligent = { } brave = { } patient = { } temperate = { } generous = { } humble = { } gregarious = { } }
+   trait = beardless_eunuch
+   trait = intellect_good_2
+   trait = education_intrigue_4
+   diplomacy = { 10 18 }
+   martial = { 4 10 }
+   stewardship = { 18 25 }
+   intrigue = { 22 30 }
+   learning = { 12 20 }
+   prowess = { 3 8 }
+   culture = scope:wj_ty_member.culture faith = scope:wj_ty_member.faith rite = scope:wj_ty_member.rite
+   location = scope:wj_ty_member.location save_scope_as = wj_ty_support_courtier
+  }
+ }
+ else_if = { limit = { scope:wj_ty_package_id = 13 }
+  create_character = {
+   age = { 18 28 } gender = female dynasty = none random_traits = no
+   random_traits_list = { count = 2 diligent = { } brave = { } patient = { } temperate = { } generous = { } humble = { } gregarious = { } }
+   trait = beauty_good_2
+   trait = education_diplomacy_3
+   diplomacy = { 14 22 }
+   martial = { 4 10 }
+   stewardship = { 12 20 }
+   intrigue = { 12 20 }
+   learning = { 10 18 }
+   prowess = { 4 10 }
+   culture = scope:wj_ty_member.culture faith = scope:wj_ty_member.faith rite = scope:wj_ty_member.rite
+   location = scope:wj_ty_member.location save_scope_as = wj_ty_support_courtier
+  }
+ }
+ else_if = { limit = { scope:wj_ty_package_id = 21 }
+  create_character = {
+   age = { 18 28 } gender = male dynasty = none random_traits = no
+   random_traits_list = { count = 2 diligent = { } brave = { } patient = { } temperate = { } generous = { } humble = { } gregarious = { } }
+   trait = physique_good_3
+   trait = education_martial_4
+   diplomacy = { 10 18 }
+   martial = { 25 35 }
+   stewardship = { 10 18 }
+   intrigue = { 8 15 }
+   learning = { 8 15 }
+   prowess = { 35 45 }
+   culture = scope:wj_ty_member.culture faith = scope:wj_ty_member.faith rite = scope:wj_ty_member.rite
+   location = scope:wj_ty_member.location save_scope_as = wj_ty_support_courtier
+  }
+ }
+ else_if = { limit = { scope:wj_ty_package_id = 22 }
+  create_character = {
+   age = { 18 28 } gender = female dynasty = none random_traits = no
+   random_traits_list = { count = 2 diligent = { } brave = { } patient = { } temperate = { } generous = { } humble = { } gregarious = { } }
+   trait = beauty_good_3
+   trait = intellect_good_3
+   trait = education_diplomacy_4
+   diplomacy = { 22 30 }
+   martial = { 8 16 }
+   stewardship = { 18 26 }
+   intrigue = { 20 28 }
+   learning = { 18 26 }
+   prowess = { 8 16 }
+   culture = scope:wj_ty_member.culture faith = scope:wj_ty_member.faith rite = scope:wj_ty_member.rite
+   location = scope:wj_ty_member.location save_scope_as = wj_ty_support_courtier
+  }
  }
 }

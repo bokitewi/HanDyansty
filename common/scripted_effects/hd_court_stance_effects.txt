@@ -64,37 +64,78 @@ hd_court_clear_all_stances_effect = {
 
 # 授军职：沿用 WJ 军号授予流程，以临时旗标让独立君主通过军号资格判定（WJ_mr_eligible）。Scope：受封者
 hd_court_grant_rank_effect = {
-	add_character_flag = { flag = hd_court_rank_granting days = 1 }
 	if = {
-		limit = { primary_title = { tier = tier_duchy } }
-		random_list = {
-			20 = { trigger = { WJ_mr_start_band_4_available = yes } set_variable = { name = WJ_mr_start_band value = 4 } }
-			80 = { trigger = { WJ_mr_start_band_3_available = yes } set_variable = { name = WJ_mr_start_band value = 3 } }
-		}
+		limit = { scope:actor = { is_ai = no } }
+		# Kind 3 is an active court award: reuse the rank picker, with the granter also the reviewer.
+		set_variable = { name = WJ_mr_external_kind value = 3 }
+		set_variable = { name = WJ_mr_realm value = title:h_china }
+		save_scope_as = WJ_mr_target
+		scope:actor = { save_scope_as = WJ_mr_reviewer add_to_variable_list = { name = WJ_mr_external_requests target = scope:WJ_mr_target } }
+		WJ_mr_begin = yes
 	}
-	else_if = {
-		limit = { primary_title = { tier = tier_county } }
-		random_list = {
-			10 = { trigger = { WJ_mr_start_band_2_available = yes } set_variable = { name = WJ_mr_start_band value = 2 } }
-			90 = { trigger = { WJ_mr_start_band_1_available = yes } set_variable = { name = WJ_mr_start_band value = 1 } }
-		}
-	}
-	if = {
-		limit = {
-			OR = {
-				has_variable = WJ_mr_start_band
-				primary_title = { NOR = { tier = tier_duchy tier = tier_county } }
+	else = {
+		# 初授或替换已有军职均沿共用授号；名额与授予来源归天子朝廷。
+			set_variable = { name = WJ_mr_realm value = title:h_china }
+			set_variable = { name = WJ_mr_reviewer value = scope:actor }
+			remove_variable = WJ_mr_start_band
+			remove_variable = WJ_mr_choice
+			add_character_flag = { flag = hd_court_rank_granting days = 1 }
+			if = {
+				limit = { primary_title = { tier = tier_duchy } }
+				random_list = {
+					20 = { trigger = { WJ_mr_start_band_4_available = yes } set_variable = { name = WJ_mr_start_band value = 4 } }
+					80 = { trigger = { WJ_mr_start_band_3_available = yes } set_variable = { name = WJ_mr_start_band value = 3 } }
+				}
 			}
-		}
-		WJ_mr_random_selection = yes
+			else_if = {
+				limit = { primary_title = { tier = tier_county } }
+				random_list = {
+					10 = { trigger = { WJ_mr_start_band_2_available = yes } set_variable = { name = WJ_mr_start_band value = 2 } }
+					90 = { trigger = { WJ_mr_start_band_1_available = yes } set_variable = { name = WJ_mr_start_band value = 1 } }
+				}
+			}
+			if = {
+				limit = {
+					OR = {
+						has_variable = WJ_mr_start_band
+						primary_title = { NOR = { tier = tier_duchy tier = tier_county } }
+					}
+				}
+				WJ_mr_random_selection = yes
+			}
+			remove_variable = WJ_mr_start_band
+			if = {
+				limit = { WJ_mr_choice_valid = yes }
+				if = {
+					limit = { is_ai = no }
+					# Keep the AI's weighted choice, but await this human beneficiary's reply.
+					set_variable = { name = WJ_mr_external_kind value = 3 }
+					save_scope_as = WJ_mr_target
+					scope:actor = { save_scope_as = WJ_mr_reviewer add_to_variable_list = { name = WJ_mr_external_requests target = scope:WJ_mr_target } }
+					WJ_mr_begin = yes
+				}
+				else = { WJ_mr_apply_selected_rank = yes hd_court_rank_grant_terms_effect = yes }
+			}
+			remove_character_flag = hd_court_rank_granting
+			if = { limit = { NOT = { has_variable = WJ_mr_asker } }
+				remove_variable = WJ_mr_choice remove_variable = WJ_mr_realm remove_variable = WJ_mr_reviewer
+			}
 	}
-	remove_variable = WJ_mr_start_band
+}
+
+# Scope：受职者；仅实际授职成功结算150威望、谢恩款与好感，并按授职者／受职者记录五年冷却。
+hd_court_rank_grant_terms_effect = {
+	scope:actor = { add_prestige = -150 }
 	if = {
-		limit = { WJ_mr_choice_valid = yes }
-		WJ_mr_apply_selected_rank = yes
+		limit = { treasury >= 150 }
+		pay_treasury_to_gold = { value = 150 target = scope:actor }
 	}
-	remove_variable = WJ_mr_choice
-	remove_character_flag = hd_court_rank_granting
+	else = { pay_short_term_gold = { gold = 150 target = scope:actor } }
+	add_opinion = { target = scope:actor modifier = hd_court_granted_rank_opinion }
+	hidden_effect = {
+		save_scope_as = hd_court_rank_awarded_target
+		scope:actor = { add_to_variable_list = { name = hd_court_rank_recent_recipients target = scope:hd_court_rank_awarded_target years = 5 } }
+	}
 }
 
 # 遥领某州：受命者获得目标所据之州（目标首都所在王国级法理头衔）内、目标之国所持各郡的宣称。

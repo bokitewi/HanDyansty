@@ -11,6 +11,7 @@ let engine;
 const fields=['limit','list','variable','max','order_by','check_range_bounds'];
 const body=n=>n.children.filter(x=>!fields.includes(x.key));
 engine=runner({triggers,values,effects,primitives:{
+ has_variable_list:(c,s,n)=>(c.lists?.[n.value]||[]).length>0,
  has_trait:(c,s,n)=>c.traits.includes(n.value),
  has_court_position:()=>false,
  any_court_position_holder:()=>false,

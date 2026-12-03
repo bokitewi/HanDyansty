@@ -132,6 +132,25 @@ function bank(r,side,kind){act(r,'WJ_mt_ui_bank_'+kind+'_'+side);}
 const entries=r=>r.op.lists.wj_mt_entries||[];
 function row(r,side,title){return r.op.lists['wj_mt_rows_'+side].find(x=>x.vars.wj_mt_title===title);}
 
+// The bulk indicator reflects the selected bank's actual draft, including manual undo.
+for(const [side,id] of [['a','WJ_mt_ui_all'],['b','WJ_mt_ui_all_b']]){
+ const r=start(),{op,s}=r,owner=side==='a'?r.emperor:r.other;
+ const shown=()=>engine.check(one(guis[id],'is_shown').children,op,s);
+ assert(!shown(),'an empty bank is not marked complete');
+ const first=regiment(owner,owner.primary_title);regiment(owner,owner.primary_title);
+ engine.run('WJ_mt_refresh',op,s);
+ assert(valid(r,id)&&!shown());
+ select(r,side,first);
+ assert(valid(r,id)&&!shown(),'partially staged stays unselected');
+ act(r,id);
+ assert(!valid(r,id)&&shown(),'all eligible units are staged');
+ bank(r,side,'private');assert(!shown(),'the other bank has its own state');
+ bank(r,side,'title');assert(shown(),'switching back restores the actual draft state');
+ select(r,side,first);
+ assert(valid(r,id)&&!shown(),'undoing one unit clears the highlight');
+ act(r,'WJ_mt_ui_none');assert(!shown());
+}
+
 // Four source/destination combinations execute the actual create/copy/verify/delete path.
 for(const sourceKind of ['title','private'])for(const destinationKind of ['title','private'])for(const fail of ['none','missing','strength']){
  const r=start(),{op,emperor:a,other:b,s}=r;const u=regiment(a,sourceKind==='title'?a.primary_title:null),existing=regiment(b,null,2,175,'spears');
@@ -358,16 +377,23 @@ console.log('PASS: actual military pool projection sorts all candidates, reverse
  for(const retired of ['WJ_mt_pick_title_receiver','WJ_mt_pick_private_source','WJ_mt_pick_private_receiver'])assert(!menu[retired]);
  const r=realm(),{op,emperor,other}=r;
  const name=/^ WJ_mt_pair_toggle_name:0 "(.+)"$/m.exec(read('localization/simp_chinese/ui/WJ_military_transfer_v6_l_simp_chinese.yml'))[1];
- const label=person=>require('node:vm').runInNewContext(name.slice(1,-1),{actor:{MakeScope:{Var:k=>({Char:op.vars[k],IsSet:Object.hasOwn(op.vars,k)})}},recipient:{Self:person},ObjectsEqual:(a,b)=>a===b,Select_CString:(b,t,f)=>b?t:f,Localize:k=>k});
+ other.GetNameNoTooltip='董卓';
+ const empty={GetNameNoTooltip:''};
+ const label=person=>require('node:vm').runInNewContext(name.slice(1,-1),{
+  actor:{MakeScope:{Var:k=>({Char:op.vars[k]??empty,IsSet:Object.hasOwn(op.vars,k)})}},
+  recipient:{Self:person},ObjectsEqual:(a,b)=>a===b,Select_CString:(b,t,f)=>b?t:f,
+  And:(a,b)=>a&&b,Or:(a,b)=>a||b,Concatenate:(a,b)=>a+b,Localize:k=>k
+ });
  const can=person=>engine.check(one(pick,'is_valid_showing_failures_only').children,person,{root:person,actor:op,recipient:person});
  const click=person=>engine.execute(one(pick,'on_accept').children,person,{root:person,actor:op,recipient:person});
  const civil=character();civil.top_liege=emperor;civil['title:h_china']=emperor.primary_title;assert(!can(civil),'one action must not broaden the military pool');
- assert.equal(label(emperor),'WJ_mt_pair_choose_a');assert(can(emperor));click(emperor);assert.equal(op.vars.wj_mt_title_source,emperor);assert.equal(op.vars.wj_mt_private_source,emperor);assert.equal(label(emperor),'WJ_mt_pair_cancel_a');
- assert.equal(label(other),'WJ_mt_pair_choose_b');click(other);assert.equal(op.vars.wj_mt_title_receiver,other);assert.equal(op.vars.wj_mt_private_receiver,other);assert.equal(label(other),'WJ_mt_pair_cancel_b');
+ assert.equal(label(emperor),'WJ_mt_pair_add');assert(can(emperor));click(emperor);assert.equal(op.vars.wj_mt_title_source,emperor);assert.equal(op.vars.wj_mt_private_source,emperor);assert.equal(label(emperor),'WJ_mt_pair_remove');
+ assert.equal(label(other),'WJ_mt_pair_add');click(other);assert.equal(op.vars.wj_mt_title_receiver,other);assert.equal(op.vars.wj_mt_private_receiver,other);assert.equal(label(other),'WJ_mt_pair_remove');
+ assert.equal(label(op),'WJ_mt_pair_replace董卓','the menu names the person that the action replaces');
  click(op);assert.equal(op.vars.wj_mt_title_source,emperor);assert.equal(op.vars.wj_mt_title_receiver,op,'third person replaces B');
  click(op);assert(!op.vars.wj_mt_title_receiver&&!op.vars.wj_mt_private_receiver);click(other);
  click(emperor);assert(!op.vars.wj_mt_title_source&&!op.vars.wj_mt_private_source);assert.equal(op.vars.wj_mt_title_receiver,other);
- click(op);assert.equal(op.vars.wj_mt_title_source,op,'next selection fills the vacant A slot');
+ assert.equal(label(op),'WJ_mt_pair_add');click(op);assert.equal(op.vars.wj_mt_title_source,op,'next selection fills the vacant A slot');
  zw(op,false);assert(can(other),'an already-selected person can still be cancelled after authority expires');click(other);assert(!op.vars.wj_mt_title_receiver);
  assert(!can(emperor));click(emperor);assert(!op.vars.wj_mt_title_receiver,'cancel permission cannot grant new selection permission');
  assert.equal(op.treasury,1000);assert.equal(other.gold,0);assert.deepEqual(other.regiments,[]);

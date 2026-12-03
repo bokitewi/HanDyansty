@@ -8,10 +8,11 @@ const read = p => fs.readFileSync(path.join(base,p),'utf8');
 const effects = byName(parse(read('common/scripted_effects/WJ_abdication_effects.txt')));
 const successionEffects=byName(parse(read('common/scripted_effects/WJ_ty_official_matters_effects.txt')));
 for(const k of ['WJ_ty_succession_clear','WJ_ty_succession_completed'])effects[k]=successionEffects[k];
-const successionTriggers=byName(parse(read('common/scripted_triggers/WJ_ty_official_matters_triggers.txt')));
+const successionTriggers={...byName(parse(read('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'))),...byName(parse(read('common/scripted_triggers/WJ_qin_succession_triggers.txt')))};
 const events = byName(parse(read('events/WJ_abdication_events.txt')));
 const all = n => [n,...(n.children||[]).flatMap(all)];
-const engine = runner({effects,triggers:{},values:{},onEffect(n,ctx,scopes){
+const values=byName(parse(read('common/script_values/WJ_ty_new_matters_values.txt')));
+const engine = runner({effects,triggers:{},values,onEffect(n,ctx,scopes){
  if(n.key==='trigger_event'){scopes.next=n.value||n.children.find(x=>x.key==='id').value;scopes.days=Number(n.children?.find(x=>x.key==='days')?.value||0);return true;}
  if(n.key==='WJ_ab_transfer'){assert.equal(ctx.vars.wj_ab_transferred,undefined);engine.run('WJ_ab_reward',ctx,scopes);ctx.vars.wj_ab_transferred=true;scopes.next='placement';return true;}
  if(n.key==='add_legitimacy'){ctx.reward=engine.number(n,ctx,scopes);return true;}
@@ -39,10 +40,20 @@ for(const [declines,early,reward] of [[0,true,-1000],[1,true,1000],[2,false,3000
  }
  assert.equal(ctx.reward,reward);
  assert.equal(ctx.vars.wj_ab_declines,declines);
+ const preview=early?'WJ_ab_early_reward_preview':'WJ_ab_reward_before_penalty';
+ assert.equal(engine.resolve(preview,ctx,s),reward,'acceptance tooltip and final settlement agree');
 }
 const c={vars:{wj_ab_round:1,wj_ab_declines:0,wj_ab_penalty:0}},s={};
 option('WJ_ab.1','WJ_ab.accept',c,s);option('WJ_ab.2','WJ_ab.accept_advice',c,s);
 assert.equal(c.vars.wj_ab_round,2);assert.equal(c.vars.wj_ab_declines,1);assert.equal(c.reward,undefined);
+assert.equal(s.days,10);
+const advice=events['WJ_ab.2'].children.find(n=>n.key==='option'&&one(n,'name').value==='WJ_ab.accept_advice');
+assert.deepEqual(advice.children.filter(n=>n.key==='custom_tooltip').map(n=>n.value),['WJ_ab.decline_tt','WJ_ab.decline_wait_tt']);
+const loc=read('localization/simp_chinese/events/WJ_abdication_l_simp_chinese.yml');
+assert.match(loc,/WJ_ab\.early_accept_tt:.*WJ_ab_early_reward_preview'\)\|=\+0\]/);
+assert.match(loc,/WJ_ab\.decline_tt:.*WJ_ab_refusal_legitimacy'\)\|=\+0\]/);
+assert.doesNotMatch(read('localization/simp_chinese/WJ_qin_succession_l_simp_chinese.yml'),/WJ_qin_succession_law_effects:.*9999/);
+console.log('PASS four signed accession predictions, actual refusal timing, and succession law copy.');
 const oldEmperor={vars:{wj_ab_successor:true},modifiers:['WJ_ab_protection','unrelated']};
 const active={vars:{wj_ab_emperor:oldEmperor,wj_ab_ticket:7,wj_ab_round:2,wj_ab_declines:1,wj_ab_penalty:0},lists:{}};
 engine.run('WJ_ab_abort',active,{wj_ab_ticket:6});assert.equal(active.vars.wj_ab_round,2);
@@ -54,7 +65,7 @@ const abTriggers={...successionTriggers,...byName(parse(read('common/scripted_tr
 // Historical callers enqueue the same ritual; native transfer is a boundary stub here.
 // Exercise every dispatch branch, interruptions and stale/replayed tickets against production code.
 let historyEngine, handovers=0;
-historyEngine=runner({effects,triggers:abTriggers,values:{},primitives:{always:(c,s,n)=>n.value==='yes'},onEffect(n,c,s,p){
+historyEngine=runner({effects,triggers:abTriggers,values,primitives:{always:(c,s,n)=>n.value==='yes'},onEffect(n,c,s,p){
  if(n.key==='trigger_event'){(c.events||=[]).push(n.value);return true;}
  if(n.key==='switch'){
   const branch=n.children.find(x=>x.key===historyEngine.resolve(one(n,'trigger').value,c,s,p));
@@ -102,7 +113,7 @@ assert(capEngine.check(one(oldCap,'limit').children,{vars:{},legitimacy:900},{},
 assert(!capEngine.check(one(oldCap,'limit').children,{vars:{wj_ab_history:'flag:caopi'},legitimacy:900},{},{LEVEL:'2'}),'formal handover must not apply the old cap');
 const emptyHan={tier:5,counties:false,vars:{},is_noble_family_title:false,is_landless_type_title:false,tgp_is_minister_title:false};
 let phaseEngine, nativeTransfers=0;
-phaseEngine=runner({effects,triggers:{...successionTriggers,...byName(parse(read('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'))),...abTriggers,...byName(parse(read('common/scripted_triggers/WJ_regent_petition_triggers.txt')))},values:{},primitives:{
+phaseEngine=runner({effects,triggers:{...successionTriggers,...byName(parse(read('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'))),...abTriggers,...byName(parse(read('common/scripted_triggers/WJ_regent_petition_triggers.txt')))},values,primitives:{
  any_de_jure_county:ctx=>!!ctx.counties,
  this:(ctx,s,n)=>n.op==='!='?ctx!==phaseEngine.resolve(n.value,ctx,s):ctx===(n.value==='title:e_han'?emptyHan:phaseEngine.resolve(n.value,ctx,s)),
  is_landed:(ctx,s,n)=>!!ctx.is_landed===(n.value==='yes'),
@@ -124,6 +135,10 @@ const hegemony={tier:6,vars:{},is_landless_type_title:true};
 const previous={is_alive:true,is_ai:true,governmentFlags:[],is_landed:false,vars:{wj_ab_successor:true},titles:[hegemony],modifiers:['WJ_ab_protection','unrelated']};
 const pending={is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,governmentFlags:['government_is_celestial'],dlc:true,rules:[],top_liege:previous,'title:h_china':hegemony,titles:[{tier:5,vars:{wj_rf_rank:2}}],vars:{wj_ab_emperor:previous,wj_ab_throne:hegemony,wj_ab_ticket:7,wj_ab_round:3,wj_ab_declines:2,wj_ab_penalty:0}};
 previous['title:h_china']=hegemony;hegemony.holder=previous;
+const chancellery={holder:pending};
+pending['title:e_WJ_minister_cheng_xiang']=chancellery;
+pending.titles=[chancellery];
+pending.flags=['wj_ty_nine_received'];
 Object.assign(pending.vars,{wj_ty_succ_kind:2,wj_ty_succ_crown:hegemony,wj_ty_succ_emperor:previous});
 for(const phase of ['stability','stability_expansion','stability_advancement','instability_conquest','instability','hd_recovery','hd_collapse','chaos','hd_standoff']){
  pending['situation:dynastic_cycle']={phase:'situation_dynastic_cycle_phase_'+phase};
@@ -475,8 +490,8 @@ delete wrongFamily.primary_title.current_heir;
 assert.equal(funeral.check(one(miaoshiActions.WJ_miaoshi_death,'trigger').children,wrongFamily,{root:wrongFamily}),false);
 const titleRank=all(abTriggers.WJ_ab_real_successor).find(n=>n.key==='any_held_title');
 assert.equal(one(titleRank,'has_variable').value,'wj_rf_rank');assert.equal(one(titleRank,'var:wj_rf_rank').op,'?=');
-for(const [rank,want] of [[undefined,false],[1,false],[2,true]]){
- const t=title(5);if(rank!==undefined)t.vars.wj_rf_rank=rank;
+for(const [rank,want] of [[undefined,false],[1,true],[2,false]]){
+ const t=title(4);if(rank!==undefined)t.vars.wj_rf_rank=rank;
  assert.equal(funeral.check(titleRank.children,t,{}),want);
 }
 const nativeEvents=byName(parse(read('events/dlc/tgp/tgp_dynastic_cycle_events.txt')));

@@ -3,27 +3,30 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
-const effects={...defs('common/scripted_effects/WJ_ty_justice_effects.txt')};
+const effects={...defs('common/scripted_effects/WJ_ty_justice_effects.txt'),...defs('common/scripted_effects/WJ_life_memory_effects.txt')};
 effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 effects.consume_all_criminal_reasons_effect=defs('common/scripted_effects/00_prison_effects.txt').consume_all_criminal_reasons_effect;
 for(const [file,names] of [
  ['WJ_tingyi_effects',['WJ_ty_commit','WJ_ty_leave_law']],
  ['WJ_tingyi_memorial_effects',['WJ_ty_reward_capture_votes']],
  ['WJ_ty_new_matters_ai_effects',['WJ_ty_new_ai_finish']],
- ['WJ_ty_reward_ai_effects',['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_clear','WJ_ty_ai_lobby_commit','WJ_ty_ai_lobby_pay']],
+ ['WJ_ty_reward_ai_effects',['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_clear','WJ_ty_ai_lobby_commit']],
  ['WJ_ty_support_effects',['WJ_ty_support_ai_manager']]
 ])for(const n of names)effects[n]=defs('common/scripted_effects/'+file+'.txt')[n];
+effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_gratitude;
+effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const triggers={...defs('common/scripted_triggers/WJ_ty_justice_triggers.txt')};
 for(const n of ['WJ_ty_draft_valid','WJ_ty_execute_valid','WJ_ty_topic_selected'])triggers[n]=defs('common/scripted_triggers/WJ_tingyi_triggers.txt')[n];
 const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,WJ_ty_total:c=>c.score,
  WJ_ty_charge_days_left_value:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_charge_days_left_value,
  WJ_ty_manager_index:defs('common/script_values/WJ_ty_new_matters_values.txt').WJ_ty_manager_index,
  liege_diarchy_surcharge_interaction_imprison_interaction_value:20};
-const native=defs('common/character_interactions/00_prison_interactions.txt').imprison_interaction;
+const native=defs('common/character_interactions/WJ_tingyi_interactions.txt').imprison_interaction;
 let r;
 r=runner({effects,triggers,values,primitives:{
  this:(c,s,n,p)=>c===r.resolve(n.value,c,s,p),
  WJ_ty_session:c=>c.session,WJ_ty_actual_seat:c=>c.seat,
+ WJ_ty_can_open:c=>!c.is_ai&&c.seat&&!c.is_imprisoned,
  WJ_ty_roster_current:c=>c.current,WJ_ty_manager_ready:c=>c.manager,
  WJ_ty_memorial_recipient:(c,s)=>c.is_alive&&c.top_liege===s.root['title:h_china'].holder&&c!==c.top_liege,
  has_doctrine_parameter:()=>true,
@@ -47,13 +50,27 @@ r=runner({effects,triggers,values,primitives:{
  has_relation_rival:(c,s,n,p)=>c.rivals.includes(r.resolve(n.value,c,s,p)),
  has_opinion_modifier:(c,s,n,p)=>!!c.opinions.find(o=>o.target===r.resolve(one(n,'target').value,c,s,p)&&o.modifier===one(n,'modifier').value&&(!o.until||o.until>s.current_date)),
 },onEffect(n,c,s,p){
+ // Common political calculation is tested in tingyi_ai_simplified; observe this justice-to-vote handoff.
+ if(n.key==='WJ_ty_ai_lobby_begin'){c.lobbied=(c.lobbied||0)+1;return true;}
+
  const item=k=>r.resolve(one(n,k).value,c,s,p);
+ if(n.key==='create_character_memory'){
+  const memory={type:one(n,'type').value,vars:{}};
+  (c.memories||=[]).push(memory);
+  s.new_memory=memory;return true;
+ }
+ if(n.key==='WJ_ty_open'){c.session=true;c.vars.wj_ty_open=1;return true;}
  if(['WJ_ty_peer_land_clear','WJ_ty_appointment_clear','WJ_ty_removal_clear','WJ_ty_clear_reward_hooks','WJ_ty_new_matters_clear'].includes(n.key))return true;
  if(n.key==='WJ_ty_invalidate'){delete c.vars.wj_ty_confirmed;return true;}
  if(n.key==='WJ_ty_finish_case'||n.key==='WJ_ty_close'){c.finished=true;for(const k of ['wj_ty_topic','wj_ty_target','wj_ty_confirmed','wj_ty_new_ai'])delete c.vars[k];return true;}
  if(n.key==='add_gold'){c.gold+=r.number(n,c,s,p);return true;}
  if(n.key==='WJ_ty_mem_payment_toast')return true;
  if(n.key==='WJ_ty_new_ai_lobby'){c.lobbied=(c.lobbied||0)+1;return true;}
+ // The existing charge-3 scenario fixes the native random draw; all nine draws are checked separately.
+ if(n.key==='random_list'){
+  const chosen=n.children.find(b=>b.children?.some(v=>v.key==='set_variable'&&one(v,'value').value===String(c.drawCrime||3)));
+  assert(chosen);r.execute(chosen.children,c,s,p);return true;
+ }
  if(n.key==='clear_variable_list'){c.lists[n.value]=[];return true;}
  if(n.key==='add_to_variable_list'){const a=c.lists[one(n,'name').value]||=[];if(!a.includes(item('target')))a.push(item('target'));return true;}
  if(n.key==='add_opinion'){
@@ -81,11 +98,11 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='add_character_modifier'||n.key==='add_county_modifier'){(c.modifiers||=[]).push(one(n,'modifier').value);return true;}
  if(n.key==='add_prestige'||n.key==='add_stress'){c[n.key.slice(4)]=(c[n.key.slice(4)]||0)+Number(n.value);return true;}
  if(n.key==='hd_dc_kit_fire_effect'){(s.eraEffects||=[]).push(one(n,'CATALYST').value);return true;}
- if(n.key==='every_house_member'||n.key==='every_player'||n.key==='every_in_list'||n.key==='random_vassal_or_below'){
-  let a=n.key==='every_house_member'?c.members:n.key==='every_player'?s.wj_ty_emperor.players:n.key==='every_in_list'?c.lists[one(n,'variable').value]||[]:c.vassals;
+ if(['every_house_member','every_player','every_in_list','random_vassal_or_below','random_courtier'].includes(n.key)){
+  let a=n.key==='every_house_member'?c.members:n.key==='every_player'?s.wj_ty_emperor.players:n.key==='every_in_list'?c.lists[one(n,'variable').value]||[]:n.key==='random_courtier'?c.fixtureCourtiers||[]:c.vassals;
   const limit=n.children.find(x=>x.key==='limit'),old=s.prev;s.prev=c;
-  try{a=a.filter(x=>r.check(limit?.children||[],x,s,p));if(n.key==='random_vassal_or_below')a=a.slice(0,1);
-   for(const x of a)r.execute(n.children.filter(x=>!['limit','variable'].includes(x.key)),x,s,p);
+  try{a=a.filter(x=>r.check(limit?.children||[],x,s,p));if(n.key.startsWith('random_'))a=a.slice(0,1);
+   for(const x of a)r.execute(n.children.filter(x=>!['limit','variable','weight'].includes(x.key)),x,s,p);
   }finally{s.prev=old;}return true;
  }
  if(n.key==='send_interface_message'){(c.messages||=[]).push({result:p.RESULT,crime:s.wj_ty_crime_number,author:s.wj_ty_proposer,target:s.wj_ty_target});return true;}
@@ -108,6 +125,10 @@ r=runner({effects,triggers,values,primitives:{
  }
  if(n.key==='imprison'){const target=item('target');if(target.failCustody)return true;target.prisonerOf=c;target.is_imprisoned=true;(target.custodyCalls||=[]).push({helper:n.key,jailer:c});return true;}
  if(n.key==='consume_imprisonment_reasons'){const target=r.resolve(n.value,c,s,p);c.opinions=c.opinions.filter(o=>o.target!==target);return true;}
+ if(n.key==='add_trait'){if(!c.traits.includes(n.value))c.traits.push(n.value);return true;}
+ if(n.key==='trigger_event'&&one(n,'id')?.value==='WJ_ty_crime_infamy.1'){
+  (c.crimeExpiry||=[]).push(s.current_date+r.number(one(n,'days'),c,s,p));return true;
+ }
  if(['illegal_imprisonment_dread_effect','imprison_court_chaplain_consequences_effect','imprison_HoF_consequences_effect','imprison_attempt_escalates_rivalry_effect','stress_and_fulfillment_impact','add_clan_unity_interaction_effect','trigger_event'].includes(n.key)){(c.nativeCalls||=[]).push(n.key);return true;}
 }});
 const person=()=>({vars:{},lists:{},is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,session:true,current:true,manager:true,seat:true,portfolio:6,traits:[],rivals:[],opinions:[],gold:100,prestige:100,legitimacy:100,tyranny:0,score:2000,titles:[],governmentFlags:[],major_treasury_value:10,is_a_faction_member:false,is_landed_or_landless_administrative_or_theocratic:false});
@@ -126,9 +147,12 @@ for(let i=1;i<=9;i++){
  run('WJ_ty_commit',w);
  for(const c of [w.emperor,w.justice])assert(c.opinions.some(o=>o.target===w.target&&o.modifier==='WJ_ty_charge_'+i));
  assert.equal(w.emperor.legitimacy,100-(i<=3?15:i<=5?30:50));assert.equal(w.emperor.tyranny,i<=3?15:i<=5?25:35);
- assert.equal(w.target.rivals.includes(w.emperor),i>=6);assert.equal(w.target.traits.length,0);assert.equal(w.author.gold,100);
+ assert.equal(w.target.rivals.includes(w.emperor),i>=6);assert.deepEqual(w.target.traits,['WJ_ty_infamy_'+i]);
+ assert.deepEqual(w.target.crimeExpiry||[],i<=5?[4651]:[]);assert.equal(w.author.gold,100);
  assert.equal(w.sibling.messages[0].result,'granted');assert.equal(w.sibling.messages[0].crime,i);assert(!w.outsider.messages);
+ assert.deepEqual(w.target.memories,[{type:'wj_life_false_charge',vars:{wj_life_crime:'flag:WJ_ty_crime_'+i}}]);
  run('WJ_ty_commit',w);assert.equal(w.sibling.messages.length,1,'no second settlement after finish');
+ assert.equal(w.target.memories.length,1);
 }
 for(const mutate of [w=>w.author.vars.wj_ty_memorial=1,w=>w.target.top_liege=w.outsider,w=>w.author.vars.wj_ty_target=w.author,w=>w.target.is_alive=false,w=>w.author.current=false,w=>w.author.vars.wj_ty_tier=3]){
  const w=world();mutate(w);assert(!check(w));run('WJ_ty_commit',w);assert.equal(w.emperor.tyranny,0);assert(!w.sibling.messages);
@@ -136,6 +160,7 @@ for(const mutate of [w=>w.author.vars.wj_ty_memorial=1,w=>w.target.top_liege=w.o
 for(const reason of ['manager','score']){
  const w=world();if(reason==='manager')w.author.manager=false;else w.author.score=649;
  run('WJ_ty_crime_submit',w);assert.equal(w.emperor.tyranny,0);assert.equal(w.sibling.messages[0].result,reason==='manager'?'manager_refused':'refused');
+ assert(!w.target.memories,'a failed accusation leaves no record');assert.deepEqual(w.target.traits,[]);
 }
 // Remaining-duration inheritance, real consumption and other-realm exclusions.
 for(const crime of [1,6]){
@@ -145,6 +170,7 @@ for(const crime of [1,6]){
  next.opinions=[];w.emperor.opinions=[];r.run('WJ_ty_charge_succeed',next,w.scopes,{CRIME:crime});assert.equal(next.opinions.length,0,'consumed native reason stays consumed');
 }
 {const w=world(3);w.author.is_ai=true;w.author.traits=['deceitful'];w.target.rivals=[w.author];run('WJ_ty_crime_ai_consider',w);assert.equal(w.sibling.messages[0].result,'granted');assert(w.author.lobbied>0);}
+{const w=world(3);w.author.is_ai=true;w.author.traits=['deceitful'];w.target.flags=['wj_rf_forfeited'];run('WJ_ty_crime_ai_consider',w);assert.equal(w.sibling.messages[0].result,'granted');assert(w.target.flags.includes('wj_rf_forfeited'),'a successful charge leaves the forfeiture flag active');}
 {const w=world(1);run('WJ_ty_commit',w);w.author.vars={wj_ty_topic:10,wj_ty_tier:1,wj_ty_crime:1,wj_ty_emperor:w.emperor,wj_ty_proposer:w.author,wj_ty_target:w.target};assert(!check(w),'a live charge cannot be fabricated twice');w.emperor.opinions=[];assert(!check(w),'consuming a reason does not permit the same fabrication again');}
 // Execute the actual office succession hook, not only its underlying helper.
 {const w=world(1);run('WJ_ty_commit',w);const next=person();next['title:h_china']=w.title;next['title:e_minister_of_justice']=w.justice['title:e_minister_of_justice'];w.title.holder=next;
@@ -155,23 +181,19 @@ for(const crime of [1,6]){
 const nativeOpinions=defs('common/opinion_modifiers/WJ_tingyi_opinions.txt');
 for(let i=1;i<=9;i++)assert.equal(one(nativeOpinions['WJ_ty_charge_'+i],'imprisonment_reason').value,'yes');
 
-// Public badges read the accused's existing charge records, even in saves made before the badges existed.
-const chargeBlock=read('gui/window_character.gui').match(/hbox = \{\s*name = "WJ_ty_recorded_charges"[\s\S]*?^\t{4}\}/m);
-assert(chargeBlock,'the character window must show recorded charges');
-const chargeRow=parse(chargeBlock[0].replace(/\bblockoverride\s+"charge"\s*\{/g,'charge = {')).children[0];
-const badges=chargeRow.children.filter(child=>child.key==='WJ_ty_charge_badge');
+// Check the ordinary trait list still owns the nine new icons; the separate charge badge row is gone.
+const characterWindow=read('gui/window_character.gui');
+assert(!/WJ_ty_recorded_charges|WJ_ty_charge_badge/.test(characterWindow));
+assert(characterWindow.includes('[CharacterWindow.GetTraitArrays]'));
+assert(characterWindow.includes('name = "WJ_ci_public_crime"'));
+const infamyTraits=defs('common/traits/WJ_ty_crime_infamy_traits.txt');
 const chargeLoc=read('localization/simp_chinese/WJ_ty_justice_l_simp_chinese.yml');
 const gradeConcepts=defs('common/game_concepts/WJ_tingyi_concepts.txt');
-assert.equal(badges.length,9);
 for(let i=1;i<=9;i++){
- const props=one(badges[i-1],'charge');
- assert.equal(one(props,'visible').value,`"[Character.MakeScope.Var('wj_ty_charge_${i}').IsSet]"`);
- assert.equal(one(props,'tooltip').value,'WJ_ty_charge_icon_'+i);
+ assert.equal(one(infamyTraits['WJ_ty_infamy_'+i],'icon').value,'WJ_ty_infamy_'+i+'.dds');
  const grade=i<=3?'minor':i<=5?'medium':'heavy';
  const id='wj_ty_crime_'+grade;
  assert(gradeConcepts[id],id);
- const tooltip=chargeLoc.split(/\r?\n/).find(line=>line.startsWith(' WJ_ty_charge_icon_'+i+':'));
- assert(tooltip?.includes('$WJ_ty_charge_'+i+'$')&&tooltip.includes('['+id+'|E]'),`wrong crime badge tooltip ${i}`);
  const detail='wj_ty_charge_concept_'+i;
  assert(gradeConcepts[detail],detail);
  assert(chargeLoc.includes(' WJ_ty_charge_'+i+':0 "['+detail+'|E]"'),'the native crime row must link to the specific charge');
@@ -196,7 +218,7 @@ for(const alreadyPrivate of [false,true])for(const puppetAction of [false,true])
  dead.is_alive=false;foreign.top_liege=w.outsider;cadet.top_liege=w.emperor;cadet.house={members:[cadet]};child.is_adult=false;
  w.target.house.members.push(child,dead,foreign);w.sibling.prisonerOf=w.author;w.sibling.is_imprisoned=true;
  assert(check(w));run('WJ_ty_commit',w);
- for(const c of [w.target,w.sibling,child])assert.equal(c.prisonerOf,w.justice);
+ for(const c of [w.target,w.sibling,child]){assert.equal(c.prisonerOf,w.justice);assert(c.opinions.some(o=>o.target===w.author&&o.modifier==='WJ_ty_proposal_grievance'),'only actually taken family members resent the proposer');}
  for(const c of [dead,foreign,cadet])assert(!c.prisonerOf);assert.equal(w.target.house.vars.wj_ty_house_arrest_cooldown,1);
  assert.equal(w.emperor.tyranny,0);assert.equal(w.emperor.legitimacy,100);assert.equal(w.author.gold,100);
  assert.equal(w.sibling.messages[0].result,'granted');assert(!w.justice.nativeCalls);
@@ -245,7 +267,9 @@ for(const ai of [false,true]){
    const aiGate=one(aiBlock,guard);
    assert.equal(r.check([aiGate],actor,s),!allowed);
    for(const stage of ['is_shown','is_valid','can_send']){
-    assert.equal(one(regent,stage).children[0].key,guard);
+    const gate=one(regent,stage).children[0];
+    assert.equal(stage==='can_send'?one(gate,guard).key:gate.key,guard);
+    if(stage==='can_send')assert.equal(gate.key,'hidden_trigger');
     if(!allowed)assert(!r.check(one(regent,stage).children,actor,s));
    }
    if(!allowed)for(const stage of ['on_auto_accept','on_accept','on_intermediary_decline','on_decline']){
@@ -273,7 +297,7 @@ for(const [score,held,legacyCooldown] of [[799,true,false],[800,false,false],[80
  foreign.traits=['adulterer'];
  external.is_imprisoned=held;external.imprisoner=held?w.outsider:undefined;
  w.emperor.faith={};charged.is_female=false;
- charged.top_liege=w.emperor;charged.traits=['adulterer'];charged.vars={wj_ty_charge_5:1000,wj_ty_charge_timed_5:1};
+ charged.top_liege=w.emperor;charged.traits=['adulterer','WJ_ty_infamy_5'];charged.vars={wj_ty_charge_5:1000,wj_ty_charge_timed_5:1};
  w.justice.fixturePrisoners=held?[unknown,heavy,war,foreign]:[];
  w.emperor.vassals=[w.justice,unknown,heavy,war,charged];
  w.justice.opinions=[{target:unknown,modifier:w.legal},{target:foreign,modifier:w.legal},{target:heavy,modifier:'WJ_ty_charge_5'},
@@ -294,6 +318,7 @@ for(const [score,held,legacyCooldown] of [[799,true,false],[800,false,false],[80
  assert.equal(unknown.is_imprisoned,held&&!passed);
  assert.equal(foreign.is_imprisoned,held&&!passed);
  assert.equal(charged.traits.includes('adulterer'),!passed);
+ assert.equal(charged.traits.includes('WJ_ty_infamy_5'),!passed);
  assert.equal(Object.hasOwn(charged.vars,'wj_ty_charge_5'),!passed);
  assert.deepEqual(s.eraEffects||[],passed&&held?['catalyst_hd_grand_amnesty_full']:[]);
 }
@@ -304,26 +329,51 @@ for(const [score,held,legacyCooldown] of [[799,true,false],[800,false,false],[80
 }
 console.log('PASS concrete charges and public custody: offence/grade/reasons, penalties/refusal, expiry/succession/consumption, native single-arrest gates/cost/accept, same-house transfer, foreign/dead/cadet exclusions, absent or implicated justice, 5-year CD, narrow player/AI emperor guard and one-use warrant. Engine rendering, real prisoner transfer and natural AI timing NOT_RUN.');
 
-for(const tier of [1,2,3]){
- const w=world(), s=w.scopes;
- w.emperor.faith={};
- w.target.is_female=false;
- w.author.vars.wj_ty_topic=21;w.author.vars.wj_ty_tier=tier;
+for(const heavy of [false,true])for(const tier of [1,2,3]){
+ const w=world(),s=w.scopes;
+ w.emperor.faith={};w.target.is_female=false;
+ Object.assign(w.author.vars,{wj_ty_memorial:1,wj_ty_topic:21,wj_ty_tier:tier});
  w.target.is_imprisoned=true;w.target.imprisoner=w.justice;
- w.target.vars.wj_ty_charge_1=1000;w.target.vars.wj_ty_charge_7=1000;
- w.target.traits=['adulterer','murderer'];
- w.justice.opinions=[{target:w.target,modifier:'WJ_ty_charge_1'},{target:w.target,modifier:'WJ_ty_charge_7'},
-  {target:w.target,modifier:'attempted_murder_opinion'},{target:w.target,modifier:'fixture_unclassified'}];
+ Object.assign(w.target.vars,{wj_ty_charge_1:1000,wj_ty_charge_timed_1:1});
+ w.target.traits=['adulterer','WJ_ty_infamy_1'];
+ w.justice.opinions=[{target:w.target,modifier:'WJ_ty_charge_1'},{target:w.target,modifier:'fixture_unclassified'}];
+ if(heavy){
+  w.target.vars.wj_ty_charge_7=1000;
+  w.target.traits.push('murderer','WJ_ty_infamy_7');
+  w.justice.opinions.push({target:w.target,modifier:'WJ_ty_charge_7'},{target:w.target,modifier:'attempted_murder_opinion'});
+ }
  w.outsider.opinions=[{target:w.target,modifier:'WJ_ty_charge_1'}];
- run('WJ_ty_commit',w);
- assert.equal(s.wj_ty_pardon_changed,true);
- assert.equal(Object.hasOwn(w.target.vars,'wj_ty_charge_1'),false);
- assert.equal(Object.hasOwn(w.target.vars,'wj_ty_charge_7'),tier<3);
- assert.equal(w.target.traits.includes('adulterer'),tier===1);
- assert.equal(w.target.traits.includes('murderer'),tier<3);
- assert.equal(w.justice.opinions.some(o=>o.modifier==='attempted_murder_opinion'),tier<3);
+ const eligible=!heavy||tier===3;
+ assert.equal(r.check(triggers.WJ_ty_pardon_candidate_for.children,w.target,s,{TIER:tier}),eligible);
+ assert.equal(r.check(triggers.WJ_ty_pardon_ready.children,w.author,s),eligible);
+ run('WJ_ty_pardon_submit',w);
+ assert.equal(s.wj_ty_pardon_changed,eligible?true:undefined);
+ assert.equal(w.author.gold,eligible?90:100,'an ineligible pardon does not charge the memorial fee');
+ if(eligible){
+  assert.deepEqual(w.target.memories,[{type:'wj_life_pardoned',vars:{}}]);
+  assert(w.target.opinions.some(o=>o.modifier==='WJ_ty_recommended_gratitude'&&o.target===w.author));
+ }else assert(!w.target.memories);
+ assert.equal(Object.hasOwn(w.target.vars,'wj_ty_charge_1'),!eligible);
+ assert.equal(Object.hasOwn(w.target.vars,'wj_ty_charge_timed_1'),!eligible||tier===1);
+ assert.equal(Object.hasOwn(w.target.vars,'wj_ty_charge_7'),heavy&&!eligible);
+ assert.equal(w.target.traits.includes('adulterer'),!eligible||tier===1);
+ assert.equal(w.target.traits.includes('WJ_ty_infamy_1'),!eligible||tier===1);
+ assert.equal(w.target.traits.includes('murderer'),heavy&&!eligible);
+ assert.equal(w.target.traits.includes('WJ_ty_infamy_7'),heavy&&!eligible);
+ assert.equal(w.justice.opinions.some(o=>o.modifier==='attempted_murder_opinion'),heavy&&!eligible);
  assert.equal(w.outsider.opinions.length,1);
  assert.equal(w.target.imprisoner,w.justice,'individual pardon never releases');
+}
+{
+ const w=world();
+ run('WJ_ty_commit',w);
+ const expiry=one(defs('events/WJ_ty_crime_infamy_events.txt')['WJ_ty_crime_infamy.1'],'immediate').children;
+ assert.equal(w.target.crimeExpiry[0],4651);
+ r.execute(expiry,w.target,{...w.scopes,current_date:4651});
+ assert.deepEqual(w.target.traits,['WJ_ty_infamy_1'],'a remaining or renewed marker protects the stigma');
+ delete w.target.vars.wj_ty_charge_timed_1;
+ r.execute(expiry,w.target,{...w.scopes,current_date:4651});
+ assert.deepEqual(w.target.traits,[]);
 }
 {
  const tr=defs('common/scripted_triggers/WJ_ty_military_matters_triggers.txt').WJ_ty_new_ai_session;
@@ -353,7 +403,7 @@ for(const tier of [1,2,3]){
   assert.equal(one(one(routes[newName],'ai_will_do'),'base').value,'0');
  }
 }
-console.log('PASS amnesty hitbox and AI session; three individual pardon tiers preserve mixed heavy crimes, foreign reasons and custody.');
+console.log('PASS amnesty hitbox and AI session; mixed heavy cases require the highest individual tier; foreign reasons and custody are preserved.');
 
 for(const score of [649,650]){
  const w=world(),a=w.author;
@@ -366,3 +416,31 @@ for(const score of [649,650]){
  assert.equal(Object.hasOwn(w.target.vars,'wj_ty_charge_1'),score<650);
  run('WJ_ty_pardon_submit',w);assert.equal(a.gold,20);
 }
+
+// The right-click custody draft keeps invalid cases visible for the confirm tooltip.
+{
+ const route=defs('common/character_interactions/WJ_tingyi_interactions.txt').WJ_ty_route_arrest_interaction;
+ for(const key of ['interface_priority','common_interaction','icon','category'])assert.equal(one(route,key).value,one(native,key).value);
+ for(const mode of ['ready','no-justice','already-held']){
+  const w=arrest(),s={...w.scopes,actor:w.author,recipient:w.target};
+  if(mode==='no-justice')w.justice['title:e_minister_of_justice'].holder=undefined;
+  if(mode==='already-held'){w.target.is_imprisoned=true;w.target.prisonerOf=w.justice;}
+  assert(r.check(one(route,'is_shown').children,w.author,s),mode+' must be openable');
+  r.execute(one(route,'on_accept').children,w.author,s);
+  assert.equal(w.author.vars.wj_ty_topic,11);assert.equal(w.author.vars.wj_ty_tier,1);assert.equal(w.author.vars.wj_ty_target,w.target);
+  assert.equal(r.check(triggers.WJ_ty_arrest_ready.children,w.author,s),mode==='ready');
+  assert(!w.target.custodyCalls,'opening the draft never imprisons');
+ }
+ const w=arrest(),s={...w.scopes,actor:w.author,recipient:w.outsider};assert(!r.check(one(route,'is_shown').children,w.author,s));
+ w.author.is_ai=true;s.recipient=w.target;assert(!r.check(one(route,'is_shown').children,w.author,s),'AI uses its scored case flow, not a player GUI');
+}
+// Override one interaction, preserving every unrelated native field verbatim.
+{
+ const oldText=read('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/character_interactions/00_prison_interactions.txt').replace(/\r\n/g,'\n').replace(/^[\t ]+$/gm,'');
+ const newText=read('common/character_interactions/WJ_tingyi_interactions.txt').replace(/\r\n/g,'\n').replace(/^[\t ]+$/gm,'');
+ const original=byName(parse(oldText)).imprison_interaction,current=byName(parse(newText)).imprison_interaction;
+ const changed=new Set(['is_shown','is_valid_showing_failures_only','can_send','on_send','on_auto_accept','on_accept','on_decline','cost','ai_will_do']);
+ original.children.forEach((n,i)=>{if(!changed.has(n.key)){const c=current.children[i];assert.equal(c.key,n.key);assert.equal(newText.slice(c.start,c.end),oldText.slice(n.start,n.end),n.key);}});
+ assert.equal(current.children.length,original.children.length);
+}
+console.log('PASS custody entry: native category/priority/icon, saved target, unavailable confirm with missing justice or existing custody, no opening side effects; unrelated native prison fields preserved.');

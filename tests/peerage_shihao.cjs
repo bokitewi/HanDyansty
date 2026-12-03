@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
-const effects=defs('common/scripted_effects/WJ_peerage_shihao_effects.txt');
+const effects={...defs('common/scripted_effects/WJ_peerage_shihao_effects.txt'),...defs('common/scripted_effects/WJ_life_memory_effects.txt')};
 const triggers=defs('common/scripted_triggers/WJ_peerage_shihao_triggers.txt');
 const events=defs('events/WJ_peerage_shihao_events.txt');
 const names=defs('common/customizable_localization/WJ_peerage_shihao_names.txt');
@@ -13,6 +13,12 @@ e=runner({effects,triggers,values:{},primitives:{
  has_dead_character_variable:(c,s,n)=>Object.hasOwn(c.dead||{},n.value),
  WJ_peer_family_valid:(c,s,n)=>!!c.validFamily===(n.value==='yes'),
 },onEffect(n,c,s,p){
+ if(n.key==='create_character_memory'){
+  assert.equal(c.is_alive,false);
+  const grantor=one(one(n,'participants'),'grantor').value;
+  const memory={type:one(n,'type').value,grantor:e.resolve(grantor,c,s,p),vars:{}};
+  (c.memories||=[]).push(memory);s.new_memory=memory;return true;
+ }
  if(n.key==='debug_log'){(c.trace||=[]).push(n.value);return true;}
  if(n.key==='clear_saved_scope'){delete s[n.value];return true;}
  if(n.key==='trigger_event'){opened.push({id:n.value,actor:c,scopes:{...s,root:c}});return true;}
@@ -48,6 +54,13 @@ for(const [options,who]of[[{},'officer'],[{minister:false},'crown'],[{tier:5},'c
  }
  const toasts=(f.crown.toasts||0)+(f.officer.toasts||0)+(f.heir.toasts||0);
  e.run('WJ_peer_settle_shihao',ev.actor,ev.scopes,{CODE:1});assert.equal(f.corpse.dead.wj_peer_shihao,2);assert.equal((f.crown.toasts||0)+(f.officer.toasts||0)+(f.heir.toasts||0),toasts,'no second notification');
+}
+for(const minister of [true,false]){
+ const f=make({minister});f.crown.is_ai=true;
+ const ev=dispatch(f);
+ e.run('WJ_peer_settle_shihao',ev.actor,ev.scopes,{CODE:2});
+ e.run('WJ_peer_settle_shihao',ev.actor,ev.scopes,{CODE:2});
+ assert.deepEqual(f.corpse.memories,[{type:'wj_life_posthumous',grantor:ev.actor,vars:{}}]);
 }
 const none=make(),n=dispatch(none);e.run('WJ_peer_settle_shihao',n.actor,n.scopes,{CODE:0});assert.equal(none.corpse.dead.wj_peer_shihao,undefined);assert.equal(none.corpse.dead.wj_peer_shihao_done,1);assert(!opened.some(event=>event.id==='WJ_peer.110'));
 const lost=make(),old=dispatch(lost);lost.officer.titles=[];lost.title.holder=undefined;

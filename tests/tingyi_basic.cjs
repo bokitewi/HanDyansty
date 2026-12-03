@@ -1477,14 +1477,19 @@ console.log('PASS: AI influence debit, directed one-year favor hooks, player pay
 }
 console.log('PASS: saved notification people, native title-row law icons, and noble-family versus province labels. Native rendering NOT RUN.');
 
-// New diplomatic atlas cells are 120x60. The two old 120x120 readers tear the image.
+// Match the native cell and positioning in both diplomacy displays.
 {
- const source=read('gui/window_character.gui'),icons=[...source.matchAll(/texture = "gfx\/interface\/icons\/diplomatic_icons\.dds"/g)];assert.equal(icons.length,2);
- for(const hit of icons){
-  const start=source.lastIndexOf('button = {',hit.index),fragment=source.slice(start,source.indexOf('tooltip_visible',hit.index));
-  assert(/framesize = \{ 120 60 \}/.test(fragment));
-  const size=/size = \{ (\d+) (\d+) \}/.exec(fragment);assert.equal(+size[1],+size[2]*2,'match the native 2:1 sprite aspect');
- }
+ const source=read('gui/window_character.gui');
+ const native=fs.readFileSync('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gui/window_character.gui','utf8');
+ const placement=gui=>[...gui.matchAll(/texture = "gfx\/interface\/icons\/diplomatic_icons\.dds"/g)].map(({index})=>{
+  const button=gui.slice(gui.lastIndexOf('button = {',index),gui.indexOf('tooltip_visible',index));
+  return ['position','size','framesize','scale'].map(key=>button.match(new RegExp(`^\\s*${key} = (.+)$`,'m'))?.[1]);
+ });
+ assert.equal(placement(source).length,2);
+ assert.deepEqual(placement(source),placement(native));
+ const compact=source.slice(source.indexOf('type vbox_diplomacy_box ='));
+ const shield=compact.slice(compact.indexOf('coa_realm_small ='),compact.indexOf('coa_confederation_small ='));
+ for(const decoration of ['hat','crown'])assert.match(shield,new RegExp(`blockoverride "${decoration}" \\{\\s*visible = no`));
  const atlas=fs.readFileSync('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/gfx/interface/icons/diplomatic_icons.dds');
  assert.equal(atlas.readUInt32LE(12),60);assert.equal(atlas.readUInt32LE(16)%120,0);
  const ast=parse(source.replace(/\btypes\s+(\w+)\s*\{/g,'types_$1 = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\btemplate\s+(\w+)\s*\{/g,'template_$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {'));

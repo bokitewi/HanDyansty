@@ -17,6 +17,8 @@ engine=runner({effects,triggers,values,primitives:{
  save_temporary_scope_as:(c,s,n)=>{s[n.value]=c;return true;},
  geographical_region:(c,s,n)=>c.regions.includes(n.value),
  any_vassal_or_below:(c,s,n,p)=>c.descendants.some(v=>engine.check(n.children,v,{...s,prev:c},p)),
+ any_tributary:(c,s,n,p)=>(c.tributaries||[]).some(v=>engine.check(n.children,v,{...s,prev:c},p)),
+ has_variable_list:(c,s,n)=>(c.lists?.[n.value]||[]).length>0,
 },onEffect(n,c,s,p){
  if(n.key==='save_temporary_scope_as'){s[n.value]=c;return true;}
  if(n.key==='trigger_event'){

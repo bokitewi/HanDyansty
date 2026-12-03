@@ -6,12 +6,15 @@ const effects = defs('common/scripted_effects/WJ_tianjia_era_effects.txt');
 const triggers = defs('common/scripted_triggers/WJ_tianjia_era_triggers.txt');
 const guis = defs('common/scripted_guis/WJ_tianjia_era_guis.txt');
 const actions = defs('common/on_action/WJ_tianjia_era_on_actions.txt');
+const heightValues = defs('common/script_values/WJ_tianjia_era_values.txt');
 const globals={}, lists={}, rulers=[], players=[];
+const archive=[];
 let date={year:190,month:1,day:1};
 const character = name => ({vars:{},flags:[],is_alive:true,name,is_independent_ruler:true,
  highest_held_title_tier:5,governmentFlags:['government_is_celestial']});
 const historyCharacters = Object.fromEntries([...read('common/scripted_effects/WJ_tianjia_era_effects.txt').matchAll(/PERSON = (\w+)/g)]
- .map(m=>['character:'+m[1],character(m[1])]));
+ .map(m=>['character:'+m[1],{...character(m[1]),is_alive:m[1]==='liu_xie'}]));
+const historyEras=[...new Set([...read('common/scripted_effects/WJ_tianjia_era_effects.txt').matchAll(/ERA = (\w+)/g)].map(m=>m[1]))];
 const eraText = c => c.vars.wj_era_inherited_name?.name || c.era;
 const king = (country,era,year=1) => {
  const c=character('ruler'); c.era=era; c.top_liege=c;
@@ -34,6 +37,7 @@ e=runner({effects,triggers,values:{
  current_year:()=>date.year,current_month:()=>date.month,current_day:()=>date.day,
  'global_var:wj_era_chronicle_start_year':()=>globals.wj_era_chronicle_start_year,
  ...Object.fromEntries(Object.entries(historyCharacters).map(([key,c])=>[key,()=>c])),
+ ...Object.fromEntries(historyEras.map(key=>['global_var:wj_era_history_group_'+key,()=>globals['wj_era_history_group_'+key]])),
 },primitives:{
  always:(_,__,n)=>n.value==='yes',
  government_has_flag:(c,_,n)=>c.governmentFlags.includes(n.value),
@@ -58,6 +62,12 @@ e=runner({effects,triggers,values:{
   if(branch)e.execute(branch.children,c,s,p);return true;
  }
  if(n.key==='create_character'){s[one(n,'save_scope_as').value]=character('label');return true;}
+ if(n.key==='hd_dc_select_record_keeper_effect'){s.hd_dc_keeper=rulers.find(x=>x.is_alive);return true;}
+ if(n.key==='create_story'){
+  assert(c.is_alive);const story={vars:{},owner:c,kind:'story'};
+  s[one(n,'save_scope_as').value]=story;archive.push(story);return true;
+ }
+ if(n.key==='make_story_owner'){c.owner=e.resolve(n.value,c,s,p);return true;}
  if(n.key==='change_first_name'){
   if(n.value==='WJ_era_chronicle_frozen_era'){c.name=eraText(s.wj_era_record_sovereign);return true;}
   const owner=c.vars.wj_life_era_sovereign;
@@ -116,14 +126,33 @@ const han=king('汉','初平'), other=king('晋','建元',7);
 run('WJ_era_chronicle_initialize',character('rootless-fixture'));
 assert.equal(globals.wj_era_chronicle_start_year,190);
 assert.equal(records().length,2);
+assert.equal(archive.length,43);assert(archive.every(s=>s.kind==='story'));
 const historyFlags=[...lists.wj_era_history_xin,...lists.wj_era_history_han];
 assert.equal(historyFlags.length,52);
 assert.equal(new Set(historyFlags).size,52);
 assert.equal(han.vars.SG_NianHao_data,1); // registration never resets the mechanism
 run('WJ_era_chronicle_initialize',character('rootless-fixture'));
 assert.equal(records().length,2);
+assert.equal(archive.length,43,'Historical records are created once, not once per year/page');
 assert.deepEqual(rows(190).map(r=>[r.name,r.year]),[['汉 · 初平',1],['晋 · 建元',7]]);
 assert(!project(190).some(r=>r.key.includes('_hist_')));
+const annualEraPulse=()=>e.execute(one(actions.SanGong_NianHao_add_action,'effect').children,null,{});
+annualEraPulse();
+assert.equal(han.vars.SG_NianHao_data,1,'The January pulse must not advance a freshly initialized era');
+assert.equal(other.vars.SG_NianHao_data,7,'A bookmark can start with an already running era');
+date={year:190,month:1,day:6};
+annualEraPulse();
+assert.equal(han.vars.SG_NianHao_data,1);
+date={year:191,month:1,day:1};
+const legacyRuler=king('旧存档','旧号',9);
+annualEraPulse();
+assert.equal(legacyRuler.vars.SG_NianHao_data,10,'An unregistered legacy era retains its old pulse');
+rulers.pop();
+annualEraPulse();
+assert.deepEqual([han.vars.SG_NianHao_data,other.vars.SG_NianHao_data],[2,8]);
+assert.deepEqual(rows(191).map(row=>row.year),[2,8]);
+date={year:190,month:1,day:1};
+annualEraPulse();
 // Immediately after startup, all AD 1..190 years are reachable, not only new gameplay records.
 const openingViewer=character('opening-viewer'), openingYears=[];
 gui('WJ_era_chronicle_open',openingViewer);
@@ -197,6 +226,8 @@ const titleGain=c=>{
 titleGain(successor);
 assert.equal(records()[2]['dead_var:wj_era_end_year'],195);
 assert.equal(rows(195).length,2); // first sovereign ended Jan 1; successor now owns its continuation
+assert.equal(successor.vars.SG_NianHao_data,2);
+annualEraPulse();
 assert.equal(successor.vars.SG_NianHao_data,2);
 assert.equal(successor.vars.wj_era_inherited_name.name,'手写年号');
 assert.equal(records()[3]['dead_var:wj_era_sovereign'],successor);
@@ -324,35 +355,61 @@ function block(name,label,key){
 }
 function direct(name,key){const d=types[name].children.find(n=>n.key===key);return d||direct(parents[name],key);}
 assert(!ui.includes('TopScope.'),'No temporary TopScope is used as card data');
+assert(!ui.includes('ValueBreakdown'),'Historical identity must come from its persistent record');
+assert(!ui.includes('GetFlagKey'),'Pass the raw flag name, as in native flag comparisons');
 assert(!/datamodel = "\[GetGlobalList/.test(ui));
 assert.equal((ui.match(/name = "era_year_card_\d+"/g)||[]).length,25);
 assert.equal((ui.match(/scrollbox =/g)||[]).length,1);
+assert(!/WJ_era_chronicle_(?:range|hint|history_tag|court_tier|column_(?:coa|court|era|holder|period))\b/.test(ui));
+for(const mode of ['live','history'])for(const group of ['court','era','holder']){
+ const row=types['WJ_era_'+mode+'_'+group+'_row'];
+ for(const cell of row.children.filter(n=>n.key==='widget'||n.key==='vbox')){
+  assert.equal(one(cell,'layoutpolicy_vertical').value,group==='holder'?'fixed':'expanding');
+  for(const divider of cell.children.filter(n=>n.key==='icon'))
+   assert.equal(one(divider,'widgetanchor').value,one(divider,'parentanchor').value);
+ }
+}
 assert(!one(guis.WJ_era_chronicle_open,'effect').children.some(n=>n.key==='WJ_era_chronicle_reindex'));
 const raw=v=>v?.nativeScope?v.raw:v;
 function scope(c,terminal='Function'){
  return {nativeScope:true,raw:c,terminal,Var:name=>scope(c?.vars?.[name],'Promote'),
   get GetValue(){return Number(c??0);},get Char(){return person(c);},get Title(){return title(c);},
-  get GetFlagKey(){return String(c).replace(/^flag:/,'');},GetList:name=>c?.lists?.[name]||[]};
+  get Story(){return {MakeScope:scope(c)};},
+  get GetFlagName(){return String(c).replace(/^flag:/,'');},
+  get GetFlagKey(){throw Error('Do not assume GetFlagKey is interchangeable with raw GetFlagName');},GetList:name=>c?.lists?.[name]||[]};
 }
 const person=c=>({MakeScope:scope(c)}),title=c=>({MakeScope:scope(c),GetNameNoTier:c?.name});
 const fixed=v=>typeof v==='string'?Number(v.replace(/^\(CFixedPoint\)/,'')):v;
-const ids=defs('common/script_values/WJ_tianjia_era_values.txt');
+const float=v=>typeof v==='string'?Number(v.replace(/^\(float\)/,'')):v;
 function queryContext(root,scopes={}){
  return {root,scopes,SetRoot:r=>queryContext(raw(r),scopes),
   AddScope:(key,v)=>{assert(v?.nativeScope&&v.terminal==='Function','Promote used as argument '+key);return queryContext(root,{...scopes,[key]:raw(v)});},
   get End(){return {root,scopes:{...scopes}};},
-  GetScriptValueBreakdown:key=>{assert(ids[key],'Missing actual constant '+key);return {GetFixedPointValue:e.number(ids[key],root,scopes)};}
+  ScriptValue:key=>{assert(heightValues[key],'Missing actual height '+key);return e.number(heightValues[key],root,scopes);}
  };
 }
 const env={GetPlayer:person(openingViewer),GuiScope:queryContext(openingViewer),Concatenate:(a,b)=>a+b,
+ FixedPointToFloat:float, Multiply_float:(a,b)=>float(a)*float(b),
+ FloatToCVector2f:(w,h)=>[float(w),float(h)],
  MakeScopeValue:v=>scope(fixed(v)),MakeScopeFlag:v=>scope('flag:'+v),
  Not:v=>!v,And:(a,b)=>a&&b,IsDataModelEmpty:a=>a.length===0,
  GreaterThanOrEqualTo_CFixedPoint:(a,b)=>fixed(a)>=fixed(b),
  GetScriptedGui:name=>({IsShown:q=>e.check(one(guis[name],'is_shown').children,q.root||openingViewer,{...q.scopes}),
   BuildTooltip:q=>{const ss={...q.scopes};e.execute(one(one(guis[name],'effect'),'show_as_tooltip').children,q.root||openingViewer,ss);return ss.output||[];}})};
 const binding=(node,extra={})=>{const vv={...env,...extra};return Function(...Object.keys(vv),'return ('+guiValue(node).slice(1,-1)+');')(...Object.values(vv));};
+// CK3 binds a dynamic size as a single CVector2f expression. A quoted
+// height inside a literal size list is not a native dimension binding.
+function rowHeight(name,extra={},label='row_size'){
+ const size=block(name,label,'size');
+ assert(!size.children,'Dynamic size must bind the complete vector: '+name);
+ assert.match(guiValue(size),/^\[FloatToCVector2f\(/);
+ const [width,height]=binding(size,extra);
+ assert.equal(width,/^WJ_era_(?:live|history)_era_\d+$/.test(name)?600:846);
+ assert(Number.isFinite(height)&&height>=0);
+ return height;
+}
 assert.throws(()=>queryContext(openingViewer).AddScope('bad',scope(openingViewer).Var('wj_era_year_1')),/Promote used/);
-for(const y of [190,189,57,1,195]){
+for(const y of [191,190,189,57,1,195]){
  date.year=y;gui('WJ_era_chronicle_now',openingViewer);
  for(let slot=1;slot<=25;slot++){
   const year=y-slot+1;
@@ -361,6 +418,10 @@ for(const y of [190,189,57,1,195]){
   assert.equal(heading,'WJ_era_chronicle_card_heading_'+slot);
   assert(read('localization/simp_chinese/mechanisms/WJ_tianjia_era_l_simp_chinese.yml').includes(heading+':0 "公元[GetPlayer.MakeScope.Var(\'wj_era_year_'+slot+'\').GetValue|0]年"'));
   assert.deepEqual(binding(block('WJ_era_year_'+slot,'court_model','datamodel')),openingViewer.lists['wj_era_courts_'+slot]);
+  const rows=openingViewer.lists['wj_era_records_'+slot].length+openingViewer.lists['wj_era_history_'+slot].length;
+  assert.equal(rowHeight('WJ_era_year_'+slot),38+64*rows+(rows?0:48));
+  assert.equal(rowHeight('WJ_era_year_'+slot,{},'live_body_size'),64*openingViewer.lists['wj_era_records_'+slot].length);
+  assert.equal(rowHeight('WJ_era_history_court_'+slot),64*openingViewer.lists['wj_era_history_'+slot].length);
   for(const prefix of ['live','history']){
    for(const [name,field] of [['era','era_text'],['holder','holder_text'],['holder','period_text']])
     assert(guiValue(block('WJ_era_'+prefix+'_'+name+'_'+slot,field,'text')).includes("Var('wj_era_year_"+slot+"').GetValue"),'A column reads another card year');
@@ -369,6 +430,7 @@ for(const y of [190,189,57,1,195]){
  const recordsHere=openingViewer.lists.wj_era_records_1,groups=[];
  for(const court of binding(block('WJ_era_year_1','court_model','datamodel'))){
   const tv={Title:title(court)};
+  assert.equal(rowHeight('WJ_era_live_court_1',tv),64*recordsHere.filter(r=>r['dead_var:wj_era_title']===court).length);
   for(const first of binding(block('WJ_era_live_court_1','era_model','datamodel'),tv)){
    const cv={...tv,Character:person(first),Scope:scope(first)};
    if(!binding(direct('WJ_era_live_era_1','visible'),cv))continue;
@@ -381,15 +443,15 @@ for(const y of [190,189,57,1,195]){
     const period=binding(block('WJ_era_live_holder_1','period_text','text'),rv)[0];
     assert.equal(person.sovereign,record['dead_var:wj_era_sovereign']);assert(period?.key);holders.push(record);
    }
-   assert(holders.length);groups.push({court,name,holders});
+   assert(holders.length);assert.equal(rowHeight('WJ_era_live_era_1',cv),holders.length*64);groups.push({court,name,holders});
   }
  }
  assert.equal(groups.flatMap(g=>g.holders).length,recordsHere.length);
  let historyCount=0;
  for(const era of [...openingViewer.lists.wj_era_xin_1,...openingViewer.lists.wj_era_han_1]){
-  const id=binding(direct('WJ_era_history_era_1','datacontext'),{Scope:scope(era)});
-  assert(id.GetFixedPointValue>=1&&id.GetFixedPointValue<=43);
-  const ev={ValueBreakdown:id};
+  assert.equal(era.kind,'story');
+  const story=binding(direct('WJ_era_history_era_1','datacontext'),{Scope:scope(era)});
+  const ev={Story:story};
   const label=binding(block('WJ_era_history_era_1','era_text','text'),ev)[0];assert(label?.year>=1);
   const holders=[];
   for(const flag of binding(block('WJ_era_history_era_1','holder_model','datamodel'),ev)){
@@ -399,11 +461,16 @@ for(const y of [190,189,57,1,195]){
    const period=binding(block('WJ_era_history_holder_1','period_text','text'),rv)[0];
    assert(person.sovereign);assert(period?.key);holders.push(person.sovereign.name);historyCount++;
   }
-  assert(holders.length);if(y===57)assert.deepEqual(holders,['liu_xiu','liu_yang']);
+  assert(holders.length);assert.equal(rowHeight('WJ_era_history_era_1',ev),holders.length*64);
+  if(y===57)assert.deepEqual(holders,['liu_xiu','liu_yang']);
  }
  assert.equal(historyCount,openingViewer.lists.wj_era_history_1.length);
  if(y===190){assert.equal(groups.length,2);assert.equal(historyCount,0);}
- if(y===189)assert.equal(historyCount,5);
+ if(y===189){
+  assert.equal(historyCount,5);
+  assert.equal(rowHeight('WJ_era_history_court_1'),320);
+  assert.equal(rowHeight('WJ_era_year_1'),358);
+ }
  if(y===57){assert.equal(openingViewer.lists.wj_era_han_1.length,1);assert.equal(historyCount,2);}
  if(y===1){assert.equal(groups.length,0);assert.equal(historyCount,0);}
  if(y===195){assert.equal(groups.length,3);assert(groups.some(g=>g.holders.length===3));}
@@ -416,6 +483,23 @@ assert(!p2.lists.wj_era_courts_2.includes(newCourt.primary_title));
 date.month=10;date.day=2;run('WJ_era_select_prepare',newCourt);run('GaiYuan_effect',newCourt);
 const repeated=p2.lists.wj_era_eras_1.filter(r=>r['dead_var:wj_era_title']===newCourt.primary_title);
 assert.equal(repeated.length,2);assert.notEqual(repeated[0]['dead_var:wj_era_name_label'],repeated[1]['dead_var:wj_era_name_label']);
+// Actual historical IDs already belong to h_china's history; never create substitutes.
+const titleHistory=defs('history/titles/00_uuii_184_start.txt').h_china;
+const titleHolders=new Set(walk(titleHistory.children).filter(n=>n.key==='holder').map(n=>n.value));
+for(const id of Object.keys(historyCharacters))assert(titleHolders.has(id.slice(10)),'Historical person absent from h_china: '+id);
+const zhongyuan=globals.wj_era_history_group_zhongyuan;
+assert.equal(zhongyuan.vars.wj_era_actor_liu_xiu,historyCharacters['character:liu_xiu']);
+assert.equal(zhongyuan.vars.wj_era_actor_liu_xiu.is_alive,false);
+assert.equal(archive.length,43,'Opening, paging and succession do not recreate history storage');
+const archiveTypes=defs('common/story_cycles/WJ_tianjia_era_history.txt');
+assert.deepEqual(archiveTypes.WJ_era_history_group.children.map(n=>n.key),['visible','on_owner_death']);
+const historicalIdentity=zhongyuan.vars.wj_era_history_key;
+e.execute(one(archiveTypes.WJ_era_history_group,'on_owner_death').children,zhongyuan,{});
+assert.equal(zhongyuan.vars.wj_era_history_key,historicalIdentity);
+assert.equal(zhongyuan.vars.wj_era_actor_liu_xiu,historyCharacters['character:liu_xiu']);
+assert(zhongyuan.owner.is_alive,'Only the neutral archive keeper changes');
+for(const name of ['WJ_era_year_card','WJ_era_live_court_row','WJ_era_live_era_row','WJ_era_history_court_row','WJ_era_history_era_row'])
+ assert.equal(one(types[name],'layoutpolicy_vertical').value,'fixed',name+' must not infer its row height');
 assert.match(read('gui/scripted_widgets/WJ_tianjia_era_hud.txt'),/gui\/WJ_tianjia_era_hud.gui = WJ_era_chronicle_window/);
 // Every old forced/setup setter also reaches the one registrar, not only player/AI GaiYuan.
 for(const name of require('node:fs').readdirSync(require('node:path').join(__dirname,'../common/scripted_effects')).filter(n=>n.startsWith('zz_hd_'))){
@@ -450,7 +534,7 @@ assert.match(nativeNames,/Character.GetFirstNameBase\r?\nDefinition type: Functi
 assert.match(loc,/wj_era_display_name'\).GetFirstNameBase/);
 assert(!/wj_era_(?:display_name|inherited_name)[^\n]*GetFirstNameNoTooltip/.test(loc));
 for(const label of ['wj_life_era_label','wj_era_name_label'])assert.match(read('common/scripted_effects/WJ_tianjia_era_effects.txt'),new RegExp('create_character = \\{[^\\n]*dynasty = none[^\\n]*save_scope_as = '+label));
-console.log('PASS era chronicle: direct 25 saved years, page-only lists, native argument contract, history constant IDs, grouped holders and per-player refresh. native_render=NOT_RUN');
+console.log('PASS era chronicle: 25 direct years, persistent real historical actors including dead rulers, exact row/group heights, keeper lifecycle and per-player refresh. native_render=NOT_RUN');
 
 {
 // The approved compact date uses native toolbar / pause controls, not a floating second HUD.
@@ -490,13 +574,46 @@ for(let month=1;month<=12;month++) {
  assert(calendarLoc.includes(' WJ_era_hud_month_'+month+':0 "'+['一','二','三','四','五','六','七','八','九','十','十一','十二'][month-1]+'"'));
 }
 date.month=savedMonth;
-const yearTexts=defs('common/customizable_localization/WJ_era_calendar.txt').WJ_era_hud_regnal_year.children.filter(n=>n.key==='text');
-const selectYear=c=>one(yearTexts.find(n=>!n.children.some(x=>x.key==='trigger')||e.check(one(n,'trigger').children,c,{})),'localization_key').value;
-assert.equal(selectYear({vars:{SG_NianHao_data:1}}),'WJ_era_hud_year_one');
-assert.equal(selectYear({vars:{SG_NianHao_data:3}}),'WJ_era_hud_year_number');
+assert.match(calendarLoc,/WJ_era_hud_suffix:0 "\[GetPlayer.GetTopLiege.Custom\('SanGong_NianHao_data'\)\]年/);
+assert.match(calendarLoc,/WJ_era_hud_date_tooltip_with_era:0 "\$WJ_era_hud_player_date\$/);
+const yearTexts=defs('common/customizable_localization/WJ_tianjia_era_names.txt').SanGong_NianHao_data.children.filter(n=>n.key==='text');
+const yearLoc=read('localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml');
+const dateRuler=character('date ruler');
+dateRuler.top_liege=dateRuler;
+for(const [year,label] of [[1,'元'],[2,'二'],[3,'三'],[4,'四'],[10,'十'],[21,'二十一'],[101,'百余']]) {
+ dateRuler.vars.SG_NianHao_data=year;
+ const selected=yearTexts.find(n=>e.check(one(n,'trigger').children,dateRuler,{}));
+ assert(yearLoc.includes(' '+one(selected,'localization_key').value+':0 "'+label+'"'),String(year));
+}
 const switchDecision=defs('common/decisions/WJ_tianjia_era_decisions.txt').WJ_era_calendar_switch;
 for(const player of [{is_ai:false},{is_ai:true}])for(const gate of ['is_shown','is_valid'])assert(!e.check(one(switchDecision,gate).children,player,{}));
 const nativeCommon=read('C:/Users/Lenovo/Documents/Paradox Interactive/Crusader Kings III/logs/data_types/data_types_common.txt');
 for(const getter of ['GetMonthOfYear','GetDayOfMonth','GetYear'])assert(nativeCommon.includes('Date.'+getter+'\n')||nativeCommon.includes('Date.'+getter+'\r\n'));
-console.log('PASS compact HUD: independent flat query / pause, small year, Chinese month-day, year-one and Arabic regnal-year branches, merged native tooltip, switches hidden for player and AI. native_render=NOT_RUN');
+console.log('PASS compact HUD: independent flat query / pause, small year, Chinese regnal year and month-day, merged native tooltip, switches hidden for player and AI. native_render=NOT_RUN');
+}
+
+// Native list reads the memory's date, even when the court has since changed era.
+{
+ const first = han.primary_title.lists.wj_era_title_records[0];
+ const second = {
+  ...first,
+  'dead_var:wj_era_name_label': {name:'建安'},
+  'dead_var:wj_era_start_year': 190, 'dead_var:wj_era_start_month': 4, 'dead_var:wj_era_start_day': 3,
+  'dead_var:wj_era_base_year': 1,
+ };
+ for (const field of ['year','month','day']) delete second['dead_var:wj_era_end_'+field];
+ const title = {lists:{wj_era_title_records:[{
+  ...first, 'dead_var:wj_era_end_year':190, 'dead_var:wj_era_end_month':4, 'dead_var:wj_era_end_day':3,
+ }, second]}};
+ const subject = {...character('memory owner'),top_liege:{primary_title:title}};
+ const projectDate = (y,m,d) => {
+  const scopes = {wj_era_query_year:y,wj_memory_month:m,wj_memory_day:d};
+  const projection = one(one(guis.WJ_life_memory_dated_era,'effect'),'show_as_tooltip');
+  e.execute(projection.children,subject,scopes);
+  return (scopes.output||[]).map(x=>[x.eraName,x.year,x.key]);
+ };
+ assert.deepEqual(projectDate(190,4,2),[['初平',1,'WJ_life_memory_dated_first']]);
+ assert.deepEqual(projectDate(190,4,3),[['建安',1,'WJ_life_memory_dated_first']]);
+ assert.deepEqual(projectDate(191,1,1),[['建安',2,'WJ_life_memory_dated_year']]);
+ assert.deepEqual(projectDate(189,12,31),[]);
 }

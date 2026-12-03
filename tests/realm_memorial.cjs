@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
-const fx={...defs('common/scripted_effects/WJ_realm_memorial_effects.txt'),...defs('common/scripted_effects/WJ_name_memorial_storage.txt'),...defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt')};
+const fx={...defs('common/scripted_effects/WJ_realm_memorial_effects.txt'),...defs('common/scripted_effects/WJ_name_memorial_storage.txt'),...defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt'),WJ_qin_ensure_law:defs('common/scripted_effects/WJ_qin_succession_effects.txt').WJ_qin_ensure_law};
 const cr=defs('common/on_action/WJ_chinese_coronation_on_actions.txt').WJ_cr_inherit_king;
 const events=defs('events/WJ_realm_memorial_events.txt'),names=defs('common/customizable_localization/WJ_real_fief_miaoshi.txt');
 const triggers={WJ_cr_inherited_king_choice_valid:defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt').WJ_cr_inherited_king_choice_valid};
@@ -32,7 +32,10 @@ e=runner({effects:fx,triggers,values:{},primitives:{
  WJ_name_actual_emperor_trigger:(c,s,n)=>(c.kind==='emperor')===(n.value==='yes'),
  WJ_cr_crowned_king:(c,s,n)=>(!!c.is_alive&&!!c.is_independent_ruler&&c.highest_held_title_tier===5&&!!c.vars.wj_cr_independent_king)===(n.value==='yes'),
  WJ_cr_local_empire_title:(c,s,n)=>(c.tier===5)===(n.value==='yes'),
+ WJ_inner_emperor_trigger:c=>c.is_independent_ruler&&c.highest_held_title_tier===5&&!c.vars.wj_cr_independent_king,
+ has_realm_law:(c,s,n)=>c.orderLaw===n.value,
 },onEffect(n,c,s,p){
+ if(n.key==='add_realm_law_skip_effects'){c.orderLaw=n.value;return true;}
  if(n.key==='clear_saved_scope'){delete s[n.value];return true;}
  if(n.key==='create_character'){s[one(n,'save_scope_as').value]={is_alive:true,vars:{},traits:[]};return true;}
  if(n.key==='make_unprunable'){c.unprunable=true;return true;}
@@ -69,7 +72,7 @@ function renderedFief(c, office){
 function fixture(kind,heir=true){
  const rank=kind==='fief_duke'?1:2,title={name:'旧国',tier:kind==='fief_duke'?4:5,vars:{}};
  if(kind.startsWith('fief'))title.vars.wj_rf_rank=rank;
- const successor={is_alive:true,is_independent_ruler:!kind.startsWith('fief'),highest_held_title_tier:title.tier,primary_title:title,governmentFlags:['government_is_celestial'],vars:{},dynasty:{},traits:[]};
+ const successor={is_alive:true,is_independent_ruler:!kind.startsWith('fief'),highest_held_title_tier:title.tier,primary_title:title,governmentFlags:['government_is_celestial'],vars:{},dynasty:{},traits:[],orderLaw:'single_heir_succession_law'};
  if(heir)title.current_heir=successor;
  const dead={kind,is_alive:true,is_independent_ruler:!kind.startsWith('fief'),highest_held_title_tier:title.tier,primary_title:title,vars:{},traits:[],dynasty:{vars:{},name:'刘'},firstName:'甲'};title.holder=dead;
  if(kind==='king')dead.vars.wj_cr_independent_king=true;
@@ -106,11 +109,13 @@ for(const kind of ['fief_duke','fief_king','king','emperor']){
   assert.equal(queue.filter(q=>q.id==='WJ_realm_memorial.2').length,1);
   e.run('WJ_cr_resolve_inherited_kingship',successor,inheritedScopes,{EMPEROR:false});
   assert.equal(successor.vars.wj_cr_independent_king,true);assert.equal(successor.prestige,undefined);
+  assert.equal(successor.orderLaw,'single_heir_succession_law','continuing to reign as king keeps the former law');
  } else assert.equal(queue.filter(q=>q.id==='WJ_realm_memorial.2').length,0,'no king choice for fiefs or emperor succession');
 }
 const f=fixture('king'),c=f.successor;f.title.holder=c;f.title.vars.wj_cr_succession_as_king=true;
 e.execute(one(cr,'effect').children,c,{root:c,title:f.title});
 e.run('WJ_cr_resolve_inherited_kingship',c,{root:c},{EMPEROR:true});
+assert.equal(c.orderLaw,'WJ_qin_succession_law','proclaiming upon inheritance replaces the former law');
 assert.equal(c.vars.wj_cr_independent_king,undefined);assert.equal(c.legitimacy,50);assert.equal(c.influence,100);assert.equal(c.prestige,300);assert.equal(c.dynasty.dynasty_prestige,150);
 e.run('WJ_cr_resolve_inherited_kingship',c,{root:c},{EMPEROR:true});assert.equal(c.prestige,300,'no repeated accession reward');
 const stale=fixture('king');stale.title.holder=stale.successor;stale.successor.vars={wj_cr_independent_king:true,wj_cr_king_choice_title:stale.title};stale.successor.is_independent_ruler=false;

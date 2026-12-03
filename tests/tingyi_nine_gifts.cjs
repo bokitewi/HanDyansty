@@ -6,6 +6,8 @@ const effects={
  ...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt'),
  ...defs('common/scripted_effects/WJ_mufu_effects.txt'),
 };
+effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_gratitude;
+effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const triggers=defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt');
 const values=defs('common/script_values/WJ_ty_new_matters_values.txt');
 const events=defs('events/WJ_tingyi_events.txt');
@@ -24,6 +26,7 @@ const r=runner({effects,triggers:{...triggers,...abdication},values,primitives:{
  tier:(ctx,_,node)=>ctx.tier===({tier_kingdom:4,tier_empire:5})[node.value],
  is_noble_family_title:(ctx,_,node)=>Boolean(ctx.is_noble_family_title)===(node.value==='yes'),
 },onEffect(node,character,scopes){
+ if(node.key==='add_opinion'){(character.gratitude||=new Map()).set(r.resolve(one(node,'target').value,character,scopes),one(node,'modifier').value);return true;}
  const changes={add_gold:'gold',remove_treasury:'treasury',add_prestige:'prestige',change_influence:'influence'};
  if(changes[node.key]){
   character[changes[node.key]]+=(node.key==='remove_treasury'?-1:1)*r.number(node,character,scopes);
@@ -47,11 +50,15 @@ const r=runner({effects,triggers:{...triggers,...abdication},values,primitives:{
 }});
 function court(treasury=800,gold=500){
  const ruler={vars:{},gold,treasury,is_alive:true};
- const realm={holder:ruler};
+ const realm={holder:ruler},chancellery={tier:5};
  const recipient={vars:{},is_alive:true,is_ai:false,top_liege:ruler,prestige:0,influence:0,
-  guard:0,gifts:[],flags:[],modifiers:new Set(),titles:[{vars:{wj_rf_rank:1},tier:4}]};
- const proposer={vars:{wj_ty_topic:20,wj_ty_tier:1,wj_ty_emperor:ruler,wj_ty_target:recipient}};
- for(const character of [ruler,recipient,proposer])character['title:h_china']=realm;
+  guard:0,gifts:[],flags:[],modifiers:new Set(),titles:[chancellery]};
+ const proposer={is_alive:true,vars:{wj_ty_topic:20,wj_ty_tier:1,wj_ty_emperor:ruler,wj_ty_target:recipient}};
+ proposer.vars.wj_ty_proposer=proposer;
+ for(const character of [ruler,recipient,proposer]){
+  character['title:h_china']=realm;
+  character['title:e_WJ_minister_cheng_xiang']=chancellery;
+ }
  ruler.titles=[realm];ruler.top_liege=ruler;realm.tier=5;
  const scopes={root:proposer,score:800};
  return {ruler,recipient,proposer,realm,scopes};
@@ -77,6 +84,7 @@ function offer(w){run('WJ_ty_nine_submit',w,w.proposer);return w.recipient.vars.
   assert.equal(w.recipient.pending,'WJ_tingyi.'+id);
   for(let repeat=0;repeat<2;repeat++)r.execute(one(event,'immediate').children,w.recipient,w.scopes);
   assert.equal(w.recipient.gifts.length,itemCount);
+  assert.equal(w.recipient.gratitude?.get(w.proposer)==='WJ_ty_recommended_gratitude',id===5,'only completed third rite thanks its named proposer');
   for(const portrait of event.children.filter(n=>n.key==='artifact')){
    const gift=r.resolve(one(portrait,'target').value,w.recipient,w.scopes);
    assert(w.recipient.gifts.includes(gift),'option reads the same owned object as the event sidebar');
@@ -104,7 +112,14 @@ for(const invalidate of [w=>w.realm.holder={},w=>w.ruler.treasury=400,w=>w.recip
 {
  const w=court();w.scopes.score=799;assert(!offer(w));w.scopes.score=800;w.proposer.vars.wj_ty_memorial=1;assert(!offer(w));
 }
-console.log('PASS nine gifts: real-fief and funding gates, refusal, repeat offer after decline, one award, unchanged money during voting, stale offer revalidation, and the same flag activating Zhuhu.');
+{
+ const w=court();
+ w.recipient.titles=[{vars:{wj_rf_rank:2},tier:5}];
+ assert(!offer(w),'a royal fief cannot substitute for the active chancellery');
+ w.recipient.flags=['wj_ty_nine_received'];
+ assert(!r.check(abdication.WJ_ab_real_successor.children,w.recipient,w.scopes),'a former chancellor cannot use completed rites to take abdication');
+}
+console.log('PASS nine gifts: chancellor and funding gates, refusal, repeat offer after decline, one award, unchanged money during voting, stale offer revalidation, and the same flag activating Zhuhu.');
 /** Event callbacks can rebuild the source from the pending author after a save/load. */
 {
  const w=court();assert(offer(w));delete w.scopes.wj_ty_nine_crown;

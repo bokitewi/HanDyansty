@@ -114,6 +114,27 @@ for (const file of [
   assert(!read(file).includes('WJ_royal_clan_distant_relation:'), file);
 }
 assert.match(read('gui/window_character.gui'), /name = "character_relation_to_you"\s+text = "\[Character.Custom2\('WJ_CharacterFamilyRelation', GetPlayer\)\]"/);
+const window = read('gui/window_character.gui');
+const relationRows = window.slice(window.indexOf('type vbox_character_relation_and_ai'), window.indexOf('type hbox_character_panel_status'));
+const [splitVisible, compactVisible, selfVisible] = [...relationRows.matchAll(/visible = "([^"]+)"/g)].map(match => match[1]);
+assert.match(splitVisible, /Not\( Character.IsLocalPlayer \)/);
+assert.match(splitVisible, /Not\( StringIsEmpty\(/);
+assert.equal(compactVisible, '[Not( ' + splitVisible.slice(1, -1) + ' )]');
+assert.equal(selfVisible, '[Character.IsLocalPlayer]');
+assert.match(relationRows, /text = "THIS_IS_YOU_STATIC"[\s\S]+?hbox_character_panel_status = \{\}/);
+
+function checkEmployerGuards(node) {
+  for (const [index, child] of (node.children || []).entries()) {
+    if (child.key === 'is_court_position_employer') {
+      assert.equal(node.children[index - 1]?.key, 'has_court_position');
+      assert.equal(node.children[index - 1].value, one(child, 'court_position').value);
+    }
+    checkEmployerGuards(child);
+  }
+}
+for (const id of ['WJ_CharacterFamilyRelation', 'WJ_PanelShizhong', 'WJ_PanelChamberlain', 'WJ_PanelDasima']) {
+  checkEmployerGuards(loc[id]);
+}
 assert(!read('gui/WJ_baiguan_people.gui').includes('WJ_CharacterFamilyRelation'));
 const source = read('common/customizable_localization/WJ_mci3000_kinship.txt');
 assert(source.startsWith('\uFEFF'));

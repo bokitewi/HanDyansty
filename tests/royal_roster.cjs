@@ -122,7 +122,7 @@ for(const [file,keys]of [
  ['common/character_interactions/WJ_tianjia_royal_interactions.txt',['CeLi_taizi_interaction','FeiChu_taizi_interaction']],
  ['common/character_interactions/WJ_harem_interactions.txt',['SanGong_CeliHuanghou_interaction','SanGong_divorce_character_interaction']],
  ['common/character_interactions/WJ_peerage_interactions.txt',['WJ_royal_peer_grant_interaction','WJ_royal_peer_revoke_interaction']]
-])for(const key of keys){const n=defs(file)[key];if(!key.startsWith('WJ_royal_peer_'))assert.equal(one(n,'hidden').value,'yes');assert(one(n,'is_shown'));assert(one(n,'on_accept'));}
+])for(const key of keys){const n=defs(file)[key];if(!key.startsWith('WJ_royal_peer_'))assert(!n.children.some(c=>c.key==='hidden'));assert(one(n,'is_shown'));assert(one(n,'on_accept'));}
 const royalGui=read('gui/hd_royal_secondary.gui'),components=read('gui/WJ_baiguan_people.gui');
 for(const key of ['WJ_royal_tab_family','WJ_royal_tab_dynasty','WJ_royal_vacancy','FeiChu_taizi_interaction','SanGong_divorce_character_interaction'])assert(royalGui.includes(key));
 for(const action of [1,3])assert(components.includes("GetScriptedGui('WJ_ty_royal_ui_"+action+"').Execute"),'candidate buttons prepare the matching Han deliberation through the shared route');

@@ -7,10 +7,17 @@ for(const f of ['WJ_ty_official_matters','WJ_ty_justice','WJ_tianjia_royal','WJ_
  Object.assign(effects,defs('common/scripted_effects/'+f+'_effects.txt'));
  if(f!=='WJ_harem')Object.assign(triggers,defs('common/scripted_triggers/'+f+'_triggers.txt'));
 }
-Object.assign(triggers,defs('common/scripted_triggers/WJ_harem_triggers.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_harem_triggers.txt'),defs('common/scripted_triggers/WJ_qin_succession_triggers.txt'));
+for(const key of ['WJ_has_official_position_trigger','WJ_has_substantive_office_trigger'])triggers[key]=defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt')[key];
+triggers.WJ_dd_crime_current_trigger=defs('common/scripted_triggers/WJ_district_military_triggers.txt').WJ_dd_crime_current_trigger;
+effects.governor_resignation_title_transfer_effect=defs('common/scripted_effects/07_dlc_ep3_scripted_effects.txt').governor_resignation_title_transfer_effect;
+for(const key of ['WJ_laamp_eviction_send_effect','WJ_laamp_eviction_accept_effect'])effects[key]=defs('common/scripted_effects/hd_adv_scripted_effects.txt')[key];
+effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_gratitude;
+effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold};
+values.WJ_ty_crime_grade=defs('common/script_values/WJ_tingyi_attitude_values.txt').WJ_ty_crime_grade;
 values.WJ_ty_max=1100; // Native seven-seat weights are covered by tingyi_attitude.cjs.
-values.WJ_ty_manager_index=defs('common/script_values/WJ_ty_new_matters_values.txt').WJ_ty_manager_index;
+Object.assign(values,defs('common/script_values/WJ_ty_new_matters_values.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_abdication_effects.txt'),defs('common/scripted_effects/WJ_qin_succession_effects.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_abdication_triggers.txt'));
@@ -19,9 +26,11 @@ const abdicationEvents=defs('events/WJ_abdication_events.txt');
 delete triggers.not_involved_activity_trigger;
 delete triggers.WJ_ty_heavy_crime; // Concrete native charges are covered by tingyi_justice.cjs.
 let r;
-const list=(c,k)=>k.includes('consort')?c.consorts||[]:k.includes('child')?c.children||[]:k.includes('artifact')?c.artifacts||[]:k.includes('held_title')?c.titles||[]:c.players||[];
+const list=(c,k)=>k.includes('consort')?c.consorts||[]:k.includes('child')?c.children||[]:k.includes('artifact')?c.artifacts||[]:k.includes('held_title')?c.titles||[]:k==='every_character_task_contract'?c.taskContracts||[]:k==='every_character_active_contract'?c.activeContracts||[]:c.players||[];
 const iter=(c,s,n,p)=>list(c,n.key).some(x=>r.check(n.children,x,{...s,prev:c},p));
 r=runner({effects,triggers,values,primitives:{
+ WJ_appointment_protected_holder:c=>!!c.protectedHolder, // Protected real fiefs have their dedicated succession/appointment suite.
+
  this:(c,s,n,p)=>n.op==='!='?c!==r.resolve(n.value,c,s,p):c===r.resolve(n.value,c,s,p),
  has_realm_law:(c,s,n)=>(c.laws||[]).includes(n.value),
  succession_appointment_score_invested:(c,s,n)=> {
@@ -36,6 +45,7 @@ r=runner({effects,triggers,values,primitives:{
  has_ach_dlc_trigger:c=>c.dlc!==false,has_game_rule:()=>false,
  has_government:(c,s,n)=>c.government===n.value,
  always:(c,s,n)=>n.value==='yes',WJ_ty_session:c=>c.session,WJ_ty_roster_current:c=>c.current,
+ custom_description:(c,s,n,p)=>r.check(n.children.filter(x=>x.key!=='text'),c,s,p),
  WJ_ty_memorial_in_realm:(c,s)=>c.top_liege===s.root['title:h_china'].holder,
  WJ_inner_emperor_trigger:c=>c.emperor,not_involved_activity_trigger:c=>!c.busy&&!c.is_imprisoned,
  WJ_cr_emperor:c=>c.emperor===true,
@@ -54,17 +64,26 @@ r=runner({effects,triggers,values,primitives:{
  has_council_position:(c,s,n)=>c.positions.includes(n.value),
  has_imprisonment_reason:(c,s,n,p)=>c.reasons.includes(r.resolve(n.value,c,s,p)),
  has_banish_reason:(c,s,n,p)=>c.banishReasons.includes(r.resolve(n.value,c,s,p)),
+ has_relation_hd_adv_zhugong:(c,s,n,p)=>c.kejiangLord===r.resolve(n.value,c,s,p),
+ target_is_same_character_or_above:(c,s,n,p)=>{const lord=r.resolve(n.value,c,s,p);return c===lord||c.top_liege===lord;},
+ has_revoke_title_reason:(c,s,n,p)=>(c.revokeReasons||[]).includes(r.resolve(n.value,c,s,p)),
+ has_execute_reason:(c,s,n,p)=>(c.executeReasons||[]).includes(r.resolve(n.value,c,s,p)),
+ has_opinion_modifier:(c,s,n,p)=>(c.opinionModifiers?.get(r.resolve(one(n,'target').value,c,s,p))||[]).includes(one(n,'modifier').value),
+ any_court_position_employer:(c,s,n,p)=>(c.courtEmployers||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
  WJ_ty_justice_available:c=>c.justiceAvailable,
  WJ_has_entry_road_trigger:(c,s,n)=>c.modifiers.some(x=>['WJ_bizhao_modifier','WJ_xiaolian_modifier','WJ_maocai_modifier'].includes(x))===(n.value==='yes'),
  WJ_ty_court_position_employed:(c,s,n,p)=>c.posts.includes(r.resolve(one(n,'TYPE').value,c,s,p)),
  any_child:iter,any_consort:iter,any_character_artifact:iter,
 },onEffect(n,c,s,p){
+ if(n.key.startsWith('WJ_life_'))return true; // Separate life-record module boundary.
+
+ if(n.key==='add_opinion'){const target=r.resolve(one(n,'target').value,c,s,p),modifier=one(n,'modifier').value;(c.gratitude||=new Map()).set(target,modifier);const mods=(c.opinionModifiers||=new Map()).get(target)||[];if(!mods.includes(modifier))mods.push(modifier);c.opinionModifiers.set(target,mods);return true;}
  const val=()=>r.number(n,c,s,p);
  if(['WJ_ty_leave_law','WJ_ty_peer_land_clear','WJ_ty_appointment_clear','WJ_ty_removal_clear','WJ_ty_clear_reward_hooks','WJ_ty_invalidate','WJ_harem_register_effect','create_character_memory'].includes(n.key))return true;
  if(n.key==='WJ_ty_reward_capture_votes'){s.wj_ty_manager_allowed=c.manager?1:0;s.wj_ty_final_score=c.score;s.wj_ty_final_threshold=r.number(values.WJ_ty_threshold,c,s,p);return true;}
  if(n.key==='WJ_ty_finish_case'){c.finished=(c.finished||0)+1;delete c.vars.wj_ty_topic;delete c.vars.wj_ty_target;return true;}
  if(n.key==='WJ_ty_close'){c.closed=true;delete c.vars.wj_ty_new_ai;return true;}
- if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key))return true;
+ if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key)){if(n.key==='WJ_ty_ai_lobby_begin')c.lobbyAttempts=(c.lobbyAttempts||0)+1;return true;}
  if(n.key==='hd_court_refresh_puppet_effect'){s.wj_ab_successor.puppeteer=c;return true;}
  if(n.key==='try_start_diarchy'){c.diarchy=n.value;c.has_active_diarchy=true;return true;}
  if(n.key==='set_diarch'){c.diarch=r.resolve(n.value,c,s,p);return true;}
@@ -120,6 +139,10 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='trigger_event'){
   const id=n.value||one(n,'id').value;
   (c.events||=[]).push(id);
+  if(id==='WJ_ty_peerage.7'){
+   c.proclamationScopes={successor:s.wj_ty_target,predecessor:s.wj_ty_emperor,kind:s.wj_ty_succ_kind};
+  }
+  (c.scheduled||=[]).push({id,days:n.children?.find(x=>x.key==='days')?.value,months:n.children?.find(x=>x.key==='months')?.value,actor:s.actor,puppet:s.puppet_or_actor,recipient:s.recipient});
   // The fixture executes the queued offer only after the event has actually opened.
   if(id==='WJ_ab.1'&&!n.children)recordOffer(c,s);
   return true;
@@ -136,6 +159,11 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='revoke_court_position'){let who=r.resolve(one(n,'recipient').value,c,s,p),type=r.resolve(one(n,'court_position').value,c,s,p);who.posts=who.posts.filter(x=>x!==type);return true;}
  if(n.key==='set_owner'){c.artifact_owner=r.resolve(one(n,'target').value,c,s,p);return true;}
  if(n.key==='release_from_prison'){c.is_imprisoned=false;delete c.jailer;return true;}
+ if(n.key==='force_step_down_landed_titles'){
+  (s.exileOrder||=[]).push('retire');if(s.failStepDown)return true;
+  for(const t of [...c.titles])if(t.tier>=2&&!t.is_noble_family_title&&!t.is_landless_type_title){const heir=t.current_heir||c.top_liege;assert.notEqual(heir,c);t.holder=heir;(heir.titles||=[]).push(t);c.titles=c.titles.filter(x=>x!==t);}
+  c.is_landed=false;c.is_landless_ruler=true;return true;
+ }
  if(n.key==='create_title_and_vassal_change'){s[one(n,'save_scope_as').value]={};return true;}
  if(n.key==='change_title_holder_include_vassals'){const recipient=r.resolve(one(n,'holder').value,c,s,p),old=c.holder;old.titles=old.titles.filter(t=>t!==c);c.holder=recipient;recipient.titles.push(c);recipient.top_liege=recipient;for(const v of old.vassals||[])if(v!==recipient)v.top_liege=recipient;return true;}
  if(n.key==='change_liege'){c.top_liege=r.resolve(one(n,'liege').value,c,s,p);return true;}
@@ -152,11 +180,14 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='WJ_peer_end_workflow'){c.peerEnd=(c.peerEnd||0)+1;return true;}
  if(n.key==='becomes_independent'){c.top_liege=c;return true;}
  if(n.key==='resolve_title_and_vassal_change')return true;
- if(n.key==='create_landless_adventurer_title_effect'){c.is_landless_adventurer=true;return true;}
- if(n.key==='send_interface_toast'){c.toasts=(c.toasts||0)+1;return true;}
+ if(n.key==='create_landless_adventurer_title_effect'){assert(!c.is_landed,'landed offices must leave before camp creation');(s.exileOrder||=[]).push('camp');if(!s.failCamp)c.is_landless_adventurer=true;return true;}
+ if(n.key==='send_interface_toast'){c.toasts=(c.toasts||0)+1;for(const item of n.children||[])if(item.key==='custom_tooltip'&&item.children)r.execute(item.children.filter(x=>x.key!=='text'),c,s,p);return true;}
+ if(n.key==='custom_description_no_bullet')return true;
+ if(n.key==='invalidate_contract'){c.invalidated=true;return true;}
+ if(n.key==='hd_adv_kejiang_end_effect'){delete c.kejiangLord;return true;}
 }});
 function world(topic=13,action=1){
- const make=name=>({name,vars:{},lists:{},titles:[],positions:[],posts:[],modifiers:[],flags:[],traits:[],spouses:[],reasons:[],banishReasons:[],artifacts:[],governmentFlags:['government_is_celestial'],is_alive:true,is_ai:false,is_adult:true,is_male:true,is_imprisoned:false,is_tributary:false,gold:100,treasury:0,prestige:1000,influence:1000,merit:3000,legitimacy:500,stress:0,tyranny:0,highest_held_title_tier:3,is_landless_ruler:true,is_landless_adventurer:false});
+ const make=name=>({name,vars:{},lists:{},titles:[],positions:[],posts:[],modifiers:[],flags:[],traits:[],spouses:[],reasons:[],banishReasons:[],artifacts:[],governmentFlags:['government_is_celestial'],is_alive:true,is_ai:false,is_adult:true,is_male:true,is_female:false,is_imprisoned:false,is_tributary:false,is_landed:false,gold:100,treasury:0,prestige:1000,influence:1000,merit:3000,legitimacy:500,stress:0,tyranny:0,highest_held_title_tier:3,is_landless_ruler:true,is_landless_adventurer:false});
  const king=make('天子'),author=make('议臣'),target=make('人选'),justice=make('廷尉'),h={holder:king},j={holder:justice};king.emperor=true;king.titles=[h];king.top_liege=king;
  for(const c of [king,author,target,justice]){c['title:h_china']=h;c['title:e_minister_of_justice']=j;c['title:e_WJ_minister_cheng_xiang']={};c.top_liege=king;c.dynasty={};c['court_position_type:favored_minister_court_position']='favored';c['court_position_type:WJ_dasima_court_position']='dasima';c['court_position_type:chief_eunuch_court_position']='eunuch';}
  Object.assign(author,{session:true,current:true,justiceAvailable:true,manager:true,score:2000});
@@ -167,14 +198,28 @@ function world(topic=13,action=1){
  if(action===4){target.traits=['SanGong_GongWei_1','adulterer'];king.reasons=[target];}
  if(topic===14){king.reasons=[target];target.modifiers=['WJ_xiaolian_modifier'];target.councilOwner=king;target.positions=['councillor_chancellor'];}
  if(topic>=15){target.is_imprisoned=true;target.jailer=justice;}
+ if(topic===16){king.reasons=[target];target.modifiers=['WJ_xiaolian_modifier'];}
  const s={root:author,wj_ty_operator:author,wj_ty_target:target,wj_ty_emperor:king,current_date:0};
  return {king,author,target,justice,s,make};
 }
 const ready=w=>r.check(triggers[w.author.vars.wj_ty_topic===13?'WJ_ty_royal_ready':'WJ_ty_penalty_ready'].children,w.author,w.s);
 const run=w=>r.run(w.author.vars.wj_ty_topic===13?'WJ_ty_royal_submit':'WJ_ty_penalty_submit',w.author,w.s);
+// Reuse this native-boundary fixture for targeted checks without running unrelated legacy assertions.
+module.exports={r,effects,triggers,values,world,ready,run};
+if(require.main!==module)return;
 for(const action of [1,2,3,4]){
- let w=world(13,action);assert(ready(w),'royal action '+action);run(w);assert.deepEqual(w.author.notices,['granted']);assert.equal(w.author.finished,1);assert(!w.king.vars.wj_ty_royal_authorized_target);
+ const w=world(13,action);
+ const courtier=w.make('本朝廷臣'), outsider=w.make('外朝君主');
+ courtier.top_liege=courtier;courtier.court_owner=w.author;
+ outsider.top_liege=outsider;
+ w.king.players=[w.king,w.author,courtier,outsider];
+ assert(ready(w),'royal action '+action);run(w);assert.deepEqual(w.author.notices,['granted']);assert.equal(w.author.finished,1);assert(!w.king.vars.wj_ty_royal_authorized_target);
+ const event=['SanGong_DianZhang.017','SanGong_DianZhang.018','WJ_harem.002','WJ_harem.004'][action-1];
+ for(const player of [w.king,w.author,courtier])assert.deepEqual(player.events,[event],'each player in the court receives exactly one event');
+ assert.equal(outsider.events,undefined,'the proclamation stays within the issuing court');
  assert.equal(w.target.traits.includes(action<=2?'SanGong_Taizi':'SanGong_GongWei_1'),action%2===1);
+ assert.equal(w.target.gratitude?.get(w.author)==='WJ_ty_recommended_gratitude',action%2===1,'only actual investiture creates gratitude');
+ assert.equal(w.target.gratitude?.get(w.author)==='WJ_ty_proposal_grievance',action%2===0,'actual royal deposition resents its named proposer');
  if(action===1){assert.equal(w.king.vars.WJ_royal_heir,w.target);assert.equal(w.king.legitimacy,700);}
  if(action===2){assert.equal(w.king.prestige,1000);assert.equal(w.king.influence,1000);assert.equal(w.king.stress,50);assert.equal(w.king.tyranny,20);assert.equal(w.target.prestige,700);}
  if(action===3)assert.equal(w.king.primary_spouse,w.target);
@@ -211,9 +256,44 @@ for(const f of ['gui/WJ_baiguan_people.gui','gui/WJ_royal_pages.gui','gui/hd_roy
  assert(!s.includes("OpenPlayerInteraction('"+id+"')"),'Han UI must use the deliberate route: '+f);
 }
 const royal=defs('common/character_interactions/WJ_tianjia_royal_interactions.txt'),harem=defs('common/character_interactions/WJ_harem_interactions.txt');
-for(const [map,ids]of [[royal,['CeLi_taizi_interaction','FeiChu_taizi_interaction']],[harem,['SanGong_CeliHuanghou_interaction','SanGong_divorce_character_interaction']]])
- for(const id of ids)assert(JSON.stringify(one(map[id],'is_shown')).includes('title:h_china'),'same-court direct legacy interaction is closed');
-console.log('PASS preserved true initialization and actual royal frontend/source guards; foreign court branch remains explicit.');
+const legacy=[royal.CeLi_taizi_interaction,royal.FeiChu_taizi_interaction,harem.SanGong_CeliHuanghou_interaction,harem.SanGong_divorce_character_interaction];
+for(const [index,interaction] of legacy.entries()){
+ const action=index+1,w=world(13,action), s={...w.s,actor:w.king,recipient:w.target};
+ const isShown=one(interaction,'is_shown').children;
+ assert(!interaction.children.some(node=>node.key==='hidden'),'legacy interaction must be visible outside Han');
+ assert(!r.check(isShown,w.king,s),'Han cannot use a direct royal interaction');
+ w.king.titles=[];
+ assert(r.check(isShown,w.king,s),'an independent emperor sees the real character action');
+ w.king.emperor=false;
+ assert(!r.check(isShown,w.king,s),'non-emperors cannot use the action');
+ w.king.emperor=true;
+ if(action===2||action===4){
+  assert(r.check(one(interaction,'is_valid_showing_failures_only').children,w.king,s));
+  w.king.reasons=[];
+  assert(!r.check(one(interaction,'is_valid_showing_failures_only').children,w.king,s));
+ }
+}
+const royalGui=defs('common/scripted_guis/WJ_ty_official_matters_guis.txt');
+const directIds=['CeLi_taizi_interaction','FeiChu_taizi_interaction','SanGong_CeliHuanghou_interaction','SanGong_divorce_character_interaction'];
+for(const [index,id] of directIds.entries()){
+ const action=index+1,w=world(13,action),s={...w.s,root:w.king,actor:w.king,recipient:w.target};
+ w.king.titles=[];
+ w.king.players=[w.king,w.author];
+ const gui=royalGui['WJ_ty_royal_ui_'+action];
+ for(const branch of ['is_valid','effect'])assert(JSON.stringify(one(gui,branch)).includes(id),'native court has a matching validated GUI route');
+ r.execute(one(legacy[index],'on_accept').children,w.king,s);
+ if(action===1){
+  assert.deepEqual(w.king.events,['SanGong_DianZhang.016']);
+  const investiture=defs('events/WJ_tianjia_prince_events.txt')['SanGong_DianZhang.016'];
+  const confirm=investiture.children.find(n=>n.key==='option');
+  r.execute(confirm.children.filter(n=>n.key!=='name'),w.king,s);
+  assert.equal(w.king.vars.WJ_royal_heir,w.target);
+ }
+ assert.equal(w.target.traits.includes(action<=2?'SanGong_Taizi':'SanGong_GongWei_1'),action%2===1);
+ assert(!w.author.notices,'independent source action does not submit a Han case');
+ assert.equal(w.author.events.length,1,'the resulting ceremony still reaches court players');
+}
+console.log('PASS independent direct investiture and deposition, matching GUI route, and Han court-wide proclamations without duplicates.');
 
 // Ordinary Han succession is a vote followed by the existing live native handover, never a second political petition.
 function succession(topic=17){
@@ -223,7 +303,12 @@ function succession(topic=17){
  w.king.house={house_head:w.king};w.target.house={house_head:w.target};
  w.target.dynasty=w.king.dynasty;w.king.dynasty.vars={};w.target.emperor=false;w.target.is_imprisoned=false;delete w.target.jailer;w.target.capital_county={name:'封国'};w.target.titles=[];
  w.fief={name:'旧封国',vars:{wj_rf_rank:2},tier:5,is_noble_family_title:false,is_landless_type_title:false,tgp_is_minister_title:false,holder:w.target};
- if(topic===18)w.target.titles=[w.fief];
+ w.chancellery={holder:topic===18?w.target:undefined};
+ for(const who of [w.king,w.author,w.target])who['title:e_WJ_minister_cheng_xiang']=w.chancellery;
+ if(topic===18){
+  w.target.titles=[w.fief,w.chancellery];
+  w.target.flags=['wj_ty_nine_received'];
+ }
  return w;
 }
 function recordOffer(character,scopes){
@@ -240,7 +325,8 @@ for(const topic of [17,18]){
  assert.equal(w.target.vars.wj_ty_succ_author,w.author);beginSucc(w);
  if(topic===17){
   assert.equal(w.king['title:h_china'].holder,w.target);assert.equal(w.target.government,'celestial_government');assert.equal(w.target.legitimacy,500,'deposing is not a ceremonial abdication reward');assert(!w.king['title:h_china'].renamed);assert.equal(w.target.diarch,w.author);assert.equal(w.target.puppeteer,w.author);
-  assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['deposed']);assert(w.target.events.includes('WJ_ab.4'));assert(!w.target.events.includes('WJ_ab.1'));
+  assert(!w.successorScopes.caseNotices,'imperial succession is announced after the former emperor is placed');
+  assert(w.target.events.includes('WJ_ab.4'));assert(!w.target.events.includes('WJ_ab.1'));
  }else{
   assert.equal(w.king['title:h_china'].holder,w.king);
   assert(!w.successorScopes.caseNotices, 'the first offer waits for the scripted GUI to return');
@@ -251,13 +337,44 @@ for(const topic of [17,18]){
   const accept=abdicationEvents['WJ_ab.3'].children.find(x=>x.key==='option');
   r.execute(accept.children.filter(x=>x.key!=='name'),w.target,w.successorScopes);
   assert.equal(w.king['title:h_china'].holder,w.target);assert.equal(w.target.legitimacy,4500);assert(w.king['title:h_china'].renamed);assert(w.fief.destroyed);
-  assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['ritual_started','abdicated']);
+  assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['ritual_started']);
  }
  assert.equal(w.king['title:h_china'].nomineeInvestment,0,'the temporary boost is removed after a successful handoff');
  assert.equal(w.king.top_liege,w.target);assert(w.target.vars.wj_ab_placement);
  assert.equal(w.target.vars.wj_peer_target,w.king);assert.equal(w.target.vars.wj_peer_crown,w.target);
  const before=w.target.legitimacy;r.run('WJ_ab_transfer',w.target,w.successorScopes);assert.equal(w.target.legitimacy,before,'no repeated transfer/reward');
- r.run('WJ_ab_cleanup',w.target,w.successorScopes);assert(!w.target.vars.wj_ty_succ_kind);assert(!w.king.vars.wj_ab_successor);
+ const outsider={top_liege:{},events:[]};
+ w.target.players=[w.target,w.king,w.author,outsider];
+ const finish=defs('common/scripted_effects/WJ_peerage_effects.txt').WJ_peer_finish_grant;
+ const placement=finish.children.find(n=>n.children?.some(x=>x.key==='WJ_ty_succession_completed'));
+ assert(placement);
+ r.execute([placement],w.target,w.successorScopes);
+ assert.equal(w.successorScopes.caseNotices.at(-1).result,topic===17?'deposed':'abdicated');
+ for(const who of [w.target,w.king,w.author]){
+  assert.equal(who.events.filter(id=>id==='WJ_ty_peerage.7').length,1);
+  assert.equal(who.proclamationScopes.successor,w.target);
+  assert.equal(who.proclamationScopes.predecessor,w.king);
+  assert.equal(who.proclamationScopes.kind,topic===17?1:2);
+ }
+ assert.deepEqual(outsider.events,[]);
+ r.execute([placement],w.target,w.successorScopes);
+ assert.equal(w.king.events.filter(id=>id==='WJ_ty_peerage.7').length,1);
+ assert(!w.target.vars.wj_ty_succ_kind);assert(!w.king.vars.wj_ab_successor);
+}
+// Event localization reads saved names directly, without the script-only scope prefix.
+for(const file of [
+ 'localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml',
+ 'localization/english/zz_hd_english_completion_events_l_english.yml',
+]){
+ const lines=read(file).split(/\r?\n/);
+ for(const kind of ['replacement','abdication']){
+  const key='WJ_ty_succession_proclaimed_'+kind+'_desc';
+  const line=lines.find(text=>text.trimStart().startsWith(key+':'));
+  assert(line,key+' must have a translation');
+  assert(line.includes('[wj_ty_target.GetShortUIName]'),key+' must display the successor');
+  assert(line.includes('[wj_ty_emperor.GetFirstName]'),key+' must display the former emperor');
+  assert(!line.includes('[scope:'),key+' must use localization syntax');
+ }
 }
 {
  const w=succession();const throne=w.king['title:h_china'];throne.rejectNominee=true;
@@ -278,9 +395,9 @@ for(const key of ['manager','score']){const w=succession();w.author[key]=key==='
 {const w=succession(18);w.target.titles=[];assert(!successionReady(w),'formal abdication still requires a real king');}
 {
  const w=succession(18);w.target.is_ai=true;
- const ownCourtier={is_alive:true,is_adult:true,is_imprisoned:false};
+ const ownCourtier={is_alive:true,is_adult:true,is_female:false,is_imprisoned:false};
  w.target.courtiers=[ownCourtier];
- w.king.vassals=[{is_alive:true,is_imprisoned:false,minister:true}];
+ w.king.vassals=[{is_alive:true,is_female:false,is_imprisoned:false,minister:true}];
  fileSucc(w);beginSucc(w);
  assert.equal(w.target.vars.wj_ab_advisor,ownCourtier,'the applicant’s own court takes precedence over the old court');
  recordOffer(w.target,w.successorScopes);
@@ -296,7 +413,8 @@ for(const [declines, expectedReward] of [[0,-1000],[1,1000],[2,3000],[3,4000]]){
  const w=succession(18);
  w.author.titles=[{...w.fief,holder:w.author}];w.author.house={house_head:w.author};w.author.dynasty.vars={};w.author.capital_county={name:'封国'};
  w.target=w.author;w.author.vars.wj_ty_target=w.author;
- const minister={is_alive:true,is_imprisoned:false,minister:true};
+ w.chancellery.holder=w.author;w.author.titles.push(w.chancellery);w.author.flags.push('wj_ty_nine_received');
+ const minister={is_alive:true,is_female:false,is_imprisoned:false,minister:true};
  w.king.vassals.push(minister);
  fileSucc(w);beginSucc(w);
  const crown=w.king['title:h_china'];
@@ -356,7 +474,12 @@ console.log('PASS successor-rooted live deposition/abdication, nominee distinct 
 
 for(const mode of ['self','nominate','depose','wrong-portfolio']){
  const w=succession(mode==='depose'?17:18);w.author.is_ai=true;w.author.seat=true;w.author.portfolio=mode==='wrong-portfolio'?5:1;w.author.traits.push('ambitious');w.author.vars.wj_ty_new_ai=1;w.author.vars.wj_ty_seat_1=w.author;w.target.friends=[w.author];
- if(mode==='self')w.author.titles=[{...w.fief,holder:w.author}];
+ if(mode==='self'){
+  w.chancellery.holder=w.author;
+  w.author.titles=[w.chancellery];
+  w.author.flags=['wj_ty_nine_received'];
+  w.author.traits=[];
+ }
  r.run('WJ_ty_succession_ai_consider',w.author,w.s);
  if(mode==='wrong-portfolio')assert(!w.target.vars.wj_ty_succ_kind);
  else {const who=mode==='self'?w.author:w.target;assert.equal(who.vars.wj_ty_succ_kind,mode==='depose'?1:2);assert.equal(who.vars.wj_ty_succ_author,w.author);assert(who.events.includes('WJ_ty_peerage.4'));assert(w.author.closed);}

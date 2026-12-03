@@ -17,10 +17,18 @@ const files = {
   loc: 'localization/simp_chinese/WJ_tingyi_picker_l_simp_chinese.yml',
 };
 const effects = byName(parse(read(files.effects))), guis = byName(parse(read(files.guis)));
+const relationTriggers = {
+ WJ_ty_picker_close_relation:byName(parse(read('common/scripted_triggers/WJ_tingyi_triggers.txt'))).WJ_ty_picker_close_relation,
+ WJ_kaoke_close_relation_trigger:byName(parse(read('common/scripted_triggers/WJ_kaoke_central_triggers.txt'))).WJ_kaoke_close_relation_trigger,
+};
 const member = (n, k) => n.children?.find(x => x.key === k);
 let r, rebuilds = 0;
-r = runner({effects, triggers: {}, values: {},
-  primitives: {WJ_ty_session: c => c.session},
+r = runner({effects, triggers: relationTriggers, values: {},
+  primitives: {WJ_ty_session: c => c.session,
+   dynasty:(c,s,n)=>!!c.dynasty&&c.dynasty===r.resolve(n.value,c,s),
+   has_relation_disciple:(c,s,n)=>(c.disciples||[]).includes(r.resolve(n.value,c,s)),
+   has_relation_elder:(c,s,n)=>(c.elders||[]).includes(r.resolve(n.value,c,s)),
+  },
   onEffect(n, c, s, p) {
     if (n.key === 'clear_variable_list') { c.lists[n.value] = []; return true; }
     if (n.key === 'add_to_variable_list') {
@@ -59,6 +67,13 @@ const base = Array.from({length:137}, (_,i) => {
 });
 operator.lists.wj_ty_candidates = [...base];
 other.lists.wj_ty_candidates = [base[7]];
+operator.vars.wj_ty_emperor=other; // Filtering is relative to the player, not this sovereign.
+operator.dynasty={};base[0].dynasty=operator.dynasty;
+operator.disciples=[base[1],{name:'ineligible disciple'}];operator.elders=[base[2]];
+// Model native reciprocal storage, not only the player's named relation arrays.
+base[1].elders=[operator];base[2].disciples=[operator];
+base[3].vars.wj_mufu_owner=operator;base[4].vars.wj_mufu_owner=other;
+other.elders=[base[6]];base[6].disciples=[other];
 const snapshot = c => ({...c, vars:{...c.vars},
   lists:Object.fromEntries(Object.entries(c.lists).map(([key,list])=>[key,list.map(x=>x.name ?? x)])),
   ...(c.opinions ? {opinions:[...c.opinions].map(([who,value])=>[who.name,value])} : {})});
@@ -113,6 +128,26 @@ for(let f=0;f<3;f++)for(let c=0;c<3;c++) {
   assert.deepEqual(projection(operator),expected,'faith '+f+', culture '+c);
 }
 assert(command('filter_faith_0')); assert(command('filter_culture_0'));
+// One union toggle, intersected with the qualified source list and existing filters.
+assert(command('filter_relations'));assert(operator.vars.wj_ty_picker_filter_relations);
+const closePeople=base.slice(0,4);
+// The shared candidate predicate must not depend on a nested caller's prev.
+assert(!JSON.stringify(relationTriggers.WJ_ty_picker_close_relation).includes('"value":"prev"'));
+for(const candidate of base.slice(0,7)){
+ const expected=closePeople.includes(candidate);
+ for(const previous of [operator,other,base[80]])assert.equal(
+  r.check(relationTriggers.WJ_ty_picker_close_relation.children,candidate,{root:operator,prev:previous,wj_kaoke_filter_viewer:operator}),
+  expected,'direct candidate binding survives different caller scopes: '+candidate.name);
+}
+for(let f=0;f<3;f++)for(let c=0;c<3;c++){
+ assert(command('filter_faith_'+f));assert(command('filter_culture_'+c));
+ const expected=closePeople.filter(x=>(f===0||(x.faith===operator.faith)===(f===1))&&
+  (c===0||(x.culture===operator.culture)===(c===1))).sort((a,b)=>score(b,10)-score(a,10));
+ assert.deepEqual(projection(operator),expected,'relation union intersects faith/culture '+f+'/'+c);
+}
+assert(command('filter_faith_0'));assert(command('filter_culture_0'));
+for(const index of [0,8,10]){assert(command('sort_'+sorts[index]));assert.deepEqual(projection(operator),[...closePeople].sort((a,b)=>score(b,index)-score(a,index)),'sorting retains relation filter');}
+assert(command('filter_relations'));assert(!operator.vars.wj_ty_picker_filter_relations);assert.equal(projection(operator).length,137,'off restores all originally qualified candidates');
 const beforeToggle = rebuilds;
 assert(command('toggle_filters')); assert(operator.vars.wj_ty_picker_filters_open);
 assert(command('toggle_filters')); assert(!operator.vars.wj_ty_picker_filters_open);
@@ -133,9 +168,11 @@ operator.vars.wj_ty_picker=1;
 for(const list of [[],[base[7]],[base[0],base[43]],[...base].reverse()]) {
   operator.lists.wj_ty_candidates=[...list];
   operator.vars.wj_ty_picker_filter_faith=2; operator.vars.wj_ty_picker_sort_ascending=1;
+  operator.vars.wj_ty_picker_filter_relations=1;
   r.run('WJ_ty_picker_init',operator,scopes);
   assert.equal(operator.vars.wj_ty_picker_filter_faith,0);
   assert(!operator.vars.wj_ty_picker_sort_ascending);
+  assert(!operator.vars.wj_ty_picker_filter_relations,'opening resets the one-click filter');
   assert.deepEqual(projection(operator),[...list].sort((a,b)=>score(b,10)-score(a,10)));
 }
 r.run('WJ_ty_picker_init',other,{root:other});
@@ -147,6 +184,16 @@ assert.deepEqual(operator.lists.wj_ty_candidates,preserved);
 assert.equal(operator.vars.wj_ty_picker,1,'Parent owns the picker visibility/lifecycle');
 assert(!Object.keys(operator.vars).some(k=>k.startsWith('wj_ty_picker_')));
 assert.deepEqual(projection(other),[base[7]]);
+// Self is a display-filter match even without a dynasty, but must already be qualified.
+const self=player('self');
+Object.assign(self,{age:30,highest_held_title_tier:0,current_military_strength:0,prowess:0,opinions:new Map([[self,0]])});
+for(const skill of skills)self[skill]=0;
+self.lists.wj_ty_candidates=[self,base[7]];
+r.run('WJ_ty_picker_init',self,{root:self});assert(command('filter_relations',self));
+assert.deepEqual(projection(self),[self],'qualified self survives the filter without a dynasty');
+self.lists.wj_ty_candidates=[base[7]];
+r.run('WJ_ty_picker_sort_candidates_effect',self,{root:self});
+assert.deepEqual(projection(self),[],'filter never inserts an unqualified self');
 // GUI native references and integration contract. Normalize GUI declarations for
 // the shared structural parser; this is not a GUI engine/type parser.
 const runtimeGui=read(files.gui);
@@ -173,7 +220,7 @@ assert(gui.includes("GetList('wj_ty_picker_candidates')"));
 assert(!gui.includes('Background_Area_Characterlist'),'approved dark panels replace striped native rows');
 const body=named(root,'WJ_ty_picker_body'),flow=named(body,'WJ_ty_picker_controls');
 // The built-in draft and both picker windows share the read-only candidate explanation.
-const locSource=read(files.loc);
+const locSource=read(files.loc)+'\n'+read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml');
 const guides=byName(parse(read('common/customizable_localization/WJ_tingyi_tooltips.txt'))).WJ_ty_target_guide;
 const guidanceRunner=runner({effects:{},triggers:{},values:{},primitives:{}});
 function guidance(topic,tier=0, flags={}) {
@@ -194,7 +241,7 @@ for(const [topic,tier,key,flags] of [
   [21,1,'pardon_low'], [21,2,'pardon_mid'], [21,3,'pardon_full'], [23,1,'route'], [0,0,'default']
 ]) assert.equal(guidance(topic,tier,flags),key);
 assert.match(locSource,/WJ_ty_target_guide_disbar:.*\[wj_ty_fabricated_charge\|E\]/);
-assert.match(locSource,/WJ_ty_target_guide_abdication:.*实封王.*三场礼仪的实封郡公/);
+assert.match(locSource,/WJ_ty_target_guide_abdication:.*仍持丞相官署.*完成三场礼仪.*无需先封公或封王/);
 for(const row of guides.children.filter(n=>n.key==='text'))
   assert(locSource.includes(one(row,'localization_key').value+':0 '),'Guide has localization');
 const object=walk(mainRoot).find(n=>member(n,'name')?.value==='"WJ_ty_fixed_object"');
@@ -245,6 +292,8 @@ const nativeGui=guiAst(read('gui/WJ_inner_court_picker.gui'));
 const nativeNamed=name=>walk(nativeGui).find(n=>member(n,'name')?.value===`"${name}"`);
 function normalizedNative(n){
  const result=semantic(n);
+ // The one requested extra button is the only difference from the native toolbar.
+ result.children=result.children.filter(c=>!c.children?.some(x=>x.key==='name'&&x.value==='"WJ_ty_picker_relations_filter"'));
  function clean(x){
   if(x.children)x.children=x.children.filter(c=>!['margin_left','margin_right','margin_top','minimumsize'].includes(c.key)).map(clean);
   if(typeof x.value==='string')x.value=x.value.replaceAll('WJ_dasima_picker_reverse','WJ_ty_picker_reverse').replaceAll('WJ_dasima_','WJ_ty_picker_').replaceAll('wj_dasima_','wj_ty_picker_');
@@ -267,6 +316,13 @@ assert(walk(traitGrid).some(n=>n.key==='datacontext'&&n.value==='"[GetTraitForIn
 assert.deepEqual(flow.children.filter(n=>member(n,'name')).map(n=>one(n,'name').value), ['"WJ_ty_picker_sort_toolbar"','"WJ_ty_picker_filters"','"characters_scroll_area"']);
 assert(!member(viewport,'position'),'list follows controls in native flow, not absolute coordinates');
 assert.deepEqual(vector(toolbar,'minimumsize'),[692,32]);
+const relationButton=named(toolbar,'WJ_ty_picker_relations_filter');
+assert.equal(relationButton.key,'button_standard');
+assert(one(relationButton,'onclick').value.includes("GetScriptedGui('WJ_ty_picker_filter_relations')"));
+assert(one(relationButton,'down').value.includes("GetScriptedGui('WJ_ty_picker_relations_active')"));
+const toolbarWidth=toolbar.children.filter(n=>member(n,'size')).reduce((sum,n)=>sum+vector(n,'size')[0],0)+
+ Number(one(toolbar,'spacing').value)*(toolbar.children.filter(n=>!['name','layoutpolicy_horizontal','minimumsize','spacing'].includes(n.key)).length-1);
+assert(toolbarWidth<=692,'one-click filter fits beside the existing sorts and skill icons');
 fits(body,root);
 assert(gui.includes('divider_light'));
 assert(gui.includes(".AddScope('candidate', Scope.Char.MakeScope)"));
@@ -288,4 +344,4 @@ for(const p of Object.values(files)) {
   assert.equal(b.subarray(0,3).toString('hex'),'efbbbf',p+' UTF-8 BOM');
   assert(!/(?<!\r)\n/.test(b.toString()),p+' CRLF');
 }
-console.log('PASS: 11 sorts both ways; 9 filter combinations; same-value callbacks skip rebuilding; 137/empty/single/tied lists; player isolation; reset/clear; readonly GUI polling; Scope.Char selection; native Dasima controls reused; skills/age/traits and whole-row viewport bounds. Engine rendering/input still pending.');
+console.log('PASS: 11 sorts; faith/culture and one-click clan/disciple/elder/staff filters; qualified-pool intersection, player isolation, reset/clear and readonly polling; native controls and toolbar bounds. Engine rendering/input still pending.');

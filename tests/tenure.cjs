@@ -5,6 +5,8 @@ const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p))), all=n=>[n,...(n.children||[]).flatMap(all)];
 const effects=defs('common/scripted_effects/WJ_tenure_effects.txt');
 const triggers={...defs('common/scripted_triggers/WJ_tenure_triggers.txt'),...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt')};
+Object.assign(effects,defs('common/scripted_effects/WJ_ministry_refusal_effects.txt'));
+Object.assign(triggers,defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt'));
 const values=defs('common/script_values/WJ_tenure_values.txt');
 const events=defs('events/WJ_tenure_events.txt');
 let now=1000, engine;
