@@ -6,7 +6,7 @@ const {execFileSync}=require('node:child_process');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
 const merge=(dir,names)=>Object.assign({},...names.map(n=>defs('common/'+dir+'/'+n+'.txt')));
-const triggers=merge('scripted_triggers',['WJ_ty_peerage_triggers','WJ_ty_peerage_land_triggers','WJ_ty_justice_triggers','WJ_ty_military_matters_triggers','WJ_ty_support_triggers']);
+const triggers=merge('scripted_triggers',['WJ_ty_peerage_triggers','WJ_ty_peerage_land_triggers','WJ_ty_justice_triggers','WJ_ty_military_matters_triggers','WJ_ty_support_triggers','WJ_regency_manual_triggers']);
 const native=defs('common/scripted_triggers/10_tgp_triggers.txt');
 for(const key of ['tgp_is_any_minister','tgp_has_minister_title','tgp_has_access_to_ministry_trigger'])triggers[key]=native[key];
 triggers.WJ_pr_can_petition=defs('common/scripted_triggers/WJ_regent_petition_triggers.txt').WJ_pr_can_petition;
@@ -24,7 +24,7 @@ function world(){
  const crown=person(),actor=person(),h={holder:crown};
  crown.is_independent_ruler=true;crown.highest_held_title_tier=6;crown.top_liege=crown;crown.titles=[h];
  actor.top_liege=actor.liege=crown;actor.vars={wj_ty_proposer:actor,wj_ty_emperor:crown};
- const titles={'title:h_china':h};for(const key of ['e_WJ_minister_cheng_xiang','e_minister_of_personnel'])titles['title:'+key]={};
+ const titles={'title:h_china':h};for(const key of ['e_WJ_minister_cheng_xiang','e_minister_of_personnel','e_minister_grand_marshal','e_minister_chancellor','e_minister_censor','e_minister_of_war'])titles['title:'+key]={};
  for(const c of [crown,actor])Object.assign(c,titles);
  return{crown,actor,h,titles,s:{root:actor,current_date:0}};
 }
@@ -36,6 +36,9 @@ r=runner({effects,triggers,values:{},primitives:{
  always:(c,s,n)=>n.value==='yes',
  is_councillor_of:(c,s,n,p)=>c.councilOwner===r.resolve(n.value,c,s,p),
  has_council_position:(c,s,n)=>c.positions.includes(n.value),
+ is_diarch_of_target:(c,s,n)=>r.resolve(n.value,c,s)?.diarch===c,
+ has_diarchy_type:(c,_,n)=>c.diarchy===n.value,
+ has_realm_law:(c,_,n)=>c.law===n.value,
  WJ_ty_session:()=>true,WJ_ty_roster_current:()=>true,
  WJ_ty_actual_seat:(c,s,n)=>!!c.seat===(n.value==='yes'),
  WJ_ty_inner:c=>!!c.seat,
@@ -84,13 +87,28 @@ for(const ai of [false,true])for(const kind of ['none','honor','minister','chanc
  if(kind==='title-only'){w.actor.positions=[];delete w.actor.councilOwner;}
  if(kind==='honor')w.actor.positions=['WJ_dasima_court_position'];
  w.actor.titles.push({tier:4,vars:{wj_rf_rank:1}});
- assert.equal(r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),kind==='chancellor'||(!ai&&kind==='minister'),ai+' '+kind);
+ if(kind!=='title-only')Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law:'WJ_grand_chengxiang_law',diarchy_swing:60});
+ assert.equal(r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),kind==='chancellor',ai+' '+kind);
+}
+for(const [title,law] of [
+ ['e_WJ_minister_cheng_xiang','WJ_grand_chengxiang_law'],
+ ['e_minister_grand_marshal','grand_marshal_law'],
+ ['e_minister_chancellor','grand_chancellor_law'],
+ ['e_minister_censor','grand_censor_law'],
+ ['e_minister_of_war','WJ_grand_taiwei_law'],
+]){
+ const w=world();office(w,title);
+ Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law,diarchy_swing:59});
+ assert(!r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),title+' at level 3');
+ w.crown.diarchy_swing=60;
+ assert(r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),title+' at level 4');
 }
 for(const action of [4,5,6]){
  const w=world();office(w,'e_WJ_minister_cheng_xiang');w.actor.vars.wj_ty_topic=5;w.actor.vars.wj_ty_tier=action;
+ Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law:'WJ_grand_chengxiang_law',diarchy_swing:60});
  assert(r.check(triggers.WJ_ty_peer_advance_allowed.children,w.actor,w.s));
  w.actor.vars.wj_ty_memorial=1;assert(!r.check(triggers.WJ_ty_peer_advance_allowed.children,w.actor,w.s));delete w.actor.vars.wj_ty_memorial;
- w.actor.positions=[];assert(!r.check(triggers.WJ_ty_peer_ai_session.children,w.actor,w.s),'AI role loss blocks an already prepared advanced case');
+ w.crown.diarchy_swing=59;assert(!r.check(triggers.WJ_ty_peer_ai_session.children,w.actor,w.s),'loss of regency power blocks an already prepared advanced case');
  Object.assign(w.crown.vars,{wj_ty_award_author:w.actor,wj_ty_award_target:w.actor,wj_ty_award_action:action,wj_ty_award_form:0});
  const final=action===4?'WJ_ty_duke_workflow_authorized':action===5?'WJ_ty_expand_workflow_authorized':'WJ_ty_king_workflow_authorized';
  assert(!r.check(triggers[final].children,action===6?w.actor:w.crown,{root:action===6?w.actor:w.crown}),'role loss blocks final native authorization '+action);
@@ -108,12 +126,9 @@ for(const action of [4,5,6]){
  w.actor.hereditaryReady=true;r.execute(one(petition,'immediate').children,w.actor,w.s);
  assert.deepEqual(trace,['WJ_regent_petition.2']);assert.equal(w.actor.vars.wj_pr_kind,'flag:hereditary');
 }
-// A permitted independent court uses the old native award regardless of human/AI sovereign.
-for(const ai of [false,true])for(const qualified of [false,true]){
- const w=world(),local=person();local.is_ai=ai;w.actor.top_liege=local;w.actor.qualified=qualified;trace=[];
- r.execute(one(decisions.WJ_rf_request_decision,'effect').children,w.actor,w.s);
- assert.deepEqual(trace,qualified?['WJ_rf_begin']:[]);assert(!w.actor.vars.wj_pr_recent_emperor);
-}
+// The retired standalone decisions have no entry points.
+assert.equal(decisions.WJ_rf_request_decision,undefined);
+assert.equal(decisions.WJ_rf_promote_decision,undefined);
 
 // Both AI and player hegemonic celestial rulers are blocked even at the callback.
 for(const ai of [false,true]){

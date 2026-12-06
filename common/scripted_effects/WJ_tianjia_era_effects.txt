@@ -2787,12 +2787,16 @@ GaiYuan_effect = {
 		remove_character_flag = wj_era_name_chosen
 		remove_character_flag = wj_era_choice_pending
         if = { limit = { has_character_flag = wj_ty_era_enacted }
-            add_character_flag = { flag = gaiyuan_flag years = 2 }
+            if = { limit = { this = title:h_china.holder is_ai = yes }
+                title:h_china = { set_variable = { name = wj_ty_era_recent_emperor value = prev years = 10 } }
+            }
         }
         else = { add_character_flag = { flag = gaiyuan_flag years = { 15 20 } } }
         remove_character_flag = wj_ty_era_enacted
 		add_character_flag = SanGong_NianHao_flag
         WJ_era_chronicle_record = yes
+        WJ_life_record_era_proclamation = yes
+        var:wj_era_name_label ?= { save_scope_as = wj_era_proclamation_label }
 		trigger_event = { id = SG_Nianhao_event.001 days = 1 }
 		every_vassal_or_below = {
 			trigger_event = { id = SG_Nianhao_event.001 days = 3 }
@@ -2942,6 +2946,76 @@ WJ_era_chronicle_succession = {
   WJ_era_chronicle_record = yes
  }
  WJ_era_chronicle_refresh_viewers = yes
+}
+
+# Living throne transfers can fire title-gain before the new sovereign has the right primary title.
+WJ_era_capture_throne_handoff = {
+ clear_saved_scope = wj_era_handoff_name
+ clear_saved_scope = wj_era_handoff_year
+ if = { limit = {
+  exists = scope:wj_ab_throne.var:wj_era_active_record
+  scope:wj_ab_throne.var:wj_era_active_record = {
+   dead_var:wj_era_sovereign = scope:wj_ab_old_emperor
+   has_dead_character_variable = wj_era_name_label
+   has_dead_character_variable = wj_era_base_year
+   has_dead_character_variable = wj_era_start_year
+  }
+ }
+  scope:wj_ab_throne.var:wj_era_active_record = {
+   dead_var:wj_era_name_label = { save_scope_as = wj_era_handoff_name }
+   save_scope_value_as = { name = wj_era_handoff_year value = { value = dead_var:wj_era_base_year add = current_year subtract = dead_var:wj_era_start_year } }
+  }
+ }
+ else = {
+  scope:wj_ab_old_emperor = {
+   if = { limit = { has_variable = data_nianhao_to_SG var:SG_NianHao_data >= 1 }
+    WJ_era_chronicle_ensure_name = yes
+    var:wj_era_name_label = { save_scope_as = wj_era_handoff_name }
+    save_scope_value_as = { name = wj_era_handoff_year value = var:SG_NianHao_data }
+   }
+  }
+ }
+}
+
+# New sovereign scope, only after the successful title transaction and primary title update.
+WJ_era_finish_throne_handoff = {
+ if = { limit = {
+  scope:wj_ab_throne.holder = this primary_title = scope:wj_ab_throne WJ_era_adopter_trigger = yes
+ }
+  if = { limit = { exists = scope:wj_era_handoff_name exists = scope:wj_era_handoff_year }
+   if = { limit = { exists = scope:wj_ab_throne.var:wj_era_active_record
+    scope:wj_ab_throne.var:wj_era_active_record = {
+     dead_var:wj_era_sovereign = scope:wj_ab_successor
+     OR = {
+      NOT = { dead_var:wj_era_name_label = scope:wj_era_handoff_name }
+      NOT = { dead_var:wj_era_base_year = scope:wj_era_handoff_year }
+     }
+    }
+   }
+    scope:wj_ab_throne = { WJ_era_chronicle_close = yes }
+   }
+   set_variable = data_nianhao_to_SG
+   set_variable = { name = SG_NianHao_data value = scope:wj_era_handoff_year }
+   set_variable = { name = wj_era_inherited_name value = scope:wj_era_handoff_name }
+   set_variable = { name = wj_era_name_label value = scope:wj_era_handoff_name }
+   add_character_flag = SanGong_NianHao_flag
+   WJ_era_chronicle_record = yes
+  }
+  if = { limit = { scope:wj_ab_throne = title:h_china }
+   if = { limit = { WJ_ty_era_ai_can_propose = yes }
+    trigger_event = { on_action = WJ_ty_era_ai_pulse days = 1 }
+   }
+   else_if = { limit = { exists = diarch diarch = { WJ_ty_era_ai_can_propose = yes } }
+    diarch = { trigger_event = { on_action = WJ_ty_era_ai_pulse days = 1 } }
+   }
+   else = {
+    random_councillor = {
+     limit = { WJ_ty_era_ai_can_propose = yes }
+     trigger_event = { on_action = WJ_ty_era_ai_pulse days = 1 }
+    }
+   }
+  }
+ }
 }
 
 # One startup sweep of actual mechanism users; no new government/rank eligibility mirror.
@@ -3200,6 +3274,7 @@ WJ_era_chronicle_reindex = {
 # All three native columns prepare the same participant/year context, just like life-memory annotations.
 WJ_era_chronicle_prepare_column = {
  save_scope_as = wj_era_display_record
+ dead_var:wj_era_title = { save_scope_as = wj_era_display_title }
  dead_var:wj_era_sovereign = { save_scope_as = wj_era_display_sovereign }
  if = { limit = { has_dead_character_variable = wj_era_name_label }
   dead_var:wj_era_name_label = { save_scope_as = wj_era_display_name }
@@ -3251,7 +3326,11 @@ WJ_era_chronicle_history_segment = {
   if = { limit = { scope:wj_era_row_year = 1 } custom_tooltip = WJ_era_chronicle_hist_$ERA$_first }
   else = { custom_tooltip = WJ_era_chronicle_hist_$ERA$ }
  }
- else_if = { limit = { scope:wj_era_column = 2 } custom_tooltip = WJ_era_chronicle_holder_column }
+ else_if = { limit = { scope:wj_era_column = 2 }
+  # The listed reign belongs to its historical court, not the character's present title or later exile.
+  if = { limit = { scope:wj_era_display_sovereign = character:wang_mang } custom_tooltip = WJ_era_chronicle_xin_holder }
+  else = { custom_tooltip = WJ_era_chronicle_han_holder }
+ }
  else_if = { limit = { scope:wj_era_column = 3 }
   save_scope_value_as = { name = wj_era_row_start_month value = $SM$ }
   save_scope_value_as = { name = wj_era_row_start_day value = $SD$ }

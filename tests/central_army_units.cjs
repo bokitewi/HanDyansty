@@ -9,6 +9,7 @@ assert(!walk(collector).some(n=>/^(create_|destroy_|change_|set_variable|add_gol
 assert(!walk(collector).some(n=>/WJ_mt_(source|person|title_legal)/.test(n.key)),'display includes protected and low-tier title troops regardless of transfer eligibility');
 let engine;
 engine=runner({effects,values:{},triggers:{},primitives:{
+ has_variable_list:(c,s,n)=>(c.lists[n.value]||[]).length>0,
  is_title_maa_regiment:(c,s,n)=>c.title===(n.value==='yes'),
  regiment_owner:(c,s,n,p)=>c.owner===engine.resolve(n.value,c,s,p),
  variable_list_size:(c,s,n)=>{const v=one(n,'value');assert.equal(v.op,'>');return (c.lists[one(n,'name').value]||[]).length>Number(v.value);}
@@ -35,8 +36,22 @@ assert.deepEqual(emperor.lists.wj_ca_personal_units,[eventUnit]);assert.deepEqua
 assert.equal(privateUnit.current,72);assert.equal(titleUnit.current,301);assert.equal(countyUnit.max,10);
 const gui=read('gui/hd_central_army_secondary.gui');
 for(const id of ['wj_ca_personal_units','wj_ca_title_armies','wj_ca_title_units'])assert(gui.includes("GetList('"+id+"')"));
-assert(gui.includes('using = regiment_container_text_tooltip'));
+const activeGui=gui.replace(/^\s*#.*$/gm,'');
+assert(!activeGui.includes('using = regiment_container_text_tooltip')&&!activeGui.includes('Regiment.GetOwner'),'cross-character cards must not reintroduce owner-bound native tooltips');
+const loc=read('localization/simp_chinese/ui/WJ_central_army_l_simp_chinese.yml');
+assert(!/CalcUnraisedCost|CalcReinforcementCost|GetHorizontalImageForCulture/.test(activeGui+loc),'foreign roster avoids maintenance and owner-dependent art');
 assert(gui.includes('Regiment.BuildCurrentRegimentCountString'));assert(gui.includes('Regiment.GetNameNoTooltip'));
+assert(gui.includes('Regiment.GetMAAType.GetNameNoTooltip'),'missing regiment names display the actual unit type');
+const card=activeGui.slice(activeGui.indexOf('type WJ_ca_unit_item ='),activeGui.indexOf('type WJ_ca_title_armies ='));
+assert(card.includes('text = MAA_REGIMENT_CURRENT_SIZE'),'use the native regiment scale and size limit');
+assert(!/progressbar_standard|CalcMenCount|WJ_ca_unit_(capacity|size)/.test(card+loc),'remove the old capacity row and progress binding');
+for(const key of ['damage','toughness','pursuit','screen']){
+ assert(card.includes('unit_stat_'+key+'.dds'),'use the native icon for '+key);
+ assert(card.includes("[MenAtArmsType.GetStat(GetNullCharacter, GetNullProvince, GetNullLandedTitle, '"+key+"')|0]"),'get the base stat without player, station or title bonuses');
+}
 assert(!gui.includes('河朔飞骑')&&!gui.includes('洛阳郡')&&!gui.includes('GetTitleByKey(\'h_china\')'),'no prescribed titles or regiment types in display');
+const exchange=read('gui/WJ_military_transfer.gui');
+assert.equal((exchange.match(/\btext = MAA_REGIMENT_CURRENT_SIZE\b/g)||[]).length,2,'both sides of the exchange share the native size line');
+assert(!/\bMAA_CURRENT_SIZE\b/.test(exchange),'drop the obsolete localization key');
 assert(gui.includes('WJ_ca_army_page'));assert(gui.includes("GetVariableSystem.Clear('WJ_ca_army_page')"));
-console.log('PASS: real owner-only private MAA, every held title grouped with actual title MAA, protected/low-tier/empty/borrowed/refresh cases; native cards and full regiment tooltips reused. Native rendering NOT_RUN.');
+console.log('PASS: real owner-only private MAA, every held title grouped with actual title MAA, protected/low-tier/empty/borrowed/refresh cases; cross-character unit card owner safety. Native rendering NOT_RUN.');

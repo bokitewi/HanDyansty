@@ -29,7 +29,7 @@ if(fs.existsSync(nativePath)) {
   const native=read(nativePath), start=native.indexOf('template character_trait_tooltip {');
   const original=native.slice(start,native.indexOf('\ncontainer = {',start)).trim();
   assert.equal(gui.slice(gui.indexOf('template character_trait_tooltip {')).trim(),
-    original.replace('[Trait.GetTraitCategoryLabel]',expression).replace('[Trait.GetNameNoTooltipWithDefault( Character.Self )]',"[Select_CString( Trait.HasFlag( 'WJ_peer_memorial_name' ), Trait.GetNameNoTooltip( Character.Self ), Trait.GetNameNoTooltipWithDefault( Character.Self ) )]"),'preserve native tooltip apart from military category and memorial-name-only title');
+    original.replace('[Trait.GetTraitCategoryLabel]',expression).replace('[Trait.GetNameNoTooltipWithDefault( Character.Self )]',"[Select_CString( Or( Trait.HasFlag( 'WJ_peer_memorial_name' ), Trait.HasFlag( 'WJ_trait_use_context_name' ) ), Trait.GetNameNoTooltip( Character.Self ), Trait.GetNameNoTooltipWithDefault( Character.Self ) )]"),'preserve native tooltip apart from military category and memorial-name-only title');
 }
 const loc=read('localization/simp_chinese/mechanisms/WJ_military_and_districts_l_simp_chinese.yml');
 assert.equal((loc.match(/^ WJ_mr_trait_category_label:/gm)||[]).length,1);

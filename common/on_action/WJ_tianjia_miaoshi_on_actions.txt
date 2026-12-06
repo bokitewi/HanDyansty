@@ -1,16 +1,39 @@
-﻿# on_death is BEFORE loss of life/titles/variables; .009 consumes these traits three days later.
+﻿# Record the reign before native death cleanup; the imperial recipient is resolved three days later.
 on_game_start_after_lobby = { on_actions = { WJ_miaoshi_living_start } }
 on_title_gain = { on_actions = { WJ_miaoshi_accession } }
 WJ_miaoshi_living_start = {
  effect = { every_ruler = { limit = { OR = { WJ_inner_emperor_trigger = yes WJ_rf_has_fief = yes WJ_cr_crowned_king = yes } } WJ_miaoshi_initialize_effect = yes } }
 }
 WJ_miaoshi_accession = {
- trigger = { OR = { WJ_inner_emperor_trigger = yes WJ_rf_has_fief = yes WJ_cr_crowned_king = yes } NOT = { has_variable = Dengji_sub_realm_var } }
+ trigger = {
+  OR = {
+   NOT = { has_variable = Dengji_sub_realm_var }
+   AND = {
+    scope:transfer_type = flag:created
+    scope:title = { WJ_miaoshi_imperial_title = yes }
+   }
+  }
+  OR = { WJ_inner_emperor_trigger = yes WJ_rf_has_fief = yes WJ_cr_crowned_king = yes }
+ }
  effect = {
+  if = {
+   limit = {
+    NOT = { has_variable = Dengji_sub_realm_var }
+    scope:title = root.primary_title
+    exists = scope:previous_holder
+    scope:previous_holder = { NOT = { dynasty = root.dynasty } }
+   }
+   add_trait = SanGong_KaiGuo
+  }
   WJ_miaoshi_initialize_effect = yes
   if = {
-   limit = { scope:title = root.primary_title exists = scope:previous_holder scope:previous_holder = { NOT = { dynasty = root.dynasty } } }
-   add_trait = SanGong_KaiGuo
+   limit = {
+    exists = scope:transfer_type
+    scope:transfer_type = flag:created
+    scope:title = root.primary_title
+    scope:title = { WJ_miaoshi_imperial_title = yes NOT = { exists = previous_holder } }
+   }
+   WJ_miaoshi_record_founder = yes
   }
  }
 }
@@ -18,15 +41,37 @@ on_death = { on_actions = { WJ_miaoshi_death } }
 WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native death cleanup.
     trigger = {
         OR = {
-            AND = { WJ_name_actual_emperor_trigger = yes primary_heir = { dynasty = root.dynasty } }
+            WJ_name_actual_emperor_trigger = yes
             AND = { WJ_name_actual_emperor_trigger = no any_held_title = { has_variable = wj_rf_rank current_heir = { dynasty = root.dynasty } } }
-            AND = { OR = { WJ_cr_crowned_king = yes AND = { has_variable = wj_rf_miaoshi_rank var:wj_rf_miaoshi_rank = 2 WJ_rf_has_fief = no } } exists = primary_title.current_heir primary_title.current_heir = { dynasty = root.dynasty } }
+            AND = { WJ_name_actual_emperor_trigger = no OR = { WJ_cr_crowned_king = yes AND = { has_variable = wj_rf_miaoshi_rank var:wj_rf_miaoshi_rank = 2 WJ_rf_has_fief = no } } exists = primary_title.current_heir primary_title.current_heir = { dynasty = root.dynasty } }
         }
 	}
     effect = {
         # Either death callback can run first; freeze rank, realm and office before queuing.
         WJ_name_before_death = yes
+        clear_saved_scope = wj_miaoshi_throne
+        clear_saved_scope = wj_rf_shihao_heir
         if = {
+            limit = { WJ_name_actual_emperor_trigger = yes }
+            if = { limit = { primary_title = { WJ_miaoshi_imperial_title = yes } }
+                primary_title = { save_scope_as = wj_miaoshi_throne }
+            }
+            else = {
+                every_held_title = {
+                    limit = { WJ_miaoshi_imperial_title = yes NOT = { exists = scope:wj_miaoshi_throne } }
+                    save_scope_as = wj_miaoshi_throne
+                }
+            }
+            if = {
+                limit = {
+                    exists = scope:wj_miaoshi_throne
+                    has_variable = wj_miaoshi_founded_throne
+                    var:wj_miaoshi_founded_throne = scope:wj_miaoshi_throne
+                }
+                add_trait = SanGong_KaiGuo
+            }
+        }
+        else_if = {
             limit = { WJ_cr_crowned_king = yes }
             primary_title.current_heir = { save_scope_as = wj_rf_shihao_heir }
         }
@@ -49,7 +94,6 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
                     has_trait = SanGong_ZhongXing
                 } 
             }
-            scope:wj_rf_shihao_heir = { WJ_miaoshi_queue_effect = yes }
         }
         else_if = {#中兴之主
             limit = {
@@ -64,7 +108,6 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
                 }      
             }
             add_trait = SanGong_ZhongXing
-            scope:wj_rf_shihao_heir = { WJ_miaoshi_queue_effect = yes }
         }
         else_if = {#明君
             limit = {
@@ -72,14 +115,12 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
                 sub_realm_size >= var:SanGong_XiongZhu_var
             }
             add_trait = SanGong_XiongZhu
-            scope:wj_rf_shihao_heir = { WJ_miaoshi_queue_effect = yes }
         }
         else_if = {#幼主
             limit = {
                 age < 16
             }
             add_trait = SanGong_YouZhu
-            scope:wj_rf_shihao_heir = { WJ_miaoshi_queue_effect = yes }
         }
         else_if = {#昏君
             limit = {
@@ -99,11 +140,49 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
                 }
             }
             add_trait = SanGong_HunJun
-            scope:wj_rf_shihao_heir = { WJ_miaoshi_queue_effect = yes }
         }
         else = {#兜底：守成
             add_trait = SanGong_ShouCheng
-            scope:wj_rf_shihao_heir = { WJ_miaoshi_queue_effect = yes }
+        }
+        if = {
+            limit = { exists = scope:wj_miaoshi_throne }
+            save_scope_as = wj_realm_dead
+            scope:wj_miaoshi_throne = { save_scope_as = wj_realm_origin_title }
+            save_scope_value_as = { name = wj_realm_death_rank value = 0 }
+            save_scope_value_as = { name = wj_realm_source_is_fief value = 0 }
+            WJ_realm_capture_name_label = yes
+            scope:wj_miaoshi_throne = {
+                debug_log = "WJ_MIAOSHI_QUEUED"
+                trigger_event = { on_action = WJ_miaoshi_dispatch_imperial days = 3 }
+            }
+        }
+        else = { scope:wj_rf_shihao_heir ?= { WJ_miaoshi_queue_effect = yes } }
+    }
+}
+
+# The throne carries the timer. Each callback retains its own deceased ruler and country name.
+WJ_miaoshi_dispatch_imperial = {
+    effect = {
+        debug_log = "WJ_MIAOSHI_DUE"
+        if = {
+            limit = {
+                exists = scope:XianDi
+                scope:XianDi = { is_alive = no }
+            }
+            WJ_realm_store_dead_name = yes
+            holder ?= {
+                if = {
+                    limit = {
+                        is_alive = yes
+                        exists = dynasty
+                        dynasty = scope:XianDi.dynasty
+                        WJ_name_actual_emperor_trigger = yes
+                    }
+                    debug_log = "WJ_MIAOSHI_DISPATCH"
+                    debug_log_scopes = yes
+                    trigger_event = HuangDi_miaoshi.009
+                }
+            }
         }
     }
 }

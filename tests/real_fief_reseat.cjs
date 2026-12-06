@@ -29,6 +29,7 @@ r = runner({effects, triggers, values: {}, primitives: {
   },
   is_target_in_variable_list: (c,s,n) => (c.lists?.[one(n,'name').value] || []).includes(r.resolve(one(n,'target').value,c,s)),
   always: (c,s,n) => n.value === 'yes',
+  game_start_date: (_,s,n) => s.gameStartDate === n.value,
   has_title_law:(c,s,n)=>(c.laws||[]).includes(n.value),
 }, onEffect(n,c,s) {
   if(n.key==='set_appointment_timeout'){c.appointment_timeout_days=Math.max(c.appointment_timeout_days||0,r.number(one(n,'years'),c,s)*365);return true;}
@@ -89,7 +90,7 @@ function setup(rank=1) {
   const state={tier:4,children:[]},duchy={tier:3,vars:{},lists:{},holder:oldOfficer,de_jure_liege:state,kingdom:state,empire:{},counties:[]};
   const seat={tier:2,vars:{},holder:oldOfficer,de_jure_liege:duchy,duchy,provinces:[]};
   duchy.counties=[seat];duchy.title_capital_county=seat;state.children=[duchy];emperor.counties=[seat];
-  return {emperor,ruler,fief,oldCounty,duchy,seat,state,oldOfficer,s:{root:ruler,current_date:0}};
+  return {emperor,ruler,fief,oldCounty,duchy,seat,state,oldOfficer,s:{root:ruler,current_date:0,gameStartDate:'190.1.1'}};
 }
 function start(f){r.run('WJ_rf_begin_expansion',f.ruler,f.s);}
 function select(f,title){f.s.wj_rf_choice=title;r.run('WJ_rf_select',f.ruler,f.s);}
@@ -110,7 +111,7 @@ for(const rank of [1,2]) {
   assert.equal(f.ruler.memories[0].type,'wj_life_fief_expanded');
   assert.equal(f.s.events.at(-1),'WJ_rf.2');assert(f.s.events.includes('WJ_rf.4'));
   r.execute(one(events['WJ_rf.4'],'immediate').children,f.ruler,f.s);
-  assert.deepEqual(f.seat.laws,['noble_family_succession_law']);assert(f.fief.destroyNoHeir,'invalid-heir cleanup is not disabled');
+  assert.deepEqual(f.seat.laws,['WJ_fief_qin_succession_law']);assert.equal(f.seat.vars.wj_rf_qin_fief,f.fief);assert(f.fief.destroyNoHeir,'invalid-heir cleanup is not disabled');
   r.run('WJ_rf_refresh_holder',f.ruler,f.s);assert(f.fief.is_landless_type_title);
   assert.equal(f.ruler.appointment_timeout_days,54750,'actual fief refresh installs native appointment refusal');
 }

@@ -5,6 +5,54 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=file=>byName(parse(read(file)));
+// Follow the validation displayed by BuildTooltip, including indirect shared triggers.
+function checkDisabledConditions(){
+ const load=(folder,ext)=>fs.readdirSync(path.join(__dirname,'..',folder))
+  .filter(file=>file.endsWith(ext)).map(file=>folder+'/'+file);
+ const screens=load('gui','.gui');
+ const guis=Object.assign({},...load('common/scripted_guis','.txt').map(defs));
+ const guards=Object.assign({},...load('common/scripted_triggers','.txt').map(defs));
+ const shown=new Set();
+ for(const screen of screens){
+  for(const expr of read(screen).matchAll(/"[^"\n]*\.BuildTooltip\([^"\n]*"/g)){
+   for(const m of expr[0].matchAll(/'((?:WJ_ty_|WJ_mem_|WJ_tingyi_)[^']+)'/g)){
+    if(guis[m[1]])shown.add(m[1]);
+   }
+  }
+ }
+ const loc=new Set([...read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml')
+  .matchAll(/^[ \t]+(WJ_ty_ui_\w+):\d*\s+"[^"]*[\u3400-\u9fff][^"]*"/gm)].map(m=>m[1]));
+ const raw=/^(?:save_temporary_scope|var:|scope:|local_var:|global_var:|\$|has_(?:(?:global_|local_)?variable(?:_list)?|character_flag)$|is_target_in_variable_list$|is_ai$|is_alive$|exists$|this$)/;
+ const checked=new Set();
+ function walk(nodes,entry){
+  for(const node of nodes){
+   assert.notEqual(node.key,'hidden_trigger',entry+' uses a trigger unsupported by CK3');
+   if(['limit','custom_description'].includes(node.key))continue;
+   if(node.key==='custom_tooltip'){
+    const key=node.children?.find(n=>n.key==='text')?.value;
+    if(key?.startsWith('WJ_ty_ui_'))assert(loc.has(key),'Missing Chinese tooltip '+key);
+    continue;
+   }
+   if(guards[node.key]){
+    if(checked.has(node.key))continue;
+    checked.add(node.key);
+    walk(guards[node.key].children,node.key);
+   }else{
+    const scopedBlock=node.children&&/^(?:var:|scope:|\$)/.test(node.key);
+    assert(!raw.test(node.key)||scopedBlock,entry+' exposes '+node.key);
+    if(node.children)walk(node.children,entry);
+   }
+  }
+ }
+ assert(shown.has('WJ_ty_gui_confirm')&&shown.has('WJ_ty_gui_memorial_confirm')&&shown.has('WJ_ty_gui_law_kind_4'));
+ for(const name of shown) for(const n of guis[name].children.filter(n=>n.key==='is_valid'))walk(n.children,name);
+ console.log('PASS: '+shown.size+' tooltip bindings do not expose raw CK3 control predicates.');
+}
+if(process.argv.includes('--disabled-conditions')){
+ checkDisabledConditions();
+ process.exit(0);
+}
+checkDisabledConditions();
 const values=defs('common/script_values/WJ_tingyi_values.txt');
 const lobbyModifiers=defs('common/modifiers/WJ_tingyi_modifiers.txt');
 const fixedAgreements=new Map();

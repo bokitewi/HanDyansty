@@ -27,7 +27,7 @@ const primitives={
  hd_dc_phase_is_trigger:c=>!!c.recovery,
  WJ_ty_new_ai_portfolio:(c,s,n,p)=>c.portfolio===r.number(one(n,'SEAT'),c,s,p),
  WJ_ty_nine_funds:c=>!!c.nineFunds,
- WJ_ty_nine_candidate:c=>!!c.chancellor,
+ WJ_ty_nine_candidate:c=>!!c.nineEligible,
  WJ_rf_needs_reseat:c=>!!c.needsReseat,
  tier:(c,s,n,p)=>c.tier===r.number(n,c,s,p),
 };
@@ -108,11 +108,12 @@ console.log('PASS approved advanced AI awards keep the chosen fief, enter the ex
  assert(!blocked(amnesty,w.emperor,{root:w.emperor}));
  assert(blocked(amnesty,w.actor,w.s),'non-emperor cannot enter the emperor-only amnesty preset');
  w.emperor.is_at_war=true;assert(blocked(amnesty,w.emperor,{root:w.emperor}));
- w.actor.portfolio=5;w.emperor.nineFunds=true;
- assert(blocked(nine,w.actor,w.s),'a vacant chancellery suppresses the bestowments preset');
- w.actor['title:e_WJ_minister_cheng_xiang']={holder:w.actor};
- w.actor.chancellor=true;
- for(const portfolio of [2,5])for(const funds of [false,true]){w.actor.portfolio=portfolio;w.emperor.nineFunds=funds;assert.equal(blocked(nine,w.actor,w.s),!(portfolio===5&&funds));}
+ w.emperor.nineFunds=true;
+ assert(blocked(nine,w.actor,w.s),'the applicant must qualify for personal bestowments');
+ w.actor.nineEligible=true;
+ for(const funds of [false,true]){w.emperor.nineFunds=funds;assert.equal(blocked(nine,w.actor,w.s),!funds);}
+ w.actor.vars.wj_ty_proposer=w.emperor;
+ assert(blocked(nine,w.actor,w.s),'the captured proposer is the one evaluated for the preset');
  assert.equal(nine.key,'3');
  assert.equal(list.children.find(n=>n.children?.some(c=>c.key==='WJ_ty_succession_ai_consider')).key,'3');
 }

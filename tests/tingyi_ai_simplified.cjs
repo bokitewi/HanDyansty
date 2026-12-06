@@ -14,7 +14,7 @@ for(let i=0;i<7;i++)values['WJ_ty_agreement_'+i]=(c,s)=>{const m=c.vars['wj_ty_s
 r=runner({effects,triggers,values,primitives:{
  always:(c,s,n)=>n.value==='yes', has_trait:()=>false,
  WJ_ty_actual_seat:c=>!!c.seated,
- WJ_ty_session:()=>true,WJ_ty_inner:()=>true,
+ WJ_ty_session:()=>true,WJ_ty_inner:()=>true, WJ_ty_era_emperor_objects_to_case:(c,s,n)=>n.value==='no',
  has_realm_law:()=>false, any_court_position_holder:()=>false,
  WJ_ty_capital_environment:c=>!!c.capitalEnvironment,
  is_target_in_variable_list:(c,s,n,p)=>(c.lists[one(n,'name').value]||[]).includes(r.resolve(one(n,'target').value,c,s,p)),
@@ -32,10 +32,19 @@ function world(topic=2){
  const people=Array.from({length:7},()=>({is_ai:true,is_alive:true,is_imprisoned:false,seated:true,raw:7,prestige_level:0,influence:0,gold:0,prestige:0,treasury:0,diarchy_swing:0,vars:{},lists:{}}));
  const actor=people[5],king=people[0];Object.assign(actor.vars,{wj_ty_proposer:actor,wj_ty_emperor:king,wj_ty_topic:topic,wj_ty_tier:1,wj_ty_reward_ai:1});people.forEach((c,i)=>actor.vars['wj_ty_seat_'+i]=c);return{actor,king,people,s:{root:actor,current_date:1000}};
 }
-let w=world();let base=r.resolve('WJ_ty_total',w.actor,w.s);assert.equal(base,310,'Self seat260 plus reduced bonus50, not the old150');r.run('WJ_ty_ai_lobby_begin',w.actor,w.s);assert(r.resolve('WJ_ty_total',w.actor,w.s)<r.resolve('WJ_ty_threshold',w.actor,w.s),'Low political standing can still fail');
-w=world();w.actor.prestige_level=5;r.run('WJ_ty_ai_lobby_begin',w.actor,w.s);assert.equal(r.resolve('WJ_ty_ai_persuasion_gain',w.actor,w.s),18);assert(r.resolve('WJ_ty_total',w.actor,w.s)>=r.resolve('WJ_ty_threshold',w.actor,w.s),'Stronger proposer can pass the identical ordinary issue');assert.equal(new Set(w.actor.lists.wj_ty_ai_persuaded).size,6);r.run('WJ_ty_ai_lobby_commit',w.actor,w.s);assert(w.actor.vars.wj_ty_ai_lobby_active,'Submission sees the same political score');assert(w.people.every(c=>c.gold===0&&c.prestige===0&&c.treasury===0),'No support economy needed');r.run('WJ_ty_ai_lobby_clear',w.actor,w.s);assert.equal(r.resolve('WJ_ty_total',w.actor,w.s),310,'Political persuasion does not become a year of free paid support');
+let w=world();let base=r.resolve('WJ_ty_total',w.actor,w.s);assert.equal(base,410,'Self seat 260, existing reward bonus 50, own portfolio bonus 100');assert(base>=r.resolve('WJ_ty_threshold',w.actor,w.s),'The AI supervisor can now pass this close ordinary vote');
+w=world();w.actor.vars.wj_ty_tier=2;w.actor.prestige_level=5;r.run('WJ_ty_ai_lobby_begin',w.actor,w.s);assert.equal(r.resolve('WJ_ty_ai_persuasion_gain',w.actor,w.s),18);assert(r.resolve('WJ_ty_total',w.actor,w.s)>=r.resolve('WJ_ty_threshold',w.actor,w.s),'Stronger proposer can pass the identical ordinary issue');assert.equal(new Set(w.actor.lists.wj_ty_ai_persuaded).size,6);r.run('WJ_ty_ai_lobby_commit',w.actor,w.s);assert(w.actor.vars.wj_ty_ai_lobby_active,'Submission sees the same political score');assert(w.people.every(c=>c.gold===0&&c.prestige===0&&c.treasury===0),'No support economy needed');r.run('WJ_ty_ai_lobby_clear',w.actor,w.s);assert.equal(r.resolve('WJ_ty_total',w.actor,w.s),410,'Political persuasion does not become a year of free paid support');
 for(const [topic,extras,expected]of [[3,{wj_ty_office:2,wj_ty_had_incumbent:0},100],[3,{wj_ty_office:2,wj_ty_had_incumbent:1},25],[3,{wj_ty_office:18},25],[3,{wj_ty_office:1},0],[7,{},0],[8,{wj_ty_law_kind:1},0],[8,{wj_ty_law_kind:10},25],[17,{},0],[18,{},0],[20,{},0],[21,{wj_ty_tier:1},50],[21,{wj_ty_tier:2},25],[21,{wj_ty_tier:3},0]]){w=world(topic);Object.assign(w.actor.vars,extras);assert.equal(r.resolve('WJ_ty_ai_case_bonus',w.actor,w.s),expected,'specific matter/subtype bonus '+topic);}
 w=world(18);w.actor.vars.wj_ty_new_ai=1;w.actor.vars.wj_ty_seat_1=w.actor;w.actor.prestige_level=5;w.actor.influence=1000;w.people.forEach(c=>c.raw=-100);r.run('WJ_ty_ai_lobby_begin',w.actor,w.s);assert.equal(r.resolve('WJ_ty_ai_persuasion_gain',w.actor,w.s),0);assert(r.resolve('WJ_ty_total',w.actor,w.s)<r.resolve('WJ_ty_threshold',w.actor,w.s),'Great authority does not erase dynastic opposition');w.people.forEach(c=>c.raw=100);assert(r.resolve('WJ_ty_total',w.actor,w.s)>=r.resolve('WJ_ty_threshold',w.actor,w.s),'A genuinely united coalition can still approve a major matter');
+// A real office contributes once even when its occupant holds other seats.
+for(const [seat,topic] of [[0,24],[1,17],[2,9],[3,7],[4,22],[5,2],[6,10]]){
+ w=world(topic);w.actor.vars['wj_ty_seat_'+seat]=w.actor;
+ assert.equal(r.resolve('WJ_ty_ai_portfolio_contribution',w.actor,w.s),100);
+ w.actor.is_ai=false;assert.equal(r.resolve('WJ_ty_ai_portfolio_contribution',w.actor,w.s),0);
+ w.actor.is_ai=true;w.actor.vars.wj_ty_memorial=1;assert.equal(r.resolve('WJ_ty_ai_portfolio_contribution',w.actor,w.s),0);
+ delete w.actor.vars.wj_ty_memorial;delete w.actor.vars['wj_ty_seat_'+seat];
+ assert.equal(r.resolve('WJ_ty_ai_portfolio_contribution',w.actor,w.s),0);
+}
 // Raw actor, controller and zero/bounded capacity remain separate from vote points.
 w=world();w.actor.prestige_level=5;w.actor.influence=1000;assert.equal(r.resolve('WJ_ty_ai_political_capacity',w.actor,w.s),28);w.actor.vars.wj_ty_proposer=w.king;w.king.prestige_level=5;w.king.influence=1000;assert.equal(r.resolve('WJ_ty_ai_political_capacity',w.actor,w.s),30);w.king.puppeteer=w.actor;assert(r.resolve('WJ_ty_ai_political_capacity',w.actor,w.s)<30,'Puppet does not get independent emperor authority');
 // Strongly weighted capital appointment is available only for the existing paired-title gap.
@@ -44,3 +53,137 @@ const established=w.people[2];w.king.capital_county.kingdom.holder=established;w
 // The manager requirement is its original stance band, never the total-score bonus.
 w=world(9);w.actor.vars.wj_ty_proposer={};w.people[2].raw=24;assert(!r.check(triggers.WJ_ty_manager_ready.children,w.actor,w.s));w.people[2].raw=25;assert(r.check(triggers.WJ_ty_manager_ready.children,w.actor,w.s));
 console.log('PASS production simplified AI: distinct matter bonuses, political capacity, ordinary fail/pass, major opposition/coalition, zero support transactions, temporary score lifetime, manager bands and capital weight72. Native RNG/clock/MP remain to test.');
+
+// A regent selects the nearest legal lower law for an AI sovereign.
+const agenda=defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt').WJ_ty_new_ai_law;
+const lower=defs('common/scripted_triggers/WJ_ty_law_matters_triggers.txt').WJ_ty_ai_regent_can_lower_authority;
+const checkLaw=runner({effects:{WJ_ty_new_ai_law:agenda},triggers:{WJ_ty_ai_regent_can_lower_authority:lower},
+ primitives:{
+  is_diarch_of_target:(c,s,n)=>c.vars.wj_ty_emperor.diarch===c,
+  has_realm_law:(c,s,n)=>c.law===n.value,
+  ...Object.fromEntries([0,1,2].map(i=>['WJ_ty_law_legal_celestial_bureaucracy_'+i,c=>c.canLower])),
+ },onEffect(n,c,s,p){
+  if(n.key==='WJ_ty_law_prepare'){c.vars.wj_ty_law_kind=1;return true;}
+  if(['WJ_ty_law_bind_subject','WJ_ty_law_capture_before','WJ_ty_new_ai_finish'].includes(n.key))return true;
+ }});
+for(const tier of [1,2,3]){
+ w=world(8);Object.assign(w.king,{diarch:w.actor,has_active_diarchy:true,canLower:true,law:'celestial_bureaucracy_'+tier});
+ assert(checkLaw.check(lower.children,w.actor,w.s));
+ checkLaw.run('WJ_ty_new_ai_law',w.actor,w.s,{KIND:1});
+ assert.equal(w.actor.vars.wj_ty_law_selected,'flag:celestial_bureaucracy_'+(tier-1));
+ w.king.is_ai=false;assert(!checkLaw.check(lower.children,w.actor,w.s));
+ w.king.is_ai=true;w.king.canLower=false;assert(!checkLaw.check(lower.children,w.actor,w.s));
+}
+const annual=defs('common/on_action/WJ_ty_new_matters_ai_on_actions.txt').WJ_ty_new_matters_ai_annual;
+const yearlyProposal=one(one(one(annual,'effect'),'random_list'),'1');
+for(const gate of ['WJ_ty_nine_candidate','WJ_ty_new_ai_public_district_ready']){
+ const option=yearlyProposal.children.find(n=>n.key==='modifier'&&n.children.some(c=>c.key===gate));
+ assert.equal(one(option,'factor').value,'4');
+}
+const districtRoute=yearlyProposal.children.find(n=>n.key==='else_if');
+assert.equal(one(one(districtRoute,'limit'),'WJ_ty_new_ai_public_district_ready').value,'yes');
+assert.equal(one(districtRoute,'WJ_ty_new_ai_public_district').value,'yes');
+const seatDraw=one(one(defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt').WJ_ty_new_ai_consider,'if'),'random_list');
+for(const [action,weight] of [['1','6'],['2','4']]){
+ const option=seatDraw.children.find(n=>n.children?.some(c=>c.key==='WJ_ty_new_ai_district'&&one(c,'ACTION').value===action));
+ assert.equal(option.key,weight);
+}
+console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities for both founding and expanding military districts.');
+
+{
+ const pulse = defs('common/on_action/WJ_ty_personnel_ai_on_actions.txt').WJ_ty_personnel_ai_pulse;
+ const {WJ_ty_personnel_ai_direct_chancellor_ready: ready} = defs('common/scripted_triggers/WJ_ty_personnel_ai_triggers.txt');
+ const {WJ_cx_han_adult} = defs('common/scripted_triggers/WJ_chancellor_triggers.txt');
+ const {WJ_regency_celestial_hegemon} = defs('common/scripted_triggers/WJ_regency_manual_triggers.txt');
+ const puppetType = one(defs('common/puppets/types/pam_puppet_types.txt').external_ruler_puppet, 'can_have');
+ const position = 'WJ_minister_cheng_xiang';
+ const titleKey = 'title:e_WJ_minister_cheng_xiang';
+ const puppetKey = 'puppet:external_ruler_puppet';
+ const puppets = runner({
+  effects,
+  triggers: {[ready.key]: ready, WJ_cx_han_adult, WJ_regency_celestial_hegemon},
+  primitives: {
+   has_tgp_dlc_trigger: () => true, has_pam_dlc_trigger: () => true,
+   tgp_has_access_to_ministry_trigger: () => true,
+   can_have_external_ruler_puppet_trigger: () => false,
+   hd_hw_chen_start_layout_trigger: () => false,
+   has_realm_law: (c, s, n) => c.law === n.value,
+   is_diarch_of_target: (c, s, n) => puppets.resolve(n.value, c, s).diarch === c,
+   is_councillor_of: (c, s, n) => c.employer === puppets.resolve(n.value, c, s),
+   has_council_position: (c, s, n) => c.position === n.value,
+   WJ_ty_personnel_ai_can_consider: c => c.is_ai,
+   WJ_ty_personnel_ai_seeks_chancellor: (c, s, n) => n.value === 'no',
+   WJ_ty_inner: (c, s, n) => n.value === 'no',
+  },
+  onEffect(n, c, s) {
+   if (n.key === 'WJ_ty_personnel_ai_consider') { c.ordinaryConsidered = true; return true; }
+   if (n.key === 'got_minister_position_effect') {
+    assert.equal(s.councillor_liege, c.top_liege);
+    assert.equal(one(n, 'MINISTER_POSITION').value, position);
+    c.titles.push(c[titleKey]);
+    if (c.grantSeat) { c.position = position; c.employer = s.councillor_liege; }
+    return true;
+   }
+   if (n.key === 'WJ_zw_clear') { c.commandCleared = true; return true; }
+   if (n.key === 'add_character_flag') { c.flags.push(n.value); return true; }
+   if (n.key === 'set_puppet') {
+    assert.equal(one(n, 'type').value, 'external_ruler_puppet');
+    assert(puppets.check(puppetType.children, c, s));
+    const emperor = puppets.resolve(one(n, 'target').value, c, s);
+    assert(!emperor.puppeteer && !c[puppetKey]);
+    c[puppetKey] = emperor;
+    emperor.puppeteer = c;
+    return true;
+   }
+  },
+ });
+ const setup = () => {
+  const governmentFlags = ['government_is_celestial'];
+  const c = {is_ai: true, is_adult: true, is_alive: true, is_imprisoned: false, is_incapable: false,
+   grantSeat: true, governmentFlags, vars: {}, titles: [], flags: [], prestige: 0};
+  const militaryHolder = {};
+  const emperor = {is_ai: true, is_adult: false, is_incapable: false, is_imprisoned: false, has_active_diarchy: true,
+   diarch: c, highest_held_title_tier: 6, governmentFlags, law: 'celestial_bureaucracy_2', vars: {wj_zw_holder: militaryHolder},
+   ['council_task:' + position]: {}};
+  c.top_liege = emperor;
+  c['title:h_china'] = {holder: emperor};
+  c[titleKey] = {is_title_created: false};
+  return {c, emperor, militaryHolder, s: {root: c}};
+ };
+ for (const boundary of [
+  ({emperor}) => { emperor.is_ai = false; },
+  ({emperor}) => { emperor.is_adult = true; },
+  ({emperor}) => { emperor.law = 'celestial_bureaucracy_3'; },
+  ({emperor}) => { emperor.has_active_diarchy = false; },
+  ({emperor}) => { emperor.diarch = {}; },
+  ({emperor}) => { emperor.puppeteer = {}; },
+  ({c}) => { c[puppetKey] = {}; },
+  ({c}) => { c[titleKey].is_title_created = true; },
+  ({emperor}) => { emperor['council_task:' + position].councillor = {}; },
+ ]) {
+  const trial = setup();
+  boundary(trial);
+  assert(!puppets.check(ready.children, trial.c, trial.s), boundary.toString());
+ }
+ for (const state of ['child', 'incapable adult', 'no seat', 'already controlled']) {
+  const {c, emperor, militaryHolder, s} = setup();
+  if (state === 'incapable adult') Object.assign(emperor, {is_adult: true, is_incapable: true});
+  if (state === 'no seat') c.grantSeat = false;
+  if (state === 'already controlled') { c[puppetKey] = emperor; emperor.puppeteer = c; }
+  assert(puppets.check(one(pulse, 'trigger').children, c, s));
+  puppets.execute(one(pulse, 'effect').children, c, s);
+  assert.equal(c.vars.wj_ty_personnel_ai_considered, 1);
+  assert(!puppets.check(one(pulse, 'trigger').children, c, s));
+  assert.equal(emperor.puppeteer === c, c.grantSeat, state);
+  assert.equal(militaryHolder.commandCleared === true, c.grantSeat, state);
+  assert(!c.flags.length);
+  if (c.grantSeat) assert(puppets.check(puppetType.children, c, s));
+ }
+ const {c, emperor, s} = setup();
+ c.prestige = 50;
+ emperor.is_adult = true;
+ assert(puppets.check(one(pulse, 'trigger').children, c, s));
+ puppets.execute(one(pulse, 'effect').children, c, s);
+ assert.equal(c.ordinaryConsidered, true);
+ console.log('PASS: scripted AI chancellor runs from the personnel pulse and only claims an unclaimed emperor after the seat is granted.');
+}

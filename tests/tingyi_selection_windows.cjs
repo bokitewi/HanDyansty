@@ -37,10 +37,18 @@ const engine = runner({
  effects: eraEffects,
  triggers: eraTriggers,
  primitives: { always:(_,__,node)=>node.value==='yes', any_in_list:(ctx,scopes,node)=>(ctx.lists?.[value(node,'variable')]||[]).some(x=>engine.check(node.children.filter(n=>n.key!=='variable'),x,scopes)), is_ai: (ctx, _, node) => Boolean(ctx.is_ai) === (node.value === 'yes'), NAND: (ctx, scopes, node) => !engine.check(node.children, ctx, scopes),
-  WJ_cr_crowned_king: (_, __, node) => node.value === 'no' },
+  WJ_cr_crowned_king: (_, __, node) => node.value === 'no',
+  WJ_ty_session: () => true, WJ_ty_roster_current: () => true },
  onEffect(node, ctx, scopes) {
   if (node.key === 'WJ_era_chronicle_record' || node.key === 'WJ_ty_invalidate') return true; // Separate recorder / session suites own these boundaries.
-  if(node.key==='while'){let count=0;while(engine.check(one(node,'limit').children,ctx,scopes)){assert(++count<1000,'bounded production enumeration');engine.execute(node.children.filter(n=>n.key!=='limit'),ctx,scopes);}return true;}
+  if(node.key==='while'){
+   const bound=Number(value(node,'count'));
+   for(let i=0;i<bound&&engine.check(one(node,'limit').children,ctx,scopes);i++)
+    engine.execute(node.children.filter(n=>!['count','limit'].includes(n.key)),ctx,scopes);
+   return true;
+  }
+  if(node.key==='save_scope_value_as'&&typeof ctx==='string'&&ctx.startsWith('flag:'))
+   assert.fail('Script-value capture cannot read an enumerated flag as a number');
   if(node.key==='add_to_variable_list'){((ctx.lists||={})[value(node,'name')]||=[]).push(engine.resolve(value(node,'target'),ctx,scopes));return true;}
   if(node.key==='clear_variable_list'){delete (ctx.lists||={})[node.value];return true;}
   if(node.key==='remove_list_variable'){const key=value(node,'name'),target=engine.resolve(value(node,'target'),ctx,scopes);ctx.lists[key]=ctx.lists[key].filter(x=>x!==target);return true;}
@@ -109,19 +117,47 @@ assert(canSelect(1, next));
 engine.execute([one(offerOptions[1], 'hidden_effect')], emperor, next);
 assert.equal(emperor.vars.SG_nianhao_zhangwu, true);
 assert.equal(emperor.vars.SG_NianHao_data, 1);
-assert.equal(emperor.cooldown.value, '2');
+assert.equal(emperor.cooldown, undefined, 'a player proclamation has no interval');
+assert.equal(emperor['title:h_china'].vars?.wj_ty_era_recent_emperor,undefined);
 assert(emperor.events.includes('SG_Nianhao_event.001'));
 assert(!emperor.flags.includes('wj_ty_era_offer_pending'));
 assert(!emperor.flags.includes('wj_era_choice_pending'));
 assert.equal(emperor.vars.wj_ty_era_offer_2,undefined);
 
+// A human can submit a new slate even if the monarch is AI and the last proclamation was recent.
+const secondProposer = {vars:{wj_ty_emperor:emperor,wj_ty_topic:24,
+ wj_ty_era_draft_1:'flag:SG_nianhao_anfu',wj_ty_era_draft_2:'flag:SG_nianhao_anhe',
+ wj_ty_era_draft_3:'flag:SG_nianhao_anning'}};
+const courtReady = () => engine.check(eraTriggers.WJ_ty_era_ready.children, secondProposer);
+emperor.flags.push('gaiyuan_flag'); // An old save can still carry the retired court flag.
+for (const aiRuler of [false, true]) {
+ emperor.is_ai = aiRuler;
+ secondProposer.is_ai = false;
+ assert(courtReady());
+ secondProposer.is_ai = true;
+ assert(courtReady(),'the retired interval no longer prevents filing a valid slate');
+}
+emperor.is_ai = false;
+secondProposer.is_ai = false;
+const subsequent = {};
+engine.run('WJ_ty_era_offer', secondProposer, subsequent);
+assert(canSelect(0, subsequent),'the recently changed era cannot stop delivery of an approved player proposal');
+assert(!courtReady());
+engine.execute([one(offerOptions[3], 'hidden_effect')], emperor, subsequent);
+emperor.flags = emperor.flags.filter(flag => flag !== 'gaiyuan_flag');
+secondProposer.is_ai = true;
+assert(courtReady(),'rejection releases the active selection');
+
 const ai = { ...emperor, is_ai:true, eraIndex:2, vars:{}, flags:[], events:[] };
-ai['title:h_china'] = {holder:ai};
+ai['title:h_china'] = {holder:ai,vars:{}};
 delete ai['global_var:SG_nianhao_ganlu'];
 delete ai['global_var:SG_nianhao_zhangwu'];
 proposer.vars.wj_ty_emperor = ai;
-engine.run('WJ_ty_era_offer', proposer, {});
+engine.run('WJ_ty_era_offer', proposer, {current_date:0});
 assert.equal(ai.vars.SG_nianhao_yongkang,true);
+assert.equal(ai['title:h_china'].vars.wj_ty_era_recent_emperor,ai);
+assert.equal(ai['title:h_china'].expiry.wj_ty_era_recent_emperor,3650);
+assert.equal(ai.cooldown,undefined,'AI Han proclamations use the emperor attitude instead of the former timer');
 assert.deepEqual(ai.eraWeights,['1','1','1']);
 assert.deepEqual(ai.events,['SG_Nianhao_event.001']);
 assert(!engine.check(one(offerOptions[3],'trigger').children,ai,{}));
@@ -266,17 +302,27 @@ for (const [file, cols] of [
  parse(read(file).replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g, "$1_$2 = {"));
  assert.match(read(file), new RegExp('datamodel_wrap = ' + cols + '\\b'));
 }
-console.log('PASS year-name source parity, distinct nominations, expired reservation, stale offer, rejection, two-year enactment, land rollback, shared income, military and fief navigation flags, marquis option order, and anchored land layout.');
+console.log('PASS year-name source parity, distinct nominations, expired reservation, stale offer, rejection, ruler-specific enactment, land rollback, shared income, military and fief navigation flags, marquis option order, and anchored land layout.');
 
-// Real AI slate effect: two independent draws and a court-wide, AI-only initiative interval.
+// Real flag-valued nominations: the sampler removes each selected flag and stores three distinct names.
 {
  const crownTitle={vars:{},holder:emperor};
  const actor=index=>({is_ai:true,vars:{wj_ty_emperor:emperor},lists:{},eraIndex:index,sampleIndex:index,'title:h_china':crownTitle});
  const a=actor(0);engine.run('WJ_ty_era_ai_slate',a,{});
- assert(crownTitle.vars.wj_ty_era_ai_cooldown);assert.equal(new Set([a.vars.wj_ty_era_draft_1,a.vars.wj_ty_era_draft_2,a.vars.wj_ty_era_draft_3]).size,3);
- const b=actor(1);engine.run('WJ_ty_era_ai_slate',b,{});assert(!b.vars.wj_ty_era_draft_1,'another AI in the court is also on cooldown');
- delete crownTitle.vars.wj_ty_era_ai_cooldown;engine.run('WJ_ty_era_ai_slate',b,{});
- assert(b.vars.wj_ty_era_draft_3);assert.notDeepEqual([a.vars.wj_ty_era_draft_1,a.vars.wj_ty_era_draft_2,a.vars.wj_ty_era_draft_3],[b.vars.wj_ty_era_draft_1,b.vars.wj_ty_era_draft_2,b.vars.wj_ty_era_draft_3]);
- const terms=JSON.stringify(eraEffects.WJ_ty_era_ai_slate);assert(terms.includes('wj_ty_era_ai_cooldown')&&terms.includes('years'));
- console.log('PASS randomized valid AI slate and three-year court initiative interval; player readiness has no interval gate.');
+ const b=actor(1);engine.run('WJ_ty_era_ai_slate',b,{});
+ const slate=c=>[1,2,3].map(slot=>c.vars['wj_ty_era_draft_'+slot]);
+ for(const c of [a,b]){
+  assert(slate(c).every(flag=>names.has(flag)));
+  assert.equal(new Set(slate(c)).size,3);
+ }
+ assert.notDeepEqual(slate(a),slate(b));
+ const outer=one(eraEffects.WJ_ty_era_ai_slate,'while');
+ const perCategory=Number(value(one(outer,'while'),'count'));
+ assert(pool.children.slice(1).every(category=>category.children.length<=perCategory));
+ assert.deepEqual(crownTitle.vars,{},'drawing a slate records no emperor reluctance');
+ const blocked=actor(0);
+ for(const flag of names)blocked['global_var:'+flag.slice(5)]=true;
+ engine.run('WJ_ty_era_ai_slate',blocked,{});
+ assert(slate(blocked).every(flag=>flag===undefined));
+ console.log('PASS typed flag draws, independent slates with no initiative timer, bounded exhaustion, and the live pool cap.');
 }

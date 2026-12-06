@@ -1126,7 +1126,9 @@ function petitionFixture({support=true, background=false, landless=false}={}){
  p.author.vars.wj_ty_tier=2;assert(!p.valid('WJ_ty_memorial_can_submit'));assert(!p.valid('WJ_ty_execute_valid'));p.author.vars.wj_ty_tier=1;
  p.emperor.gold=149;assert(!p.valid('WJ_ty_memorial_can_submit'));p.run('WJ_ty_memorial_submit');
  assert.equal(p.author.gold,1000);assert(!p.author.vars.wj_ty_memorial_cooldown);p.emperor.gold=150;
- p.shizhong.is_imprisoned=true;assert(!p.valid('WJ_ty_memorial_can_submit'));p.shizhong.is_imprisoned=false;
+ p.shizhong.is_imprisoned=true;assert(p.valid('WJ_ty_memorial_can_submit'),'an occupied reward portfolio remains available');
+ delete p.author.vars.wj_ty_seat_5;assert(!p.valid('WJ_ty_memorial_can_submit'),'a vacant reward portfolio cannot accept a petition');
+ p.author.vars.wj_ty_seat_5=p.shizhong;p.shizhong.is_imprisoned=false;
  p.run('WJ_ty_memorial_submit');p.run('WJ_ty_memorial_submit');
  assert.equal(p.author.gold,1490);assert.equal(p.author.prestige,580);assert.equal(p.author.vars.wj_ty_open,1);assert.equal(p.author.vars.wj_ty_topic,0);assert(!p.author.vars.wj_ty_target);
  assert.equal(p.emperor.treasury+p.emperor.gold,0);assert(p.author.vars.wj_ty_gold_cooldown&&p.author.vars.wj_ty_memorial_cooldown);
@@ -1266,7 +1268,10 @@ for(const props of [{support:false},{support:false,manager:true}]){
  // Merit has no task fee; original imprisonment, identity and tier requirements remain.
  p.emperor.gold=0;p.emperor.treasury=0;assert(p.valid('WJ_ty_memorial_can_submit'));
  p.author.gold=9;assert(!p.valid('WJ_ty_memorial_can_submit'),'public base filing cost is retained');p.author.gold=1000;
- p.author.vars.wj_ty_seat_2.is_imprisoned=true;assert(!p.valid('WJ_ty_memorial_can_submit'));p.author.vars.wj_ty_seat_2.is_imprisoned=false;
+ const personnelMinister=p.author.vars.wj_ty_seat_2;
+ personnelMinister.is_imprisoned=true;assert(p.valid('WJ_ty_memorial_can_submit'),'an occupied merit portfolio remains available');
+ delete p.author.vars.wj_ty_seat_2;assert(!p.valid('WJ_ty_memorial_can_submit'),'a vacant merit portfolio cannot accept a petition');
+ p.author.vars.wj_ty_seat_2=personnelMinister;personnelMinister.is_imprisoned=false;
  const snapshot={gold:p.author.gold,merit:p.author.merit};
  for(const topic of [3,6,7,8,9]){p.author.vars.wj_ty_topic=topic;assert(!p.valid('WJ_ty_memorial_can_submit'));assert(!p.valid('WJ_ty_execute_valid'));p.run('WJ_ty_memorial_submit');}
  assert.deepEqual({gold:p.author.gold,merit:p.author.merit},snapshot);assert(!p.author.vars.wj_ty_memorial_cooldown);

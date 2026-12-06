@@ -25,34 +25,55 @@ WJ_cx_finish_appointment = {
    set_definitive_form = no
   }
   title:e_WJ_minister_cheng_xiang = {
+   if = { limit = { game_start_date = 190.1.1 has_title_law = noble_family_succession_law }
+    remove_title_law = noble_family_succession_law
+   }
    if = { limit = { NOT = { has_title_law = noble_family_succession_law } }
     add_title_law = WJ_chancellor_life_law
    }
   }
-  title:h_china.holder = {
-   add_realm_law_skip_effects = WJ_grand_chengxiang_law
-   WJ_sync_grand_secretariat_effect = yes
-   if = { limit = { diarch = prev } set_diarchy_swing = 60 }
+  if = {
+   limit = { OR = { WJ_fief_chancellor_successor = no var:wj_rf_owned_title = { has_variable = wj_fief_inherit_regency } } }
+   title:h_china.holder = {
+    if = { limit = { NOT = { has_realm_law = WJ_grand_chengxiang_law } } add_realm_law_skip_effects = WJ_grand_chengxiang_law }
+    WJ_sync_grand_secretariat_effect = yes
+    if = { limit = { has_diarchy_type = grand_secretariat diarch = prev diarchy_swing < 60 } set_diarchy_swing = 60 }
+   }
   }
   WJ_zw_grant_chancellor = yes
   # Deferred until the outer historical/ordinary grant has finished all effects.
-  if = { limit = { is_ai = no } trigger_event = { id = WJ_chancellor.10 delayed = yes } }
+  if = { limit = { is_ai = no WJ_fief_chancellor_successor = no } trigger_event = { id = WJ_chancellor.10 delayed = yes } }
  }
 }
 
-# Ordinary death, dismissal, departure and destruction share this exit.
-# An actual hereditary title transfer is handled separately by on_title_gain.
+# Active removal uses the native firing procedure. Native seat loss and death already own it.
 WJ_cx_abolish = {
+ WJ_cx_close_office = { REMOVE_SEAT = yes }
+}
+
+# An actual hereditary title transfer is handled separately by on_title_gain.
+WJ_cx_close_office = {
  if = {
   limit = {
-   # 2026-12-04 闪退修复：防重入改用全局变量。死者身上加不上人物标记（scope is dead），
-   # 董卓死后 on_lose_position → WJ_cx_abolish → always_fire_councillor/destroy_title → on_lose_position 无限递归栈溢出。
-   # 丞相头衔全局唯一，全局标记不会误挡别人。
-   NOT = { exists = global_var:wj_cx_cleaning }
-   OR = { has_variable = wj_cx_court has_title = title:e_WJ_minister_cheng_xiang }
+   NOT = { exists = title:h_china.var:wj_cx_cleaning }
+   OR = {
+    has_variable = wj_cx_court
+    has_title = title:e_WJ_minister_cheng_xiang
+    AND = {
+     exists = title:h_china.var:hd_court_regent
+     title:h_china.var:hd_court_regent = this
+    }
+    AND = {
+     is_alive = yes
+     NOT = { has_character_flag = about_to_die_but_not_dead_yet_flag }
+     has_council_position = WJ_minister_cheng_xiang
+    }
+   }
   }
-  set_global_variable = wj_cx_cleaning
   save_scope_as = wj_cx_departing
+  # Firing and title changes can call this effect again before the native mutation finishes.
+  title:h_china = { set_variable = { name = wj_cx_cleaning value = scope:wj_cx_departing } }
+  clear_saved_scope = wj_cx_emperor
   title:h_china.holder ?= { save_scope_as = wj_cx_emperor }
   if = { limit = { exists = var:wj_cx_court.holder }
    var:wj_cx_court.holder = { save_scope_as = wj_cx_emperor }
@@ -70,7 +91,7 @@ WJ_cx_abolish = {
    limit = {
     exists = scope:wj_cx_emperor this != scope:wj_cx_emperor
     # The next-day fief check owns these vassals, including after inheritance.
-    NOT = { AND = { game_start_date = 190.1.1 WJ_rf_has_fief = yes } }
+    NOT = { AND = { WJ_rf_has_fief = yes OR = { game_start_date = 190.1.1 exists = scope:wj_family_heir } } }
    }
    create_title_and_vassal_change = { type = granted save_scope_as = wj_cx_return add_claim_on_loss = no }
    every_vassal = {
@@ -108,11 +129,20 @@ WJ_cx_abolish = {
    }
    resolve_title_and_vassal_change = scope:wj_cx_return
   }
-  # 死者的官职由引擎收回，不再手动撤（撤职会再触发 on_lose_position）
-  if = { limit = { is_alive = yes has_council_position = WJ_minister_cheng_xiang }
+  if = {
+   limit = {
+    always = $REMOVE_SEAT$
+    is_alive = yes
+    NOT = { has_character_flag = about_to_die_but_not_dead_yet_flag }
+    has_council_position = WJ_minister_cheng_xiang
+   }
    scope:wj_cx_emperor ?= { always_fire_councillor = scope:wj_cx_departing }
   }
-  if = { limit = { has_title = title:e_WJ_minister_cheng_xiang }
+  if = {
+   limit = {
+    exists = title:e_WJ_minister_cheng_xiang.holder
+    title:e_WJ_minister_cheng_xiang.holder = scope:wj_cx_departing
+   }
    title:e_WJ_minister_cheng_xiang = {
     remove_variable = wj_cx_successor
    }
@@ -135,28 +165,87 @@ WJ_cx_abolish = {
    }
   }
   WJ_reconcile_contract_privileges_effect = yes
-  remove_global_variable = wj_cx_cleaning
+  title:h_china = { remove_variable = wj_cx_cleaning }
  }
 }
 
-WJ_cx_before_death = {
- WJ_name_before_death = yes
- if = {
-  limit = {
-   title:e_WJ_minister_cheng_xiang = {
-    has_title_law = noble_family_succession_law
-    exists = current_heir
-    current_heir = { WJ_cx_heir_can_serve = yes }
-   }
-  }
-  add_character_flag = { flag = wj_cx_death_handoff days = 2 }
-  title:e_WJ_minister_cheng_xiang = {
-   set_variable = { name = wj_cx_successor value = current_heir days = 2 }
-  }
- }
- else = { WJ_cx_abolish = yes }
-}
-
+# WJ_cx_before_death = {
+#  WJ_name_before_death = yes
+#  if = {
+#   limit = {
+#    title:e_WJ_minister_cheng_xiang = { has_title_law = noble_family_succession_law }
+#    exists = scope:wj_family_heir
+#    scope:wj_family_heir = { WJ_cx_heir_can_serve = yes }
+#   }
+#   add_character_flag = { flag = wj_cx_death_handoff days = 3 }
+#   title:e_WJ_minister_cheng_xiang = {
+#    WJ_family_mark_companion_title = yes
+#    set_variable = { name = wj_cx_successor value = scope:wj_family_heir days = 3 }
+#   }
+#  }
+#  else_if = {
+#   # A legacy holder without a family title still uses the prior office-specific rule.
+#   limit = {
+#    NOT = { exists = scope:wj_family_anchor }
+#    title:e_WJ_minister_cheng_xiang = {
+#     has_title_law = noble_family_succession_law
+#     exists = current_heir
+#     current_heir = { WJ_cx_heir_can_serve = yes }
+#    }
+#   }
+#   add_character_flag = { flag = wj_cx_death_handoff days = 2 }
+#   title:e_WJ_minister_cheng_xiang = {
+#    set_variable = { name = wj_cx_successor value = current_heir days = 2 }
+#   }
+#  }
+#  else = { WJ_cx_close_office = { REMOVE_SEAT = no } }
+# }
+#
+# # This runs after native succession for a family batch. The legacy callback can also use it.
+# WJ_cx_install_inherited_office = {
+#  if = {
+#   limit = { has_title = title:e_WJ_minister_cheng_xiang WJ_cx_heir_can_serve = yes }
+#   save_scope_as = wj_cx_incoming
+#   title:h_china.holder = { save_scope_as = councillor_liege }
+#   if = {
+#    limit = {
+#     NOT = { liege = scope:councillor_liege }
+#     scope:councillor_liege = { highest_held_title_tier > scope:wj_cx_incoming.highest_held_title_tier }
+#    }
+#    create_title_and_vassal_change = { type = swear_fealty save_scope_as = wj_cx_handoff_liege add_claim_on_loss = no }
+#    change_liege = { liege = scope:councillor_liege change = scope:wj_cx_handoff_liege }
+#    resolve_title_and_vassal_change = scope:wj_cx_handoff_liege
+#   }
+#   if = { limit = { exists = liege liege = scope:councillor_liege }
+#    if = {
+#     limit = {
+#      exists = $PREDECESSOR$
+#      exists = title:h_china.var:hd_court_regent
+#      title:h_china.var:hd_court_regent = $PREDECESSOR$
+#     }
+#     title:h_china = {
+#      set_variable = { name = hd_court_regent value = scope:wj_cx_incoming }
+#      set_variable = { name = hd_court_regent_title value = title:e_WJ_minister_cheng_xiang }
+#     }
+#     hd_court_refresh_puppet_effect = yes
+#    }
+#    clear_saved_scope = swapped_position
+#    got_minister_position_effect = { MINISTER_TITLE = e_WJ_minister_cheng_xiang MINISTER_POSITION = WJ_minister_cheng_xiang }
+#    title:h_china.holder = {
+#     if = { limit = { has_diarchy_type = grand_secretariat diarch = scope:wj_cx_incoming diarchy_swing < 60 } set_diarchy_swing = 60 }
+#     if = {
+#      limit = { exists = $PREDECESSOR$ exists = var:hd_dong_fixed_regent var:hd_dong_fixed_regent = $PREDECESSOR$ }
+#      set_variable = { name = hd_dong_fixed_regent value = scope:wj_cx_incoming }
+#     }
+#    }
+#   }
+#  }
+#  if = {
+#   limit = { has_council_position = WJ_minister_cheng_xiang is_councillor_of = title:h_china.holder }
+#   WJ_yangwang_exit_effect = yes
+#  }
+#  else = { WJ_cx_abolish = yes }
+# }
 WJ_cx_apply_name = {
  if = { limit = { has_title = title:e_WJ_minister_cheng_xiang }
   title:e_WJ_minister_cheng_xiang = { set_definitive_form = no }

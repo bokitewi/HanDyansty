@@ -14,6 +14,7 @@ const positionHolders=(c,n)=>people.filter(v=>v.courtPositions?.[one(n,'type').v
 const yes=(v,n)=>Boolean(v)===(n.value==='yes');
 let engine,people,titles,transactions;
 engine=runner({effects,triggers,values,primitives:{
+ has_variable_list:(c,s,n)=>(c.lists[n.value]||[]).length>0,
  target_is_de_jure_liege_or_above:(c,s,n,p)=>{const target=engine.resolve(n.value,c,s,p);for(let t=c;t;t=t.de_jure_liege)if(t===target)return true;return false;},
  WJ_inner_emperor_trigger:(c,s,n)=>yes(c.emperor,n),
  WJ_zw_valid:(c,s,n)=>yes(c.zhongwai,n),
@@ -93,6 +94,18 @@ function realm(){
 const check=(name,c,s={root:c},p={})=>engine.check(triggers[name].children,c,s,p);
 function hold(c,id){const t=titles[id];if(t.holder)t.holder.titles=t.holder.titles.filter(x=>x!==t);t.holder=c;t.is_title_created=true;c.titles.push(t);return t;}
 function roster(viewer,owner){engine.run('WJ_ca_rebuild_roster',viewer,{root:viewer,person:owner});}
+// Both real GUI callers are supported: explicit council owner and legacy top-liege fallback.
+{
+ const {emperor,viewer}=realm(),entry=one(guis.WJ_mt_ui_central,'effect').children;
+ for(const scopes of [{root:viewer},{root:viewer,person:emperor}]){
+  engine.execute(entry,viewer,scopes);assert.equal(viewer.vars.wj_mt_realm,emperor);
+  assert.deepEqual(viewer.lists.wj_ca_emperor,[emperor]);
+ }
+ const before=viewer.lists.wj_ca_emperor;
+ const invalid=child(make('not-an-emperor'),emperor);
+ engine.execute(entry,viewer,{root:viewer,person:invalid});
+ assert.equal(viewer.lists.wj_ca_emperor,before,'invalid explicit owner cannot rebuild via the fallback');
+}
 // Latest user design: Zhongwai > Dasima > emperor outside; Zhongwai > emperor inside.
 for(const ds of [false,true])for(const z of [false,true])for(const shared of [false,true]){
  const {emperor,viewer,zw,dasima}=realm();

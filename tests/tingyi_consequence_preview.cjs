@@ -130,12 +130,12 @@ for(const action of [1,2,3,4]){
   const predicate=row.children.find(n=>n.key==='trigger');
   return !predicate||r.check(predicate.children,{vars},{});
  }),'localization_key').value;
- assert.equal(select({wj_ty_office:1,wj_ty_appointment_ty38:1,wj_ty_emperor:{is_ai:false}}),'WJ_ty_chancellor_player_crown_summary');
+ assert.equal(select({wj_ty_office:1,wj_ty_appointment_ty38:1,wj_ty_emperor:{is_ai:false}}),'WJ_ty_chancellor_summary');
  assert.equal(select({wj_ty_office:1,wj_ty_appointment_ty38:1,wj_ty_emperor:{is_ai:true}}),'WJ_ty_chancellor_summary');
  assert.equal(select({wj_ty_office:2,wj_ty_emperor:{is_ai:false}}),'WJ_ty_transfer_summary');
  const loc=read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml');
- assert.match(loc,/WJ_ty_chancellor_player_crown_summary:.*\$WJ_cx_player_crown_hook_tt\$/);
- assert.match(read('localization/simp_chinese/council/WJ_chancellor_l_simp_chinese.yml'),/WJ_cx_player_crown_hook_tt:.*可用\[hook\|E\].*任相时消耗/);
+ assert.match(loc,/WJ_ty_chancellor_summary:.*至少四级/);
+ assert.doesNotMatch(loc,/WJ_ty_chancellor_player_crown_summary:/);
 }
 // Accidental Execute of every new/changed description GUI must have no world effects.
 const normal=runner({effects,triggers,values:{},onEffect(){throw Error('Display-only Execute attempted world write');}});

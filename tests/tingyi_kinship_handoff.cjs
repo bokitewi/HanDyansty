@@ -116,7 +116,30 @@ for (const file of [
 assert.match(read('gui/window_character.gui'), /name = "character_relation_to_you"\s+text = "\[Character.Custom2\('WJ_CharacterFamilyRelation', GetPlayer\)\]"/);
 const window = read('gui/window_character.gui');
 const relationRows = window.slice(window.indexOf('type vbox_character_relation_and_ai'), window.indexOf('type hbox_character_panel_status'));
+const relationTree = parse(relationRows.replace('type vbox_character_relation_and_ai = vbox', 'relation =').replace('blockoverride "character_panel_status_text"', 'status_text ='));
+const splitRow = one(relationTree, 'relation').children.find(node => node.key === 'hbox');
+const relationText = one(splitRow, 'text_multi');
+const panelStatus = one(splitRow, 'hbox_character_panel_status');
+const statusText = one(panelStatus, 'status_text');
+const widthLimit = node => Number(one(node, 'maximumsize').children[0].key);
+assert.equal(widthLimit(splitRow), 451, 'relation row fits beside the house panel');
+assert.equal(widthLimit(relationText) + Number(one(splitRow, 'spacing').value) + widthLimit(panelStatus), widthLimit(splitRow));
+assert.equal(widthLimit(statusText) + 20 + 2, widthLimit(panelStatus), 'reserve the icon and gap inside the right column');
+for (const textColumn of [relationText, statusText]) {
+  assert.equal(Number(one(textColumn, 'max_width').value), widthLimit(textColumn));
+  assert.equal(one(textColumn, 'multiline').value, 'yes');
+}
 const [splitVisible, compactVisible, selfVisible] = [...relationRows.matchAll(/visible = "([^"]+)"/g)].map(match => match[1]);
+for (const file of [
+  'localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml',
+  'localization/english/custom_localization/zz_tr_WJ_names_l_english.yml',
+]) {
+  const text = read(file);
+  for (const relation of ['kin', 'rival', 'lover', 'friend']) {
+    assert(text.includes(' WJ_panel_other_' + relation + ':0 "\\n'), file + ': ' + relation);
+  }
+}
+assert.equal(one(loc.WJ_PanelOtherKin.children.filter(node => node.key === 'text').at(-1), 'localization_key').value, 'WJ_name_empty');
 assert.match(splitVisible, /Not\( Character.IsLocalPlayer \)/);
 assert.match(splitVisible, /Not\( StringIsEmpty\(/);
 assert.equal(compactVisible, '[Not( ' + splitVisible.slice(1, -1) + ' )]');

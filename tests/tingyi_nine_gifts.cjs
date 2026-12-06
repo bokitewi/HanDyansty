@@ -12,7 +12,12 @@ const triggers=defs('common/scripted_triggers/WJ_ty_official_matters_triggers.tx
 const values=defs('common/script_values/WJ_ty_new_matters_values.txt');
 const events=defs('events/WJ_tingyi_events.txt');
 const abdication=defs('common/scripted_triggers/WJ_abdication_triggers.txt');
-const r=runner({effects,triggers:{...triggers,...abdication},values,primitives:{
+const regency=defs('common/scripted_triggers/WJ_regency_manual_triggers.txt');
+const {WJ_qin_gender_eligible}=defs('common/scripted_triggers/WJ_qin_succession_triggers.txt');
+const r=runner({effects,triggers:{...triggers,...abdication,...regency,WJ_qin_gender_eligible},values,primitives:{
+ WJ_qin_hegemony_male_only:()=>false,
+ is_diarch_of_target:(c,s,n)=>r.resolve(n.value,c,s)?.diarch===c,
+ has_diarchy_type:(c,_,n)=>c.diarchy===n.value,
  NAND:(character,scopes,node)=>!r.check(node.children,character,scopes),
  has_character_modifier:(character,_,node)=>character.modifiers.has(node.value),
  WJ_ty_session:()=>true,WJ_ty_roster_current:()=>true,WJ_cr_emperor:()=>false,
@@ -27,9 +32,9 @@ const r=runner({effects,triggers:{...triggers,...abdication},values,primitives:{
  is_noble_family_title:(ctx,_,node)=>Boolean(ctx.is_noble_family_title)===(node.value==='yes'),
 },onEffect(node,character,scopes){
  if(node.key==='add_opinion'){(character.gratitude||=new Map()).set(r.resolve(one(node,'target').value,character,scopes),one(node,'modifier').value);return true;}
- const changes={add_gold:'gold',remove_treasury:'treasury',add_prestige:'prestige',change_influence:'influence'};
+ const changes={add_gold:'gold',remove_short_term_gold:'gold',remove_treasury:'treasury',add_prestige:'prestige',change_influence:'influence'};
  if(changes[node.key]){
-  character[changes[node.key]]+=(node.key==='remove_treasury'?-1:1)*r.number(node,character,scopes);
+  character[changes[node.key]]+=(node.key.startsWith('remove_')?-1:1)*r.number(node,character,scopes);
  }else if(node.key==='add_character_flag'){
   character.flags.push(node.value);
  }else if(node.key==='add_character_modifier'){
@@ -49,15 +54,20 @@ const r=runner({effects,triggers:{...triggers,...abdication},values,primitives:{
  return true;
 }});
 function court(treasury=800,gold=500){
- const ruler={vars:{},gold,treasury,is_alive:true};
+ const ruler={vars:{},gold,treasury,is_alive:true,has_active_diarchy:true,diarchy:'grand_secretariat',
+  diarchy_swing:90,highest_held_title_tier:6,governmentFlags:['government_is_celestial']};
  const realm={holder:ruler},chancellery={tier:5};
  const recipient={vars:{},is_alive:true,is_ai:false,top_liege:ruler,prestige:0,influence:0,
   guard:0,gifts:[],flags:[],modifiers:new Set(),titles:[chancellery]};
- const proposer={is_alive:true,vars:{wj_ty_topic:20,wj_ty_tier:1,wj_ty_emperor:ruler,wj_ty_target:recipient}};
- proposer.vars.wj_ty_proposer=proposer;
- for(const character of [ruler,recipient,proposer]){
+ ruler.diarch=recipient;
+ const proposer=recipient;
+ Object.assign(proposer.vars,{wj_ty_topic:20,wj_ty_tier:1,wj_ty_emperor:ruler,wj_ty_target:recipient,wj_ty_proposer:proposer});
+ for(const character of [ruler,recipient]){
   character['title:h_china']=realm;
   character['title:e_WJ_minister_cheng_xiang']=chancellery;
+  for(const office of ['e_minister_grand_marshal','e_minister_chancellor','e_minister_censor','e_minister_of_war']){
+   character['title:'+office]={tier:5};
+  }
  }
  ruler.titles=[realm];ruler.top_liege=ruler;realm.tier=5;
  const scopes={root:proposer,score:800};
@@ -84,7 +94,7 @@ function offer(w){run('WJ_ty_nine_submit',w,w.proposer);return w.recipient.vars.
   assert.equal(w.recipient.pending,'WJ_tingyi.'+id);
   for(let repeat=0;repeat<2;repeat++)r.execute(one(event,'immediate').children,w.recipient,w.scopes);
   assert.equal(w.recipient.gifts.length,itemCount);
-  assert.equal(w.recipient.gratitude?.get(w.proposer)==='WJ_ty_recommended_gratitude',id===5,'only completed third rite thanks its named proposer');
+  assert.equal(w.recipient.gratitude?.get(w.proposer),undefined,'the applicant does not thank themself');
   for(const portrait of event.children.filter(n=>n.key==='artifact')){
    const gift=r.resolve(one(portrait,'target').value,w.recipient,w.scopes);
    assert(w.recipient.gifts.includes(gift),'option reads the same owned object as the event sidebar');
@@ -105,21 +115,34 @@ function offer(w){run('WJ_ty_nine_submit',w,w.proposer);return w.recipient.vars.
  w.recipient.is_ai=true;run('WJ_ty_nine_rite_first',w);run('WJ_ty_nine_rite_second',w);run('WJ_ty_nine_rite_third',w);
  assert.equal(w.recipient.gifts.length,4);
 }
-for(const invalidate of [w=>w.realm.holder={},w=>w.ruler.treasury=400,w=>w.recipient.top_liege={},w=>w.recipient.titles=[]]){
+for(const invalidate of [w=>w.realm.holder={},w=>w.ruler.treasury=400,w=>w.recipient.top_liege={},w=>w.recipient.titles=[],w=>w.ruler.diarchy_swing=89,w=>w.ruler.diarch={}]){
  const w=court();assert(offer(w));invalidate(w);
  run('WJ_ty_nine_accept',w);assert(!w.recipient.gifts.length);assert.equal(w.recipient.guard,0);
 }
 {
  const w=court();w.scopes.score=799;assert(!offer(w));w.scopes.score=800;w.proposer.vars.wj_ty_memorial=1;assert(!offer(w));
 }
+for(const office of ['e_WJ_minister_cheng_xiang','e_minister_grand_marshal','e_minister_chancellor','e_minister_censor','e_minister_of_war']){
+ const w=court();
+ w.recipient.titles=[w.recipient['title:'+office]];
+ w.ruler.diarchy_swing=89;
+ assert(!offer(w),office+' at level 5');
+ w.ruler.diarchy_swing=90;
+ assert(offer(w),office+' at level 6');
+}
+{
+ const w=court();
+ w.proposer.vars.wj_ty_proposer=w.ruler;
+ assert(!offer(w),'another member cannot submit on the regent’s behalf');
+}
 {
  const w=court();
  w.recipient.titles=[{vars:{wj_rf_rank:2},tier:5}];
- assert(!offer(w),'a royal fief cannot substitute for the active chancellery');
+ assert(!offer(w),'a royal fief cannot substitute for a senior office');
  w.recipient.flags=['wj_ty_nine_received'];
  assert(!r.check(abdication.WJ_ab_real_successor.children,w.recipient,w.scopes),'a former chancellor cannot use completed rites to take abdication');
 }
-console.log('PASS nine gifts: chancellor and funding gates, refusal, repeat offer after decline, one award, unchanged money during voting, stale offer revalidation, and the same flag activating Zhuhu.');
+console.log('PASS nine gifts: five offices, level 6 and funding gates, refusal, repeat offer after decline, one award, unchanged money during voting, stale offer revalidation, and the same flag activating Zhuhu.');
 /** Event callbacks can rebuild the source from the pending author after a save/load. */
 {
  const w=court();assert(offer(w));delete w.scopes.wj_ty_nine_crown;
@@ -148,12 +171,14 @@ console.log('PASS nine gifts: chancellor and funding gates, refusal, repeat offe
  w.recipient.is_alive=false;
  assert(!r.check(eligible,w.recipient,w.scopes),'dead name formats use their own titles');
  const attire=defs('gfx/portraits/portrait_modifiers/WJ_ty_nine_attire.txt');
- for(const [group,variant,template,asset] of [
-  ['headgear','mianguan','hd_huaxia_emperor_mianliu','m_headgear_hd_huaxia_emperor_mianliu'],
-  ['clothing','robe','tgp_korean_imperial_clothes','m_clothes_sec_tgp_korean_imp_02'],
+ for(const [group,variant,gene,template,asset] of [
+  ['hair','dragon_topknot','hairstyles','tgp_chinese_hairstyles','m_hair_tgp_chinese_03'],
+  ['headgear','mianguan','headgear','hd_huaxia_emperor_mianliu','m_headgear_hd_huaxia_emperor_mianliu'],
+  ['clothing','robe','clothes','tgp_chinese_imperial_clothes','m_clothes_sec_tgp_chinese_imp_02'],
  ]){
   const spec=one(attire['WJ_ty_nine_ceremonial_'+group],'WJ_ty_nine_'+variant);
   const accessory=one(one(spec,'dna_modifiers'),'accessory');
+  assert.equal(one(accessory,'gene').value,gene);
   assert.equal(one(accessory,'template').value,template);
   assert.equal(one(accessory,'accessory').value,asset);
   assert(one(one(one(spec,'weight'),'modifier'),'has_character_flag').value==='wj_ty_nine_received');
@@ -161,7 +186,7 @@ console.log('PASS nine gifts: chancellor and funding gates, refusal, repeat offe
  for(const path of ['localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml','localization/simp_chinese/replace/WJ_native_overrides_l_simp_chinese.yml']){
   assert(read(path).includes("[ROOT.Char.Custom('WJ_NameNineGifts')]"));
  }
- console.log('PASS nine gifts titles and the two screenshot accessory IDs use the accepted-award flag.');
+ console.log('PASS nine gifts titles and the three screenshot accessory IDs use the accepted-award flag.');
 }
 
 {

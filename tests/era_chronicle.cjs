@@ -2,7 +2,10 @@
 const assert = require('node:assert/strict');
 const {read,parse,byName,one,runner} = require('./helpers/ck3_effect_harness');
 const defs = p => byName(parse(read(p)));
-const effects = defs('common/scripted_effects/WJ_tianjia_era_effects.txt');
+const effects = {
+ ...defs('common/scripted_effects/WJ_tianjia_era_effects.txt'),
+ ...defs('common/scripted_effects/WJ_life_memory_effects.txt'),
+};
 const triggers = defs('common/scripted_triggers/WJ_tianjia_era_triggers.txt');
 const guis = defs('common/scripted_guis/WJ_tianjia_era_guis.txt');
 const actions = defs('common/on_action/WJ_tianjia_era_on_actions.txt');
@@ -41,6 +44,11 @@ e=runner({effects,triggers,values:{
 },primitives:{
  always:(_,__,n)=>n.value==='yes',
  government_has_flag:(c,_,n)=>c.governmentFlags.includes(n.value),
+ has_cultural_pillar:(c,_,n)=>c.heritage===n.value,
+ has_diarchy_type:(c,_,n)=>c.diarchy===n.value,
+ WJ_ty_memorial_court:()=>true,
+ WJ_ty_inner:()=>true,
+ WJ_ty_actual_seat:(_,__,n)=>n.value==='yes',
  WJ_cr_crowned_king:(_,__,n)=>n.value==='no',
  ...Object.fromEntries(['start_year','start_month','start_day','end_year','end_month','end_day','base_year','title','sovereign','name_label'].map(k=>['dead_var:wj_era_'+k,(c,s,n,p)=>{
   const a=c[n.key],b=e.resolve(n.value,c,s,p);
@@ -74,6 +82,12 @@ e=runner({effects,triggers,values:{
   c.name=owner.top_liege.primary_title.name+' · '+eraText(owner);return true;
  }
  if(n.key==='give_nickname')return true;
+ if(n.key==='save_temporary_scope_as'){s[n.value]=c;return true;}
+ if(n.key==='create_character_memory'){
+  s.new_memory={kind:one(n,'type').value,vars:{},date:{...date}};
+  (c.memories||=[]).push(s.new_memory);
+  return true;
+ }
  if(n.key==='debug_log'){(s.debug||=[]).push(n.value);return true;}
  if(n.key==='make_unprunable'){assert.equal(c.is_alive,false,'Engine rejects unprunable on a living label');return true;}
  if(n.key==='death'){c.is_alive=false;return true;}
@@ -106,10 +120,21 @@ e=runner({effects,triggers,values:{
  if(n.key==='every_ruler'){iterate(rulers,n,c,s,p);return true;}
  if(n.key==='every_player'){iterate(players,n,c,s,p);return true;}
  if(n.key==='add_character_flag'){c.flags.push(n.value||one(n,'flag').value);return true;}
- if(['trigger_event','every_vassal_or_below'].includes(n.key))return true;
+ if(n.key==='trigger_event'){
+  if(n.children?.some(x=>x.key==='on_action'))
+   (s.queued ||= []).push([c,one(n,'on_action').value,one(n,'days').value]);
+  return true;
+ }
+ if(n.key==='random_councillor'){
+  const candidate=(c.councillors||[]).find(x=>e.check(one(n,'limit').children,x,s,p));
+  if(candidate)e.execute(n.children.filter(x=>x.key!=='limit'),candidate,s,p);
+  return true;
+ }
+ if(n.key==='set_diarchy_swing'){c.diarchy_swing=e.number(n,c,s,p);return true;}
+ if(n.key==='every_vassal_or_below')return true;
  if(n.key==='custom_tooltip'){
   (s.output||=[]).push({key:n.value,year:s.wj_era_row_year,name:s.wj_era_display_record?.name,
-   eraName:s.wj_era_display_name?.name,
+   eraName:s.wj_era_display_name?.name, hanDate:s.wj_memory_han_date,
    sovereign:s.wj_era_display_sovereign,title:s.wj_era_display_title,
    start:[s.wj_era_row_start_month,s.wj_era_row_start_day],end:[s.wj_era_row_end_month,s.wj_era_row_end_day]});return true;
  }
@@ -201,8 +226,10 @@ run('WJ_era_select_prepare',han);
 run('GaiYuan_effect',han);
 assert.equal(records().length,3);assert.equal(records()[0]['dead_var:wj_era_end_year'],194);
 assert.equal(records()[0]['dead_var:wj_era_end_month'],6);
+assert.equal(han.memories[0].kind,'wj_life_era_proclaimed');
 assert.equal(records()[1]['dead_var:wj_era_end_year'],undefined);
 run('GaiYuan_effect',han);assert.equal(records().length,3);
+assert.equal(han.memories.length,1);
 assert.deepEqual(rows(194).map(r=>r.year),[5,11,1]);
 assert.deepEqual(rows(195).map(r=>r.year),[12,2]);
 const closed=project(194).find(r=>r.key==='WJ_era_chronicle_period_closed');
@@ -605,15 +632,187 @@ console.log('PASS compact HUD: independent flat query / pause, small year, Chine
  const title = {lists:{wj_era_title_records:[{
   ...first, 'dead_var:wj_era_end_year':190, 'dead_var:wj_era_end_month':4, 'dead_var:wj_era_end_day':3,
  }, second]}};
- const subject = {...character('memory owner'),top_liege:{primary_title:title}};
- const projectDate = (y,m,d) => {
-  const scopes = {wj_era_query_year:y,wj_memory_month:m,wj_memory_day:d};
-  const projection = one(one(guis.WJ_life_memory_dated_era,'effect'),'show_as_tooltip');
-  e.execute(projection.children,subject,scopes);
-  return (scopes.output||[]).map(x=>[x.eraName,x.year,x.key]);
+ const subject = {...character('memory owner'),culture:{heritage:'heritage_chinese'},is_landed:true,top_liege:{primary_title:title}};
+ const liveRecords=lists.wj_era_chronicle_records;
+ const reign=title.lists.wj_era_title_records;
+ for (const segment of reign) segment['dead_var:wj_era_sovereign']=subject;
+ lists.wj_era_chronicle_records=[...reign];
+ const eraWords=read('localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml');
+ const dayWords=read('localization/simp_chinese/mechanisms/WJ_era_calendar_l_simp_chinese.yml');
+ const memoryText=read('localization/simp_chinese/replace/WJ_life_memory_overrides_l_simp_chinese.yml');
+ const word=(source,key)=>{
+  const match=source.match(new RegExp('^ '+key+':0 "([^"\\r\\n]*)"','m'));
+  assert(match,key);
+  return match[1];
  };
- assert.deepEqual(projectDate(190,4,2),[['初平',1,'WJ_life_memory_dated_first']]);
- assert.deepEqual(projectDate(190,4,3),[['建安',1,'WJ_life_memory_dated_first']]);
- assert.deepEqual(projectDate(191,1,1),[['建安',2,'WJ_life_memory_dated_year']]);
- assert.deepEqual(projectDate(189,12,31),[]);
+ const projectDate = (y,m,d,{owner=subject,format='prefix',vars={}}={}) => {
+  const scopes = {wj_era_query_year:y,wj_memory_month:m,wj_memory_day:d,wj_memory_entry:{vars},wj_memory_date_format:'flag:'+format};
+  const projection = one(one(guis.WJ_life_memory_dated_era,'effect'),'show_as_tooltip');
+  e.execute(projection.children,owner,scopes);
+  assert((scopes.output||[]).length<=1);
+  const row=scopes.output?.[0];
+  if(!row)return '';
+  if(row.key==='WJ_life_memory_dated_gregorian')return word(memoryText,row.key)
+   .replace("[SCOPE.GetValue('wj_era_query_year')|0]",y).replace("[SCOPE.GetValue('wj_memory_month')|0]",m).replace("[SCOPE.GetValue('wj_memory_day')|0]",d);
+  const year=word(memoryText,'WJ_life_memory_dated_year')
+   .replace(/\[AddTextIf\(.+?\)\]/,row.hanDate?'汉纪·':'')
+   .replace("[SCOPE.sC('wj_era_display_name').GetFirstNameBase]",row.eraName)
+   .replace("[WJMemoryEraYear(SCOPE.GetValue('wj_era_row_year'))]",word(eraWords,'SanGong_NianHao_data_'+(row.year>100?'other':row.year)));
+  return word(memoryText,row.key).replace('$WJ_life_memory_dated_year$',year)
+   .replace('$WJ_life_memory_dated_month_day$',word(memoryText,'WJ_life_memory_dated_month_day'))
+   .replace(/\[Localize\(Concatenate\('SanGong_months_data_'.+?\)\]/,word(eraWords,'SanGong_months_data_'+m))
+   .replace(/\[Localize\(Concatenate\('WJ_era_day_'.+?\)\]/,word(dayWords,'WJ_era_day_'+d));
+ };
+ assert.equal(projectDate(190,4,2),'初平元年，');
+ assert.equal(projectDate(190,4,3),'建安元年，');
+ assert.equal(projectDate(191,1,1),'建安二年，');
+ assert.equal(projectDate(200,8,14,{format:'date'}),'建安十一年八月十四日');
+ assert.equal(projectDate(200,12,8,{format:'column'}),'腊月初八日');
+ assert.equal(projectDate(189,12,31,{format:'column'}),'189年12月31日');
+ assert.equal(projectDate(212,5,11),'建安二十三年，');
+ assert.equal(projectDate(189,12,31),'');
+ assert.equal(projectDate(189,12,31,{format:'date'}),'189年12月31日');
+ const snapshot={wj_life_era_label:{name:'宣威'},wj_life_era_year:4};
+ assert.equal(projectDate(200,8,14,{format:'date',vars:snapshot}),'宣威四年八月十四日');
+ assert.equal(projectDate(200,8,14,{format:'column',vars:snapshot}),'八月十四日');
+ const oldStamp={wj_life_era_label:first,wj_life_era_year:2};
+ assert.equal(projectDate(200,8,14,{vars:oldStamp}),'初平二年，');
+ subject.is_alive=false;
+ subject.is_landed=false;
+ subject.governmentFlags=[];
+ subject.top_liege=king('取代原廷的新主','无关年号');
+ assert.equal(projectDate(200,8,14,{format:'date'}),'建安十一年八月十四日');
+ delete subject.top_liege;
+ assert.equal(projectDate(200,8,14,{format:'date'}),'建安十一年八月十四日');
+ const noCourt={...character('late official'),governmentFlags:[],culture:{heritage:'heritage_chinese'},is_alive:false,'title:h_china':title};
+ assert.equal(projectDate(191,1,1,{owner:noCourt}),'汉纪·建安二年，');
+ assert.equal(projectDate(191,1,1,{owner:{...noCourt,culture:undefined},format:'date'}),'191年1月1日');
+ // New entries hold the issuer's era and year even if the owner and court change.
+ const issuer=king('故廷','宣威',4);
+ issuer.is_landed=true;
+ const owner={...character('courtier'),top_liege:issuer};
+ const memory={vars:{}};
+ run('WJ_life_stamp_court_era',owner,{new_memory:memory});
+ assert.equal(projectDate(200,8,14,{owner,format:'date',vars:memory.vars}),'宣威四年八月十四日');
+ const formerLabel=memory.vars.wj_life_era_label;
+ issuer.era='新号';
+ delete issuer.vars.wj_era_name_label;
+ issuer.vars.SG_NianHao_data=1;
+ run('WJ_life_stamp_court_era',owner,{new_memory:memory});
+ assert.equal(memory.vars.wj_life_era_label,formerLabel);
+ owner.top_liege=undefined;
+ owner.governmentFlags=[];
+ assert.equal(projectDate(200,8,14,{owner,format:'date',vars:memory.vars}),'宣威四年八月十四日');
+ const hanIssuer=king('汉','承裕',7);
+ const hanMemory={vars:{}};
+ owner.culture={heritage:'heritage_chinese'};
+ owner['title:h_china']={holder:hanIssuer};
+ run('WJ_life_stamp_court_era',owner,{new_memory:hanMemory});
+ delete owner['title:h_china'];
+ assert.equal(projectDate(200,12,8,{owner,format:'prefix',vars:hanMemory.vars}),'汉纪·承裕七年，');
+ lists.wj_era_chronicle_records=liveRecords;
+ console.log('PASS fixed memory dates: actual labels survive court and sovereign loss; old reign recovered without the current title; fallback stays marked as Han dating.');
+}
+
+// The on-title-gain callback can run before the successor has installed the throne as primary.
+{
+ const depose=defs('common/scripted_effects/WJ_ty_official_matters_effects.txt').WJ_ty_depose_apply.children[0].children;
+ const success=depose.find(n=>n.key==='if'&&n.children.some(x=>x.key==='set_primary_title_to')).children;
+ const capture=depose.find(n=>n.key==='scope:wj_ab_old_emperor'&&n.children.some(x=>x.key==='save_scope_value_as'));
+ const restore=success.find(n=>n.key==='if'&&n.children.some(x=>x.key==='set_diarchy_swing'));
+ assert(depose.findIndex(n=>n.key==='WJ_era_capture_throne_handoff')<depose.findIndex(n=>n.key==='WJ_qin_try_abdication'));
+ assert(success.findIndex(n=>n.key==='WJ_era_finish_throne_handoff')>success.findIndex(n=>n.key==='set_primary_title_to'));
+ const transfer=defs('common/scripted_effects/WJ_abdication_effects.txt').WJ_ab_transfer.children.find(n=>n.key==='else_if').children;
+ assert(transfer.some(n=>n.key==='WJ_era_capture_throne_handoff'));
+ assert(transfer.some(n=>n.children?.some(x=>x.key==='WJ_era_finish_throne_handoff')));
+ const nameSelectors=defs('common/customizable_localization/WJ_tianjia_era_names.txt');
+ const inheritedLine=loc.split('\n').find(line=>line.includes('WJ_era_chronicle_inherited_name:'));
+ const source=/\[SCOPE\.sC\('([^']+)'\)\.GetFirstNameBase\]/.exec(inheritedLine);
+ assert(source,'the inherited name cannot assume a Character data context');
+ for(const [oldSwing,newSwing,aiActor] of [[0,20,'regent'],[64,84,'minister'],[97,100,'new'],[100,100,'independent']]){
+  date={year:201,month:12,day:31};
+  const era=oldSwing===97?'手写年号':'初平';
+  const old=king('汉廷',era,6), title=old.primary_title;
+  const fresh=id=>Object.assign(character(id),{is_ai:aiActor===id,is_imprisoned:false});
+  const sovereign=fresh('new'), regent=fresh('regent'), minister=fresh('minister');
+  const crown=aiActor==='independent'?{vars:{},holder:character('other sovereign')}:title;
+  for(const c of [sovereign,regent,minister])c['title:h_china']=crown;
+  Object.assign(old,{diarch:regent,diarchy_swing:oldSwing});
+  Object.assign(sovereign,{diarch:regent,diarchy:'grand_secretariat',diarchy_swing:0,councillors:[minister]});
+  const scopes={wj_ab_old_emperor:old,wj_ab_successor:sovereign,wj_ab_throne:title};
+  title.vars.wj_ty_era_recent_emperor=old;
+  if(oldSwing)run('WJ_era_chronicle_record',old); // also check a legacy era with no active record
+  date={year:202,month:1,day:1};
+  e.execute([capture],sovereign,scopes);
+  run('WJ_era_capture_throne_handoff',sovereign,scopes);
+  assert.equal(title.vars.wj_ty_era_recent_emperor,old);
+  title.holder=sovereign;
+  Object.assign(sovereign,{top_liege:sovereign,primary_title:{vars:{}}});
+  const early={root:sovereign,title};
+  const clearFormer=actions.WJ_ty_era_clear_former_emperor;
+  if(e.check(one(clearFormer,'trigger').children,sovereign,early))
+   e.execute(one(clearFormer,'effect').children,sovereign,early);
+  if(e.check(one(actions.WJ_era_chronicle_title_transfer,'trigger').children,sovereign,early))
+   e.execute(one(actions.WJ_era_chronicle_title_transfer,'effect').children,sovereign,early);
+  Object.assign(sovereign,{primary_title:title,highest_held_title_tier:aiActor==='independent'?5:6});
+  e.execute([restore],sovereign,scopes);
+  assert.equal(sovereign.diarchy_swing,newSwing);
+  run('WJ_era_finish_throne_handoff',sovereign,scopes);
+  for(const id of ['SanGong_NianHao','SanGong_NianHao_tt']){
+   const branch=nameSelectors[id].children.find(row=>row.key==='text');
+   assert.equal(one(branch,'localization_key').value,'WJ_era_chronicle_inherited_name');
+   const textScopes={};
+   e.execute(one(branch,'setup_scope').children,sovereign,textScopes);
+   assert(e.check(one(branch,'trigger').children,sovereign,textScopes));
+   assert.equal(textScopes[source[1]]?.name,era,'render the actual stored title or custom era name');
+   const noEra=character('sovereign with no inherited name'), emptyScopes={};
+   e.execute(one(branch,'setup_scope').children,noEra,emptyScopes);
+   assert(!e.check(one(branch,'trigger').children,noEra,emptyScopes));
+  }
+  assert.equal(sovereign.vars.SG_NianHao_data,oldSwing?7:6);
+  assert.equal(title.vars.wj_era_active_record['dead_var:wj_era_sovereign'],sovereign);
+  assert(!sovereign.flags.includes('wj_era_name_chosen'));
+  if(aiActor==='independent'){
+   assert.equal(title.vars.wj_ty_era_recent_emperor,old);
+   assert(!scopes.queued);
+  } else {
+   const actor={new:sovereign,regent,minister}[aiActor];
+   assert.deepEqual(scopes.queued,[[actor,'WJ_ty_era_ai_pulse','1']]);
+   const pulse=one(actions.WJ_ty_era_ai_pulse,'trigger').children;
+   assert(e.check(pulse,actor,{}));
+   assert.equal(title.vars.wj_ty_era_recent_emperor,undefined);
+   sovereign.is_ai=true;
+   title.vars.wj_ty_era_recent_emperor=sovereign;
+   assert(!e.check(pulse,actor,{}));
+  }
+  sovereign.diarch=minister;
+  sovereign.diarchy_swing=2;
+  e.execute([restore],sovereign,scopes);
+  assert.equal(sovereign.diarchy_swing,2);
+ }
+ console.log('PASS living throne transfer: early native callback, name and year continuation, swing cap, and a fresh attitude for the new emperor.');
+}
+
+// Two proclamations before the first announcement arrives keep both records.
+{
+ const issuer=king('同日改元示例','初定');
+ run('WJ_era_select_prepare',issuer);
+ const first=run('GaiYuan_effect',issuer);
+ const firstLabel=issuer.vars.wj_era_name_label;
+ const announcement=one(defs('events/WJ_tianjia_era_events.txt')['SG_Nianhao_event.001'],'trigger');
+ assert.equal(issuer.memories[0].vars.wj_life_era_label,firstLabel);
+ assert.equal(first.wj_era_proclamation_label,firstLabel);
+ assert(e.check(announcement.children,issuer,first));
+ issuer.era='再定';
+ run('WJ_era_select_prepare',issuer);
+ const latest=run('GaiYuan_effect',issuer);
+ assert.equal(latest.wj_era_proclamation_label,issuer.vars.wj_era_name_label);
+ assert.notEqual(latest.wj_era_proclamation_label,firstLabel);
+ assert(!e.check(announcement.children,issuer,first));
+ assert(e.check(announcement.children,issuer,latest));
+ assert(e.check(announcement.children,issuer,{wj_era_author:issuer}),'old queued announcement can still be read');
+ assert.equal(issuer.primary_title.lists.wj_era_title_records.length,2);
+ assert.deepEqual(issuer.memories.map(m=>m.vars.wj_life_era_label.name),['初定','再定']);
+ assert(issuer.memories.every(m=>m.kind==='wj_life_era_proclaimed'&&m.vars.wj_life_era_year===1));
+ console.log('PASS same-day changes keep both chronicle segments and suppress only the superseded proclamation.');
 }

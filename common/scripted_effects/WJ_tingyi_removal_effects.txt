@@ -213,14 +213,11 @@ WJ_ty_removal_revoke_peerage = {
  # Restore constituent duchies/capital succession BEFORE destroying both layers.
  # Do not use voluntary inheritance, nor the whole imperial abdication effect.
  every_in_list = { variable = wj_ty_removal_fiefs limit = { var:wj_rf_rank = 1 }
-  WJ_rf_restore_destroyed_fief = yes
-  scope:wj_ty_target = { destroy_title = prev }
+  WJ_rf_dissolve_title = { HOLDER = scope:wj_ty_target }
  }
  every_in_list = { variable = wj_ty_removal_fiefs limit = { var:wj_rf_rank = 2 }
-  if = { limit = { this = title:e_hd218_wei } scope:wj_ty_target = { hd_sg218_destroy_wei_effect = yes } }
-  else = { scope:wj_ty_target = { destroy_title = prev } }
+  WJ_rf_dissolve_title = { HOLDER = scope:wj_ty_target }
  }
- scope:wj_ty_target = { WJ_rf_refresh_holder = yes }
 }
 WJ_ty_removal_commit = {
 save_scope_value_as = { name = wj_ty_removal_success value = no }
@@ -253,6 +250,135 @@ WJ_ty_removal_release_outer = {
  if = { limit = { scope:wj_ty_target = { has_council_position = minister_works is_councillor_of = scope:wj_ty_emperor } } scope:wj_ty_target = { WJ_ty_appointment_release_ministry = { POSITION = minister_works TITLE = e_minister_of_works } } }
 }
 
+# Title scope. Find the closest able de-jure holder without moving the subject
+# or granting the title along with a vassal. The emperor is the final fallback.
+WJ_ty_local_find_lawful_liege = {
+ save_scope_as = wj_ty_local_lawful_title
+ scope:wj_ty_emperor = { save_scope_as = wj_ty_local_lawful_liege }
+ clear_saved_scope = wj_ty_local_parent
+ de_jure_liege ?= { save_scope_as = wj_ty_local_parent }
+ while = {
+  count = 5
+  limit = { exists = scope:wj_ty_local_parent }
+  scope:wj_ty_local_parent = {
+   if = { limit = {
+    exists = holder
+    holder = {
+     is_alive = yes is_landed = yes top_liege = scope:wj_ty_emperor
+     NOR = {
+      this = $SUBJECT$
+      this = scope:wj_ty_target
+      is_vassal_or_below_of = $SUBJECT$
+     }
+     highest_held_title_tier > scope:wj_ty_local_lawful_title.tier
+     trigger_if = { limit = { exists = scope:wj_ty_local_appointment_fallback }
+      WJ_ty_accepts_local_succession = yes
+     }
+    }
+   }
+    holder = { save_scope_as = wj_ty_local_lawful_liege }
+    clear_saved_scope = wj_ty_local_parent
+   }
+   else_if = { limit = { exists = de_jure_liege } de_jure_liege = { save_scope_as = wj_ty_local_parent } }
+   else = { clear_saved_scope = wj_ty_local_parent }
+  }
+ }
+}
+
+# Select from the engine's existing succession order. Fall back through the
+# title's own legal hierarchy when there is no eligible remaining appointee.
+WJ_ty_select_local_heir = {
+ save_scope_as = wj_ty_local_extra_title
+ clear_saved_scope = wj_ty_local_extra_heir
+ ordered_title_heir = {
+  order_by = {
+   save_temporary_scope_as = wj_ty_local_ranked_heir
+   value = 0
+   subtract = "scope:wj_ty_local_extra_title.place_in_line_of_succession(scope:wj_ty_local_ranked_heir)"
+  }
+  limit = {
+   is_alive = yes
+   WJ_ty_accepts_local_succession = yes
+   NOR = { this = $OWNER$ this = scope:wj_ty_target }
+   OR = {
+    this = scope:wj_ty_emperor
+    top_liege = scope:wj_ty_emperor
+    is_courtier_of = scope:wj_ty_emperor
+   }
+  }
+  max = 1
+  check_range_bounds = no
+  save_scope_as = wj_ty_local_extra_heir
+ }
+ if = { limit = { NOT = { exists = scope:wj_ty_local_extra_heir } }
+  save_scope_as = wj_ty_local_appointment_fallback
+  WJ_ty_local_find_lawful_liege = { SUBJECT = $OWNER$ }
+  clear_saved_scope = wj_ty_local_appointment_fallback
+  scope:wj_ty_local_lawful_liege = { save_scope_as = wj_ty_local_extra_heir }
+ }
+}
+
+WJ_ty_queue_lawful_subject_return = {
+ save_scope_as = wj_ty_local_subject
+ primary_title = { WJ_ty_local_find_lawful_liege = { SUBJECT = scope:wj_ty_local_subject } }
+ if = { limit = { NOT = { liege = scope:wj_ty_local_lawful_liege } }
+  change_liege = { liege = scope:wj_ty_local_lawful_liege change = $CHANGE$ }
+ }
+}
+
+# The appointment has already changed the actual seat and office title. Only
+# remaining public field appointments are surrendered by either participant.
+WJ_ty_appointment_settle_field_offices = {
+ save_scope_as = wj_ty_ministry_departing
+ every_vassal = {
+  limit = {
+   is_alive = yes exists = primary_title
+   trigger_if = { limit = { exists = scope:wj_ty_field_new_jurisdiction }
+    primary_title = { NOT = { target_is_de_jure_liege_or_above = scope:wj_ty_field_new_jurisdiction } }
+   }
+   trigger_if = { limit = { scope:wj_ty_ministry_departing = { WJ_rf_has_fief = yes } }
+    NOR = {
+     any_held_title = { WJ_ty_title_in_private_fief = { OWNER = scope:wj_ty_ministry_departing } }
+     any_sub_realm_county = { WJ_ty_title_in_private_fief = { OWNER = scope:wj_ty_ministry_departing } }
+    }
+   }
+  }
+  add_to_list = $SUBJECTS$
+ }
+ create_title_and_vassal_change = { type = stepped_down save_scope_as = wj_ty_minister_field_change add_claim_on_loss = no }
+ every_held_title = {
+  limit = {
+   WJ_ty_local_official_title = yes has_order_of_succession = appointment
+   NOT = { WJ_ty_title_in_private_fief = { OWNER = scope:wj_ty_ministry_departing } }
+   trigger_if = { limit = { exists = scope:wj_ty_field_new_jurisdiction }
+    NOR = { this = scope:wj_ty_field_new_jurisdiction target_is_de_jure_liege_or_above = scope:wj_ty_field_new_jurisdiction }
+   }
+  }
+  WJ_ty_select_local_heir = { OWNER = scope:wj_ty_ministry_departing }
+  change_title_holder = { holder = scope:wj_ty_local_extra_heir change = scope:wj_ty_minister_field_change }
+  if = { limit = { tier = tier_county }
+   add_to_list = $COUNTIES$
+  }
+ }
+ resolve_title_and_vassal_change = scope:wj_ty_minister_field_change
+
+ create_title_and_vassal_change = { type = stepped_down save_scope_as = wj_ty_minister_remaining_change add_claim_on_loss = no }
+ every_held_title = {
+  limit = {
+   tier = tier_barony is_landless_type_title = no is_noble_family_title = no
+   exists = de_jure_liege.holder
+   de_jure_liege = { is_in_list = $COUNTIES$ holder != scope:wj_ty_ministry_departing }
+  }
+  change_title_holder = { holder = de_jure_liege.holder change = scope:wj_ty_minister_remaining_change }
+ }
+ every_in_list = { list = $SUBJECTS$
+  WJ_ty_queue_lawful_subject_return = { CHANGE = scope:wj_ty_minister_remaining_change }
+  remove_from_list = $SUBJECTS$
+ }
+ resolve_title_and_vassal_change = scope:wj_ty_minister_remaining_change
+ every_in_list = { list = $COUNTIES$ remove_from_list = $COUNTIES$ }
+}
+
 # Shared by the final edict and the native read-only effect description.
 # Scopes are the actual operator/emperor/target; confirmation stays in commit.
 WJ_ty_removal_apply = {
@@ -261,14 +387,23 @@ WJ_ty_removal_apply = {
  }
  else_if = { limit = { var:wj_ty_dismiss_kind = 2 }
   if = { limit = { scope:wj_ty_target = { WJ_ty_removal_target_valid = { OPERATOR = scope:wj_ty_operator } } }
-   # The same final effect used by force_governor_removal_interaction.
-   # No intermediary interaction, extra approval, or second political payment.
-   scope:wj_ty_target = { governor_resignation_title_transfer_effect = yes }
+   scope:wj_ty_target = { hidden_effect = { WJ_apply_governorship_renunciation = yes } }
    var:wj_ty_rm_core ?= { WJ_dd_reconcile_core_effect = yes }
   }
  }
  else = {
-  if = { limit = { var:wj_ty_removal_mode = 1 } WJ_ty_removal_release_outer = yes }
+  if = { limit = { var:wj_ty_removal_mode = 1 }
+   if = { limit = { scope:wj_ty_target = { WJ_ty_removal_native_minister = yes } }
+    scope:wj_ty_target = {
+     show_as_tooltip = {
+      custom_tooltip = WJ_ty_native_resignation_preview
+      tgp_step_down_title_recipient_tooltip_effect = yes
+     }
+     hidden_effect = { WJ_apply_governorship_renunciation = yes }
+    }
+   }
+   else = { WJ_ty_removal_release_outer = yes }
+  }
   every_in_list = { variable = wj_ty_selected_court_positions
    save_scope_as = wj_ty_rm_post
    if = { limit = { scope:wj_ty_target = { WJ_ty_court_position_employed = { TYPE = scope:wj_ty_rm_post OWNER = scope:wj_ty_emperor } } }

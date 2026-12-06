@@ -9,6 +9,133 @@ WJ_rf_view_current = {
 WJ_rf_player_test = { always = no is_ai = no }
 WJ_rf_emperor = { WJ_inner_emperor_trigger = yes }
 WJ_rf_has_fief = { any_held_title = { has_variable = wj_rf_rank } }
+
+WJ_fief_qin_is_main = {
+ has_variable = wj_rf_rank
+ exists = var:wj_rf_qin_fief
+ var:wj_rf_qin_fief = this
+ has_title_law = WJ_fief_qin_succession_law
+}
+
+WJ_fief_qin_follows_held_main = {
+ has_title_law = WJ_fief_qin_succession_law
+ exists = holder
+ exists = var:wj_rf_qin_fief
+ var:wj_rf_qin_fief != this
+ save_temporary_scope_as = wj_fief_viewed_companion
+ var:wj_rf_qin_fief = {
+  WJ_fief_qin_is_main = yes
+  holder = scope:wj_fief_viewed_companion.holder
+ }
+}
+
+WJ_fief_owns_heir_title = {
+ is_ai = no is_alive = yes
+ exists = var:wj_rf_owned_title
+ var:wj_rf_owned_title = { WJ_fief_qin_is_main = yes holder = prev }
+}
+WJ_fief_nomination_candidate = {
+ WJ_fief_qin_candidate = { LORD = $LORD$ FIEF = $FIEF$ }
+ NOR = {
+  has_trait = WJ_fief_ducal_heir
+  has_trait = WJ_fief_royal_heir
+ }
+}
+WJ_fief_designation_shown = {
+ scope:actor = {
+  WJ_fief_owns_heir_title = yes
+  var:wj_rf_owned_title = { var:wj_rf_rank = $RANK$ }
+ }
+ scope:recipient = { WJ_fief_nomination_candidate = { LORD = scope:actor FIEF = scope:actor.var:wj_rf_owned_title } }
+}
+WJ_fief_designation_vacant = {
+ custom_tooltip = {
+  text = WJ_fief_designation_occupied_$RANK$
+  NOT = { AND = {
+   exists = var:wj_fief_designated_heir
+   var:wj_fief_designated_heir = {
+    var:wj_fief_heir_of = prev
+    WJ_fief_heir_named_for = { RANK = $RANK$ }
+   }
+  } }
+ }
+}
+WJ_fief_may_designate_heir = {
+ WJ_fief_designation_shown = { RANK = $RANK$ }
+ scope:actor.var:wj_rf_owned_title = { WJ_fief_designation_vacant = { RANK = $RANK$ } }
+}
+WJ_fief_heir_confirmation_valid = {
+ WJ_fief_owns_heir_title = yes
+ exists = scope:wj_fief_heir_title
+ var:wj_rf_owned_title = scope:wj_fief_heir_title
+ scope:wj_fief_heir_title = {
+  var:wj_rf_rank = $RANK$
+  WJ_fief_designation_vacant = { RANK = $RANK$ }
+ }
+ exists = scope:wj_fief_heir_candidate
+ scope:wj_fief_heir_candidate = { WJ_fief_nomination_candidate = { LORD = root FIEF = scope:wj_fief_heir_title } }
+}
+WJ_fief_may_dismiss_heir = {
+ scope:actor = { WJ_fief_owns_heir_title = yes }
+ exists = scope:actor.var:wj_rf_owned_title.var:wj_fief_designated_heir
+ scope:actor.var:wj_rf_owned_title.var:wj_fief_designated_heir = scope:recipient
+}
+
+WJ_fief_qin_candidate = {
+ is_alive = yes
+ this != $LORD$
+ exists = house
+ exists = $LORD$.house
+ house = $LORD$.house
+ OR = {
+  top_liege = $LORD$.top_liege
+  AND = { is_landed = no exists = court_owner court_owner.top_liege = $LORD$.top_liege }
+ }
+ WJ_rf_has_fief = no
+ trigger_if = { limit = { $FIEF$ = { WJ_fief_qin_gender_law = { LAW = male_only_law } } } is_male = yes }
+ trigger_if = { limit = { $FIEF$ = { WJ_fief_qin_gender_law = { LAW = female_only_law } } } is_female = yes }
+}
+
+# A gender law on the leading fief takes precedence over the holder's realm law.
+WJ_fief_qin_gender_law = {
+ OR = {
+  has_title_law = $LAW$
+  AND = {
+   NOR = {
+    has_title_law = male_only_law
+    has_title_law = male_preference_law
+    has_title_law = equal_law
+    has_title_law = female_preference_law
+    has_title_law = female_only_law
+   }
+   exists = holder
+   holder = { has_realm_law = $LAW$ }
+  }
+ }
+}
+
+# A later grant, revocation or unrelated succession must keep its own result.
+WJ_family_title_needs_handoff = {
+ has_variable = wj_family_departing
+ var:wj_family_departing = scope:wj_family_departing
+ has_variable = wj_family_native_heir
+ NOT = { has_variable = wj_family_stepdown_heir }
+ exists = holder
+ holder = var:wj_family_native_heir
+ NOT = { holder = scope:wj_family_heir }
+# trigger_if = {
+#  limit = { this = title:e_WJ_minister_cheng_xiang }
+#  scope:wj_family_heir = { WJ_cx_heir_can_serve = yes }
+# }
+}
+# WJ_family_title_needs_stepdown_repair = {
+#  has_variable = wj_family_departing
+#  var:wj_family_departing = scope:wj_family_departing
+#  has_variable = wj_family_stepdown_heir
+#  exists = holder
+#  holder = var:wj_family_stepdown_heir
+#  NOT = { holder = scope:wj_family_heir }
+# }
 WJ_rf_local = { any_held_title = { tier = tier_kingdom is_landless_type_title = no is_noble_family_title = no tgp_is_minister_title = no } }
 WJ_rf_candidate = {
  is_alive = yes
@@ -193,13 +320,6 @@ WJ_rf_promote_requirements = {
  } }
 }
 
-WJ_rf_duke_qualification = {
- WJ_rf_duke_requirements = yes
- custom_tooltip = { text = WJ_rf_puppet_tt OR = {
-  AND = { exists = top_liege.puppeteer top_liege.puppeteer = this }
-  WJ_pr_authorized = { KIND = duke }
- } }
-}
 WJ_rf_can_promote = {
  top_liege = title:h_china.holder
  WJ_ty_king_workflow_authorized = yes
@@ -252,4 +372,99 @@ title_revocation_standard_can_pick_title_trigger = {
 			this = title:k_orthodox
 		}
 	}
+}
+
+WJ_fief_companion_still_transferable = {
+ exists = holder
+ holder != scope:wj_fief_successor
+ var:wj_fief_companion_of = scope:title
+ var:wj_fief_companion_native_heir = holder
+}
+
+# Title scope. Follow only the recorded predecessor or a native successor of that predecessor.
+WJ_fief_office_can_follow = {
+ OR = {
+  NOT = { exists = holder }
+  holder = scope:wj_fief_successor
+  holder = scope:previous_holder
+  AND = {
+   previous_holder = scope:previous_holder
+   holder.top_liege = scope:councillor_liege
+   exists = var:wj_fief_native_office_heir
+   holder = var:wj_fief_native_office_heir
+   var:wj_fief_native_office_from = scope:previous_holder
+  }
+ }
+}
+
+WJ_fief_living_transfer = {
+ OR = {
+  scope:transfer_type = flag:abdication
+  scope:transfer_type = flag:stepped_down
+  scope:transfer_type = flag:appointment_succession
+ }
+}
+
+WJ_fief_handoff_ready = {
+ is_alive = yes
+ exists = scope:title
+ exists = scope:previous_holder
+ scope:title = {
+  WJ_fief_qin_is_main = yes
+  holder = root
+  exists = var:wj_rf_qin_heir var:wj_rf_qin_heir = root
+  exists = var:wj_rf_qin_departing var:wj_rf_qin_departing = scope:previous_holder
+  NOT = { has_variable = wj_fief_handoff_done }
+ }
+}
+
+# The native council checks eligibility outside the inheritance event scope.
+WJ_fief_chancellor_successor = {
+ WJ_cx_heir_can_serve = yes
+ liege = title:h_china.holder
+ exists = var:wj_rf_owned_title
+ var:wj_rf_owned_title = {
+  WJ_fief_qin_is_main = yes
+  holder = prev
+  has_variable = wj_fief_handoff_done
+  exists = var:wj_rf_qin_heir
+  var:wj_rf_qin_heir = prev
+  exists = var:wj_fief_handoff_office
+  var:wj_fief_handoff_office = title:e_WJ_minister_cheng_xiang
+ }
+}
+
+WJ_fief_heir_named_for = {
+ exists = var:wj_fief_heir_of
+ OR = {
+  AND = { has_trait = WJ_fief_ducal_heir var:wj_fief_heir_of.var:wj_rf_rank = 1 }
+  AND = { has_trait = WJ_fief_royal_heir var:wj_fief_heir_of.var:wj_rf_rank = 2 }
+ }
+ var:wj_fief_heir_of = {
+  WJ_fief_qin_is_main = yes
+  exists = holder
+  var:wj_fief_designated_heir = prev
+  var:wj_rf_rank = $RANK$
+ }
+ WJ_fief_qin_candidate = { LORD = var:wj_fief_heir_of.holder FIEF = var:wj_fief_heir_of }
+}
+
+WJ_fief_powerless = {
+ is_alive = yes game_start_date = 190.1.1
+ exists = title:h_china.holder
+ is_vassal_or_below_of = title:h_china.holder
+ WJ_rf_has_fief = yes
+ NOT = { AND = { hd_holds_any_ministry_title_trigger = yes is_councillor_of = title:h_china.holder } }
+ NOT = { any_held_title = { WJ_fief_qin_is_main = yes has_variable = wj_rf_qin_heir NOT = { has_variable = wj_fief_handoff_done } } }
+}
+
+WJ_rf_can_grant_title = {
+ custom_tooltip = {
+  text = WJ_rf_cannot_grant_fief_or_capital
+  NOR = { has_variable = wj_rf_rank has_variable = wj_rf_capital_of }
+ }
+}
+WJ_rf_can_grant_selection = {
+ NOT = { any_in_list = { list = target_titles WJ_rf_can_grant_title = no } }
+ trigger_if = { limit = { exists = scope:target } scope:target = { WJ_rf_can_grant_title = yes } }
 }

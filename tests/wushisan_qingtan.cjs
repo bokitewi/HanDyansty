@@ -81,16 +81,16 @@ for (let dose = 1; dose <= 5; dose++) {
   });
   benefit.push(total);
 }
-assert.deepEqual(benefit[0], { learning: 2, diplomacy: 1 });
 assert.deepEqual(benefit.map((total) => [
   total.learning, total.diplomacy, total.stewardship ?? 0, total.prowess ?? 0,
   Math.round((total.health ?? 0) * 100), Math.round((total.stress_gain_mult ?? 0) * 100),
+  Math.round((total.monthly_lifestyle_xp_gain_mult ?? 0) * 100),
 ]), [
-  [2, 1, 0, 0, 0, 0],
-  [-1, 0, 0, -1, -25, 5],
-  [-3, -2, -1, -3, -65, 15],
-  [-5, -3, -3, -5, -115, 30],
-  [-5, -3, -3, -5, -115, 30],
+  [2, 2, 0, 0, 0, -5, 5],
+  [-1, 2, 0, -1, -25, -10, 10],
+  [-3, -2, -1, -3, -65, 15, 0],
+  [-5, -3, -3, -5, -115, 30, 0],
+  [-5, -3, -3, -5, -115, 30, 0],
 ]);
 
 const visible = one(decision, 'is_shown').children;

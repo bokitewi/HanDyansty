@@ -5,7 +5,10 @@ const defs=f=>byName(parse(read(f)));
 const fx={...defs('common/scripted_effects/WJ_realm_memorial_effects.txt'),...defs('common/scripted_effects/WJ_name_memorial_storage.txt'),...defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt'),WJ_qin_ensure_law:defs('common/scripted_effects/WJ_qin_succession_effects.txt').WJ_qin_ensure_law};
 const cr=defs('common/on_action/WJ_chinese_coronation_on_actions.txt').WJ_cr_inherit_king;
 const events=defs('events/WJ_realm_memorial_events.txt'),names=defs('common/customizable_localization/WJ_real_fief_miaoshi.txt');
-const triggers={WJ_cr_inherited_king_choice_valid:defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt').WJ_cr_inherited_king_choice_valid};
+const triggers={
+ WJ_cr_inherited_king_choice_valid:defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt').WJ_cr_inherited_king_choice_valid,
+ WJ_qin_hegemony_male_only:defs('common/scripted_triggers/WJ_qin_succession_triggers.txt').WJ_qin_hegemony_male_only,
+};
 const nickLoc=Object.fromEntries(['localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml','localization/simp_chinese/replace/zz_WJ_real_fief_miaoshi_l_simp_chinese.yml'].flatMap(f=>[...read(f).matchAll(/^\s+(\w+):\d*\s+"(.*)"\s*$/gm)].map(m=>[m[1],m[2]])));
 function fullRank(c){
  const row=names.WJ_rf_miaoshi_full_rank.children.find(n=>n.key==='text'&&(!n.children.some(x=>x.key==='trigger')||e.check(one(n,'trigger').children,c,{root:c})));
@@ -56,7 +59,7 @@ e=runner({effects:fx,triggers,values:{},primitives:{
  }
  if(['add_legitimacy','add_prestige','add_dynasty_prestige'].includes(n.key)){const key=n.key.slice(4);c[key]=(c[key]||0)+e.number(n,c,s,p);return true;}
  if(n.key==='change_influence'){c.influence=(c.influence||0)+e.number(n,c,s,p);return true;}
- if(n.key==='WJ_title_style_reconcile'||n.key==='WJ_miaoshi_initialize_effect')return true;
+ if(n.key==='WJ_title_style_reconcile'||n.key==='WJ_miaoshi_initialize_effect'||n.key==='WJ_miaoshi_record_founder')return true;
 }});
 function renderedFief(c, office){
  const prefix=names.WJ_rf_dead_name_prefix.children.find(n=>n.key==='text'&&(!n.children.some(x=>x.key==='trigger')||e.check(one(n,'trigger').children,c,{root:c})));
@@ -81,9 +84,17 @@ function fixture(kind,heir=true){
 }
 for(const kind of ['fief_duke','fief_king','king','emperor']){
  queue=[];const {dead,title,successor}=fixture(kind),scopes={root:dead};
- e.run('WJ_realm_before_death',dead,scopes);assert.equal(queue.length,2);
- assert(queue.every(q=>q.host===successor&&q.scopes.wj_realm_dead===dead));
+ e.run('WJ_realm_before_death',dead,scopes);
+ if(kind==='emperor'){
+  assert.equal(queue.length,0,'imperial cases are handled only by the imperial death callback');
+  Object.assign(scopes,{wj_realm_dead:dead,wj_realm_origin_title:title,wj_realm_death_rank:0,wj_realm_source_is_fief:0});
+  e.run('WJ_realm_capture_name_label',dead,scopes);
+ }else{
+  assert.equal(queue.length,2);
+  assert(queue.every(q=>q.host===successor&&q.scopes.wj_realm_dead===dead));
+ }
  dead.is_alive=false;dead.vars={};title.holder=successor;title.name='继承后新国';
+ if(kind==='emperor') e.run('WJ_realm_store_dead_name',dead,scopes);
  const inheritedScopes={root:successor,title};
  if(e.check(one(cr,'trigger').children,successor,inheritedScopes))e.execute(one(cr,'effect').children,successor,inheritedScopes);
  for(const q of queue.filter(q=>q.id==='WJ_realm_memorial.1'))e.execute(one(events[q.id],'immediate').children,q.host,q.scopes);

@@ -12,6 +12,7 @@ e=runner({effects,triggers,values:{},primitives:{
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
  has_dead_character_variable:(c,s,n)=>Object.hasOwn(c.dead||{},n.value),
  WJ_peer_family_valid:(c,s,n)=>!!c.validFamily===(n.value==='yes'),
+ WJ_name_actual_emperor_trigger:(c,s,n)=>!!c.is_independent_ruler===(n.value==='yes'),
 },onEffect(n,c,s,p){
  if(n.key==='create_character_memory'){
   assert.equal(c.is_alive,false);
@@ -28,7 +29,7 @@ e=runner({effects,triggers,values:{},primitives:{
  if(n.key==='send_interface_toast'){c.toasts=(c.toasts||0)+1;return true;}
 }});
 function make({tier=6,minister=true,foreign=false,independent=false,familyValid=true,legacy=false}={}){
- const title={holder:null},crown={is_alive:true,is_ai:false,highest_held_title_tier:tier,vars:{},titles:[]};crown.top_liege=crown;
+ const title={holder:null},crown={is_alive:true,is_ai:false,highest_held_title_tier:tier,is_independent_ruler:true,vars:{},titles:[]};crown.top_liege=crown;
  const officer={is_alive:true,is_ai:true,top_liege:foreign?{}:crown,titles:[title],vars:{}};title.holder=minister?officer:undefined;
  crown['title:e_minister_of_rites']=title;officer['title:e_minister_of_rites']=title;
  const heir={is_alive:true,is_ai:false,top_liege:{},titles:[],vars:{},'title:e_minister_of_rites':title};
@@ -39,7 +40,49 @@ function make({tier=6,minister=true,foreign=false,independent=false,familyValid=
  else{ s.wj_peer_shihao_realm={holder:crown};s.wj_peer_shihao_successor_title=family; }
  return {title,crown,officer,heir,corpse,family,s};
 }
-function dispatch(f){opened=[];e.run('WJ_peer_dispatch_shihao',f.crown,f.s);return opened[0];}
+function dispatch(f,{advance=true}={}){
+ opened=[];
+ e.run('WJ_peer_dispatch_shihao',f.crown,f.s);
+ const notice=opened[0];
+ if(notice?.id==='WJ_peer.111'&&advance) proceed(notice);
+ return opened.at(-1);
+}
+function proceed(notice){
+ const page=events['WJ_peer.111'];
+ const options=page.children.filter(node=>node.key==='option');
+ assert.equal(options.length,1);
+ e.execute(options[0].children.filter(node=>node.key!=='name'),notice.actor,notice.scopes);
+}
+for(const tier of [5,6]){
+ const f=make({tier,minister:false}),notice=dispatch(f,{advance:false});
+ assert.equal(notice.id,'WJ_peer.111');
+ assert.equal(notice.actor,f.crown);
+ assert(e.check(one(events[notice.id],'trigger').children,notice.actor,notice.scopes));
+ assert(opened.every(event=>event.id!=='WJ_peer.104'));
+ proceed(notice);
+ assert.equal(opened.at(-1).id,'WJ_peer.104');
+}
+
+const slots=['chancellor','steward','marshal','spymaster','court_chaplain'].map(name=>'cp:councillor_'+name);
+const local=make({tier:5});
+for(const slot of slots) local.crown[slot]={is_alive:true};
+for(const slot of slots){
+ const expected=local.crown[slot];
+ const selected=dispatch(local,{advance:false});
+ assert.equal(selected.id,'WJ_peer.104');
+ assert.equal(selected.actor,expected);
+ assert(e.check(triggers.WJ_peer_shihao_valid.children,expected,selected.scopes));
+ delete local.crown[slot];
+ assert.equal(e.check(triggers.WJ_peer_shihao_valid.children,expected,selected.scopes),false);
+}
+const openNotice=dispatch(local,{advance:false});
+local.crown[slots[0]]={is_alive:false};
+local.crown[slots[1]]={is_alive:true};
+proceed(openNotice);
+assert.equal(opened.at(-1).id,'WJ_peer.104');
+assert.equal(opened.at(-1).actor,local.crown[slots[1]]);
+assert(Object.hasOwn(loc,'WJ_peer_shihao_crown_hegemony_desc'));
+assert(Object.hasOwn(loc,'WJ_peer_shihao_crown_empire_desc'));
 for(const [options,who]of[[{},'officer'],[{minister:false},'crown'],[{tier:5},'crown'],[{foreign:true},'crown'],[{independent:true},'heir']]){
  const f=make(options),ev=dispatch(f);assert.equal(ev.id,'WJ_peer.104');assert.equal(ev.actor,f[who]);
  assert(e.check(one(events[ev.id],'trigger').children,ev.actor,ev.scopes));

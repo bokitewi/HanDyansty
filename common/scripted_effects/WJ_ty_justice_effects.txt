@@ -130,7 +130,9 @@ WJ_ty_charge_succeed = {
 # One concrete preset under the existing annual opportunity; no world/secret/combination search.
 WJ_ty_crime_ai_consider = {
  if = { limit = { is_ai = yes is_imprisoned = no WJ_ty_actual_seat = yes has_variable = wj_ty_new_ai NOT = { has_variable = wj_ty_memorial } WJ_ty_new_ai_portfolio = { SEAT = 6 }
-  OR = { has_trait = deceitful has_trait = arbitrary has_trait = vengeful }
+  OR = {
+   has_trait = deceitful has_trait = arbitrary has_trait = vengeful
+  }
  }
   random_list = {
    3 = { WJ_ty_crime_prepare = { GRADE = 1 } set_variable = { name = wj_ty_crime value = 1 } }
@@ -152,7 +154,7 @@ WJ_ty_crime_ai_consider = {
      save_temporary_scope_as = wj_ty_ai_charge_candidate
      scope:wj_ty_operator = { WJ_ty_crime_new_for = { TARGET = scope:wj_ty_ai_charge_candidate } }
     }
-    weight = { base = 1 modifier = { factor = 20 has_character_flag = wj_rf_forfeited } }
+    weight = { base = 1 modifier = { factor = 50 has_character_flag = wj_rf_forfeited } }
     scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } }
    }
    if = { limit = { NOT = { exists = scope:wj_ty_operator.var:wj_ty_target } }
@@ -267,9 +269,10 @@ WJ_ty_arrest_ai_consider = {
    random_vassal_or_below = { limit = {
     WJ_ty_arrest_candidate = { OPERATOR = scope:wj_ty_operator }
     title:h_china.holder = { has_imprisonment_reason = prev }
-   } scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } } }
+   }
+   scope:wj_ty_operator = { set_variable = { name = wj_ty_target value = prev } } }
   }
-  if = { limit = { exists = var:wj_ty_target has_trait = vengeful var:wj_ty_target = { WJ_ty_heavy_crime = yes } }
+  if = { limit = { var:wj_ty_tier = 1 exists = var:wj_ty_target has_trait = vengeful var:wj_ty_target = { WJ_ty_heavy_crime = yes } }
    # One fixed punitive preset; failed qualification simply leaves the ordinary single arrest.
    set_variable = { name = wj_ty_tier value = 2 }
    if = { limit = { WJ_ty_arrest_ready = no } set_variable = { name = wj_ty_tier value = 1 } }
@@ -294,7 +297,7 @@ WJ_ty_disbar_apply = {
   WJ_ty_disbar_post = { TYPE = WJ_dasima_court_position }
   WJ_ty_disbar_post = { TYPE = chief_eunuch_court_position }
   scope:wj_ty_target = {
-   WJ_trial_retire_local_offices_effect = yes
+   WJ_trial_retire_local_offices_effect = { TAKE_BARONIES = no }
    remove_character_modifier = WJ_bizhao_modifier remove_character_modifier = WJ_xiaolian_modifier remove_character_modifier = WJ_maocai_modifier
    add_character_modifier = { modifier = WJ_ty_disbarred_modifier }
    create_character_memory = { type = wj_life_disbarred }
@@ -330,16 +333,24 @@ WJ_ty_confiscate_apply = {
     save_scope_value_as = { name = wj_ty_confiscated_artifacts value = { value = scope:wj_ty_confiscated_artifacts add = 1 } }
    }
   } }
+  if = { limit = { OR = { scope:wj_ty_confiscated_gold > 0 scope:wj_ty_confiscated_artifacts > 0 } }
+   scope:wj_ty_target = { if = { limit = { WJ_fief_powerless = yes } add_character_flag = { flag = wj_fief_penalty_seized years = 1 } } }
+  }
  }
 }
 # Reuse the existing exile's independent adventurer result, using the native creation effect directly.
 # No voluntary-adventure event reward and no second UI approval.
 WJ_ty_exile_apply = {
  if = { limit = { WJ_ty_penalty_ready = yes var:wj_ty_topic = 16 }
-  # Landed officials hand their offices to the native successors first; exile
-  # must never turn an existing landed realm into an adventurer's possession.
-  scope:wj_ty_target = { if = { limit = { is_landed = yes } governor_resignation_title_transfer_effect = yes } }
-  if = { limit = { scope:wj_ty_target = { is_landed = no } }
+  scope:wj_ty_target = { if = { limit = { WJ_rf_has_fief = yes } WJ_rf_forfeit = yes } }
+  if = { limit = { scope:wj_ty_target = { WJ_rf_has_fief = no } }
+   WJ_ty_disbar_post = { TYPE = WJ_dasima_court_position }
+   scope:wj_ty_target = { if = { limit = { is_landed = yes } governor_resignation_title_transfer_effect = yes } }
+  }
+  if = { limit = { scope:wj_ty_target = {
+   is_landed = no WJ_rf_has_fief = no
+   NOT = { WJ_ty_court_position_employed = { TYPE = court_position_type:WJ_dasima_court_position OWNER = scope:wj_ty_emperor } }
+  } }
   if = { limit = { NOT = { scope:wj_ty_emperor = { has_banish_reason = scope:wj_ty_target } } NOT = { title:e_minister_of_justice.holder = { has_banish_reason = scope:wj_ty_target } } }
    scope:wj_ty_emperor = { add_tyranny = banishment_tyranny_gain }
   }
@@ -839,5 +850,84 @@ WJ_ty_arrest_preview = {
    scope:recipient = { add_opinion = { target = scope:imprisoner modifier = imprisoned_me } }
   }
   else = { custom_tooltip = WJ_ty_preview_transfer_custody }
+ }
+}
+
+# Review each live case once. A failed stage leaves its normal eligibility for the next review.
+WJ_ty_fief_case_review = {
+ save_scope_as = wj_ty_fief_case_subject
+ if = {
+  limit = {
+   NOT = { AND = { exists = title:e_minister_of_justice.holder is_imprisoned_by = title:e_minister_of_justice.holder } }
+   title:h_china.holder = { NOT = { has_imprisonment_reason = scope:wj_ty_fief_case_subject } }
+  }
+  title:h_china.holder.capital_county.kingdom.holder ?= {
+   if = {
+    limit = {
+     is_ai = yes WJ_ci_is_censor = yes WJ_ci_officer_able = yes
+     is_character_interaction_valid = { interaction = WJ_capital_impeach_interaction recipient = scope:wj_ty_fief_case_subject }
+    }
+    run_interaction = {
+     interaction = WJ_capital_impeach_interaction
+     actor = this recipient = scope:wj_ty_fief_case_subject execute_threshold = accept
+    }
+   }
+  }
+ }
+ if = {
+  limit = { exists = title:e_minister_of_justice.holder }
+  clear_saved_scope = wj_ty_fief_case_proposer
+  title:h_china.holder = {
+   if = {
+    limit = { exists = cp:minister_grand_marshal cp:minister_grand_marshal = { WJ_ty_fief_case_may_propose = yes } }
+    cp:minister_grand_marshal = { save_scope_as = wj_ty_fief_case_proposer }
+   }
+   else_if = {
+    limit = { exists = diarch diarch = { WJ_ty_fief_case_may_propose = yes } }
+    diarch = { save_scope_as = wj_ty_fief_case_proposer }
+   }
+   else_if = { limit = { WJ_ty_fief_case_may_propose = yes } save_scope_as = wj_ty_fief_case_proposer }
+  }
+  if = { limit = { exists = scope:wj_ty_fief_case_proposer }
+   if = { limit = { WJ_ty_arrest_candidate_for = { ACTION = 2 } }
+    scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_arrest_prepare PARAMETER = ACTION MODE = 2 } }
+   }
+   else_if = {
+    limit = {
+     WJ_ty_arrest_candidate_for = { ACTION = 1 }
+     title:h_china.holder = { has_imprisonment_reason = scope:wj_ty_fief_case_subject }
+    }
+    scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_arrest_prepare PARAMETER = ACTION MODE = 1 } }
+   }
+   if = {
+    limit = { WJ_fief_powerless = yes is_imprisoned_by = title:e_minister_of_justice.holder }
+    if = {
+     limit = {
+      NOT = { has_character_flag = wj_fief_penalty_seized }
+      WJ_ty_penalty_candidate_for = { OPERATOR = scope:wj_ty_fief_case_proposer TOPIC = 15 }
+     }
+     scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_penalty_prepare PARAMETER = TOPIC MODE = 15 } }
+    }
+    if = {
+     limit = { OR = { has_character_flag = wj_fief_penalty_seized AND = { gold <= 0 NOT = { any_character_artifact = { WJ_ty_penalty_artifact = yes } } } } }
+     scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_penalty_prepare PARAMETER = TOPIC MODE = 16 } }
+    }
+   }
+  }
+ }
+}
+
+WJ_ty_fief_case_consider = {
+ if = {
+  limit = {
+   WJ_ty_fief_case_may_propose = yes
+   scope:wj_ty_fief_case_subject = { WJ_fief_powerless = yes }
+  }
+  WJ_ty_new_ai_open = yes
+  if = { limit = { WJ_ty_new_ai_portfolio = { SEAT = 4 } }
+   $PREPARE$ = { $PARAMETER$ = $MODE$ }
+   set_variable = { name = wj_ty_target value = scope:wj_ty_fief_case_subject }
+  }
+  WJ_ty_new_ai_finish = yes
  }
 }

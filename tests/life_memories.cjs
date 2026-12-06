@@ -4,13 +4,35 @@ const assert = require('node:assert/strict');
 const { read, parse, byName, one, runner } = require('./helpers/ck3_effect_harness');
 const definitions = (file) => byName(parse(read(file)));
 const effects = definitions('common/scripted_effects/WJ_life_memory_effects.txt');
-effects.WJ_era_chronicle_ensure_label = definitions('common/scripted_effects/WJ_tianjia_era_effects.txt').WJ_era_chronicle_ensure_label;
+effects.WJ_era_chronicle_ensure_name = definitions('common/scripted_effects/WJ_tianjia_era_effects.txt').WJ_era_chronicle_ensure_name;
 const mufu = definitions('common/scripted_effects/WJ_mufu_effects.txt');
 effects.WJ_mufu_attach = mufu.WJ_mufu_attach;
 effects.WJ_mufu_attach_validated = mufu.WJ_mufu_attach_validated;
 const types = definitions('common/character_memory_types/WJ_life_memories.txt');
 const siege = definitions('common/on_action/WJ_life_memory_on_actions.txt').WJ_life_county_siege;
 const scriptedDeath = definitions('common/on_action/death.txt').on_death;
+const nativeWriters={
+  'common/on_action/child_birth_on_actions.txt':['child_born','twins_born'],
+  'common/on_action/marriage_concubinage.txt':['married'],
+  'common/on_action/war_on_actions.txt':['war_won','war_lost','offensive_war','defensive_war'],
+  'common/on_action/dlc/bp2/bp2_hostage_on_actions.txt':['hostage_created_warden','hostage_returned_warden'],
+  'events/title_events.txt':['lost_title_memory'],
+};
+for(const [file,kinds] of Object.entries(nativeWriters)){
+  const found=new Set();
+  const checkWriters=(nodes)=>nodes.forEach((node,i)=>{
+    if(node.key==='create_character_memory'){
+      const kind=one(node,'type').value;
+      if(kinds.includes(kind)){
+        found.add(kind);
+        assert.equal(nodes[i+1]?.key,'WJ_life_stamp_court_era',file+' '+kind);
+      }
+    }
+    if(node.children)checkWriters(node.children);
+  });
+  checkWriters(parse(read(file)).children);
+  assert.equal(found.size,kinds.length,file);
+}
 const titleEvents = definitions('events/title_events.txt');
 assert.match(read('common/script_values/00_memory_values.txt'), /memory_default_duration\s*=\s*10000/);
 assert.match(read('common/defines/00_defines.txt'), /DEATH_MEMORY_RETENTION_YEARS_PER_TIER = \{ 0 0 0 0 0 0 0 \}/);
@@ -38,11 +60,11 @@ assert.match(read('events/title_events.txt'), /WJ_life_annotate_appointment = ye
 
 const tags = (kind) => types[kind] ? one(types[kind], 'categories').children.map((node) => node.key) : [];
 const memory = (owner, kind, date, vars = {}) => ({ kind, memory_owner: owner, memory_creation_date: date, vars });
-const ch = (options = {}) => ({ age: 66, vars: {}, is_alive: true, is_independent_ruler: false, governmentFlags: ['government_is_celestial'], memories: [], ...options });
+const ch = (options = {}) => ({ age: 66, vars: {}, is_alive: true, is_landed: false, is_independent_ruler: false, governmentFlags: ['government_is_celestial'], memories: [], ...options });
 let day = 200;
 const e = runner({
   effects,
-  triggers: {},
+  triggers: definitions('common/scripted_triggers/WJ_tianjia_era_triggers.txt'),
   values: {},
   primitives: {
     has_memory_type: (ctx, scopes, node) => ctx.kind === node.value,
@@ -63,13 +85,12 @@ const e = runner({
     WJ_name_title_office_full: (ctx) => !!ctx.full,
   },
   onEffect(node, ctx, scopes, params) {
-    if (node.key === 'change_first_name') return true; // Native text snapshot is exercised in era_chronicle.cjs.
-    if (node.key === 'create_character') {
-      scopes[one(node, 'save_scope_as').value] = ch();
+    if (node.key === 'change_first_name') {
+      ctx.name = scopes.wj_era_record_sovereign.era;
       return true;
     }
-    if (node.key === 'give_nickname') {
-      ctx.nickname = ctx.vars.wj_life_era_sovereign.era;
+    if (node.key === 'create_character') {
+      scopes[one(node, 'save_scope_as').value] = ch();
       return true;
     }
     if (node.key === 'make_unprunable') return true;
@@ -154,7 +175,9 @@ const defeat = official.memories.at(-1);
 assert.equal(defeat.vars.wj_life_score, 42);
 assert.equal(defeat.vars.wj_life_grade, 'flag:WJ_kaoke_grade_cha');
 const war = memory(official, 'war_won', 12);
-official.memories.push(war);
+const campaign = memory(official, 'battle_won_memory', 13);
+const laterOffice = memory(official, 'wj_life_court_appointed', 14);
+official.memories.push(war, campaign, laterOffice);
 
 e.run('WJ_life_record_summary', official, scopes);
 const summary = official.memories.at(-1);
@@ -164,6 +187,11 @@ assert.equal(summary.vars.wj_life_start.kind, 'wj_life_xiaolian');
 assert.equal(summary.vars.wj_life_deed, war, 'a settled war outranks a recent routine review');
 assert.equal(summary.vars.wj_life_turn, defeat);
 assert.equal(summary.vars.wj_life_family.kind, 'married');
+assert.equal(summary.vars.wj_life_later_office, laterOffice);
+assert.equal(summary.vars.wj_life_campaign, campaign);
+assert.equal(summary.vars.wj_life_proclamation, undefined);
+assert.match(zh.wj_life_summary_later_office, /历官.*WJMemoryDate/);
+assert.match(zh.wj_life_summary_campaign, /行阵.*WJMemoryDate/);
 e.run('WJ_life_record_summary', official, scopes);
 assert.equal(official.memories.filter((m) => m.kind === 'wj_life_summary').length, 1);
 const observer = ch({ governmentFlags: [] });
@@ -257,33 +285,23 @@ const appointmentNote = emperor.memories.at(-1);
 assert.equal(appointmentNote.kind, 'wj_life_court_appointed_other');
 assert.equal(appointmentNote.participants.nominee, general);
 assert.equal(appointmentNote.vars.landed_title, office);
-const eraPrefix = (entry) => {
-  const lookup = localizeBranch('WJ_MemoryEra', entry).key;
-  if (lookup === 'WJ_name_empty') return '';
-  const year = localizeBranch('WJ_MemoryEraYear', entry).key;
-  const eraWords = loc('localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml');
-  return zh[lookup]
-    .replace("[ROOT.Var('wj_life_era_label').Char.GetNicknameNoTooltip]", entry.vars.wj_life_era_label.nickname)
-    .replace("[ROOT.CharacterMemory.Custom('WJ_MemoryEraYear')]", eraWords[year]);
-};
-assert.equal(eraPrefix(appointmentNote), '嘉平四年，');
-assert.equal(eraPrefix(appointmentNote) + zh.wj_life_court_appointed_other_desc.replace('[nominee.GetFirstName]', '皇甫嵩').replace("[ROOT.CharacterMemory.Custom('WJ_MemoryTitle')]", office.name), '嘉平四年，我命皇甫嵩接掌大将军府');
+assert.equal(appointmentNote.vars.wj_life_era_label.name, '嘉平');
+assert.equal(appointmentNote.vars.wj_life_era_year, 4);
 emperor.vars.SG_NianHao_data = 23;
 e.run('WJ_life_record_ministry_issuer', general, { root: general, new_primary_title: office, real_transfer_type: 'flag:appointment' });
-const nextAppointmentNote = emperor.memories.at(-1);
-assert.equal(nextAppointmentNote.vars.wj_life_era_label, appointmentNote.vars.wj_life_era_label);
-assert.equal(eraPrefix(nextAppointmentNote), '嘉平二十三年，');
+assert.equal(emperor.memories.at(-1).vars.wj_life_era_label, appointmentNote.vars.wj_life_era_label);
+assert.equal(emperor.memories.at(-1).vars.wj_life_era_year, 23);
 emperor.era = '正元';
 emperor.vars.SG_NianHao_data = 1;
-delete emperor.vars.wj_life_era_label;
+delete emperor.vars.wj_era_name_label;
 e.run('WJ_life_record_ministry_issuer', general, { root: general, new_primary_title: office, real_transfer_type: 'flag:appointment' });
-assert.equal(eraPrefix(emperor.memories.at(-1)), '正元元年，');
-assert.equal(eraPrefix(appointmentNote), '嘉平四年，');
-assert.equal(eraPrefix(vanishedGrant), '');
-assert.match(nativeOverlays.MEMORIES_WINDOW_ENTRY, /\$WJ_life_memory_window_era\$/);
-assert.match(nativeOverlays.MEMORIES_WINDOW_COPY_ENTRY, /\$WJ_life_memory_window_era\$/);
-assert.match(nativeOverlays.WJ_life_memory_saved_era, /CharacterMemory\.Custom\('WJ_MemoryEra'\)/);
-assert(!zh.wj_life_court_appointed_other_desc.includes('WJ_MemoryEra'), 'The common list prefix must print only once');
+assert.equal(emperor.memories.at(-1).vars.wj_life_era_label.name, '正元');
+assert.equal(appointmentNote.vars.wj_life_era_label.name, '嘉平');
+assert.match(nativeOverlays.MEMORIES_WINDOW_ENTRY, /WJMemoryDate/);
+assert.match(nativeOverlays.WJ_life_memory_window_date, /WJMemoryDate\(CharacterMemory, 'column'\)/);
+assert.match(nativeOverlays.MEMORIES_WINDOW_COPY_ENTRY, /WJMemoryDate\(CharacterMemory, 'date'\).*\$MEMORIES_WINDOW_ENTRY\$/);
+assert.match(read('gui/window_memories.gui'), /text = "WJ_life_memory_window_date"/);
+assert(!zh.wj_life_court_appointed_other_desc.includes('WJMemoryDate'), 'The common list prefix must print only once');
 
 const host = ch({ is_ai: true, flags: ['wj_mufu_monthly_running'] });
 const retainer = ch({ is_ai: true });

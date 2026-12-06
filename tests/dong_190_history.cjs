@@ -67,7 +67,7 @@ function chain(id) {
   return result;
 }
 const characters = {};
-const wanted = new Set(Object.values(state).map(s => s.holder).filter(Boolean));
+const wanted = new Set([...Object.values(state).map(s => s.holder).filter(Boolean),'zhang_zhong']);
 for (const file of files('history/characters')) {
   for (const c of parse(read(file)).children) if (wanted.has(c.key)) {
     assert(!characters[c.key], `duplicate relevant character: ${c.key}`);
@@ -80,17 +80,20 @@ function alive(id) {
     !entries.some(n => one(n, 'death') && date(n.key) <= 1900101);
 }
 assert.deepEqual(held('dong_zhuo_2').sort(), ['c_hd_nf_longxi_dong', 'e_WJ_minister_cheng_xiang']);
-assert.deepEqual(held('dong_min').sort(), ['c_uuii_p_787', 'd_henan', 'k_uuii_sili']);
-assert.deepEqual(held('liu_xie').sort(), ['c_luoyang', 'd_luoyang', 'h_china']);
+assert.deepEqual(held('dong_min').sort(), ['c_uuii_p_787', 'c_uuii_p_793', 'd_henan', 'k_uuii_sili']);
+assert.deepEqual(held('liu_xie').sort(), ['c_hd_nf_pengcheng_liu', 'c_luoyang', 'd_luoyang', 'h_china']);
 assert.deepEqual(held('dong_huang'), ['c_uuii_p_891']);
-assert.deepEqual(held('zhang_zhong'), ['c_uuii_p_793']);
+assert.deepEqual(held('zhang_zhong'), []);
 assert.equal(state.e_minister_grand_marshal.holder, '0');
 assert.equal(state.e_han.holder, '0');
 assert.equal(state.k_uuii_bingzhou.holder, '0');
 assert.equal(state.k_uuii_sili.liege, 'h_china');
 assert.equal(liege('dong_min'), 'liu_xie');
 assert.deepEqual(chain('dong_huang'), ['dong_huang', 'wj_184_county_c_uuii_p_880', 'dong_min', 'liu_xie']);
-assert.deepEqual(chain('zhang_zhong'), ['zhang_zhong', 'dong_min', 'liu_xie']);
+assert(alive('zhang_zhong'));
+const employers=one(parse(read('common/scripted_effects/zz_hd_190_startup_effects.txt')),'hd190_employers_effect');
+const zhangEmployment=employers.children.find(n=>n.key==='hd190_employer_fix_effect'&&one(n,'WHO')?.value==='zhang_zhong');
+assert.equal(one(zhangEmployment,'BOSS').value,'dong_min');
 // The generated 190 table still gives many counties to Dong Zhuo. The later
 // correction must restore their existing holders, not hand them to Dong Min.
 for (const p of [758,774,775,776,784,790,791,798,814,821,836,867,880,881,890,892]) {
@@ -116,13 +119,19 @@ for (const id of people) {
     if (h && h !== id && alive(h) && chain(h).at(-1) === 'liu_xie' && rank(primary(h)) > rank(t)) break;
     parent = parents[parent];
   }
-  const expected = t === 'k_uuii_sili' ? 'liu_xie' : parent && parent !== '0' && parent[0] !== 'h' ? state[parent].holder : 'dong_zhuo_2';
-  assert.equal(liege(id), expected, `${id}/${t}: nearest living same-court de jure holder, else chancellor`);
+  const expected = t === 'k_uuii_sili' ? 'liu_xie' : parent && parent !== '0' && parent[0] !== 'h' ? state[parent].holder : 'liu_xie';
+  assert.equal(liege(id), expected, `${id}/${t}: nearest living same-court de jure holder, else emperor`);
 }
 // Explicit negative cases: no fabricated empty duchy/kingdom, no foreign liege.
 assert.equal(state.c_uuii_p_1751.liege, 'd_shangluo');
-assert.equal(state.d_fengyi.liege, 'e_WJ_minister_cheng_xiang');
-assert.equal(state.c_uuii_p_761.liege, 'e_WJ_minister_cheng_xiang');
+for (const t of ['d_fengyi', 'd_shangjun_sili', 'd_xiabeidi', 'd_changcheng',
+  'c_uuii_p_757', 'c_uuii_p_761', 'c_uuii_p_2442']) {
+  assert.equal(state[t].liege, 'h_china', `${t}: former direct subject of Dong Zhuo`);
+  assert.equal(liege(state[t].holder), 'liu_xie');
+}
+for (const id of wanted) {
+  if (id !== '0') assert.notEqual(liege(id), 'dong_zhuo_2', `${id}: Dong Zhuo has no direct vassals`);
+}
 assert.equal(state.d_henei.liege, '0'); // Wang Kuang stays independent.
 const correction = parse(read('history/titles/zz_hd_190_titles_court.txt'));
 for (const t of correction.children) for (const b of t.children) {
@@ -135,6 +144,9 @@ assert.equal(one(one(minIf, 'limit'), 'has_title').value, 'title:k_uuii_sili');
 const setter = one(minIf, 'vassal_contract_set_obligation_level');
 assert.equal(one(setter, 'type').value, 'celestial_provinces');
 assert.equal(one(setter, 'level').value, '5');
+const capital=one(minIf,'if');
+assert.equal(one(one(capital,'limit'),'has_title').value,'title:c_uuii_p_793');
+assert.equal(one(capital,'set_realm_capital').value,'title:c_uuii_p_793');
 const contract = one(parse(read('common/subject_contracts/contracts/zz_WJ_celestial_provinces.txt')), 'celestial_provinces');
 assert.equal(one(contract, 'obligation_levels').children[5].key, 'WJ_celestial_province_sili');
 function contains(n, key) { return n.key === key || (n.children || []).some(c => contains(c, key)); }
@@ -150,7 +162,7 @@ for (const t of ['k_uuii_sili','d_henan','c_uuii_p_787', ...correction.children
   }
   assert(history.some(e => e.title === t && e.date === 2180101 && e.nodes.some(n => n.key === 'liege')), `${t}: 218 reset`);
 }
-console.log(`PASS: merged ${files('history/titles').length} title histories; Dong Zhuo 2 titles, Dong Min 3; Sili office holder directly under emperor; ${domain.length} counties / ${people.size} holders preserve the same court and valid de jure hierarchy; emperor, vacancy, Sili contract and 218 overrides checked. Engine callbacks remain untested.`);
+console.log(`PASS: merged ${files('history/titles').length} title histories; Dong Zhuo 2 titles and no vassals, Dong Min 4 and Henan as capital; Sili office holder directly under emperor; ${domain.length} counties / ${people.size} holders preserve the same court and valid de jure hierarchy; emperor, vacancy, Sili contract and 218 overrides checked. Engine callbacks remain untested.`);
 
 // Execute the production branches. Native wars/appointments, scheduled events,
 // story bookkeeping and building/purge effects are boundary fixtures, not CK3.
@@ -158,7 +170,7 @@ const {runner, byName} = require('./helpers/ck3_effect_harness');
 
 // The two existing military-rank holders receive real land from dated history,
 // not a roster exception or a startup grant. The 190 table must not erase 189.
-const before189=snapshot(1881231),in189=snapshot(1890101),after190=snapshot(1900101),in218=snapshot(2180101);
+const before189=snapshot(1881231),in189=snapshot(1890101),after190=snapshot(1900101),in218=snapshot(2180101),after218=snapshot(2180102);
 const militaryLevel=one(contract,'obligation_levels').children[3];
 assert.equal(militaryLevel.key,'celestial_province_military');
 assert(militaryLevel.children.some(n=>n.key==='flag'&&n.value==='celestial_military_appointment'));
@@ -172,7 +184,9 @@ for(const [id,county,trait]of [['huang_fu_song','c_uuii_p_896','WJ_mr_zhonglang_
   assert.equal(state[county].holder,id,'dated grant survives the later 190 table');
   assert.equal(state[county].government,'celestial_government');assert.equal(state[county].liege,state===after190?(id==='lu_zhi'?'d_xianyang':'d_shiping'):'k_uuii_sili');
  }
- assert.equal(in218[county].holder,'cao_cao','later bookmark ownership remains');assert.equal(in218[county].liege,'d_shiping');
+ assert.equal(in218[county].holder,'hd_fill_c5_s218_c_uuii_p_901','later generated opening ownership remains');
+ assert.equal(in218[county].liege,'d_shiping');
+ assert.equal(after218[county].holder,'cao_cao','next dated historical row remains');
  assert(characters[id].children.some(n=>n.key==='trait'&&n.value===trait),'existing military trait retained');
  const title={},c={titles:[title],['title:'+county]:title};
  const effect=one(one(characters[id],'189.1.1'),'effect');assert(effect,'contract is in character history');

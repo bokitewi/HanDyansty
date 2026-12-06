@@ -49,12 +49,45 @@ for (const war of wars) {
 }
 const county = {...ordinary,tier:2,is_landless_type_title:false};
 for (const war of wars) assert(engine.check(war.expansion.children,county),'actual land remains transferable');
+const transfers = defs('common/character_interactions/00_grant_titles_interaction.txt');
+for (const name of ['grant_titles_interaction', 'grant_governorship_interaction']) {
+  const grant = transfers[name];
+  assert.equal(one(one(one(grant,'can_be_picked_title'),'scope:target'),'WJ_rf_can_grant_title').value, 'yes');
+}
+for (const name of ['grant_titles_interaction', 'grant_governorship_interaction', 'grant_title_to_new_random_character_interaction']) {
+  assert.equal(one(one(transfers[name],'can_send'),'WJ_rf_can_grant_selection').value,'yes');
+}
+for (const marked of [{wj_rf_rank:1}, {wj_rf_rank:2}, {wj_rf_capital_of:{}}]) {
+  assert(!engine.check(triggers.WJ_rf_can_grant_title.children, { vars: marked }));
+}
+assert(engine.check(triggers.WJ_rf_can_grant_title.children, county));
 const confiscation = defs('common/scripted_effects/WJ_tingyi_removal_effects.txt').WJ_ty_removal_revoke_peerage;
 for (const rank of [1,2]) {
   const layer = walk(confiscation,'every_in_list').find(n => one(n,'limit').children.some(x => x.key === 'var:wj_rf_rank' && x.value === String(rank)));
   assert(engine.check(one(layer,'limit').children,{vars:{wj_rf_rank:rank}}),'dedicated confiscation still handles both peerage layers');
-  assert.equal(walk(layer,'destroy_title').length,1);
+  assert.equal(one(one(layer,'WJ_rf_dissolve_title'),'HOLDER').value,'scope:wj_ty_target');
 }
+const resignation = defs('common/decisions/dlc_decisions/ep_3/06_ep3_admin_decisions.txt').renounce_governorship_decision;
+const isFiefGate = node => node.children?.some(n => n.key === 'WJ_rf_has_fief' && n.value === 'no');
+assert(!resignation.children.some(n => n.key === 'is_valid'));
+const refusal = walk(one(resignation, 'is_valid_showing_failures_only'), 'custom_tooltip').find(isFiefGate);
+assert.equal(one(refusal, 'text').value, 'WJ_fief_cannot_leave_ministry');
+const blocked = defs('common/scripted_guis/WJ_tenure_gui.txt').WJ_fief_resignation_blocked;
+for (const titles of [[{vars:{}}], [{vars:{wj_rf_rank:1}}], [{vars:{wj_rf_rank:2}}]]) {
+  const player = {titles};
+  assert.equal(engine.check(refusal.children.filter(n => n.key !== 'text'), player),
+    !engine.check(one(blocked, 'is_valid').children, player));
+}
+assert.equal(one(one(resignation, 'is_valid_showing_failures_only'), 'WJ_resignation_other_requirements').value, 'yes');
+const other = defs('common/scripted_guis/WJ_tenure_gui.txt').WJ_resignation_other_requirements_gui;
+assert.equal(one(one(other,'is_valid'),'WJ_resignation_other_requirements').value,'yes');
+const decisionGui = read('gui/window_decisions_detail.gui');
+const gate = /And\(ObjectsEqual\(GetDecision\('renounce_governorship_decision'\), Decision\.Self\), GetScriptedGui\('WJ_fief_resignation_blocked'\)\.IsValid\(GuiScope\.SetRoot\(GetPlayer\.MakeScope\)\.End\)\)/g;
+assert.equal([...decisionGui.matchAll(gate)].length, 2, 'only a fief-blocked resignation changes the requirements section');
+assert.match(decisionGui, /type decision_confirm_button = button_primary \{\s*enabled = "\[DecisionDetailView\.CanConfirm\]"\s*tooltip = "\[DecisionDetailView\.GetConfirmTooltip\]"/);
+const confirmResignation = defs('events/dlc/ep3/ep3_decisions_events.txt')['ep3_decisions_event.4090'];
+const giveUp = walk(confirmResignation, 'option').find(node => walk(node, 'WJ_apply_governorship_renunciation').length);
+assert(isFiefGate(one(giveUp, 'trigger')));
 const government = defs('common/governments/00_government_types.txt').celestial_government;
 assert.equal(walk(government,'admin_allows_holding_multiple_primary_tier_titles')[0].value,'yes');
 assert.equal(read('common/governments/zz_WJ_celestial_government.txt'),'','obsolete government override must not return');
@@ -64,18 +97,20 @@ console.log('PASS fief titles excluded from ordinary revocation, office cleanup 
 const fiefEffects = defs('common/scripted_effects/WJ_real_fief_effects.txt');
 const fiefActions = defs('common/on_action/WJ_real_fief_on_actions.txt');
 const fiefEvents = defs('events/WJ_real_fief_events.txt');
-for (const hook of ['WJ_rf_office_lost', 'WJ_rf_office_destroyed', 'WJ_rf_inherit']) {
-  assert.equal(one(one(fiefActions[hook], 'effect'), 'WJ_rf_queue_forfeiture').value, 'yes');
-}
+for (const hook of ['WJ_rf_office_lost', 'WJ_rf_office_destroyed']) assert(!fiefActions[hook]);
+assert(!fiefEvents['WJ_rf.6']);
+assert(!fiefEffects.WJ_rf_queue_forfeiture);
 const exits = runner({
-  effects: {WJ_rf_queue_forfeiture:fiefEffects.WJ_rf_queue_forfeiture, WJ_rf_forfeit:fiefEffects.WJ_rf_forfeit},
+  effects: {WJ_rf_forfeit:fiefEffects.WJ_rf_forfeit, WJ_rf_dissolve_title:fiefEffects.WJ_rf_dissolve_title},
   triggers, values:{},
   primitives:{
     game_start_date:(c,_,n)=>c.bookmark===n.value,
+    has_title_law:(t,_,n)=>(t.laws||[]).includes(n.value),
     is_councillor_of:(c,s,n)=>c.council===exits.resolve(n.value,c,s),
     hd_holds_any_ministry_title_trigger:(c,_,n)=>Boolean(c.office)===(n.value==='yes'),
     hd_is_any_ministry_title_trigger:(t,_,n)=>Boolean(t.office)===(n.value==='yes'),
     is_noble_family_title:(t,_,n)=>Boolean(t.family)===(n.value==='yes'),
+    is_capital_barony:(t,_,n)=>Boolean(t.capitalBarony)===(n.value==='yes'),
     is_de_jure_liege_or_above_target:(t,s,n)=>exits.resolve(n.value,t,s).fief===t,
   },
   onEffect(n,c,s){
@@ -83,7 +118,7 @@ const exits = runner({
     const pick = key => scope(one(n,key).value);
     if (n.key === 'add_character_flag') {
       c.flags.push(n.children ? one(n,'flag').value : n.value);
-      if (n.children) c.forfeitureYears = Number(one(n,'years').value);
+      if (n.children?.some(field=>field.key==='years')) c.forfeitureYears = Number(one(n,'years').value);
     } else if (n.key === 'trigger_event') {
       c.events.push(n.children ? one(n,'id').value : n.value);
       if (n.children) c.delay = Number(one(n,'days').value);
@@ -105,12 +140,14 @@ const exits = runner({
     else if (n.key === 'destroy_title') {
       const title = scope(n.value);
       if (title.vars.wj_rf_rank === 1) assert(title.restored,'return the de jure regions before destroying the fief');
+      assert.equal(title.holder,c);
       c.titles = c.titles.filter(t=>t!==title);
+      delete title.holder;
     } else if (n.key !== 'WJ_rf_refresh_holder') return false;
     return true;
   },
 });
-for (const kind of ['forfeited', 'forfeited king', 'reappointed', 'retains office title only', 'independent', 'later start']) {
+for (const kind of ['forfeited', 'forfeited king', 'qin fief']) {
   const crown = {}, fief = {vars:{wj_rf_rank:1}};
   const inside = {vars:{},fief}, outside = {vars:{}};
   const ward = {liege:null};
@@ -126,27 +163,16 @@ for (const kind of ['forfeited', 'forfeited king', 'reappointed', 'retains offic
     holder.vars.wj_rf_owned_title = king;
   }
   if (kind === 'later start') holder.bookmark = '218.1.1';
-  exits.run('WJ_rf_queue_forfeiture',holder,{root:holder});
-  exits.run('WJ_rf_queue_forfeiture',holder,{root:holder});
-  if (kind === 'later start') { assert.deepEqual(holder.events,[]); continue; }
-  assert.deepEqual(holder.events,['WJ_rf.6']);
-  assert.equal(holder.delay,1);
-  if (kind === 'independent') holder.top_liege = holder;
-  if (kind === 'reappointed' || kind === 'retains office title only') holder.office = true;
-  if (kind === 'reappointed') holder.council = crown;
-  exits.execute(one(fiefEvents['WJ_rf.6'],'immediate').children,holder,{root:holder});
-  if (kind.startsWith('forfeited') || kind === 'retains office title only') {
+  if (kind === 'qin fief') fief.laws = ['WJ_fief_qin_succession_law'];
+  // Call the formal penalty explicitly; office and inheritance callbacks no longer impose it.
+  assert.deepEqual(holder.events,[]);
+  exits.run('WJ_rf_forfeit',holder,{root:holder});
     assert.deepEqual(holder.titles,[outside]);
     assert.equal(inside.holder,crown);
     assert.equal(outside.holder,holder);
     assert.equal(ward.liege,crown);
     assert.equal(holder.forfeitureYears,10);
     assert.deepEqual(holder.flags,['wj_rf_forfeited']);
-    assert.deepEqual(holder.events,['WJ_rf.6','WJ_rf.7']);
-  } else {
-    assert.deepEqual(holder.titles,[fief,inside,outside]);
-    assert.deepEqual(holder.flags,[]);
-    assert.deepEqual(holder.events,['WJ_rf.6']);
-  }
+    assert.deepEqual(holder.events,['WJ_rf.7']);
 }
-console.log('PASS: next-day scheduling, duplicate callbacks, restored office, independent holder, in-fief land and direct vassals, private property, ten-year flag.');
+console.log('PASS: formal forfeiture restores land and vassals, preserves outside property, and delivers the ten-year marker and notice. Automatic forfeiture is disconnected.');

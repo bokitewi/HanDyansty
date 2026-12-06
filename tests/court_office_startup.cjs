@@ -56,6 +56,8 @@ function iterate(e, c, s, p, items) {
  }
 }
 engine = runner({effects,triggers,values,primitives:{
+ has_government:(c,s,n)=>c.government===n.value,
+ this:(c,s,n,p)=>(engine.resolve(n.value,c,s,p)===c)===(n.op!=='!='),
  custom_description: (c,s,e,p)=>engine.check(without(e,['text']),c,s,p),
  has_trait: (c,s,e)=>c.traits.includes(e.value),
  has_character_modifier: (c,s,e)=>(c.modifiers || []).includes(e.value),
@@ -323,7 +325,7 @@ assert.equal(deathScopes.wj_capture_office,'flag:WJ_dead_WJ_name_county_pass');a
 pass.is_alive=false;pass.dead_var={wj_last_office:deathScopes.wj_capture_office};
 const deadPassRow=nativeRank.children.find(n=>n.key==='text'&&n.children.some(x=>x.key==='trigger'&&x.children.some(t=>t.key==='dead_var:wj_last_office'&&t.value==='flag:WJ_dead_WJ_name_county_pass')));
 assert(engine.check(one(deadPassRow,'trigger').children,pass));
-assert(names.split('\n').find(l=>l.trimStart().startsWith('WJ_name_county_pass:')).includes('GetPrimaryTitle.GetNameNoTierNoTooltip]都尉'));
+assert(names.split('\n').find(l=>l.trimStart().startsWith('WJ_name_county_pass:')).includes('GetPrimaryTitle.GetNameNoTierNoTooltip]守将'));
 const provinceType=defs('common/subject_contracts/contracts/zz_WJ_celestial_provinces.txt').celestial_provinces;
 const military=one(one(provinceType,'obligation_levels'),'celestial_province_military');
 assert.equal(one(one(military,'is_valid'),'WJ_ty_route_native_3').value,'yes');

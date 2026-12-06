@@ -118,55 +118,22 @@ const promotion=runner({effects:fx,triggers:{},values:{},primitives:{WJ_rf_can_p
 promotion.run('WJ_rf_promote',blocked,blockedScopes);
 assert.equal(blockedScopes.event,'WJ_rf.5');assert.deepEqual(blocked.vars,{});
 const failed=defs('events/WJ_real_fief_events.txt')['WJ_rf.5'];assert.equal(one(failed,'desc').value,'WJ_rf_promote_ineligible_desc');assert.ok(loc.WJ_rf_promote_ineligible_desc);
-// Temporary player test gates cover both the decision and its settlement/selection path.
+// Ordinary gameplay offers expansion here. The inactive request/promotion stubs are gone.
 const gates={...defs('common/scripted_triggers/WJ_real_fief_triggers.txt'),...defs('common/scripted_triggers/WJ_regent_petition_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_inner_court_triggers.txt'),
  ...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt')};
-assert.equal(one(gates.WJ_rf_player_test,'always').value,'no','release must have no testing exemptions');
-// Exercise the dormant test branch too, without changing the production release file.
-one(gates.WJ_rf_player_test,'always').value='yes';
-const gate=runner({effects:{},triggers:gates,values:{},primitives:{
- always:(c,s,n)=>n.value==='yes',
- WJ_peer_valid:()=>false,
- custom_description:(c,s,n)=>gate.check(n.children.filter(x=>x.key!=='text'),c,s)
-}});
+assert.equal(one(gates.WJ_rf_player_test,'always').value,'no');
 const decisions=defs('common/decisions/WJ_real_fief_decisions.txt');
+assert.equal(decisions.WJ_rf_request_decision,undefined);
+assert.equal(decisions.WJ_rf_promote_decision,undefined);
 const walk=n=>[n,...(n.children||[]).flatMap(walk)];
-for (const [key, gateName] of [['WJ_rf_request_decision','WJ_rf_duke_qualification'],['WJ_rf_promote_decision','WJ_rf_can_promote']]) {
- assert.equal(walk(one(decisions[key],'is_valid')).find(n=>n.key===gateName).value,'yes','do not collapse the whole qualification into one generic sentence');
- const baseName=gateName==='WJ_rf_duke_qualification'?'WJ_rf_duke_requirements':'WJ_rf_promote_requirements';
- const rows=[...walk(gates[gateName]),...walk(gates[baseName])].filter(n=>n.key==='custom_tooltip');
- assert(rows.length>=5);
- for (const row of rows) assert(loc[one(row,'text').value],'missing condition text');
+const expansion=one(decisions.WJ_rf_expand_decision,'effect');
+assert(walk(expansion).some(n=>n.key==='custom_tooltip'&&loc[n.value]));
+for(const name of ['WJ_rf_duke_requirements','WJ_rf_promote_requirements']) {
+ for(const row of walk(gates[name]).filter(n=>n.key==='custom_tooltip'))
+  assert(loc[one(row,'text').value],'missing condition text');
 }
-const sovereign={is_alive:true,governmentFlags:['government_is_celestial'],highest_held_title_tier:6,dynasty:{}};sovereign.top_liege=sovereign;
-// Preserve the original independent-court decision branch, outside managed Han.
-sovereign['title:h_china']={holder:{}};
-const applicant={is_ai:false,is_alive:true,is_adult:false,is_male:false,governmentFlags:['government_is_celestial'],top_liege:sovereign,dynasty:sovereign.dynasty,titles:[],vars:{}};
-applicant['title:h_china']=sovereign['title:h_china'];
-const check=(name,character)=>gate.check([{key:name,value:'yes'}],character,{root:character});
-const decision=(name,field,character)=>gate.check(one(decisions[name],field).children,character,{root:character});
-sovereign.puppeteer=applicant;
-assert.equal(check('WJ_rf_duke_qualification',applicant),true);
-for(const field of ['is_shown','is_valid'])assert.equal(decision('WJ_rf_request_decision',field,applicant),true);
-const fief={tier:4,vars:{wj_rf_rank:1}};
-const duke={...applicant,titles:[fief],vars:{wj_rf_cooldown:true}};fief.holder=duke;sovereign.puppeteer=duke;
-for(const field of ['is_shown','is_valid'])assert.equal(decision('WJ_rf_expand_decision',field,duke),true);
-for(const field of ['is_shown','is_valid'])assert.equal(decision('WJ_rf_promote_decision',field,duke),true);
-assert.equal(gate.check(one(one(one(fx.WJ_rf_promote,'hidden_effect'),'if'),'limit').children,duke,{root:duke}),true);
-Object.assign(duke.vars,{wj_rf_target:duke,wj_rf_fief:fief});
-const expansionGuard=one(gates.WJ_rf_flow_valid,'trigger_else').children;
-assert.equal(gate.check(expansionGuard,duke,{root:duke}),true);
-assert.equal(check('WJ_rf_player_test',{...applicant,is_ai:true}),false);
-assert.equal(check('WJ_rf_duke_qualification',{...applicant,top_liege:applicant}),false);
-assert.equal(check('WJ_rf_can_promote',applicant),false); // No held real fief to promote.
-const testSwitch=one(gates.WJ_rf_player_test,'always');testSwitch.value='no';
-assert.equal(check('WJ_rf_duke_qualification',applicant),false);
-assert.equal(check('WJ_rf_can_promote',duke),false);
-assert.equal(gate.check(expansionGuard,duke,{root:duke}),false);
-testSwitch.value='yes';
-// Follow every entry into shared effects, but not hidden effects: previews must
-// never inspect picker variables or the title transaction before they exist.
+// Active preview paths do not read picker variables before a draft exists.
 function preview(nodes){
  for(const n of nodes){
   if(n.key==='hidden_effect')continue;
@@ -175,15 +142,7 @@ function preview(nodes){
   else assert.ok(!n.key.startsWith('var:wj_rf_')&&!n.value?.startsWith('var:wj_rf_'),'Transient preview operand '+n.key);
  }
 }
-for(const [decision,effect] of [['WJ_rf_request_decision','WJ_rf_begin'],['WJ_rf_expand_decision','WJ_rf_begin_expansion'],['WJ_rf_promote_decision','WJ_rf_promote']]){
- assert.ok(one(fx[effect],'hidden_effect'));
- const body=one(decisions[decision],'effect');preview(body.children);
- assert.ok(walk(body).filter(n=>n.key==='custom_tooltip').some(n=>loc[n.value]));
-}
-const guarded=fx.WJ_rf_begin.children;
-fx.WJ_rf_begin.children=one(fx.WJ_rf_begin,'hidden_effect').children;
-assert.throws(()=>preview(one(decisions.WJ_rf_request_decision,'effect').children),/Transient preview operand/);
-fx.WJ_rf_begin.children=guarded;
+preview(expansion.children);
 // A secondary fief does not own the engine's de-facto title chain when a ministry is primary.
 // Native fixture: title ancestry follows de_jure_liege / de_facto_liege; character allegiance follows liege.
 const under=(title,ancestor,key)=>{for(let t=title?.[key];t;t=t[key])if(t===ancestor)return true;return false;};
@@ -215,7 +174,7 @@ land=runner({effects:fx,triggers:gates,values:{},primitives:{
  if(k==='switch'){const branch=e.children.find(n=>n.key===String(land.resolve(one(e,'trigger').value,c,s)));if(branch)land.execute(branch.children,c,s);return true;}
  }});
 const ministry={tier:5},oldState={tier:4},owned={tier:4,vars:{wj_rf_rank:1}};
-sovereign.titles=[];
+const sovereign={is_alive:true,governmentFlags:['government_is_celestial'],highest_held_title_tier:6,titles:[]};sovereign.top_liege=sovereign;
 const ruler={titles:[ministry,owned],primary_title:ministry,vars:{wj_rf_fief:owned,wj_rf_stage:2,wj_rf_mode:2},lists:{}};
 const district={tier:3,de_jure_liege:owned,de_facto_liege:ministry};
 const county={tier:2,duchy:district,de_jure_liege:district,de_facto_liege:district,holder:ruler};
@@ -332,7 +291,7 @@ for(const miaoFirst of [false,true])for(const [kind,office,independent,rule,same
   }
   if(kind==='king'&&independent){
    assert.equal(choose(names.WJ_rf_held_name,c),'WJ_name_empty','the independent emperor must not append an obsolete king peerage');
-   for(const node of [nativeNames.WJ_NativeKingRank,nativeNames.WJ_NativeOfficeRank])assert.equal(choose(node,c),'WJ_native_emperor_rank');
+   for(const node of [nativeNames.WJ_NativeKingRank,nativeNames.WJ_NativeOfficeRank])assert.equal(choose(node,c),'WJ_native_current_emperor_rank');
   }
   if(kind==='advanced-duke'){
    assert.equal(choose(names.WJ_rf_held_name,c),'WJ_name_king','the new kingdom identity wins over the old duke label');

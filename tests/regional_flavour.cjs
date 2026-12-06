@@ -33,6 +33,7 @@ function tierName(ctx, type = 'character') {
     if (list(rule, 'religions') && !list(rule, 'religions').includes(ctx.faith?.religion)) return false;
     if (value(rule, 'gender') && value(rule, 'gender') !== ctx.gender) return false;
     if (value(policy, 'only_independent') === 'yes' && !ctx.independent) return false;
+    if (value(rule, 'flag') && !(ctx.flags || []).includes(value(rule, 'flag'))) return false;
     return true;
   }).sort((a, b) => Number(value(b, 'priority')) - Number(value(a, 'priority')));
   for (const rule of found) assert.ok(texts[rule.key], rule.key);
@@ -99,4 +100,20 @@ hasCourtName('bodyguard_court_position', 'WJ_rf_post_bodyguard_steppe', '帐卫'
 assert.equal(texts.partner_court_position, '合股商人');
 assert.equal(texts.quartermaster_camp_officer, '掌粮');
 assert.equal(texts.game_concept_kurultai, '诸部议事');
+// Characters keep the native independent-county holder rule; title names are tested end to end separately.
+for (const independent of [true, false]) {
+ const ctx = actor('republic_government', 'heritage_chinese', {independent, tier: 'county'});
+ assert.equal(tierName(ctx), independent ? '豪帅' : '市长');
+}
+for (const [tier, holder, land] of [['barony', '市长', '市镇'], ['duchy', '诸城理事', '城盟']]) {
+ const ctx = actor('republic_government', 'heritage_chinese', {tier});
+ assert.equal(tierName(ctx), holder); assert.equal(tierName(ctx, 'title'), land);
+}
+// Native common concepts feed both the tab and assigned/unassigned group captions.
+const junguozhi = read('localization/simp_chinese/replace/WJ_junguozhi_base_l_simp_chinese.yml');
+assert.match(junguozhi, /^ game_concept_circuit:0 "郡国"/m);
+assert.match(junguozhi, /^ game_concept_circuits:0 "\$game_concept_circuit\$"/m);
+assert.match(junguozhi, /^ game_concept_circuit_administration:0 "郡国行政"/m);
+assert.equal('马鸣阁' + tierName(actor('republic_government', 'heritage_chinese', {tier: 'county'})), '马鸣阁豪帅');
 console.log('PASS: regional precedence, historic titles, scope exclusions, 5+4 council branches and employer-specific court names.');
+console.log('PASS: independent republican county holder names; vassals and other tiers preserved; native circuit name singular/plural aligned. Title readout has a separate production-chain check. Native rendering pending.');

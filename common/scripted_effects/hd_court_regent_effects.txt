@@ -72,21 +72,27 @@ hd_court_release_effect = {
 	}
 }
 
-# 立权臣（不动领地）：记录、丞相 + grand_secretariat 摄政（D22）、
-# AI 天子成为原版傀儡（D2），玩家天子不加傀儡、由秉政者判定锁权（D5）。
-# Scope：权臣（须已是天子的封臣）
-hd_court_install_regency_effect = {
-	save_scope_as = hd_court_regent_scope
-	title:h_china.holder = { save_scope_as = hd_court_puppet_target }
+# Establish the native AI puppet before the title gain can try to seat the chancellor.
+# Player emperors keep their existing protection in hd_court_refresh_puppet_effect.
+hd_court_prepare_regency_effect = {
 	title:h_china = {
-		set_variable = { name = hd_court_regent value = scope:hd_court_regent_scope }
+		set_variable = { name = hd_court_regent value = prev }
 		set_variable = { name = hd_court_regent_title value = title:e_WJ_minister_cheng_xiang }
 	}
+	hd_court_refresh_puppet_effect = yes
+}
+
+# Scope：权臣（须已是天子的封臣）。固定剧情沿用原有辅政天平。
+hd_court_install_regency_effect = {
+	hd_court_prepare_regency_effect = yes
 	if = {
 		limit = {
 			NAND = {
 				has_title = title:e_WJ_minister_cheng_xiang
+				has_council_position = WJ_minister_cheng_xiang
+				is_councillor_of = scope:hd_court_puppet_target
 				scope:hd_court_puppet_target = {
+					has_realm_law = WJ_grand_chengxiang_law
 					has_diarchy_type = grand_secretariat
 					diarch ?= scope:hd_court_regent_scope
 				}
@@ -96,7 +102,6 @@ hd_court_install_regency_effect = {
 		hd218_grant_chengxiang_effect = yes
 		WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
 	}
-	hd_court_refresh_puppet_effect = yes
 }
 
 
@@ -108,7 +113,7 @@ hd_court_refresh_puppet_effect = {
 		limit = {
 			scope:hd_court_puppet_target = {
 				is_ai = yes
-				NOT = { puppeteer ?= scope:hd_court_regent_scope }
+				NOT = { AND = { exists = puppeteer puppeteer = scope:hd_court_regent_scope } }
 			}
 		}
 		scope:hd_court_puppet_target = {
@@ -224,7 +229,11 @@ hd_court_takeover_effect = {
 		}
 	}
 	resolve_title_and_vassal_change = scope:hd_court_empire_change
-	scope:hd_court_new_regent = { hd_court_install_regency_effect = yes }
+	scope:hd_court_new_regent = {
+		hd_court_prepare_regency_effect = yes
+		# The chancellor's tier determines which vassals can join him below.
+		hd218_grant_chengxiang_effect = yes
+	}
 
 	# 霸权无地并定都京城（须在天子交出最后一县之前）
 	title:h_china = {
@@ -265,17 +274,41 @@ hd_court_takeover_effect = {
 	}
 	resolve_title_and_vassal_change = scope:hd_court_domain_change
 
-	scope:hd_court_new_regent = {
-		hd_court_install_regency_effect = yes
-		add_character_flag = { flag = hd_court_regent_tenure years = 3 }
-	}
-
 	# 天子移驻京城（同曹操奉迎）
 	scope:hd_court_emperor = {
 		domicile ?= { move_domicile = scope:hd_court_capital.title_province }
 		set_location = {
 			location = scope:hd_court_capital.title_province
 			stick_to_location = yes
+		}
+	}
+
+	# Recheck the same emperor and actual court after the final title transaction.
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			title:h_china.holder = scope:hd_court_emperor
+			scope:hd_court_new_regent = { liege = scope:hd_court_emperor }
+		}
+		scope:hd_court_new_regent = {
+			hd_court_prepare_regency_effect = yes
+			WJ_install_secretariat_minister_effect = {
+				OFFICE = e_WJ_minister_cheng_xiang
+				POSITION = WJ_minister_cheng_xiang
+				LAW = WJ_grand_chengxiang_law
+				MINIMUM_SWING = $MINIMUM_SWING$
+			}
+			WJ_zw_grant_chancellor = yes
+			if = {
+				limit = {
+					has_council_position = WJ_minister_cheng_xiang
+					is_councillor_of = scope:hd_court_emperor
+					WJ_regency_recorded_at_swing = { SWING = $MINIMUM_SWING$ }
+					WJ_regency_recorded_fixed = yes
+				}
+				add_character_flag = { flag = hd_court_regent_tenure years = 3 }
+			}
+			else = { debug_log = "HD_COURT takeover: formal regency not installed" }
 		}
 	}
 
@@ -301,7 +334,7 @@ hd_court_adopt_scripted_regent_effect = {
 		title:h_china = {
 			set_variable = { name = hd_court_capital_county value = title:h_china.title_capital_county }
 		}
-		hd_court_takeover_effect = yes
+		hd_court_takeover_effect = { MINIMUM_SWING = 100 }
 	}
 }
 
@@ -408,7 +441,7 @@ hd_court_occ_seize_effect = {
 			debug_log = "HD_J16 bawang FIRE d24_swap_regent"
 		}
 		else = {
-			hd_court_takeover_effect = yes
+			hd_court_takeover_effect = { MINIMUM_SWING = 60 }
 		}
 	}
 	else = {

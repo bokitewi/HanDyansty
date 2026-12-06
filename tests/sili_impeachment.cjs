@@ -17,6 +17,8 @@ const values={...defs('common/script_values/WJ_sili_values.txt'),WJ_ty_charge_da
 let r;const valueSources=[];
 const field=(n,k,c,s,p)=>r.number(one(n,k),c,s,p);
 r=runner({effects,triggers,values,primitives:{
+ WJ_fief_powerless:c=>Boolean(c.isPowerlessFief),
+ WJ_ci_target_powerless:()=>false,
  ...Object.fromEntries(['light','medium','heavy','gold','prestige','influence','offer_hook','use_hook'].map(key=>['scope:wj_ci_'+key,(c,s,n)=>{
   assert(Object.hasOwn(s,'wj_ci_'+key),'active context must define option flag before reading '+key);
   return s['wj_ci_'+key]===(n.value==='yes');
@@ -97,9 +99,9 @@ r=runner({effects,triggers,values,primitives:{
  }
 }});
 function setup({han=true,mode='request',grade='medium'}={}){
- const person=()=>({vars:{},lists:{},records:[],notices:[],opinions:new Map(),hooks:new Map(),traits:[],is_alive:true,is_adult:true,is_imprisoned:false,is_ai:false,is_female:false,is_ruler:true,is_pool_guest:false,
+ const person=()=>({vars:{},lists:{},records:[],notices:[],opinions:new Map(),hooks:new Map(),traits:[],is_alive:true,is_adult:true,is_imprisoned:false,is_ai:false,is_female:false,is_ruler:true,is_independent_ruler:false,is_pool_guest:false,
   governmentFlags:['government_is_celestial'],gold:1000,prestige:1000,influence:1000,highest_held_title_tier:3,prestige_level:2,diplomacy:16,intrigue:16});
- const king=person(),author=person(),officer=person(),target=person(),yin=person();
+ const king={...person(),is_independent_ruler:true,highest_held_title_tier:5},author=person(),officer=person(),target=person(),yin=person();
  const title={vars:{},lists:{},holder:king},cap={kingdom:{holder:officer},duchy:{holder:yin}};
  const world={'title:h_china':han?title:{},'title:e_minister_of_justice':{},'title:k_uuii_sili':{}};
  for(const c of [king,author,officer,target,yin])Object.assign(c,world,{top_liege:king,primary_title:title,capital_county:cap,faith:{},dynasty:{},office:true});
@@ -113,6 +115,37 @@ function setup({han=true,mode='request',grade='medium'}={}){
  s.players=[king,author,officer,target,yin];
  return {king,author,officer,target,yin,title,s};
 }
+const plot=defs('common/character_interactions/hd_dc_kit_ten_interactions.txt').hd_dc_ten_start_impeach_interaction;
+for(const entry of [request,direct,plot])assert.equal(one(entry,'category').value,'interaction_category_hostile');
+const plotScheme=defs('common/schemes/scheme_types/hd_dc_kit_ten_schemes.txt').hd_dc_ten_impeach;
+const plotMenu=runner({
+ triggers:{...triggers,...defs('common/scripted_triggers/hd_dc_kit_ten_triggers.txt')},
+ primitives:{
+  is_courtier_of:()=>false,
+  tgp_has_minister_title:c=>!!c.powerMinister,
+  hd_party_is_any_leader_of_court_trigger:()=>false,
+  is_diarch_of_target:()=>false,
+ },
+});
+{
+ const f=setup();
+ f.officer.powerMinister=true;
+ f.yin.powerMinister=true;
+ for(const [actor,recipient,expected] of [
+  [f.author,f.officer,true],[f.officer,f.yin,false],[f.yin,f.officer,false],
+ ]){
+  assert.equal(plotMenu.check(one(plot,'is_shown').children,actor,{actor,recipient}),expected);
+  assert.equal(plotMenu.check(one(plot,'is_available').children,actor),expected);
+  assert.equal(plotMenu.check(one(plotScheme,'allow').children,actor),expected);
+ }
+ f.king.capital_county.duchy.holder=f.author;
+ assert(!plotMenu.check(one(plotScheme,'allow').children,f.author),'a new appointment prevents starting the plot');
+ assert(plotMenu.check(one(plotScheme,'valid').children,f.author,{owner:f.author,target:f.officer}),'a running plot keeps its original validity');
+ const foreign=setup({han:false});
+ foreign.officer.powerMinister=true;
+ assert(!plotMenu.check(one(plot,'is_shown').children,foreign.author,{actor:foreign.author,recipient:foreign.officer}));
+ assert(!plotMenu.check(one(plotScheme,'allow').children,foreign.author),'the new office check does not extend the plot beyond Han');
+}
 const valid=f=>r.check(triggers.WJ_ci_ready.children,f.s.actor,f.s);
 const run=(name,f)=>r.run(name,f.s.actor,f.s);
 // Native boundary assumption from _character_interactions.info: the engine
@@ -121,7 +154,10 @@ const run=(name,f)=>r.run(name,f.s.actor,f.s);
 const engineCooldowns=new WeakMap();
 function nativeCanSend(interaction,f){
  const until=engineCooldowns.get(f.s.actor)?.get(interaction.key)?.get(f.s.recipient)||0;
- return f.s.current_date>=until&&r.check(one(interaction,'can_send').children,f.s.actor,f.s);
+ // The base game's send check runs is_shown again, even for an open window.
+ return f.s.current_date>=until
+  &&r.check(one(interaction,'is_shown').children,f.s.actor,f.s)
+  &&r.check(one(interaction,'can_send').children,f.s.actor,f.s);
 }
 function nativeSend(interaction,f){
  assert(nativeCanSend(interaction,f),'native send must reject a cooling pair');
@@ -195,7 +231,7 @@ f=setup();f.target.is_adult=false;assert(!valid(f));f.target.office=false;f.targ
 f.target.top_liege=f.target;assert(!valid(f));
 // Missing/captive censor does not silently redirect past an existing officer.
 f=setup();f.officer.is_imprisoned=true;assert(!valid(f));
-f=setup();delete f.king.capital_county.kingdom.holder;f.s.recipient=f.yin;assert(valid(f));assert.equal(r.resolve('WJ_ci_identity',f.author,f.s),30);
+f=setup();delete f.king.capital_county.kingdom.holder;f.s.recipient=f.yin;assert(!valid(f));
 delete f.king.capital_county.duchy.holder;f.s.recipient=f.king;assert(!valid(f));
 f=setup();f.king.capital_county.duchy.holder=f.officer;assert.equal(r.resolve('WJ_ci_identity',f.author,f.s),50,'dual holder gets identity once');
 // Native redirect retains three distinct scopes and selects current live holder.
@@ -236,11 +272,19 @@ assert(nativeCanSend(direct,{...f,s:directContext(f.officer,f.yin)}),'retired wh
 assert(!nativeCanSend(direct,{...f,s:directContext(f.officer,f.target,10365)}));
 assert(nativeCanSend(direct,{...f,s:directContext(f.officer,f.target,10366)}),'the pair becomes available after one native year');
 delete f.author.vars.wj_ci_request_used;freshRequest.current_date=10366;assert(r.check(triggers.WJ_ci_no_cooldown.children,f.author,freshRequest));
-// Even the same person can request the censor and still use their own Yin role.
-f=setup();f.king.capital_county.duchy.holder=f.author;run('WJ_ci_capture',f);
+// Acquiring the Yin office blocks new requests and leaves an already-sent reply valid.
+f=setup();
+assert(nativeCanSend(request,f));
+const openRequest={...f,s:{...f.s}};
+r.execute(one(request,'on_send').children,f.author,f.s);
+f.king.capital_county.duchy.holder=f.author;
+delete f.author.vars.wj_ci_request_used; // Isolate the new office gate from the annual timer.
+assert(!nativeCanSend(request,openRequest));
+r.execute(one(request,'on_accept').children,f.author,f.s);
+assert.equal(f.s.wj_ci_applied,1);
 const yinDirect={...f,s:directContext(f.author,f.target,10000)};
 assert(nativeCanSend(direct,yinDirect));nativeSend(direct,yinDirect);
-assert(f.author.vars.wj_ci_request_used&&!f.author.vars.wj_ci_direct_used);
+assert.equal(yinDirect.s.wj_ci_applied,1);
 // Old officer/target lists are retired and cannot block new requests.
 f=setup();f.officer.lists.wj_ci_attempted=[{target:f.target,until:Infinity}];assert(valid(f));
 // If both capital titles remain with the emperor, report the absent institution
@@ -251,8 +295,40 @@ for(const minorEmperor of [false,true]){
  assert.equal(f.s.recipient,f.king);assert.equal(f.s.secondary_recipient,f.target);
  f.s.failedConditions=[];assert(!r.check(triggers.WJ_ci_base_valid.children,f.author,f.s));assert.deepEqual(f.s.failedConditions,['WJ_ci_institution_missing']);
 }
-// A real fallback official still works when the capital kingdom is unassigned.
-f=setup();f.king.capital_county.kingdom.holder=f.king;f.s.recipient=f.target;delete f.s.secondary_recipient;r.execute(one(request,'redirect').children,f.author,f.s);assert.equal(f.s.recipient,f.yin);assert(valid(f));
+// A new petition cannot route to the Yin, while the Yin retains direct enforcement.
+f=setup();f.king.capital_county.kingdom.holder=f.king;f.s.recipient=f.target;delete f.s.secondary_recipient;r.execute(one(request,'redirect').children,f.author,f.s);
+assert.equal(f.s.recipient,f.king);assert(!valid(f));
+assert(r.check(one(direct,'is_shown').children,f.yin,directContext(f.yin,f.target)));
+assert(nativeCanSend(direct,{...f,s:directContext(f.yin,f.target)}));
+f.s.recipient=f.yin;f.s.wj_ci_sent=1;assert(valid(f),'an already sent legacy petition to the Yin remains valid');
+// A request involving the censor on either side remains unavailable and is hidden.
+f=setup();
+const requestShown=one(request,'is_shown').children;
+assert(r.check(requestShown,f.author,f.s));
+for(const [tier,independent,celestial,expected] of [
+ ['tier_kingdom',true,true,false], ['tier_empire',true,true,true], ['tier_hegemony',true,true,true],
+ ['tier_empire',false,true,false], ['tier_empire',true,false,false],
+]){
+ const court=setup({han:false});
+ court.king.highest_held_title_tier=r.resolve(tier,court.king,court.s);
+ court.king.is_independent_ruler=independent;
+ if(!celestial)court.king.governmentFlags=[];
+ assert.equal(r.check(requestShown,court.author,court.s),expected,tier);
+ assert.equal(r.check(one(request,'is_available').children,court.author,court.s),expected,tier);
+ assert.equal(r.check(one(request,'can_send').children,court.author,court.s),expected,tier);
+}
+for(const scopes of [{...f.s,actor:f.officer},{...f.s,actor:f.yin},{...f.s,secondary_recipient:f.officer}]){
+ assert(!r.check(requestShown,scopes.actor,scopes));
+ assert(!nativeCanSend(request,{...f,s:scopes}));
+}
+assert(nativeCanSend(request,{...f,s:{...f.s,secondary_recipient:f.yin}}),'an ordinary character can petition against the Yin');
+const openDirect={...f,s:directContext(f.yin,f.target)};
+assert(nativeCanSend(direct,openDirect));
+const protectedDirect={...f,s:directContext(f.yin,f.officer)};
+assert(!r.check(one(direct,'is_shown').children,f.yin,protectedDirect.s));
+assert(!nativeCanSend(direct,protectedDirect));
+f.king.capital_county.kingdom.holder=f.target;
+assert(!nativeCanSend(direct,openDirect),'a target who acquired the capital kingdom is protected at submission');
 assert(!JSON.stringify(triggers.WJ_ci_officer_able).includes('is_adult'),'official appointment supplies maturity; no redundant age condition');
 f=setup();f.s.wj_ci_light=true;assert(!valid(f));f.s.wj_ci_medium=false;assert(valid(f));
 // Native UI reuse: only the existing option grid switches from 3+3 to 4+4.
@@ -563,7 +639,7 @@ for(const mode of ['direct','request']){
 console.log('PASS before-send named source contexts: officer/subject/requester, both interaction routes, all grade descriptions and changed target. Compact-name engine rendering remains pending.');
 console.log('PASS request-only relations (both parties/signs/tiers/live Mufu), named short-keyword source text, native AI/menu parity and social-free direct probability. Native layout/hover remains pending.');
 
-assert(locLine('WJ_ci_institution_missing').includes('目前朝廷没有京畿宪司机构'));
+assert(locLine('WJ_ci_institution_missing').includes('首都王国持有者'));
 assert(!locLine('WJ_ci_officer_adult'));
 assert(locLine('WJ_ci_request_cooldown').includes('你过去一年内尚未发起过弹劾请托'));
 assert(locLine('WJ_ci_direct_cooldown').includes('同一执法者一年内只能对同一人亲自弹劾一次'));assert(locLine('WJ_ci_direct_desc').includes('其他人不受此限'));

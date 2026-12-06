@@ -30,6 +30,14 @@ for(const authorized of [false,true])for(const alive of [false,true])for(const s
  assert.equal(engine.check(one(lapsed,'trigger').children,recipient,s),!expected);
 }
 assert.equal(engine.check(one(send,'trigger').children,{authorized:true},{recipient:{top_liege:{}},actor:{}}),false);
+const oldPetition=defs('events/WJ_district_expansion_events.txt')['WJ_district_expansion.10'];
+const [expired]=one(one(oldPetition,'desc'),'first_valid').children;
+assert.equal(expired.key,'triggered_desc');
+assert.equal(one(one(expired,'trigger'),'WJ_dd_petition_reply_valid').value,'no');
+assert.equal(one(expired,'desc').value,'WJ_dd_petition_expired_desc');
+const expiredAck=oldPetition.children.find(n=>n.key==='option'&&one(n,'name').value==='WJ_dd_petition_expired_ack');
+assert.equal(one(one(expiredAck,'trigger'),'WJ_dd_petition_reply_valid').value,'no');
+assert.equal(one(expiredAck,'WJ_dd_petition_clear').value,'yes');
 const aid=defs('common/character_interactions/WJ_district_aid_interactions.txt').wj_dd_request_aid_interaction;
 assert.equal(one(one(aid,'can_send'),'WJ_dd_request_available_trigger').value,'yes');
 assert.equal(one(aid,'ai_frequency').value,'3');
@@ -162,4 +170,52 @@ for(const [member,head,expected]of [[true,false,false],[true,true,true],[false,f
   }
  }
 }
+{
+ const petitionFile='events/WJ_district_expansion_events.txt';
+ const petition=defs(petitionFile)['WJ_district_expansion.10'];
+ const district=defs('events/WJ_district_events.txt');
+ const replies=defs('events/dlc/tgp/tgp_interaction_events.txt');
+ const local=read('localization/simp_chinese/mechanisms/WJ_military_and_districts_l_simp_chinese.yml');
+ const ward=runner({effects:{},triggers:{},values:{},primitives:{
+  WJ_inner_emperor_trigger:(c)=>!!c.emperor,
+  WJ_zw_valid:(c)=>!!c.zhongwai,
+  WJ_central_military_handler:(c)=>!!c.taiwei,
+ }});
+ const opening=(letter,receiver)=>{
+  const node=one(letter,'opening');
+  if(node.value)return node.value;
+  const hit=one(node,'first_valid').children.find(n=>n.key==='desc'||ward.check(one(n,'trigger').children,receiver,{}));
+  return hit.key==='desc'?hit.value:one(hit,'desc').value;
+ };
+ const hanCourt={governmentFlags:['government_is_celestial']};
+ const otherCourt={governmentFlags:[]};
+ const phrase=(key)=>local.match(new RegExp('^ '+key+':0 "([^"\\r\\n]*)"','m'))?.[1];
+ for(const [letter,receiver,wanted] of [
+  [petition,{emperor:true},'陛下：'],
+  [petition,{zhongwai:true},'谨呈都督中外：'],
+  [event,{emperor:true,top_liege:hanCourt},'陛下：'],
+  [event,{taiwei:true,top_liege:hanCourt},'谨呈太尉：'],
+  [district['WJ_district.200'],{},'谨呈都督：'],
+  [district['WJ_district.201'],{},'军援回书：'],
+  [replies['tgp_interaction_event.0016'],{top_liege:hanCourt},'调兵令：'],
+ ]) assert.equal(phrase(opening(letter,receiver)),wanted);
+ assert.equal(opening(event,{taiwei:true,top_liege:otherCourt}),'tgp_interaction_event.0010.opening');
+ const requests=defs('common/character_interactions/WJ_district_expansion_interactions.txt');
+ for(const kind of ['create','expand']){
+  const menu=one(requests['wj_dd_petition_'+kind+'_ai'],'is_shown');
+  const oldCourtGate=one(menu,'NOT');
+  const emperor={},other={};
+  const owner={'title:h_china':{holder:emperor}};
+  assert(!ward.check([oldCourtGate],owner,{actor:{top_liege:emperor}}));
+  assert(ward.check([oldCourtGate],owner,{actor:{top_liege:other}}));
+ }
+ const wars=defs('common/scripted_triggers/WJ_district_war_triggers.txt').WJ_dd_aid_wars_trigger;
+ const failure=one(wars,'custom_description');
+ assert.equal(one(failure,'text').value,'target_is_not_war_leader');
+ assert.equal(one(failure,'object').value,'scope:wj_dd_checked_beneficiary');
+ assert.equal(one(one(one(failure,'any_character_war'),'scope:wj_dd_checked_beneficiary'),'is_leader_in_war').value,'prev');
+ assert(!phrase('WJ_zw_request_aid_desc').includes('军事总督'));
+ assert(!phrase('WJ_zw_request_aid_desc').includes('$celestial_request_military_aid_interaction_desc$'));
+}
+console.log('PASS: role-specific letter openings, war leader warning, standing Han petition gates, and aid tooltip copy.');
 console.log('PASS: reply revalidation, restored internal request, original ministry redirect, Taiwei-only office authority, player/AI crown levels and final native war joining and global district-member filtering. Engine timing remains untested.');

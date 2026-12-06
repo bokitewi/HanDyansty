@@ -12,7 +12,11 @@ const triggers=load('scripted_triggers',['WJ_tingyi_court_position_triggers','WJ
 for(const k of ['WJ_ty_appointment_can_leave']) delete triggers[k];
 Object.assign(triggers,Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers'])).filter(([k])=>k.startsWith('WJ_ty_pinned_dismiss_')||['WJ_ty_topic_selected','WJ_ty_candidate_for_draft','WJ_ty_picker_close_relation'].includes(k))));
 const courtTypeIds=[...read('common/scripted_triggers/WJ_tingyi_court_position_triggers.txt').matchAll(/court_position = ([A-Za-z0-9_]+)/g)].map(m=>m[1]);
+effects.WJ_trial_retire_local_offices_effect=byName(parse(read('common/scripted_effects/WJ_office_roads_effects.txt'))).WJ_trial_retire_local_offices_effect;
 const nativeEffects=byName(parse(read('common/scripted_effects/07_dlc_ep3_scripted_effects.txt')));effects.governor_resignation_title_transfer_effect=nativeEffects.governor_resignation_title_transfer_effect;
+effects.WJ_apply_governorship_renunciation=nativeEffects.WJ_apply_governorship_renunciation;
+const retirement=load('decisions',['dlc_decisions/ep_3/06_ep3_admin_decisions']).renounce_governorship_decision;
+const retirementEvent=byName(parse(read('events/dlc/ep3/ep3_decisions_events.txt')))['ep3_decisions_event.4090'];
 Object.assign(effects,load('scripted_effects',['WJ_tingyi_picker_effects','WJ_tingyi_local_picker_effects']));
 const core=load('scripted_effects',['WJ_tingyi_effects']);for(const k of ['WJ_ty_candidates','WJ_ty_add_candidate','WJ_ty_leave_law'])effects[k]=core[k];
 const memorialEffects = load('scripted_effects',['WJ_tingyi_memorial_effects']);
@@ -23,7 +27,7 @@ Object.assign(effects,load('scripted_effects',['WJ_ty_personnel_ai_effects']));
 Object.assign(triggers,load('scripted_triggers',['WJ_ty_personnel_ai_triggers']));
 Object.assign(triggers, load('scripted_triggers',['WJ_tingyi_memorial_triggers']));
 Object.assign(triggers, Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers']))
- .filter(([k])=>['WJ_ty_character_cooldown_ready','WJ_ty_actual_seat'].includes(k))));
+ .filter(([k])=>['WJ_ty_character_cooldown_ready','WJ_ty_actual_seat','WJ_ty_manager_seat_filled'].includes(k))));
 const localGuis={...load('scripted_guis',['WJ_tingyi_local_picker_guis']),...load('scripted_guis',['WJ_tingyi_guis'])};
 const localValues=load('script_values',['WJ_tingyi_values']);
 localValues.WJ_kaoke_grade_value=load('script_values',['WJ_kaoke_values']).WJ_kaoke_grade_value;
@@ -35,6 +39,8 @@ const eq=(a,e,c,s,p)=>{const b=engine.resolve(e.value,c,s,p);return {'=':a===b,'
 const any=(items,e,c,s,p)=>items.some(x=>engine.check(e.children.filter(n=>n.key!=='variable'),x,{...s,prev:c},p));
 function primitive(k,fn){return [k,fn];}
 const primitives=Object.fromEntries([
+ primitive('government_allows',(c,s,e)=>e.value==='merit'&&c.celestial!==false),
+ primitive('tgp_is_any_minister',c=>c.titles.some(t=>t.ministry)),
  primitive('game_start_date',(c,s,e)=>e.value==='190.1.1'), // Current 190 lifecycle; no fief in the chancellor-exit fixture.
  primitive('WJ_rf_has_fief',c=>c.titles.some(t=>Object.hasOwn(t.vars,'wj_rf_rank'))),
  ...['holder','liege','de_jure_liege'].map(k=>primitive(k,(c,s,e,p)=>e.children ? !!c[k]&&engine.check(e.children,c[k],{...s,prev:c},p) : c[k]!=null&&eq(c[k],e,c,s,p))),
@@ -84,6 +90,10 @@ const primitives=Object.fromEntries([
  primitive('hd_holds_any_ministry_title_trigger',(c,s,e)=>c.titles.some(t=>t.ministry)===(e.value==='yes')),
  primitive('has_realm_law',(c,s,e)=>c.laws.includes(e.value)),
  primitive('has_title_law',(c,s,e)=>c.laws.includes(e.value)),
+ primitive('has_order_of_succession',(c,s,e)=>c.successionOrder===e.value),
+ primitive('appointment_timeout_days',(c,s,e)=>Number(e.value)===(c.appointment_timeout_days||0)),
+ primitive('is_in_list',(c,s,e)=>(s.lists?.[e.value]||[]).includes(c)),
+ primitive('is_county_capital',(c,s,e)=>Boolean(c.countyCapital)===(e.value==='yes')),
  primitive('is_vassal_of',(c,s,e,p)=>c.liege===engine.resolve(e.value,c,s,p)),
  primitive('is_at_war_with',(c,s,e,p)=>(c.enemies||[]).includes(engine.resolve(e.value,c,s,p))),
  primitive('is_diarch_of_target',(c,s,e,p)=>engine.resolve(e.value,c,s,p)?.diarch===c),
@@ -120,6 +130,20 @@ engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
  if(k==='random_vassal_or_below'){const target=descendants(c).find(x=>engine.check(one(e,'limit').children,x,{...s,prev:c},p));if(target){const before=s.prev;s.prev=c;engine.execute(e.children.filter(n=>n.key!=='limit'),target,s,p);s.prev=before;}return true;}
  if(k==='while'){const lim=one(e,'limit');for(let n=0;n<engine.resolve(one(e,'count').value,c,s,p)&&engine.check(lim.children,c,s,p);n++)engine.execute(e.children.filter(x=>!['count','limit'].includes(x.key)),c,s,p);return true;}
  // C++ engine boundary: title transfer/heir fallback is a fixture, not engine validation.
+ if(k==='ordered_title_heir'){
+  const filter=one(e,'limit').children;
+  const first=(c.heirs||[c.current_heir]).find(x=>x&&engine.check(filter,x,{...s,prev:c},p));
+  if(first)engine.execute([one(e,'save_scope_as')],first,s,p);
+  return true;
+ }
+ if(k==='every_county_province'){executeList(c.provinces||[],e,c,s,p);return true;}
+ if(k==='execute_decision')assert.fail('court dismissal must not execute a decision');
+ if(k==='trigger_event'&&e.value==='ep3_decisions_event.4090'){(world.retirementEvents??=[]).push(c);return true;}
+ if(k==='close_view'||k==='set_activity_intent')return true;
+ if(k==='set_appointment_timeout'){c.appointment_timeout_days=365*Number(one(e,'years').value);return true;}
+ if(k==='add_character_modifier'){c.modifiers.push(one(e,'modifier').value);return true;}
+ if(k==='remove_character_flag'){c.flags=c.flags.filter(x=>x!==e.value);return true;}
+ if(k==='fired_minister_position_effect'){assert.equal(s.councillor_liege,c.liege);for(const t of [...c.titles].filter(t=>t.ministry))hold(t,undefined);delete c.council_task;return true;}
  if(k==='force_step_down_landed_titles'){
   world.nativeRetireCalls=(world.nativeRetireCalls||0)+1;world.nativeRetireTarget=c;
   if(world.refuseTransfers)return true;
@@ -128,12 +152,12 @@ engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
   for(const t of held)hold(t,successors.get(t));
   for(const subject of world.people.filter(x=>x.liege===c)){
    let title=subject.primary_title?.de_jure_liege;while(title&&(!title.holder||title.holder===subject))title=title.de_jure_liege;
-   subject.liege=title?.holder||world.emperor;
+   subject.liege=world.nativeSubjectsFollow||title?.holder||world.emperor;
   }
   return true;
  }
  if(k==='create_title_and_vassal_change'){s[one(e,'save_scope_as').value]={kind:one(e,'type').value,moves:[]};return true;}
- if(k==='change_title_holder'){const change=val(e,'change',c,s,p),holder=val(e,'holder',c,s,p);change.moves.push(()=>{if(!world.refuseTransfers){hold(c,holder);if(e.children.some(n=>n.key==='take_baronies'&&n.value==='yes'))for(const barony of world.people.flatMap(person=>person.titles).filter(t=>t.tier===1&&t.de_jure_liege===c))hold(barony,holder);}});return true;}
+ if(k==='change_title_holder'){const change=val(e,'change',c,s,p),holder=val(e,'holder',c,s,p);change.moves.push(()=>{if(!world.refuseTransfers){hold(c,holder);world.onTitleMove?.(c,holder);if(e.children.some(n=>n.key==='take_baronies'&&n.value==='yes'))for(const barony of world.people.flatMap(person=>person.titles).filter(t=>t.tier===1&&t.de_jure_liege===c))hold(barony,holder);}});return true;}
  if(k==='change_liege'){const change=val(e,'change',c,s,p),liege=val(e,'liege',c,s,p);change.moves.push(()=>{c.liege=liege;c.top_liege=liege.top_liege;});return true;}
  if(k==='resolve_title_and_vassal_change'){for(const move of engine.resolve(e.value,c,s,p).moves)move();if(e.value==='scope:wj_ty_rm_vassal_change')world.afterHandover?.();return true;}
  if(k==='destroy_title'){const title=engine.resolve(e.value,c,s,p);if(title!==world.refuseDestroy)hold(title,undefined);world.destroyed.push(title);return true;}
@@ -153,7 +177,7 @@ engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
  if(k==='WJ_dd_reconcile_core_effect'){world.boundaries.push(k);return true;} // district suite owns the core algorithm
  if(k==='WJ_dd_dissolve_core_effect'){world.boundaries.push(k);delete c.vars.wj_dd_last_holder;return true;}
 }});
-const char=id=>({id,vars:{},lists:{},titles:[],counties:[],traits:[],posts:new Map(),contracts:{},flags:[],modifiers:[],laws:[],reasons:new Set(),is_alive:true,treasury:123});
+const char=id=>({id,vars:{},lists:{},titles:[],counties:[],traits:[],posts:new Map(),contracts:{},flags:[],modifiers:[],laws:[],reasons:new Set(),is_alive:true,treasury:123,influence:100});
 function title(id,tier=2,opts={}){return {id,vars:{},lists:{},tier,holder:undefined,ministry:false,is_noble_family_title:false,is_landless_type_title:false,laws:[],counties:[],...opts};}
 function hold(t,c){if(t.holder)t.holder.titles=t.holder.titles.filter(x=>x!==t);t.holder=c;if(c&&!c.titles.includes(t))c.titles.push(t);for(const x of world.people){x.primary_title=[...x.titles].sort((a,b)=>b.tier-a.tier)[0];x.highest_held_title_tier=x.primary_title?.tier||0;}}
 function setup(){
@@ -193,7 +217,9 @@ let count=0;function test(name,fn){if(process.argv.includes('--picker-only')&&!n
 test('removal mode tooltips guard an absent target and describe inner-post availability',()=>{
  const guis=byName(parse(read('common/scripted_guis/WJ_tingyi_removal_guis.txt')));
  for(const name of ['WJ_ty_gui_removal_mode_1','WJ_ty_gui_removal_mode_2']){
-  const rule=one(guis[name],'is_valid');const desc=rule.children.find(n=>n.key==='custom_tooltip');
+  const rule=one(guis[name],'is_valid');
+  const reason=name.endsWith('_1')?'WJ_ty_rm_outer_target_tt':'WJ_ty_rm_inner_target_tt';
+  const desc=rule.children.find(n=>n.key==='custom_tooltip'&&one(n,'text').value===reason);
   assert(desc,'availability list must not leak untranslated any_in_list');
   const gate=desc.children.find(n=>n.key==='trigger_if');assert(gate,'target-dependent fields need a real guarded branch');
   assert(one(gate,'limit').children.some(n=>n.key==='exists'&&n.value==='var:wj_ty_target'));
@@ -210,6 +236,15 @@ test('outer picker keeps its councillor, Dasima and chief-eunuch pool',()=>{
  assert(!engine.check(triggers.WJ_ty_removal_candidate.children,w.emperor,w.scopes,{OPERATOR:w.operator}));
 });
 test('outer dismissal releases actual council and ministry, preserves land, private property and independent palace posts',()=>{const w=setup(),land=addLand(w),f=privateFief(w);w.target.posts.set('chief_eunuch_court_position',w.emperor);w.target.posts.set('favored_minister_court_position',w.emperor);review(w);assert(valid(w));assert(commit(w));assert.equal(w.titles.e_minister_chancellor.holder,undefined);assert.equal(land.holder,w.target);assert.equal(f.king.holder,w.target);assert.equal(f.subject.liege,w.target);assert.equal(w.target.vars.wj_peer_rank,4);assert(w.target.posts.has('chief_eunuch_court_position'));assert(!w.target.posts.has('favored_minister_court_position'));assert.equal(w.consumed,0);assert.equal(commit(w),false);});
+test('minister with an estate uses the native resignation effect once without paying decision influence',()=>{
+ const w=setup(),land=addLand(w),estate=title('estate',1,{is_noble_family_title:true,is_landless_type_title:true});hold(estate,w.target);w.target.influence=0;
+ review(w);assert(valid(w));assert(commit(w));assert(!commit(w));
+ assert.equal(w.nativeRetireTarget,w.target);assert.equal(w.nativeRetireCalls,1);
+ assert.equal(w.target.influence,0);assert.equal(w.operator.influence,100);
+ assert(w.target.modifiers.includes('ep3_renounced_governorship_merit'));
+ assert.equal(w.target.appointment_timeout_days,1095);assert.equal(land.holder,w.heir);assert.equal(estate.holder,w.target);
+ assert.equal(w.titles.e_minister_chancellor.holder,undefined);assert(!w.target.council_task);assert(!w.retirementEvents);
+});
 test('no legal crime is required; the native legal reason is not consumed',()=>{const w=setup();w.emperor.reasons.clear();review(w);assert(valid(w));assert(commit(w));assert.equal(w.consumed,0);});
 test('empty inner dismissal uses actual imperial palace holders for its picker, button and selection',()=>{
  const w=setup(),guis=load('scripted_guis',['WJ_tingyi_removal_guis']);
@@ -261,10 +296,10 @@ test('empty, partial legacy, unheld and foreign-employer drafts are rejected bef
   assert(!valid(w),kind);const before=[...w.target.posts];assert.equal(commit(w),false);assert.deepEqual([...w.target.posts],before);assert(w.target.council_task);
  }
 });
-function local(w,tier=3){w.operator.vars.wj_ty_dismiss_kind=2;hold(w.titles.e_minister_chancellor,undefined);delete w.target.council_task;return addLand(w,'province',tier);}
+function local(w,tier=3){w.operator.vars.wj_ty_dismiss_kind=2;hold(w.titles.e_minister_chancellor,undefined);delete w.target.council_task;hold(title('estate',1,{is_noble_family_title:true,is_landless_type_title:true}),w.target);return addLand(w,'province',tier);}
 test('real imperial non-seat ministers petition the assessment range; kingdom authors, real fiefs and stale cases cannot file',()=>{
  const publicGuis=load('scripted_guis',['WJ_ty_memorial_guis']);
- for(const outcome of ['accepted','minister','votes','indirect','county','kingdom_author','fief','stale']){
+ for(const outcome of ['accepted','jailed_manager','vacant_manager','minister','votes','indirect','county','kingdom_author','fief','stale']){
   const w=setup(), governor=local(w,outcome==='county'?2:4);
   if(outcome==='kingdom_author')hold(title('kingdom_author',4),w.operator);
   else {hold(w.titles.e_minister_of_justice,w.operator);w.operator.council_task={position:'minister_justice'};w.operator.court_owner=w.emperor;}
@@ -273,11 +308,12 @@ test('real imperial non-seat ministers petition the assessment range; kingdom au
   if(outcome==='fief')privateFief(w);
   Object.assign(w.operator.vars,{wj_ty_memorial:1,wj_ty_open:1,wj_ty_tier:1,wj_ty_seat_2:w.heir,wj_ty_proposer:w.operator});
   Object.assign(w.operator,{prestige:100,is_imprisoned:false,is_governor:true,is_ai:false});
-  w.heir.is_imprisoned=false;
+  w.heir.is_imprisoned=outcome==='jailed_manager';
+  if(outcome==='vacant_manager')delete w.operator.vars.wj_ty_seat_2;
   w.managerApproves=outcome!=='minister';w.voteScore=outcome==='votes'?600:800;w.outcomes=[];
   review(w);
   if(outcome==='stale')hold(governor,w.heir);
-  const succeeds=['accepted','indirect','county'].includes(outcome);
+  const succeeds=['accepted','jailed_manager','indirect','county'].includes(outcome);
   const legal=succeeds||['minister','votes'].includes(outcome);
   assert.equal(engine.check(triggers.WJ_ty_memorial_can_submit.children,w.operator,w.scopes),legal,outcome);
   assert(!engine.check(one(publicGuis.WJ_ty_gui_memorial_submit,'is_valid').children,w.operator,w.scopes),'local petition also needs explicit review');
@@ -319,16 +355,57 @@ test('prepared AI dismissal uses the same real outer and all-inner removal scrip
  }
 });
 
-test('assessment county, duke and kingdom candidates execute the real native retirement helper once',()=>{for(const tier of [2,3,4]){const w=setup(),province=local(w,tier),county=addLand(w);review(w);assert(valid(w));assert(commit(w));assert.equal(w.nativeRetireCalls,1);assert.equal(w.nativeRetireTarget,w.target);assert.equal(w.scopes.resigner,w.target);assert.equal(w.scopes.emperor,w.emperor);assert.equal(province.holder,w.heir);assert.equal(county.holder,w.heir);assert.equal(w.consumed,0);assert.equal(commit(w),false);assert.equal(w.nativeRetireCalls,1);}});
+test('assessment county, duke and kingdom candidates execute exactly one reviewed handoff',()=>{for(const tier of [2,3,4]){const w=setup(),province=local(w,tier),county=tier>2?addLand(w):province;if(tier>2)county.de_jure_liege=province;review(w);assert(valid(w));assert(commit(w));assert.equal(w.nativeRetireCalls,1);assert.equal(province.holder,w.heir);assert.equal(county.holder,w.heir);assert.equal(w.consumed,0);assert.equal(commit(w),false);assert.equal(w.nativeRetireCalls,1);}});
 test('assessment eligibility rejects empire, underage, unlanded, foreign and non-appointed rulers',()=>{for(const kind of ['empire','underage','unlanded','foreign','not-appointed']){const w=setup(),p=local(w,kind==='empire'?5:3);if(kind==='underage')w.target.adult=false;if(kind==='unlanded')p.is_landless_type_title=true;if(kind==='foreign')w.target.celestial=false;if(kind==='not-appointed')w.target.appointed=false;review(w);assert(!valid(w),kind);assert.equal(commit(w),false);assert.equal(w.nativeRetireCalls,undefined);}});
-test('native no-heir fallback works; foreign, self or dead live heirs reject before transfer',()=>{for(const mode of ['none','foreign','self','dead']){const w=setup(),land=local(w);if(mode==='none')delete land.current_heir;if(mode==='foreign')w.heir.top_liege=w.heir;if(mode==='self')land.current_heir=w.target;if(mode==='dead')w.heir.is_alive=false;review(w);assert.equal(valid(w),mode==='none',mode);if(mode==='none'){assert(commit(w));assert.equal(land.holder,w.emperor);}else{assert.equal(commit(w),false);assert.equal(land.holder,w.target);}}});
+test('governor uses the resignation effect on the dismissed character; the engine owns all succession',()=>{
+ const w=setup(),province=local(w),outside=addLand(w,'outside county');
+ const nativeHeir=char('native successor');w.people.push(nativeHeir);
+ outside.current_heir=nativeHeir;
+ const separateOffice=title('existing office',4);hold(separateOffice,nativeHeir);
+ review(w);assert(valid(w));assert(commit(w));
+ assert.equal(w.nativeRetireTarget,w.target);
+ assert.equal(w.nativeRetireCalls,1);
+ assert.equal(province.holder,w.heir);assert.equal(outside.holder,nativeHeir);assert.equal(separateOffice.holder,nativeHeir);
+ assert.equal(w.target.influence,100);assert.equal(w.target.appointment_timeout_days,1095);
+ assert(!w.retirementEvents);
+});
+test('approved governor dismissal does not require voluntary retirement eligibility or influence',()=>{
+ const w=setup(),province=local(w);
+ hold(w.target.titles.find(t=>t.is_noble_family_title),undefined);
+ w.target.influence=0;
+ review(w);assert(valid(w));assert(commit(w));
+ assert.equal(w.nativeRetireTarget,w.target);assert.equal(w.nativeRetireCalls,1);
+ assert.equal(w.target.influence,0);assert.equal(province.holder,w.heir);
+ assert(!w.retirementEvents);
+});
+test('ordinary self-resignation still opens the original event before any title transfer',()=>{
+ const w=setup(),province=local(w);
+ engine.execute(one(retirement,'effect').children,w.target,{root:w.target});
+ assert(w.retirementEvents[0]===w.target);assert.equal(province.holder,w.target);assert(!w.nativeRetireCalls);
+ const option=retirementEvent.children.find(x=>x.key==='option'&&x.children.some(y=>y.key==='WJ_apply_governorship_renunciation'));
+ engine.execute(option.children.filter(x=>!['trigger','name','tgp_step_down_title_recipient_tooltip_effect'].includes(x.key)),w.target,{root:w.target});
+ assert.equal(w.nativeRetireCalls,1);assert.equal(province.holder,w.heir);
+});
+test('punitive retirement transfers personal holdings and preserves other barons',()=>{
+ const w=setup(),county=local(w,2);
+ const other=char('other baron');other.liege=w.target;other.top_liege=w.emperor;w.people.push(other);
+ const own=title('owned barony',1,{de_jure_liege:county}),separate=title('separate barony',1,{de_jure_liege:county});
+ hold(own,w.target);hold(separate,other);
+ county.provinces=[{barony:own},{barony:separate}];
+ engine.run('WJ_trial_retire_local_offices_effect',w.target,w.scopes,{TAKE_BARONIES:'no'});
+ assert(county.holder===w.heir&&own.holder===w.heir&&separate.holder===other);
+});
+test('governor with no native heir lets the engine handle the fallback',()=>{
+ const w=setup(),province=local(w);delete province.current_heir;review(w);assert(valid(w));assert(commit(w));
+ assert.equal(w.nativeRetireCalls,1);assert.equal(province.holder,w.emperor);
+});
 test('ordinary dismissal protects actual chancellor, special chancellor item reaches existing complete exit',()=>{for(const special of [false,true]){const w=setup();hold(w.titles.e_minister_chancellor,undefined);hold(w.titles.e_WJ_minister_cheng_xiang,w.target);w.target.council_task={position:'WJ_minister_cheng_xiang'};w.target.vars.wj_cx_court=w.emperor.primary_title;w.target.flags.push('officer_cheng_xiang');w.emperor.laws.push('WJ_grand_chengxiang_law');w.emperor.diarch=w.target;if(special)w.operator.vars.wj_ty_dismiss_kind=3;review(w);assert.equal(valid(w),special);assert.equal(commit(w),special);assert.equal(w.titles.e_WJ_minister_cheng_xiang.holder,special?undefined:w.target);if(special)assert.equal(w.emperor.diarch,undefined);}});
 test('chancellor independent inner post can be dismissed without removing chancellorship',()=>{const w=setup();hold(w.titles.e_minister_chancellor,undefined);hold(w.titles.e_WJ_minister_cheng_xiang,w.target);w.target.council_task={position:'WJ_minister_cheng_xiang'};w.target.posts.set('chief_eunuch_court_position',w.emperor);w.operator.vars.wj_ty_removal_mode=2;w.operator.lists.wj_ty_selected_court_positions=['chief_eunuch_court_position'];review(w);assert(valid(w));assert(commit(w));assert.equal(w.titles.e_WJ_minister_cheng_xiang.holder,w.target);assert(w.target.council_task);});
 test('review invalidates on real title, employer, job, court-post or contract changes',()=>{for(const mutate of [w=>{w.target.council_task={position:'councillor_marshal'};},w=>{w.target.liege_or_court_owner=w.heir;},w=>{addLand(w,'new');},w=>{w.target.posts.set('court_physician_court_position',w.emperor);},w=>{w.target.contracts.sanjie=1;}]){const w=setup();review(w);assert(valid(w));mutate(w);assert(!valid(w));assert.equal(commit(w),false);assert.equal(w.fired.length,0);}});
 test('changed private fief links, de-jure or subjects reject stale confirmation',()=>{for(const mutate of [f=>{f.king.vars.wj_rf_constituent_fief=f.old;},f=>{f.duchy.de_jure_liege=f.old;},f=>{f.subject.liege=f.old.holder;}]){const w=setup(),f=privateFief(w);review(w);assert(valid(w));mutate(f);assert(!valid(w));}});
 test('peerage flag from an obsolete saved draft is rejected, with no title mutation',()=>{const w=setup(),f=privateFief(w);w.operator.vars.wj_ty_revoke_peerage=1;review(w);assert(!valid(w));assert.equal(commit(w),false);assert.equal(f.king.holder,w.target);});
 test('refused native local title transfer cannot report success or leave replayable snapshot',()=>{const w=setup(),land=local(w);review(w);assert(valid(w));w.refuseTransfers=true;assert.equal(commit(w),false);assert.equal(land.holder,w.target);assert.equal(w.operator.vars.wj_ty_rm_snapshot,undefined);assert.equal(commit(w),false);});
-test('own baronies follow reviewed county while innocent baron keeps property',()=>{const w=setup();local(w);const county=addLand(w),own=title('own',1,{de_jure_liege:county}),other=char('baron'),innocent=title('innocent',1,{de_jure_liege:county});w.people.push(other);other.liege=w.target;other.top_liege=w.emperor;hold(own,w.target);hold(innocent,other);review(w);assert(valid(w));assert(commit(w));assert.equal(own.holder,w.heir);assert.equal(innocent.holder,other);assert.equal(other.liege,w.heir);});
+test('own baronies follow reviewed county while innocent baron keeps property',()=>{const w=setup();const county=local(w,2),own=title('own',1,{de_jure_liege:county}),other=char('baron'),innocent=title('innocent',1,{de_jure_liege:county});w.people.push(other);other.liege=w.target;other.top_liege=w.emperor;hold(own,w.target);hold(innocent,other);review(w);assert(valid(w));assert(commit(w));assert.equal(own.holder,w.heir);assert.equal(innocent.holder,other);assert.equal(other.liege,w.heir);});
 test('emperor retirement and petitions about direct imperial officials require deliberation; local daily powers remain native',()=>{
  for(const tier of [2,3,4])for(const indirect of [false,true]){
   const w=setup();local(w,tier);w.target.liege=indirect?w.heir:w.emperor;

@@ -158,6 +158,7 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
   ...defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'),
   ...defs('common/scripted_triggers/WJ_ty_justice_triggers.txt'),
   ...defs('common/scripted_triggers/WJ_ty_route_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt'),
+  ...defs('common/scripted_triggers/WJ_regency_manual_triggers.txt'),
   WJ_ty_no_attached_self:defs('common/scripted_triggers/WJ_ty_military_matters_triggers.txt').WJ_ty_no_attached_self,
   ...Object.fromEntries(['WJ_ty_pinned_memorial_gold_allowed','WJ_ty_pinned_memorial_local_allowed'].map(k=>[k,defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt')[k]]))};
  delete tr.WJ_ty_peer_advance_actor;delete tr.WJ_ty_can_open;
@@ -170,7 +171,8 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
  for(const id of ['WJ_ty_memorial_prepare_merit','WJ_ty_memorial_prepare_reward','WJ_ty_memorial_prepare_local'])ef[id]=memorial[id];
  const sg={...guis,...defs('common/scripted_guis/WJ_ty_memorial_guis.txt'),
   ...defs('common/scripted_guis/WJ_ty_route_guis.txt'),...defs('common/scripted_guis/WJ_ty_peerage_guis.txt')};
- const emperor={vars:{},is_ai:false,tgp_is_ceremonial_liege_trigger:false,charges:new Map(),reasons:new Set()};
+ const emperor={vars:{},is_ai:false,tgp_is_ceremonial_liege_trigger:false,charges:new Map(),reasons:new Set(),
+  diarchy:'grand_secretariat',has_active_diarchy:true,diarchy_swing:90,highest_held_title_tier:6,governmentFlags:['government_is_celestial']};
  const court={holder:emperor},justice={holder:{reasons:new Set()}};
  const chancellorSeat={};
  const engineTypes={'title:h_china':court,'title:e_minister_of_justice':justice,'title:e_WJ_minister_cheng_xiang':chancellorSeat};
@@ -193,6 +195,8 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
   WJ_ty_route_subject:c=>!!c.routeSubject,
   is_at_war_with:()=>false,
   has_realm_law:()=>false,
+  is_diarch_of_target:(c,s,n)=>e.resolve(n.value,c,s)?.diarch===c,
+  has_diarchy_type:(c,_,n)=>c.diarchy===n.value,
   WJ_ty_peer_advance_actor:c=>!!c.canAdvance,WJ_ty_peer_advanced_available:c=>!!c.canAdvance,
   WJ_ty_duke_candidate:c=>!!c.canAdvance,WJ_ty_peer_expand_candidate:c=>!!c.canAdvance,WJ_ty_peer_king_candidate:c=>!!c.canAdvance,
   WJ_peer_base_candidate:c=>!c.titled&&!c.realFief,WJ_peer_valid:c=>!!c.titled,
@@ -314,8 +318,12 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
   go('WJ_ty_gui_royal_'+action,o);assert.equal(o.vars.wj_ty_target,t);assert.equal(o.vars.wj_ty_tier,action);
   const other=action===1?2:1;blocked('WJ_ty_gui_royal_'+other,o);
  }
- t=who();o=operator(t);blocked('WJ_ty_gui_royal_0',o);blocked('WJ_ty_gui_nine_gifts',o);t.titles=[chancellorSeat];assert(is('WJ_ty_gui_nine_gifts',o));go('WJ_ty_gui_nine_gifts',o);assert.equal(o.vars.wj_ty_target,t);
- t.flags=['wj_ty_nine_received'];blocked('WJ_ty_gui_nine_gifts',o);t.flags=[];t.vars.wj_ty_nine_offer=emperor;blocked('WJ_ty_gui_nine_gifts',o);
+ t=who();o=operator(t);blocked('WJ_ty_gui_royal_0',o);blocked('WJ_ty_gui_nine_gifts',o);
+ o.titles=[chancellorSeat];emperor.diarch=o;
+ blocked('WJ_ty_gui_nine_gifts',o);
+ delete o.vars.wj_ty_target;
+ assert(is('WJ_ty_gui_nine_gifts',o));go('WJ_ty_gui_nine_gifts',o);assert.equal(o.vars.wj_ty_target,o);
+ o.flags=['wj_ty_nine_received'];blocked('WJ_ty_gui_nine_gifts',o);o.flags=[];o.vars.wj_ty_nine_offer=emperor;blocked('WJ_ty_gui_nine_gifts',o);
  t=who();o=operator(t);o.vars.wj_ty_attached_entry=1;assert(is('WJ_ty_gui_peer_family',o));go('WJ_ty_gui_peer_family',o);assert.equal(o.vars.wj_ty_target,t);assert.equal(o.vars.wj_ty_tier,0);
  for(const id of ['WJ_ty_gui_peer_1','WJ_ty_gui_peer_2','WJ_ty_gui_peer_tab_0'])assert(is(id,o));blocked('WJ_ty_gui_peer_3',o);
  o.canAdvance=true;for(const id of ['WJ_ty_gui_peer_4','WJ_ty_gui_peer_5','WJ_ty_gui_peer_6','WJ_ty_gui_peer_tab_2'])blocked(id,o);

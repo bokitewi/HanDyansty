@@ -13,6 +13,10 @@ const r=runner({effects,triggers:gates,values:{},primitives:{
  tgp_has_access_to_ministry_trigger:()=>true,
  has_title_law:(c,s,n)=>(c.laws||[]).includes(n.value),
 },onEffect(n,c,s,p){
+ if(n.key==='custom_tooltip'){
+  r.execute((n.children||[]).filter(field=>field.key!=='text'),c,s,p);
+  return true;
+ }
  if(n.key==='set_appointment_timeout'){c.appointment_timeout_days=Math.max(c.appointment_timeout_days,r.number(one(n,'years'),c,s,p)*365);return true;}
  if(n.key==='clear_appointment_timeout'){c.appointment_timeout_days=0;return true;}
 }});
@@ -30,6 +34,16 @@ for(const legacy of [false,true]){
  assert(!accepts(player),'native refusal must stop new central appointments');
  assert(r.check(one(native.tgp_resume_appointments_decision,'is_shown').children,player,{root:player}));
  player.appointment_timeout_days=0;assert(accepts(player),'native resumption restores eligibility');
+}
+{
+ const decision=native.tgp_refuse_appointments_decision;
+ assert.equal(one(decision,'ai_check_interval').value,'0');
+ assert.equal(one(one(decision,'ai_potential'),'always').value,'no');
+ const player=character();
+ const scopes={root:player};
+ assert.equal(r.number(one(one(decision,'cost'),'influence'),player,scopes),50);
+ r.execute(one(decision,'effect').children,player,scopes);
+ assert.equal(player.appointment_timeout_days,54750);
 }
 assert(accepts(character(true,0,false)));
 assert(!accepts(character(true,0,true)),'retain existing AI local-authority policy');
@@ -58,7 +72,7 @@ for(const path of ['common/scripted_effects/hd_special_military_contract_effects
 // estates and the actual throne transfer remain explicit engine boundaries.
 {
  let q;
- q=runner({effects:defs('common/scripted_effects/WJ_qin_succession_effects.txt'),triggers:gates,values:{},primitives:{
+ q=runner({effects:defs('common/scripted_effects/WJ_qin_succession_effects.txt'),triggers:gates,values:defs('common/script_values/WJ_qin_succession_values.txt'),primitives:{
   has_realm_law:(c,s,n)=>(c.laws||[]).includes(n.value),
   has_title_law:(c,s,n)=>(c.laws||[]).includes(n.value),
   WJ_ab_family_handoff_possible:()=>true,

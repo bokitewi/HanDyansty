@@ -8,10 +8,12 @@ const genderLaws=['male_only_law','male_preference_law','equal_law','female_pref
 const throne = { vars: {} };
 const house = {};
 const make = (fields = {}) => ({ house, vars: {}, is_alive: true, is_female: false, is_landed: false, age: 30, learning: 15, diplomacy: 0, stewardship: 0, martial: 0, merit: 0, prestige_level: 0, influence_level: 0, is_imprisoned: false, ...fields });
-const crown = make({ laws: [] });
+const hegemony = {};
+const crown = make({ laws: [], titles: [hegemony], "title:h_china": hegemony });
 const court = { top_liege: crown };
 throne.holder = crown;
 const scoped = { title: throne };
+const parents = person => [person?.father, person?.mother].filter(Boolean);
 const game = runner({ triggers, effects: {}, values, primitives: {
   top_liege: (c, s, n, p) => c.top_liege === game.resolve(n.value, c, s, p),
   has_realm_law: (c, _, n) => c.laws.includes(n.value),
@@ -20,20 +22,28 @@ const game = runner({ triggers, effects: {}, values, primitives: {
   is_tributary_of: (c, s, n, p) => c.suzerain === game.resolve(n.value, c, s, p),
   is_vassal_of: (c, s, n, p) => c.liege === game.resolve(n.value, c, s, p),
   is_courtier_of: (c, s, n, p) => c.court_owner === game.resolve(n.value, c, s, p),
-  is_child_of: (c, s, n, p) => c.father === game.resolve(n.value, c, s, p),
-  is_grandchild_of: (c, s, n, p) => c.father?.father === game.resolve(n.value, c, s, p),
+  is_child_of: (c, s, n, p) => parents(c).includes(game.resolve(n.value, c, s, p)),
+  is_grandchild_of: (c, s, n, p) => parents(c).flatMap(parents).includes(game.resolve(n.value, c, s, p)),
   is_sibling_of: (c, s, n, p) => {
     const target = game.resolve(n.value, c, s, p);
-    return c !== target && Boolean(c.father) && c.father === target?.father;
+    return c !== target && parents(c).some(parent => parents(target).includes(parent));
   },
-  is_parent_of: (c, s, n, p) => game.resolve(n.value, c, s, p)?.father === c,
+  is_parent_of: (c, s, n, p) => parents(game.resolve(n.value, c, s, p)).includes(c),
   is_grandparent_of: (c, s, n, p) => game.resolve(n.value, c, s, p)?.father?.father === c,
   tgp_is_any_minister: (c, _, n) => Boolean(c.minister) === (n.value === 'yes'),
   WJ_has_substantive_office_trigger: (c, _, n) => Boolean(c.office) === (n.value === 'yes'),
   WJ_mufu_member_valid: (c, _, n) => Boolean(c.staff) === (n.value === 'yes'),
   has_trait_xp: (c, _, n) => (c.tracks?.[one(n, 'track').value] || 0) >= Number(one(n, 'value').value),
   is_close_or_extended_family_of: c => Boolean(c.close),
-  any_parent: (c,s,n,p) => Boolean(c.father && game.check(n.children.filter(x=>x.key!=='even_if_dead'),c.father,s,p)),
+  any_parent: (c,s,n,p) => parents(c).some(parent => game.check(n.children.filter(x=>x.key!=='even_if_dead'),parent,s,p)),
+  any_ancestor: (c,s,n,p) => {
+    let generation = parents(c);
+    for (let depth = 1; depth <= 5 && generation.length; depth++) {
+      if (generation.some(ancestor => game.check(n.children, ancestor, s, p))) return true;
+      generation = generation.flatMap(parents);
+    }
+    return false;
+  },
   any_memory: (c,s,n,p) => (c.memories || []).some(m => game.check(n.children,m,s,p)),
   has_memory_type: (m,_,n)=>m.type===n.value,
   any_memory_participant: (m,s,n,p)=>game.check(n.children,m.participant,s,p),
@@ -59,6 +69,8 @@ assert(score(cousin)>score(distant));
 const brother=make({father:crown.father,close:true,top_liege:crown});
 const niece=make({father:brother,is_female:true,top_liege:crown});
 assert.equal(score(son),2010.5);
+const landedSon=make({...son,is_landed:true,top_liege:crown,capital_county:{popular_opinion:-20}});
+assert.equal(score(landedSon),score(son),'Capital popular opinion does not affect Qin succession.');
 assert.equal(score(grandson),1710.5);
 assert.equal(score(brother),1410.5);
 assert.equal(score(niece),1110.5);
@@ -93,9 +105,52 @@ crown.laws = ['WJ_qin_succession_law','male_only_law'];
 const granddaughter = make({...grandson,is_female:true});
 assert(eligible(granddaughter));
 assert.equal(score(granddaughter),-289.5);
+const styles = defs('common/customizable_localization/WJ_qin_succession_loc.txt');
+const suffixKey = person => one(styles.WJ_HeirKinshipSuffix.children.find(rule => rule.key === 'text' &&
+  game.check(rule.children.find(node => node.key === 'trigger')?.children || [], person, { root: person, second: crown })), 'localization_key').value;
+const sister = make({ father: crown.father, is_female: true });
+const deadBrother = { ...brother, is_alive: false };
+const paternalAunt = make({ father: grandfather, is_female: true });
+const greatGrandmother = make({ is_female: true });
+grandfather.mother = greatGrandmother;
+for (const [candidate, suffix] of [
+  [son, 'son'], [daughter, 'daughter'], [grandson, 'grandchild'], [granddaughter, 'grandchild'],
+  [make({father:deadBrother}), 'nephew'], [make({mother:sister, is_female:true}), 'nephew'],
+  [brother, 'brother'], [sister, 'sister'], [crown.father, 'uncle'], [paternalAunt, 'aunt'],
+  [grandfather, 'grandfather'], [greatGrandmother, 'grandmother'], [stranger, 'generic'],
+]) assert.equal(suffixKey(candidate), 'WJ_heir_kinship_' + suffix);
+for (const [style, key] of [
+  ['WJ_CrownHeirStyle', 'WJ_qin_heir_by_kinship'],
+  ['WJ_DucalHeirStyle', 'WJ_fief_ducal_heir_by_kinship'],
+  ['WJ_RoyalFiefHeirStyle', 'WJ_fief_royal_heir_by_kinship'],
+]) assert.equal(one(styles[style].children.find(rule => rule.key === 'text'), 'localization_key').value, key);
 const appointed = make({...daughter,liege:crown,vars:{WJ_royal_patron:crown},traits:['SanGong_Taizi']});
 assert.equal(score(appointed)-score(daughter),5000);
 assert(game.check(triggers.WJ_royal_crown_prince.children,appointed,scoped), 'a change to male-only does not strip a current crown princess');
+const independentHeir = { ...appointed, traits: ['WJ_independent_crown_heir'] };
+assert.equal(score(independentHeir), score(daughter), 'an independent court trait cannot rank a hegemonic heir');
+crown.titles = [];
+assert.equal(score(appointed), score(daughter), 'the hegemonic trait cannot rank an independent heir');
+assert.equal(score(independentHeir) - score(daughter), 5000);
+assert(game.check(triggers.WJ_royal_crown_prince.children,independentHeir,scoped));
+assert(!game.check(triggers.WJ_royal_crown_prince.children,appointed,scoped));
+crown.titles = [hegemony];
+const royalTraits = read('common/traits/WJ_tianjia_royal_traits.txt');
+assert.equal(royalTraits.lastIndexOf('\ufeff'), 0, 'a BOM is allowed only at the beginning');
+const definedTraits = defs('common/traits/WJ_tianjia_royal_traits.txt');
+assert(definedTraits.SanGong_Taizi && definedTraits.WJ_independent_crown_heir);
+const appointmentEffect = defs('common/scripted_effects/WJ_tianjia_royal_effects.txt').WJ_royal_install_prince_outcome;
+const proclaim = runner({ effects: {}, triggers: {}, values: {}, onEffect(n,c) {
+  if (n.key === 'add_trait') { c.traits.push(n.value); return true; }
+  return n.key === 'WJ_royal_announce' || n.key === 'create_character_memory';
+}});
+for (const [titles, trait] of [[[hegemony], 'SanGong_Taizi'], [[], 'WJ_independent_crown_heir']]) {
+  const emperor = { ...crown, titles, vars: {} };
+  const nominee = { traits: [], vars: {} };
+  proclaim.execute(appointmentEffect.children, emperor, { root: emperor, taizi: nominee });
+  assert.deepEqual(nominee.traits, [trait]);
+  assert.equal(nominee.vars.WJ_royal_patron, emperor);
+}
 crown.laws=[];
 throne.vars.wj_qin_nominee = stranger;
 assert(score(stranger) < score(distant));
@@ -104,6 +159,17 @@ assert.equal(score(stranger),0, "The one-time 9999 is added by the native invest
 assert(!eligible(stranger));
 const law = defs('common/laws/WJ_qin_succession_law.txt').WJ_qin_succession_law;
 assert.equal(one(one(law, 'manual_law_change'), 'always').value, 'no');
+
+const keepsLaw = one(law, 'can_keep').children;
+assert(game.check(keepsLaw,crown,scoped), 'a living celestial emperor keeps the law');
+assert(game.check(keepsLaw,make({is_alive:false}),scoped), 'death does not invalidate the existing succession order');
+assert(!game.check(keepsLaw,make(),scoped), 'a living non-emperor cannot keep the law');
+assert(!game.check(one(law,'can_have').children,make({is_alive:false}),scoped), 'death cannot grant a new law');
+const crownBonus = one(one(one(values.WJ_qin_candidate_score,'else_if'),'if'),'limit').children;
+const patronLookup = crownBonus.findIndex(node=>node.key==='var:WJ_royal_patron');
+assert(patronLookup>0 && crownBonus.slice(0,patronLookup).some(node=>node.key==='exists' && node.value==='var:WJ_royal_patron'),
+  'an ordinary candidate without a patron should never dereference that variable');
+
 const succession = one(law, 'succession');
 assert.equal(one(succession, 'order_of_succession').value, 'appointment');
 assert.equal(one(succession, 'appointment_type').value, 'WJ_qin_succession');

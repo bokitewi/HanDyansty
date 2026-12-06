@@ -84,7 +84,19 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
   }
   c.primary_title=c.titles[0];return true;
  }
- if(x.key==='create_title_and_vassal_change'){assert.equal(one(x,'type').value,'appointment');s.WJ_capital_title_change={titles:[],vassals:[]};s.started=(s.started||0)+1;return true;}
+ if(x.key==='WJ_ty_appointment_settle_field_offices'){
+  assert(c.liege===s.wj_ty_emperor&&c.contract===5,'field offices only settle after a confirmed capital appointment');
+  assert(s.wj_ty_field_new_jurisdiction?.holder===c);
+  for(const t of [...c.titles]){
+   if(!t.current_heir)continue;
+   let inside=false;for(let parent=t;parent;parent=parent.de_jure_liege)if(parent===s.wj_ty_field_new_jurisdiction)inside=true;
+   if(inside)continue;
+   c.titles=c.titles.filter(x=>x!==t);t.holder=t.current_heir;t.holder.titles.push(t);
+   s.resigned=(s.resigned||0)+1;
+  }
+  return true;
+ }
+ if(x.key==='create_title_and_vassal_change'){assert.equal(one(x,'type').value,'granted');s.WJ_capital_title_change={titles:[],vassals:[]};s.started=(s.started||0)+1;return true;}
  if(x.key==='change_liege'){s.WJ_capital_title_change.vassals.push({who:c,owner:n(x,'liege',c,s,p)});return true;}
  if(x.key==='change_title_holder'){const holder=n(x,'holder',c,s,p);s.WJ_capital_title_change.titles.push({title:c,holder,governmentBase:x.children.find(y=>y.key==='government_base')?n(x,'government_base',c,s,p):undefined,wasUnlanded:!holder.is_landed});return true;}
  if(x.key==='resolve_title_and_vassal_change'){
@@ -110,7 +122,7 @@ function setup({created=true}={}){
  const person=()=>({vars:{},lists:{},titles:[],traits:[],modifiers:[],flags:[],governmentFlags:['government_is_celestial'],is_ai:false,is_alive:true,is_adult:true,is_ruler:true,is_landless_ruler:false,is_independent_ruler:false,is_imprisoned:false,gold:0,prestige:0,appointment_timeout_days:0,get is_landed(){return this.titles.some(t=>t.tier>=2&&!t.is_noble_family_title&&!t.is_landless_type_title);},get WJ_ty_personnel_ai_candidate_value(){return this.nominationScore||0;}});
  const emperor=person(),operator=person(),nominee=person(),old=person(),foreign=person();
  const title=tier=>({vars:{},tier,is_leased_out:false,is_noble_family_title:false,is_landless_type_title:false});
- const kingdom=title(4),duchy=title(3),county=title(2),local=title(3),outside=title(4);duchy.de_jure_liege=kingdom;county.de_jure_liege=duchy;local.de_jure_liege=kingdom;
+ const kingdom=title(4),duchy=title(3),county=title(2),local=title(3),outside=title(4);duchy.de_jure_liege=kingdom;county.de_jure_liege=duchy;local.de_jure_liege=outside;
  county.kingdom=kingdom;county.duchy=duchy;county.holder=emperor;emperor.titles.push(county);
  if(created){kingdom.holder=emperor;duchy.holder=emperor;emperor.titles.push(kingdom,duchy);}
  const heir=person(),family=title(1);family.is_noble_family_title=true;family.is_landless_type_title=true;family.holder=nominee;
@@ -241,7 +253,7 @@ function jurisdiction(){
  const f=setup(),hold=(t,c)=>{if(t.holder)t.holder.titles=t.holder.titles.filter(x=>x!==t);t.holder=c;c.titles.push(t);return t;};
  hold(f.kingdom,f.old);hold(f.duchy,f.old);f.old.primary_title=hold(f.outside,f.old);
  const county=(owner,parent=f.duchy)=>{const t=hold(f.title(2),owner);t.de_jure_liege=parent;f.kingdom.counties.push(t);return t;};
- f.publicCounty=county(f.old);f.secondCounty=county(f.old,f.local);f.outsideCounty=county(f.old,f.outside);
+ f.publicCounty=county(f.old);f.secondCounty=county(f.old);f.outsideCounty=county(f.old,f.outside);
  f.privateCounty=county(f.old);f.privateCounty.vars.wj_rf_capital_of=f.duchy;
  f.fief=f.title(3);f.fief.vars.wj_rf_rank=1;hold(f.fief,f.old);f.fief.de_jure_liege=f.kingdom;f.fiefCounty=county(f.old,f.fief);
  f.leasedCounty=county(f.old);f.leasedCounty.is_leased_out=true;
@@ -262,9 +274,16 @@ function jurisdiction(){
  assert.equal(f.county.holder,f.emperor);assert.equal(f.family.holder,f.nominee);
  assert.equal(f.legal.liege,f.nominee);assert.equal(f.subvassal.liege,f.legal,'sub-realm stays intact');
  for(const c of [f.unrelated,f.privateVassal,f.landless])assert.equal(c.liege,f.old);
- assert.equal(f.local.holder,f.heir);assert.equal(f.heir.liege,f.nominee,'generated lawful heir follows its legal capital jurisdiction');
+ assert.equal(f.local.holder,f.heir,'outside office goes to its lawful successor');
  assert.equal(f.nominee.liege,f.emperor);assert.equal(f.s.resolved,1);
  r.run('WJ_ty_appointment_clear_snapshot',f.operator,f.s);assert(!f.operator.lists.wj_ty_capital_counties);assert(!f.operator.lists.wj_ty_capital_vassals);assert(!f.operator.vars.wj_ty_capital_jurisdiction_snapshot);
+}
+{
+ const f=setup();f.local.tier=2;f.local.de_jure_liege=f.duchy;f.kingdom.counties.push(f.local);
+ snapshot(f);assert(ready(f));f.operator.vars.wj_ty_confirmed=1;commit(f);
+ assert.equal(f.s.wj_ty_appointment_success,true);
+ assert.equal(f.local.holder,f.nominee,'the nominee retains an already-held public county inside the capital jurisdiction');
+ assert.equal(f.s.resigned,undefined);
 }
 // Creating a vacant pair and mixed former holders have the same identity guard.
 {
@@ -301,7 +320,7 @@ for(const stale of ['countyOwner','countyDeJure','countyFief','countyLeased','ad
  if(stale==='addedVassal'){const c=f.person();c.liege=f.old;c.primary_title=f.publicCounty;f.s.people.push(c);}
  assert(ready(f),stale);commit(f);assert.equal(f.s.wj_ty_appointment_success,true,stale);
  if(['countyOwner','countyDeJure','countyFief','countyLeased'].includes(stale))assert(!f.operator.lists.wj_ty_capital_counties.includes(f.publicCounty),stale);
- if(['vassalLiege','vassalPrimary','vassalFief','vassalDied'].includes(stale))assert(!f.operator.lists.wj_ty_capital_vassals.includes(f.legal),stale);
+ if(['vassalLiege','vassalPrimary','vassalFief','vassalDied'].includes(stale))assert(!f.operator.lists.wj_ty_capital_vassals?.includes(f.legal),stale);
 }
 {
  const f=jurisdiction();snapshot(f);f.operator.vars.wj_ty_confirmed=1;
@@ -323,7 +342,7 @@ for(const failed of ['refuseCounty','refuseVassal','refuseNomineeLiege','refuseC
  const stage=failed==='refuseContract'?'flag:capital_contract':'flag:native_handoff';
  assert(f.s.diagnostics.includes(stage),'native failure is attributed to its actual stage');
  assert.equal(f.operator.vars.wj_ty_capital_failed_stage,stage,'the player can see the same failure stage');
- commit(f);assert.equal(f.s.resolved,1);assert.equal(f.s.resigned,1,'consumed approval cannot resign / grant twice');
+ commit(f);assert.equal(f.s.resolved,1);assert.equal(f.s.resigned,undefined,'failed appointment cannot release the nominee from the old post');assert.equal(f.local.holder,f.nominee);
 }
 // Complete integration and closure checks; no event chooser or direct AI grant remains.
 const ui=read('gui/WJ_tingyi.gui'),roster=read('gui/hd_baiguan_dragon_window.gui');

@@ -24,7 +24,8 @@ for(const file of ['WJ_celestial_governors.txt','WJ_additional_minister_titles.t
   const geographic=file==='WJ_peerage_title_suffixes.txt'||['WJ_title_county','WJ_title_commandery','WJ_title_province'].includes(n.key);
   if(!oldOffice&&!marker&&!geographic)continue;
   if(geographic)assert(!get('flag'),'real title suffix must not wait for a holder display flag');
-  assert.deepEqual(one(n,'governments').children.map(n=>n.key),['celestial_government'],n.key+' must check actual government');
+  const governments=file==='WJ_peerage_title_suffixes.txt'&&get('tier')?.value==='county'?['celestial_government','republic_government']:['celestial_government'];
+  assert.deepEqual(one(n,'governments').children.map(n=>n.key),governments,n.key+' must check actual government');
   assert.equal(one(one(n,'flavourization_rules'),'top_liege').value,'no',n.key+' must not borrow the top liege government');
  }
 }

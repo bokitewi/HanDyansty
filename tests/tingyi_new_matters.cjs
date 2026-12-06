@@ -11,19 +11,25 @@ effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_ting
 effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const triggers=merge('scripted_triggers','WJ_ty_law_matters_triggers','WJ_ty_military_matters_triggers','WJ_ty_peerage_land_triggers','WJ_district_triggers','WJ_zhongwai_triggers');
 Object.assign(triggers,defs('common/scripted_triggers/WJ_qin_succession_triggers.txt'));
-triggers.WJ_ty_no_selected_target=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_no_selected_target;
+const courtTriggers=defs('common/scripted_triggers/WJ_tingyi_triggers.txt');
+for (const key of ['WJ_ty_no_selected_target','WJ_ty_manager_seat_filled']) triggers[key]=courtTriggers[key];
 triggers.WJ_inner_emperor_trigger=defs('common/scripted_triggers/WJ_inner_court_triggers.txt').WJ_inner_emperor_trigger;
 const values=merge('script_values','WJ_ty_law_matters_values','WJ_ty_new_matters_values');
 Object.assign(values,defs('E:/SteamLibrary/steamapps/common/Crusader Kings III/game/common/script_values/00_law_values.txt'));
-const guis=defs('common/scripted_guis/WJ_ty_law_matters_guis.txt');
+const guis=merge('scripted_guis','WJ_ty_law_matters_guis','WJ_ty_military_matters_guis');
+const memorial=defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt');
 const laws=Object.assign({},...['00_realm_laws','00_succession_laws','02_admininistrative_laws','WJ_grand_secretariat_laws','zz_hd_yizu_policy_laws','zz_hd_tax_laws','zz_hd_guanshang_laws'].map(n=>defs('common/laws/'+n+'.txt')));
 values.WJ_ty_total=c=>c.score;values.WJ_ty_threshold=c=>c.threshold;
 let r;
 const primitives={
  has_relation_rival:(c,s,n,p)=>(c.rivals||[]).includes(r.resolve(n.value,c,s,p)),
  opinion:(c,s,n,p)=>{const target=r.resolve(one(n,'target').value,c,s,p),v=one(n,'value');return cmp(c.opinions?.get(target)||0,v.op,r.number(v,c,s,p));},
+ has_variable_list:(c,s,n)=>Object.hasOwn(c.lists,n.value),
  is_target_in_variable_list:(c,s,n,p)=>(c.lists[one(n,'name').value]||[]).includes(r.resolve(one(n,'target').value,c,s,p)),
- WJ_ty_session:c=>c.session===true,WJ_ty_roster_current:c=>c.current!==false,
+ WJ_ty_session:(c,s)=>c.checkMemorialSession
+  ?r.check((c.is_ai?triggers.WJ_ty_new_ai_session:memorial.WJ_ty_memorial_session).children,c,s)
+  :c.session===true,
+ WJ_ty_memorial_can_open:c=>c.publicEligible===true,WJ_ty_roster_current:c=>c.current!==false,
  WJ_ty_actual_seat:c=>c.seated===true,WJ_ty_can_open:c=>!c.is_ai&&c.seated,
  WJ_ty_memorial_in_realm:(c,s)=>c.top_liege===s.wj_ty_emperor,
  has_realm_law:(c,s,n)=>c.laws.has(n.value),
@@ -36,7 +42,8 @@ const primitives={
  'vassal_contract_obligation_level:WJ_sanjie':(c,s,n,p)=>cmp(c.levels.WJ_sanjie||0,n.op,r.number(n,c,s,p)),
  WJ_contract_local_official_trigger:c=>c.local===true,WJ_contract_sanjie_visible_trigger:c=>c.local===true,
  WJ_contract_kaifu_eligible_trigger:()=>false,
- WJ_dd_touches_core_trigger:(c,s,n,p)=>c.touches===r.resolve(one(n,'CORE').value,c,s,p),
+ any_de_jure_county:(c,s,n,p)=>(c.counties||[]).some(x=>r.check(n.children,x,s,p)),
+ any_neighboring_county:(c,s,n,p)=>(c.neighbors||[]).some(x=>r.check(n.children,x,s,p)),
  any_vassal_or_below:(c,s,n,p)=>(c.vassals||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
  any_direct_de_jure_vassal_title:(c,s,n,p)=>{
   const count=n.children.find(x=>x.key==='count');const found=(c.children||[]).filter(x=>r.check(n.children.filter(x=>x.key!=='count'),x,{...s,prev:c},p)).length;
@@ -104,6 +111,81 @@ function world({kind=10,score=5000,manager=true}={}){
  function plan(){run('WJ_ty_budget_begin_edit');click('WJ_ty_gui_budget_budget_allocation_salary_40');run('WJ_ty_budget_store');}
  return {author,emperor,supervisor,target,member,h,core,province,scopes,check,run,click,plan};
 }
+// Disabled menu checks use localized reasons while preserving the public/seated split.
+{
+ const w=world(), {author}=w;
+ const justice=defs("common/scripted_triggers/WJ_ty_justice_triggers.txt");
+ Object.assign(triggers,justice);
+ const reason=(node,key)=>assert.equal(one(one(node,"custom_tooltip"),"text").value,key);
+ const seatedOnly=[["WJ_ty_pinned_justice_family","WJ_ty_crime_seat_only"],["WJ_ty_pinned_middle_family","WJ_mem_seat_only_tt"]];
+ for(const [id,key] of seatedOnly){
+  assert(w.check(id));
+  author.vars.wj_ty_memorial=1;
+  assert(!w.check(id));
+  reason(one(triggers[id],"trigger_if"),key);
+  delete author.vars.wj_ty_memorial;
+ }
+ for(let kind=1;kind<=13;kind++){
+  const valid=one(guis["WJ_ty_gui_law_kind_"+kind],"is_valid");
+  assert(valid.children.some(node=>node.key==="custom_tooltip"&&one(node,"text").value==="WJ_mem_seat_only_tt"));
+  author.vars.wj_ty_memorial=1;
+  assert(!r.check(valid.children,author,w.scopes));
+ }
+ reason(courtTriggers.WJ_ty_session,"WJ_ty_session_valid");
+ reason(memorial.WJ_ty_memorial_session,"WJ_ty_mem_session_tt");
+}
+// Exercise the public district submenu with the real session trigger and stale draft target.
+{
+ const w=world(), author=w.author;
+ Object.assign(author,{checkMemorialSession:true,seated:false,publicEligible:true,local:true,realm_size:15,
+  primary_title:{tier:4,is_noble_family_title:false,vars:{},holder:author}});
+ Object.assign(author.vars,{wj_ty_topic:0,wj_ty_tier:1,wj_ty_open:1,wj_ty_memorial:1,wj_ty_target:w.target});
+ assert(w.click('WJ_ty_gui_district'));
+ assert.equal(author.vars.wj_ty_tier,0);
+ assert(!w.check('WJ_ty_military_ready'),'the directory alone cannot be submitted');
+ assert(!w.click('WJ_ty_gui_new_6_2'),'a prospective governor cannot expand');
+ assert(!w.click('WJ_ty_gui_new_6_3'),'public petitions cannot dissolve districts');
+ author.vars.wj_ty_attached_entry=1;
+ assert(!w.click('WJ_ty_gui_district'),'an explicitly carried person blocks a self-petition');
+ assert(!w.click('WJ_ty_gui_new_6_1'),'an explicitly carried person cannot be replaced');
+ delete author.vars.wj_ty_attached_entry;
+ assert(w.click('WJ_ty_gui_new_6_1'));
+ assert.equal(author.vars.wj_ty_target,author);
+ assert.equal(author.vars.wj_ty_dd_head_title,author.primary_title);
+ assert(!w.check('WJ_ty_military_ready'),'sectored commander authority must be selected');
+ assert(w.click('WJ_ty_gui_jie_1'));
+ assert(w.check('WJ_ty_military_ready'));
+ assert(w.check('WJ_ty_new_ai_public_district_ready'));
+ author.prestige=199;
+ assert(!w.check('WJ_ty_new_ai_public_district_ready'));
+}
+// Seated AI can nominate a qualified official who is neither kin nor at war.
+for(const martial of [11,12]){
+ const w=world();
+ w.author.is_ai=true;
+ Object.assign(w.target,{martial,realm_size:15});
+ w.emperor.vassals=[w.target];
+ r.run('WJ_ty_new_ai_district',w.author,w.scopes,{ACTION:1});
+ if(martial===12){
+  assert.equal(w.core.vars.wj_dd_core,w.core);
+  assert.equal(w.target.levels.WJ_sanjie,1);
+ }else{
+  assert(!Object.hasOwn(w.core.vars,'wj_dd_core'));
+ }
+}
+// A seated proposer can strengthen an existing district without being its governor.
+{
+ const w=world();
+ w.author.is_ai=true;
+ Object.assign(w.core.vars,{wj_dd_core:w.core,wj_dd_realm:w.h});
+ w.province.counties=[{neighbors:[]}];
+ assert(!r.check(triggers.WJ_ty_new_ai_district_expandable.children,w.target,w.scopes));
+ w.province.counties[0].neighbors=[{kingdom:w.core}];
+ assert(r.check(triggers.WJ_ty_new_ai_district_expandable.children,w.target,w.scopes));
+ r.run('WJ_ty_new_ai_district',w.author,w.scopes,{ACTION:2});
+ assert.equal(w.province.vars.wj_dd_core,w.core);
+ assert(!r.check(triggers.WJ_ty_new_ai_district_expandable.children,w.target,w.scopes),'an attached neighbor cannot count again');
+}
 // Original native controller changes only working parameters until stored and voted.
 {
  const w=world();w.plan();assert(w.emperor.laws.has('budget_allocation_salary_30'));assert.equal(w.emperor.prestige,2000);assert.equal(w.emperor.budgetRuns,0);
@@ -142,7 +224,12 @@ for(const manager of [true,false]){
 }
 for(const topic of [6,7]){
  const w=world(),a=w.author;Object.assign(a.vars,{wj_ty_topic:topic,wj_ty_tier:1,wj_ty_jie:2,wj_ty_target:w.target,wj_ty_dd_head_title:w.core});
- assert(w.check('WJ_ty_military_ready'));
+ const supervisor=a.vars.wj_ty_seat_3;
+ supervisor.is_imprisoned=true;
+ assert(w.check('WJ_ty_military_ready'),'the occupied military portfolio remains available during imprisonment');
+ delete a.vars.wj_ty_seat_3;
+ assert(!w.check('WJ_ty_military_ready'),'a vacant military portfolio cannot be used');
+ a.vars.wj_ty_seat_3=supervisor;
  if(topic===6){w.target.primary_title=w.province;assert(!w.check('WJ_ty_military_ready'),'freeze the chosen head office');w.target.primary_title=w.core;}
  w.run('WJ_ty_military_submit');assert.equal(a.prestige,2000);assert.equal(a.influence,2000);assert.equal(a.messages.at(-1).result,'executed');
  assert.equal(w.target.gratitude.get(a).modifier,'WJ_ty_recommended_gratitude','actual district/military grant thanks its proposer');

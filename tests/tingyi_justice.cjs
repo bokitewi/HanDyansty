@@ -24,6 +24,8 @@ const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').
 const native=defs('common/character_interactions/WJ_tingyi_interactions.txt').imprison_interaction;
 let r;
 r=runner({effects,triggers,values,primitives:{
+ WJ_fief_powerless:c=>Boolean(c.isPowerlessFief),
+ WJ_ci_target_powerless:()=>false,
  this:(c,s,n,p)=>c===r.resolve(n.value,c,s,p),
  WJ_ty_session:c=>c.session,WJ_ty_actual_seat:c=>c.seat,
  WJ_ty_can_open:c=>!c.is_ai&&c.seat&&!c.is_imprisoned,
@@ -64,6 +66,7 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='WJ_ty_invalidate'){delete c.vars.wj_ty_confirmed;return true;}
  if(n.key==='WJ_ty_finish_case'||n.key==='WJ_ty_close'){c.finished=true;for(const k of ['wj_ty_topic','wj_ty_target','wj_ty_confirmed','wj_ty_new_ai'])delete c.vars[k];return true;}
  if(n.key==='add_gold'){c.gold+=r.number(n,c,s,p);return true;}
+ if(n.key==='remove_short_term_gold'){c.gold-=r.number(n,c,s,p);return true;}
  if(n.key==='WJ_ty_mem_payment_toast')return true;
  if(n.key==='WJ_ty_new_ai_lobby'){c.lobbied=(c.lobbied||0)+1;return true;}
  // The existing charge-3 scenario fixes the native random draw; all nine draws are checked separately.
@@ -431,7 +434,17 @@ for(const score of [649,650]){
   assert.equal(r.check(triggers.WJ_ty_arrest_ready.children,w.author,s),mode==='ready');
   assert(!w.target.custodyCalls,'opening the draft never imprisons');
  }
- const w=arrest(),s={...w.scopes,actor:w.author,recipient:w.outsider};assert(!r.check(one(route,'is_shown').children,w.author,s));
+ const w=arrest(),s={...w.scopes,actor:w.author,recipient:w.target};
+ const shown=()=>r.check(one(route,'is_shown').children,w.author,s);
+ assert(shown());
+ w.justice['title:e_minister_of_justice'].holder=w.target;
+ assert(!shown(),'the sitting justice is hidden, including after taking office while a menu is open');
+ assert(!r.check(one(route,'is_valid_showing_failures_only').children,w.author,s));
+ const draft={...w.author.vars,wj_ty_target:w.sibling};
+ w.author.vars={...draft};r.execute(one(route,'on_accept').children,w.author,s);
+ assert.deepEqual(w.author.vars,draft,'a stale click cannot replace the current draft');
+ s.recipient=w.justice;assert(shown(),'a former justice can be selected again');
+ s.recipient=w.outsider;assert(!shown());
  w.author.is_ai=true;s.recipient=w.target;assert(!r.check(one(route,'is_shown').children,w.author,s),'AI uses its scored case flow, not a player GUI');
 }
 // Override one interaction, preserving every unrelated native field verbatim.
@@ -444,3 +457,98 @@ for(const score of [649,650]){
  assert.equal(current.children.length,original.children.length);
 }
 console.log('PASS custody entry: native category/priority/icon, saved target, unavailable confirm with missing justice or existing custody, no opening side effects; unrelated native prison fields preserved.');
+
+// Model the native results while exercising the real quarterly case order.
+const quarter = defs('common/on_action/WJ_ty_new_matters_ai_on_actions.txt').WJ_ty_fief_case_quarter;
+const censor = { is_ai: true };
+const jailer = {};
+const marshal = { is_alive: true, is_ai: true, is_imprisoned: false, is_incapable: false, seat: true, vars: {} };
+const emperor = { capital_county: { kingdom: { holder: censor } }, 'cp:minister_grand_marshal': marshal };
+const accused = (name, powerless, heavy, blocked = false) => ({
+ name, powerless, heavy, blocked, gold: 10, flags: [], filings: [],
+ 'title:h_china': { holder: emperor }, 'title:e_minister_of_justice': { holder: jailer },
+});
+const firstFief = accused('first', true, true);
+const secondFief = accused('second', true, false);
+const acquitted = accused('acquitted', true, false, true);
+const serving = accused('serving', false, false);
+const unregistered = accused("unregistered", true, false);
+const registry = [firstFief, secondFief, acquitted, serving].map(holder => ({ holder }));
+emperor["title:h_china"] = { holder: emperor, registry };
+emperor.titles = [emperor["title:h_china"]];
+
+const fiefRoute = runner({
+ effects: { WJ_ty_fief_case_review: effects.WJ_ty_fief_case_review, WJ_ty_fief_case_consider: effects.WJ_ty_fief_case_consider },
+ triggers: { WJ_ty_fief_case_may_propose: triggers.WJ_ty_fief_case_may_propose },
+ values: {},
+ primitives: {
+  game_start_date: () => true,
+  has_variable_list: c => c.registry.length > 0,
+  any_in_list: (c, s, n, p) => c.registry.some(title => fiefRoute.check(n.children.filter(child => child.key !== "variable"), title, s, p)),
+  WJ_fief_powerless: (c, _, n) => c.powerless === (n.value === 'yes'),
+  WJ_ty_actual_seat: c => c.seat,
+  WJ_ty_new_ai_portfolio: c => c.seat,
+  WJ_ci_is_censor: () => true,
+  WJ_ci_officer_able: () => true,
+  is_character_interaction_valid: () => true,
+  is_imprisoned_by: (c, s, n, p) => c.jailer === fiefRoute.resolve(n.value, c, s, p),
+  has_imprisonment_reason: (c, s, n, p) => Boolean(fiefRoute.resolve(n.value, c, s, p).crime),
+  WJ_ty_arrest_candidate_for: (c, _, n) => c.jailer !== jailer && (one(n, 'ACTION').value === '1' || c.heavy && c.crime),
+  WJ_ty_penalty_candidate_for: c => c.jailer === jailer && c.gold > 0,
+ },
+ onEffect(n, c, s, p) {
+  if (n.key === 'every_in_list' && n.children.some(child => child.key === 'variable')) {
+   for (const target of c.registry) {
+    if (fiefRoute.check(one(n, 'limit').children, target, s, p))
+     fiefRoute.execute(n.children.filter(child => !['variable','limit'].includes(child.key)), target, s, p);
+   }
+   return true;
+  }
+  if (n.key === 'run_interaction') {
+   const target = s.wj_ty_fief_case_subject;
+   target.filings.push('impeach');
+   target.crime = !target.blocked;
+   return true;
+  }
+  if (n.key === 'WJ_ty_new_ai_open') return true;
+  if (n.key === 'WJ_ty_arrest_prepare') { c.proposed = 'arrest-' + one(n, 'ACTION').value; return true; }
+  if (n.key === 'WJ_ty_penalty_prepare') { c.proposed = 'penalty-' + one(n, 'TOPIC').value; return true; }
+  if (n.key === 'WJ_ty_new_ai_finish') {
+   const target = c.vars.wj_ty_target;
+   target.filings.push(c.proposed);
+   if (c.proposed.startsWith('arrest-')) target.jailer = jailer;
+   if (c.proposed === 'penalty-15') target.flags.push('wj_fief_penalty_seized');
+   if (c.proposed === 'penalty-16') {
+    target.powerless = false;
+    emperor['title:h_china'].registry = emperor['title:h_china'].registry.filter(fief => fief.holder !== target);
+   }
+   return true;
+  }
+  return false;
+ },
+});
+assert(fiefRoute.check(one(quarter, 'trigger').children, emperor, { root: emperor }));
+fiefRoute.execute(one(quarter, 'effect').children, emperor, { root: emperor });
+assert.deepEqual(firstFief.filings, ['impeach', 'arrest-2', 'penalty-15', 'penalty-16']);
+assert.deepEqual(secondFief.filings, ['impeach', 'arrest-1', 'penalty-15', 'penalty-16']);
+assert.deepEqual(acquitted.filings, ['impeach']);
+assert.deepEqual(serving.filings, []);
+assert.deepEqual(unregistered.filings, []);
+emperor['title:h_china'].registry = [];
+assert(!fiefRoute.check(one(quarter,'trigger').children, emperor, { root: emperor }));
+marshal.vars.wj_ty_open = 1;
+fiefRoute.run('WJ_ty_fief_case_consider', marshal, { root: marshal, wj_ty_fief_case_subject: acquitted },
+ { PREPARE: 'WJ_ty_arrest_prepare', PARAMETER: 'ACTION', MODE: 1 });
+assert.deepEqual(acquitted.filings, ['impeach'], 'an existing draft is left alone');
+console.log('PASS quarterly judicial routing: all qualifying fiefs, mutation-safe snapshot, ordered cases, failed impeachment and open-draft protection.');
+
+const justicePanel = read('gui/WJ_tingyi.gui');
+const stripStart = justicePanel.indexOf('name = "WJ_ty_justice_nav"');
+const strip = justicePanel.slice(stripStart, justicePanel.indexOf('name = "WJ_ty_arrest_pane"', stripStart));
+assert.deepEqual([...strip.matchAll(/WJ_ty_button = \{ position = \{ (\d+) 0 \} size = \{ (\d+) 38 \} text = (\w+)/g)].map(([, left, width, label]) => [+left, +width, label]), [
+ [12, 108, 'WJ_ty_arrest_action_1'],
+ [125, 108, 'WJ_ty_catalog_TY34'],
+ [238, 108, 'WJ_ty_catalog_TY35'],
+ [351, 108, 'WJ_ty_arrest_action_2'],
+ [464, 108, 'WJ_court_prison_entry'],
+]);

@@ -241,7 +241,7 @@ for(const [topic,tier,key,flags] of [
   [21,1,'pardon_low'], [21,2,'pardon_mid'], [21,3,'pardon_full'], [23,1,'route'], [0,0,'default']
 ]) assert.equal(guidance(topic,tier,flags),key);
 assert.match(locSource,/WJ_ty_target_guide_disbar:.*\[wj_ty_fabricated_charge\|E\]/);
-assert.match(locSource,/WJ_ty_target_guide_abdication:.*仍持丞相官署.*完成三场礼仪.*无需先封公或封王/);
+assert.match(locSource,/WJ_ty_target_guide_abdication:.*九锡之礼.*可奏请受禅/);
 for(const row of guides.children.filter(n=>n.key==='text'))
   assert(locSource.includes(one(row,'localization_key').value+':0 '),'Guide has localization');
 const object=walk(mainRoot).find(n=>member(n,'name')?.value==='"WJ_ty_fixed_object"');

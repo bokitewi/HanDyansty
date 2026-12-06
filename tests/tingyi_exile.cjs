@@ -30,7 +30,7 @@ for(const kind of ['innocent','noOfficialStatus','centralCouncil','ministerTitle
  if(kind==='noOfficialStatus'){w.target.titles=[w.family];w.target.modifiers=[];w.target.is_landed=false;}
  if(kind==='centralCouncil')w.target.councilOwner=w.king;
  if(kind==='ministerTitle')w.target.titles.push({tier:5,tgp_is_minister_title:true,is_noble_family_title:false});
- if(kind==='imperialCourtPost')w.target.courtEmployers=[w.king];
+ if(kind==='imperialCourtPost'){w.target.posts=['favored'];w.target.courtEmployers=[w.king];}
  if(kind==='notInJusticePrison')delete w.target.jailer;
  if(kind==='royal')w.target.dynasty=w.king.dynasty;
  if(kind==='minor')w.target.is_adult=false;

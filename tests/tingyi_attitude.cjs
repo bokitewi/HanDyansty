@@ -18,6 +18,10 @@ const mufu=defs('common/scripted_triggers/WJ_mufu_triggers.txt');
 const triggers=Object.fromEntries(['WJ_mufu_member_valid','WJ_mufu_owner_eligible','WJ_mufu_same_realm'].map(k=>[k,mufu[k]]));
 triggers.WJ_ty_case_support = defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_case_support;
 triggers.WJ_ty_hook_subject_current = defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_hook_subject_current;
+const eraRules=defs('common/scripted_triggers/WJ_tianjia_era_triggers.txt');
+for(const name of ['WJ_ty_era_emperor_reluctant','WJ_ty_era_emperor_objects_to_case'])triggers[name]=eraRules[name];
+const managerRules=defs('common/scripted_triggers/WJ_tingyi_triggers.txt');
+for(const name of ['WJ_ty_manager_seat_filled','WJ_ty_manager_seat_ready','WJ_ty_manager_ready'])triggers[name]=managerRules[name];
 let r,activeRowTrace;
 const primitives={
  has_banish_reason:(c,s,n)=>(c.banishReasons||[]).includes(r.resolve(n.value,c,s)),
@@ -228,6 +232,33 @@ function checkProjectedRows(label){
 
 const agreement=seat=>{const result=core('WJ_ty_agreement_'+seat);if(seat===2)checkProjectedRows('existing production case');return result;};
 const expect=close;
+{
+ const w=world();
+ w.emperor['council_task:WJ_minister_cheng_xiang']={name:'丞相'};
+ Object.assign(operator.vars,{wj_ty_topic:3,wj_ty_office:1,wj_ty_seat_1:w.observer});
+ for(let seat=0;seat<7;seat++){
+  const key='wj_ty_seat_'+seat;
+  const holder=operator.vars[key];
+  operator.vars[key]=w.observer;
+  w.observer.is_imprisoned=true;
+  expect(core('WJ_ty_agreement_'+seat),100,'jailed office holder contributes full support in seat '+seat);
+  assert(r.check(triggers.WJ_ty_manager_seat_ready.children,operator,scopes,{SEAT:String(seat)}));
+  delete operator.vars[key];
+  expect(core('WJ_ty_agreement_'+seat),100,'vacancy contributes full support in seat '+seat);
+  assert(!r.check(triggers.WJ_ty_manager_seat_ready.children,operator,scopes,{SEAT:String(seat)}));
+  if(holder)operator.vars[key]=holder;
+ }
+ const canApprove=()=>r.check(triggers.WJ_ty_manager_ready.children,operator,scopes);
+ assert(canApprove(),'TY38 passes the supervisor gate with a jailed grand secretary');
+ delete operator.vars.wj_ty_seat_1;
+ assert(!canApprove(),'TY38 still requires an occupied grand secretary seat');
+ operator.vars.wj_ty_seat_1=w.observer;
+ w.observer.is_imprisoned=false;
+ w.observer.opinions.set(w.proposer,-1000);
+ assert(!canApprove(),'on release the grand secretary can oppose the case again');
+}
+console.log('PASS: all seven seats count absence as +100; only an occupied seat can approve its portfolio.');
+if(process.argv.includes('--manager-only'))process.exit(0);
 const give=(w,person,type)=>person.courtPositions.set(type,w.emperor);
 let w=world();give(w,w.target,'favored_minister_court_position');give(w,w.target,'WJ_dasima_court_position');
 operator.lists.wj_ty_selected_court_positions=[w.types.favored_minister_court_position];
@@ -605,3 +636,30 @@ for(const topic of [17,18]){
 }
 assert(read('gui/shared/WJ_tingyi_attitude.gui').includes("'(CFixedPoint)18')), 'wj_ty_emperor'"),'harmed-person label follows the real emperor');
 console.log('PASS succession has distinct beneficiary/losing-emperor directions, real sovereign self-loss and complete projected source rows.');
+{
+ const w=world(), crown=w.titles.h_china;
+ crown.holder=w.emperor;
+ crown.vars={wj_ty_era_recent_emperor:w.emperor};
+ operator.vars.wj_ty_topic=24;
+ operator.vars.wj_ty_seat_2=w.emperor;
+ const managerAllows=()=>r.check(triggers.WJ_ty_manager_ready.children,operator,scopes);
+ for(const author of [w.emperor,w.proposer]){
+  operator.vars.wj_ty_proposer=author;
+  w.emperor.puppeteer=w.proposer;
+  expect(agreement(0),-150,'an AI emperor cannot override his own reluctance through self-proposal or puppet support');
+  assert(!managerAllows());
+  expect(row(10,'political_recent'),-150,'the advisor hover shows the same reason');
+  assert.deepEqual(emitted().map(x=>[x.source,x.value]),[['WJ_ty_bd_political_recent',-150]]);
+  checkProjectedRows('only the emperor dislikes another immediate era change');
+ }
+ operator.vars.wj_ty_proposer=w.emperor;
+ w.emperor.is_ai=false;
+ expect(agreement(0),100,'a player emperor is unaffected even after controlling a formerly AI emperor');
+ assert(managerAllows());
+ w.emperor.is_ai=true;
+ crown.vars.wj_ty_era_recent_emperor=w.proposer;
+ expect(agreement(0),100,'the previous emperor does not affect the new emperor');
+ delete crown.vars.wj_ty_era_recent_emperor;
+ assert(managerAllows());
+}
+console.log('PASS era reform: AI imperial refusal overrides self/puppet support, projects -150, and ends on holder or player change.');

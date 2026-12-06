@@ -223,6 +223,7 @@ WJ_ty_native_swap_finish = {
  }
 }
 WJ_ty_appointment_clear = {
+ if = { limit = { has_variable = wj_ty_chancellor_self } remove_variable = wj_ty_chancellor_self remove_variable = wj_ty_target }
  remove_variable = wj_ty_capital_failed_stage
  remove_variable = wj_ty_appointment_group
  WJ_ty_native_picker_close = yes
@@ -314,9 +315,20 @@ WJ_ty_appointment_snapshot_ordinary = {
 # fill_the_ministry calls got_minister_position_effect for rulers. The shared
 # ministry effect owns appointment/title retirement/vassal handling, not this UI.
 WJ_ty_appointment_assign_council = {
+ clear_saved_scope = wj_ty_ministry_grant
+ clear_saved_scope = wj_ty_prior_ministry_holder
+ clear_saved_scope = wj_ty_prior_ministry_liege
+ title:$TITLE$.holder ?= { save_scope_as = wj_ty_prior_ministry_holder }
  if = { limit = { scope:wj_ty_target = { is_ruler = yes } }
   scope:wj_ty_emperor = { save_scope_as = councillor_liege }
-  scope:wj_ty_target = { got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ } }
+  title:$TITLE$ = { save_scope_as = wj_ty_ministry_destination }
+  scope:wj_ty_target = {
+   if = { limit = { hd_holds_any_ministry_title_trigger = no }
+    save_scope_as = wj_ty_ministry_grant
+    liege ?= { save_scope_as = wj_ty_prior_ministry_liege }
+   }
+   got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ }
+  }
  }
  else_if = { limit = { scope:wj_ty_target = { NOT = { is_courtier_of = scope:wj_ty_emperor } } }
   scope:wj_ty_emperor = { add_courtier = scope:wj_ty_target }
@@ -334,6 +346,20 @@ WJ_ty_appointment_assign_council = {
   scope:wj_ty_emperor = { assign_councillor_type = { type = $POSITION$ target = scope:wj_ty_target remove_existing_councillor = yes fire_on_actions = yes } }
  }
  if = { limit = { WJ_ty_appointment_destination_valid = { TITLE = $TITLE$ POSITION = $POSITION$ } }
+  if = { limit = {
+   exists = var:wj_ty_incumbent
+   var:wj_ty_incumbent != scope:wj_ty_target
+   var:wj_ty_incumbent = { is_alive = yes NOT = { is_councillor_of = scope:wj_ty_emperor } }
+  }
+   var:wj_ty_incumbent = {
+    WJ_ty_appointment_settle_field_offices = { SUBJECTS = wj_ty_outgoing_subjects COUNTIES = wj_ty_outgoing_counties }
+   }
+  }
+  if = { limit = { exists = scope:wj_ty_ministry_grant }
+   scope:wj_ty_target = {
+    WJ_ty_appointment_settle_field_offices = { SUBJECTS = wj_ty_incoming_subjects COUNTIES = wj_ty_incoming_counties }
+   }
+  }
   # Titleless ministers do not go through the native title memory callback.
   if = { limit = { scope:wj_ty_target = { NOT = { has_title = title:$TITLE$ } } }
    WJ_life_record_court_office = { CROWN = scope:wj_ty_emperor NOMINEE = scope:wj_ty_target OFFICE = title:$TITLE$ }
@@ -348,6 +374,46 @@ WJ_ty_appointment_assign_council = {
   }
   save_scope_value_as = { name = wj_ty_appointment_success value = yes }
  }
+ else_if = { limit = {
+  exists = scope:wj_ty_ministry_grant
+  OR = {
+   scope:wj_ty_target = { has_title = title:$TITLE$ }
+   AND = {
+    NOT = { exists = scope:wj_ty_prior_ministry_holder }
+    exists = title:$TITLE$.holder title:$TITLE$.holder = scope:wj_ty_emperor
+   }
+  }
+  NOT = { AND = { exists = scope:wj_ty_prior_ministry_holder scope:wj_ty_prior_ministry_holder = scope:wj_ty_target } }
+ }
+  if = { limit = { exists = scope:wj_ty_prior_ministry_holder scope:wj_ty_prior_ministry_holder = { is_alive = yes } }
+   create_title_and_vassal_change = { type = granted save_scope_as = wj_ty_ministry_restore add_claim_on_loss = no }
+   title:$TITLE$ = { change_title_holder = { holder = scope:wj_ty_prior_ministry_holder change = scope:wj_ty_ministry_restore } }
+   resolve_title_and_vassal_change = scope:wj_ty_ministry_restore
+  }
+  else = { scope:wj_ty_emperor = { destroy_title = title:$TITLE$ } }
+  if = { limit = {
+   exists = scope:wj_ty_prior_ministry_liege
+   NOT = { scope:wj_ty_target = { liege = scope:wj_ty_prior_ministry_liege } }
+   scope:wj_ty_prior_ministry_liege = {
+    is_alive = yes is_landed = yes top_liege = scope:wj_ty_emperor
+    highest_held_title_tier > scope:wj_ty_target.highest_held_title_tier
+   }
+  }
+   create_title_and_vassal_change = { type = granted save_scope_as = wj_ty_ministry_restore_liege add_claim_on_loss = no }
+   scope:wj_ty_target = { change_liege = { liege = scope:wj_ty_prior_ministry_liege change = scope:wj_ty_ministry_restore_liege } }
+   resolve_title_and_vassal_change = scope:wj_ty_ministry_restore_liege
+  }
+  if = { limit = {
+   exists = var:wj_ty_incumbent
+   var:wj_ty_incumbent = { is_alive = yes NOT = { is_councillor_of = scope:wj_ty_emperor has_council_position = $POSITION$ } }
+  }
+   scope:wj_ty_emperor = {
+    assign_council_task = { council_task = council_task:$POSITION$ target = scope:wj_ty_operator.var:wj_ty_incumbent fire_on_actions = no }
+   }
+  }
+  scope:wj_ty_emperor = { WJ_sync_grand_secretariat_effect = yes }
+ }
+ clear_saved_scope = wj_ty_ministry_grant
 }
 WJ_ty_appointment_assign_court = {
  clear_saved_scope = wj_ty_court_old_holder
@@ -492,8 +558,12 @@ WJ_ty_appointment_commit_ordinary = {
    scope:wj_ty_emperor = { save_scope_as = councillor_liege }
    scope:wj_ty_target = { got_minister_position_effect = { MINISTER_TITLE = e_WJ_minister_cheng_xiang MINISTER_POSITION = WJ_minister_cheng_xiang } }
    if = { limit = { WJ_ty_appointment_destination_valid = { TITLE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang } }
-    if = { limit = { scope:wj_ty_emperor = { is_ai = no } }
-     scope:wj_ty_target = { remove_hook = { target = scope:wj_ty_emperor } }
+    if = { limit = { scope:wj_ty_operator = { is_ai = no } scope:wj_ty_emperor = { is_ai = yes diarch = scope:wj_ty_target } }
+     title:h_china = {
+      set_variable = { name = hd_court_regent value = scope:wj_ty_target }
+      set_variable = { name = hd_court_regent_title value = title:e_WJ_minister_cheng_xiang }
+     }
+     scope:wj_ty_target = { hd_court_refresh_puppet_effect = yes }
     }
     if = { limit = { exists = var:wj_ty_appointment_zhongwai NOT = { var:wj_ty_appointment_zhongwai = scope:wj_ty_target } }
      var:wj_ty_appointment_zhongwai = { WJ_zw_clear = yes }

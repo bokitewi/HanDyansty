@@ -19,11 +19,14 @@ assert.equal(one(interaction,'ai_will_do').value,'0');
 assert(defs('common/messages/WJ_tingyi_memorial_messages.txt').WJ_ty_support_expired,'Failure toast has a native message definition');
 assert.equal(read('gui/interaction_notification_window.gui'),'','No global native-notification GUI override');
 const title = {holder:null};
-const person = (name, ai=true) => ({name,is_ai:ai,is_alive:true,is_imprisoned:false,inner:true,inRealm:true,is_ruler:true,location:{},culture:{},faith:{},rite:{},stress:100,artifacts:[],gold:1000,treasury:1000,prestige:1000,influence:1000,vars:{},lists:{},hooks:new Map(),modifiers:[],expiryLists:{},'title:h_china':title});
+const contactFlag = 'WJ_ty_support_recent_ai_request';
+const person = (name, ai=true) => ({name,is_ai:ai,is_alive:true,is_imprisoned:false,inner:true,inRealm:true,is_ruler:true,location:{},culture:{},faith:{},rite:{},stress:100,artifacts:[],gold:1000,treasury:1000,prestige:1000,influence:1000,vars:{},lists:{},hooks:new Map(),modifiers:[],expiryLists:{},expiryFlags:{},'title:h_china':title});
 const king=person('king'),regent=person('regent'),player=person('player',false);
 title.holder=king;
 let now=1000, replies=[], notices=0, uses=0, queued=[], opinions=[], reconsidered=[], created=[], chosenPackage=null, availableOffers=[], r;
 const inList=(c,name,target)=>(c.lists[name]||[]).includes(target);
+// Independent quote fixtures share a character object. Reset only its cooldown between cases.
+const independentQuote = () => { delete player.expiryFlags[contactFlag]; };
 const validAccount = c => c.vars.wj_ty_proposer || c;
 r=runner({effects,triggers,values:{...values,
  current_date:()=>now, WJ_ty_ai_political_capacity:20, WJ_ty_total:c=>c.total??400, WJ_ty_threshold:400,
@@ -32,6 +35,7 @@ r=runner({effects,triggers,values:{...values,
  WJ_ty_support_gold_reserve:0,WJ_ty_support_prestige_reserve:0,
 },primitives:{
  always:(c,s,n)=>n.value==='yes',
+ WJ_ty_era_emperor_objects_to_case:(c,s,n)=>n.value==='no',
  WJ_ty_session:()=>true,WJ_ty_roster_current:()=>true,
  WJ_ty_inner:c=>c.inner,WJ_ty_memorial_in_realm:c=>c.inRealm,
  WJ_ty_manager_ready:c=>!!c.managerReady,
@@ -43,6 +47,11 @@ r=runner({effects,triggers,values:{...values,
  has_hook:(c,s,n,p)=>c.hooks.has(r.resolve(n.value,c,s,p)),
  has_usable_hook:(c,s,n,p)=>{const hook=c.hooks.get(r.resolve(n.value,c,s,p));return !!hook&&!hook.cooldown;},
  is_target_in_variable_list:(c,s,n,p)=>inList(c,one(n,'name').value,r.resolve(one(n,'target').value,c,s,p)),
+ has_character_flag:(c,s,n)=>c.flags?.includes(n.value)||(c.expiryFlags?.[n.value]??0)>now,
+ any_in_list:(c,s,n,p)=>{
+  const key=one(n,'variable').value;
+  return (c.lists[key]||[]).some(x=>(c.expiryLists[key]?.get(x)??Infinity)>now&&r.check(n.children.filter(v=>v.key!=='variable'),x,s,p));
+ },
 },onEffect(n,c,s,p){
  if(n.key==='random_list'){
   const valid=n.children.filter(x=>/^\d+$/.test(x.key)).filter(x=>r.check(x.children.find(t=>t.key==='trigger')?.children||[],c,s,p));
@@ -64,7 +73,11 @@ r=runner({effects,triggers,values:{...values,
  }
  if(n.key==='add_courtier'){r.resolve(n.value,c,s,p).employer=c;return true;}
  if(n.key==='add_trait_xp'){const trait=one(n,'trait').value;(c.traitXP||={})[trait]=(c.traitXP?.[trait]||0)+r.number(one(n,'value'),c,s,p);return true;}
- if(n.key==='add_character_flag'){(c.flags||=[]).push(n.value);return true;}
+ if(n.key==='add_character_flag'){
+  if(n.children)c.expiryFlags[one(n,'flag').value]=now+30*Number(one(n,'months').value);
+  else (c.flags||=[]).push(n.value);
+  return true;
+ }
  if(n.key==='death'){assert(c.is_alive);c.is_alive=false;c.death_reason=one(n,'death_reason').value;return true;}
  if(n.key==='remove_character_modifier'){c.modifiers=c.modifiers.filter(x=>x!==n.value);return true;}
  if(n.key==='clear_variable_list'){delete c.lists[n.value];return true;}
@@ -98,11 +111,11 @@ function draft(actor,terms,options={}){
  for(const term of terms)actor.vars['wj_ty_choice_'+term]=true;
 }
 const balances=c=>[c.gold,c.treasury,c.prestige,c.influence];
-function send(actor,terms,options={}){draft(actor,terms,options);const before=[balances(actor),balances(king),balances(player)];r.execute(one(gui,'effect').children,actor,{root:actor});assert.deepEqual([balances(actor),balances(king),balances(player)],before,'Sending never pays');return replies.at(-1);}
+function send(actor,terms,options={}){if(actor.is_ai)independentQuote();draft(actor,terms,options);const before=[balances(actor),balances(king),balances(player)];r.execute(one(gui,'effect').children,actor,{root:actor});assert.deepEqual([balances(actor),balances(king),balances(player)],before,'Sending never pays');return replies.at(-1);}
 function reply(quote,accept=true){quote.current_date=now;r.execute(one(interaction,accept?'on_accept':'on_decline').children,quote.actor,quote);}
 const paid=(observer,author)=>r.number(values.WJ_ty_paid_support,{vars:{wj_ty_proposer:author}},{wj_ty_observer:observer,wj_ty_operator:{vars:{wj_ty_proposer:author}}});
 
-// Two senders, same human, distinct native payloads; closing/changing drafts is safe.
+// Pre-existing concurrent letters on a saved game still carry separate native payloads.
 const a=person('A'),b=person('B');
 const qa=send(a,['treasury','prestige'],{wj_ty_memorial:1});
 const qb=send(b,['weak']);
@@ -136,17 +149,20 @@ const manual=person('manual',false);const qManual=send(manual,['gold','prestige'
 
 // Actual supervisor threshold selects the lowest viable package tier, never assumes consent.
 for(const [attitude,regentRole,gain] of [[-30,true,20],[0,false,50],[10,false,20],[-40,false,100]]){
+ independentQuote();
  const ai=person('ai'+attitude+regentRole);draft(ai,[]);ai.currentAttitude=attitude;
  if(regentRole)ai.vars.wj_ty_seat_1=ai;
  ai.hooks.set(player,{strong:false,cooldown:false});const count=replies.length;
  r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert(ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,count+1);assert.equal(replies.at(-1).wj_ty_support_gain,gain);assert(replies.at(-1).wj_ty_support_package);reply(replies.at(-1),false);
 }
+independentQuote();
 const unnecessary=person('already ready');draft(unnecessary,[]);unnecessary.managerReady=true;const countBefore=replies.length;r.run('WJ_ty_ai_lobby_begin',unnecessary,{root:unnecessary});assert.equal(replies.length,countBefore+1,'Favorable human still must consent');assert(unnecessary.vars.wj_ty_ai_player_gate);reply(replies.at(-1));
 const count=replies.length;r.run('WJ_ty_ai_lobby_begin',unnecessary,{root:unnecessary});assert.equal(replies.length,count,'Live consent and sufficient actual stance avoid a repeated request');assert(!unnecessary.vars.wj_ty_ai_player_gate);
 const impossible=person('impossible');draft(impossible,[]);impossible.currentAttitude=-200;impossible.hooks.set(player,{strong:false,cooldown:false});r.run('WJ_ty_ai_lobby_begin',impossible,{root:impossible});assert(impossible.vars.wj_ty_ai_player_gate);assert.equal(replies.length,count,'Unreachable manager threshold does not buy an offer');
 const silent=person('silent');draft(silent,[]);silent.currentAttitude=-50;r.run('WJ_ty_ai_lobby_clear',silent,{});silent.vars.wj_ty_ai_lobby_active=1;r.run('WJ_ty_reward_ai_lobby_seat',silent,{root:silent},{SEAT:2});assert(!silent.lists.wj_ty_ai_offer_gold&&!silent.lists.wj_ty_ai_offer_weak,'Old AI lobby never assumes human consent');
 // The same controller resolution as production attitude scoring must receive the quote.
 {
+ independentQuote();
  const ai=person('controller case'),puppet=person('puppet manager');puppet.puppeteer=player;
  draft(ai,[],{wj_ty_seat_1:ai,wj_ty_seat_2:puppet,wj_ty_seat_3:player});ai.currentAttitude=-30;
  const before=replies.length,money=[balances(ai),balances(king),balances(player)];
@@ -178,6 +194,7 @@ const noLoop=person('reconsider needs more support');draft(noLoop,[]);noLoop.cur
 const ordinary=person('NPC-only, no resources');draft(ordinary,[],{wj_ty_seat_2:regent});ordinary.gold=ordinary.prestige=ordinary.influence=0;ordinary.total=0;const ordinaryBalances=[balances(ordinary),balances(regent),balances(king)];r.run('WJ_ty_ai_lobby_begin',ordinary,{root:ordinary});r.run('WJ_ty_reward_ai_lobby_seat',ordinary,{root:ordinary},{SEAT:2});assert(inList(ordinary,'wj_ty_ai_persuaded',regent));r.run('WJ_ty_ai_lobby_commit',ordinary,{});assert(ordinary.vars.wj_ty_ai_lobby_active);assert.equal(r.number(values.WJ_ty_ai_persuasion_score,ordinary,{wj_ty_observer:regent}),20,'Political support survives into formal capture');assert.deepEqual([balances(ordinary),balances(regent),balances(king)],ordinaryBalances);r.run('WJ_ty_ai_lobby_clear',ordinary,{});assert(!ordinary.vars.wj_ty_ai_lobby_active&&!ordinary.lists.wj_ty_ai_persuaded);
 console.log('PASS consent/refusal/timeout, seven-day one-shot, live-consent exemption, no re-asking, and zero-transaction NPC persuasion.');
 
+independentQuote();
 const hopeless=person('no possible total');draft(hopeless,[]);hopeless.total=0;hopeless.currentAttitude=0;const beforeHopeless=replies.length;const trial={root:hopeless};r.run('WJ_ty_ai_lobby_begin',hopeless,trial);assert(hopeless.vars.wj_ty_ai_player_gate);assert.equal(replies.length,beforeHopeless,'Player quote also needs a viable political total, never NPC affordability');assert.equal(trial.wj_ty_ai_support_preview_gain,0,'Temporary human prediction is reset');
 const oldLetter=person('pre-update pending letter');const qLegacy=send(oldLetter,['prestige']);delete qLegacy.wj_ty_support_auto;delete qLegacy.wj_ty_support_deadline;delete qLegacy.wj_ty_support_family;const beforeLegacy=queued.length;reply(qLegacy);assert.equal(queued.length,beforeLegacy,'Old pending letters do not acquire invented automatic provenance');assert.equal(oldLetter.prestige,850);
 assert(r.check(one(event,'trigger').children,a,{...qevent.scopes,root:a}));a.is_ai=false;assert(!r.check(one(event,'trigger').children,a,{...qevent.scopes,root:a}),'Human takeover cancels background action');a.is_ai=true;player.inner=false;assert(!r.check(one(event,'trigger').children,a,{...qevent.scopes,root:a}),'Lost seat cancels the queued opportunity');player.inner=true;
@@ -192,7 +209,7 @@ console.log('PASS impossible-total quotation guard, zeroed projection, legacy pe
 const otherHuman=person('other manager',false),moved=person('changed portfolio');draft(moved,[]);const beforeMoved=replies.length;r.run('WJ_ty_ai_lobby_begin',moved,{root:moved,wj_ty_reconsider_member:otherHuman});assert(moved.vars.wj_ty_ai_player_gate);assert(!moved.vars.wj_ty_ai_political_capacity);assert.equal(replies.length,beforeMoved);
 // Execute the actual consideration guard; only the extra attempt cooldown is bypassed.
 const personnelGate=one(one(defs('common/scripted_effects/WJ_ty_personnel_ai_effects.txt').WJ_ty_personnel_ai_consider,'if'),'limit').children;
-const guardRunner=runner({triggers:{},values:{},primitives:{WJ_ty_personnel_ai_can_consider:c=>c.legal,WJ_ty_inner:(c,s,n)=>c.inner===(n.value==='yes')}});
+const guardRunner=runner({triggers:{},values:{},primitives:{WJ_ty_personnel_ai_can_consider:c=>c.legal,WJ_ty_personnel_ai_seeks_chancellor:(c,s,n)=>n.value==='no',WJ_ty_inner:(c,s,n)=>c.inner===(n.value==='yes')}});
 const guardActor={legal:true,inner:false,prestige:50,vars:{wj_ty_personnel_ai_considered:1}};
 assert(!guardRunner.check(personnelGate,guardActor,{}));assert(guardRunner.check(personnelGate,guardActor,{wj_ty_reconsider_member:player}));guardActor.vars.wj_ty_memorial_cooldown=1;assert(!guardRunner.check(personnelGate,guardActor,{wj_ty_reconsider_member:player}),'Formal filing cooldown is never bypassed');
 console.log('PASS shared-treasury reply ordering, current-manager filtering, and bounded reconsideration preserving real filing cooldown.');
@@ -206,17 +223,19 @@ const expectedPackages={
 function artifact(owner,rarity='common'){
  const a={artifact_owner:owner,rarity,is_equipped:false,artifact_slot_type:'miscellaneous',vars:{}};owner.artifacts.push(a);return a;
 }
-function packageQuote(id,options={}){
+function packageQuote(id,options={},initialStress=150){
+ independentQuote();
  const ai=person('package'+id+replies.length);draft(ai,[]);Object.assign(ai,options);ai.managerReady=false;
  ai.currentAttitude=({20:10,50:0,100:-40})[expectedPackages[id][0]];
  if(id===23)ai.hooks.set(player,{strong:false,cooldown:false});
  const item=[6,20,24].includes(id)?artifact(ai,({6:'common',20:'famed',24:'masterwork'})[id]):null;
- player.stress=100;player.modifiers=player.modifiers.filter(x=>!x.startsWith('WJ_ty_support_health'));
+ player.stress=initialStress;player.modifiers=player.modifiers.filter(x=>!x.startsWith('WJ_ty_support_health'));
  chosenPackage=id;king.treasury=10000;const before=replies.length;
  r.run('WJ_ty_ai_lobby_begin',ai,{root:ai,current_date:now});chosenPackage=null;
  assert.equal(replies.length,before+1,'Catalogue entry must reach actual native send: '+id);
  const q=replies.at(-1);assert.equal(q.wj_ty_support_package,id);return{ai,q,item};
 }
+const expectedStressRelief={2:30,4:10,7:30,8:80,10:25,15:60,16:120,18:50};
 for(const [idText,[gain,gold,prestige,influence]]of Object.entries(expectedPackages)){
  const id=Number(idText),beforeCreated=created.length;const {ai,q,item}=packageQuote(id);
  const before=[balances(ai),balances(king),balances(player)],stress=player.stress;
@@ -224,7 +243,7 @@ for(const [idText,[gain,gold,prestige,influence]]of Object.entries(expectedPacka
  assert.equal(created.length,beforeCreated+(recruit?1:0),'Only the actual personnel send prepares one person');
  if(recruit){assert.equal(recruit,created.at(-1));assert(!recruit.employer,'No court transfer before reply');assert(recruit.flags.includes('WJ_ty_support_offer_pending'));}
  assert.equal(paid(player,ai),0,'No points before consent');
- assert.equal(player.expiryLists.WJ_ty_support_contacted.get(ai),now+180);
+ assert.equal(player.expiryFlags[contactFlag],now+180);
  // Closing/replacing the draft cannot change the original price or promised object.
  ai.vars={wj_ty_topic:999,wj_ty_auto_package:1};reply(q);
  assert.equal(ai.gold,before[0][0]-q.wj_ty_support_gold_cost);
@@ -233,7 +252,7 @@ for(const [idText,[gain,gold,prestige,influence]]of Object.entries(expectedPacka
  assert.equal(player.gold,before[2][0]+gold);assert.equal(player.prestige,before[2][2]+prestige);assert.equal(player.influence,before[2][3]+influence);
  assert.equal(player.treasury,before[2][1],'Court funds always turn into recipient gold, never treasury');
  assert.equal(paid(player,ai),gain);assert.equal(paid(regent,ai),0,'Only the consenting observer gains a directed attitude bonus');
- if([4,10,18].includes(id))assert.equal(player.stress,stress-({4:10,10:25,18:50})[id]);
+ assert.equal(player.stress,stress-(expectedStressRelief[id]??0));
  if([5,11,19].includes(id))assert(player.modifiers.includes('WJ_ty_support_health_'+({5:'small',11:'medium',19:'great'})[id]));
  if(item){assert.equal(item.artifact_owner,player);assert(player.artifacts.includes(item));assert.equal(created.length,beforeCreated);}
  if([5,11,12,13,19,21,22].includes(id)){
@@ -245,11 +264,41 @@ for(const [idText,[gain,gold,prestige,influence]]of Object.entries(expectedPacka
  if(id===14)assert(player.hooks.has(ai));if(id===23)assert(!ai.hooks.has(player));
  const settled=[balances(ai),balances(king),balances(player),created.length];reply(q);assert.deepEqual([balances(ai),balances(king),balances(player),created.length],settled,'Replayed callback is idempotent');
 }
+// Valued gifts still settle when the recipient has less stress than the quoted relief.
+for(const [id,sentStress,replyStress]of [[2,0,0],[7,12,12],[8,9,9],[15,0,0],[16,150,8]]){
+ const {ai,q}=packageQuote(id,{},sentStress);
+ assert.equal(player.stress,sentStress,'No stress relief before consent');
+ player.stress=replyStress;
+ const [gain,gold,prestige]=expectedPackages[id];
+ const beforeGold=player.gold,beforePrestige=player.prestige;
+ reply(q);
+ assert.equal(player.stress,0,'Stress relief is bounded by the live remaining stress');
+ assert.equal(player.gold,beforeGold+gold);
+ assert.equal(player.prestige,beforePrestige+prestige);
+ assert.equal(paid(player,ai),gain);
+}
+{
+ const {ai,q}=packageQuote(18,{},50);
+ player.stress=49;
+ const before=ai.prestige;
+ reply(q);
+ assert.equal(ai.prestige,before,'Standalone consolation needs its original minimum stress at reply');
+ assert.equal(player.stress,49);
+ assert.equal(paid(player,ai),0);
+}
+console.log('PASS five prestige offers with stress relief, low-stress gifts and standalone consolation gate.');
 // Native letter body selects actual person/artifact scopes, with ordinary/manual fallback.
 function letterKey(q){const first=one(one(interaction,'notification_text'),'first_valid');for(const entry of first.children){if(entry.key==='desc')return entry.value;if(r.check(one(entry,'trigger').children,q.actor,q))return one(entry,'desc').value;}throw Error('No native notification fallback');}
-for(const [id,suffix]of [[5,'physician'],[11,'physician'],[19,'physician'],[12,'eunuch'],[13,'beauty'],[22,'beauty'],[21,'warrior'],[6,'artifact'],[20,'artifact'],[24,'artifact'],[1,null]]){
+for(const [id,suffix]of [
+ [1,'gold_influence'],[2,'prestige'],[3,'influence'],[4,'relief'],[5,'physician'],[6,'artifact'],
+ [7,'gold_prestige'],[8,'prestige'],[9,'influence'],[10,'relief'],[11,'physician'],[12,'eunuch'],[13,'beauty'],[14,'favor'],[24,'artifact'],
+ [15,'gold_prestige'],[16,'prestige'],[17,'influence'],[18,'relief'],[19,'physician'],[20,'artifact'],[21,'warrior'],[22,'beauty'],[23,'hook']
+]){
  const {q}=packageQuote(id);assert.equal(letterKey(q),'WJ_ty_support_letter'+(suffix?'_'+suffix:''));
- if(suffix){const loc=read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml').split(/\r?\n/).find(x=>x.startsWith(' WJ_ty_support_letter_'+suffix+':'));assert(loc&&loc.includes('$WJ_ty_support_letter_intro$'));assert(loc.includes(suffix==='artifact'?'[wj_ty_support_artifact.GetName]':"SCOPE.sC('wj_ty_support_courtier').GetShortUIName"));}
+ const loc=read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml').split(/\r?\n/).find(x=>x.startsWith(' WJ_ty_support_letter_'+suffix+':'));
+ assert(loc&&loc.includes('$WJ_ty_support_letter_intro$'));
+ if(suffix==='artifact')assert(loc.includes('[wj_ty_support_artifact.GetName]'));
+ if(['physician','eunuch','beauty','warrior'].includes(suffix))assert(loc.includes("SCOPE.sC('wj_ty_support_courtier').GetShortUIName"));
  reply(q,false);
 }
 {
@@ -305,7 +354,7 @@ for(const id of [5,11,12,13,19,21,22]){
  const {ai,q}=packageQuote(id),count=created.length,before=balances(ai),recruit=q.wj_ty_support_courtier;
  reply(q,false);assert(!recruit.is_alive);assert.equal(recruit.death_reason,'death_wj_ty_support_unseen');assert(!recruit.employer);
  assert.equal(created.length,count);assert.deepEqual(balances(ai),before);assert.equal(paid(player,ai),0);
- assert.equal(player.expiryLists.WJ_ty_support_contacted.get(ai),now+180);cleanup(recruit);reply(q,false);
+ assert.equal(player.expiryFlags[contactFlag],now+180);cleanup(recruit);reply(q,false);
 }
 // Queued expiry is per offered person and cannot kill an accepted recruit.
 {
@@ -336,7 +385,7 @@ for(const mode of ['unfunded','dead','missing']){
  assert(read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml').includes('death_wj_ty_support_unseen:0 "从此再未见到此人"'));
  reply(q,false);
 }
-// Concurrent letters own different people; one reply cannot affect the other.
+// Pre-existing concurrent letters own different people; one reply cannot affect the other.
 {
  const first=packageQuote(13),second=packageQuote(22);const kept=first.q.wj_ty_support_courtier,lost=second.q.wj_ty_support_courtier;
  assert.notEqual(kept,lost);reply(first.q);reply(second.q,false);reply(first.q,false);cleanup(kept);
@@ -363,12 +412,20 @@ console.log('PASS send-time exact recruit, no early transfer/payment, refusal/de
  draft(ai,[]);ai.managerReady=true;r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert(!ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,sent);
  // New package in the same tier is unavailable for a year; higher tiers can still add their own gain.
  draft(ai,[]);assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,{},{PACKAGE:8}));
- const op=person('other sender');draft(op,[]);assert(r.check(triggers.WJ_ty_support_offer_available.children,op,{},{PACKAGE:8}));
+ const op=person('other sender');draft(op,[]);
+ assert(!r.check(triggers.WJ_ty_support_offer_available.children,op,{},{PACKAGE:8}),'The cooldown blocks a different AI too');
+ op.vars.wj_ty_support_operator=op;op.vars.wj_ty_auto_package=8;
+ assert(!r.check(one(interaction,'can_send').children,op,{actor:op,recipient:player}),'The native send guard blocks a preselected quote');
+ const otherPlayer=person('other player',false);
+ draft(op,[],{wj_ty_lobby:otherPlayer,wj_ty_seat_2:otherPlayer});
+ assert(r.check(triggers.WJ_ty_support_offer_available.children,op,{},{PACKAGE:8}),'Another player has a separate cooldown');
 }
 // No stress-free relief, lower medical downgrade, nor third-party/court/illustrious artifact gifts.
 {
+ independentQuote();
  const ai=person('eligibility');draft(ai,[]);const scope={};
- player.stress=0;assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,scope,{PACKAGE:4}));
+ player.stress=0;
+ for(const id of [4,10,18])assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,scope,{PACKAGE:id}));
  player.modifiers.push('WJ_ty_support_health_great');assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,scope,{PACKAGE:5}));
  const a=artifact(ai,'illustrious');assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,scope,{PACKAGE:20}));
  a.rarity='famed';a.artifact_slot_type='wall_big';assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,scope,{PACKAGE:20}));
@@ -379,16 +436,32 @@ for(const gain of [50,100]){
  const entries=one(effects['WJ_ty_support_choose_'+gain],'random_list').children;
  const weights=entries.map(n=>Number(n.key));assert(weights.includes(1)&&Math.max(...weights)===30,'Hooks are rare weighted alternatives, not fixed fallback priority');
 }
-console.log('PASS 24 native-sent reward packages, exact artifact/generation lifecycle, treasury fallback, atomic failure, nonstacking health, pair cooldown and directed yearly tiers.');
+for(const [gain,id] of [[20,5],[50,11],[100,19]]){
+ const entries=one(effects['WJ_ty_support_choose_'+gain],'random_list').children;
+ const physician=entries.find(entry=>Number(one(one(entry,'WJ_ty_support_choose_package'),'PACKAGE').value)===id);
+ assert.equal(Number(physician.key),3);
+}
+console.log('PASS 24 native-sent reward packages, rare physician weighting, exact artifact/generation lifecycle, treasury fallback, atomic failure and directed yearly tiers.');
 
-// Native list expiry is a calendar primitive (30-day months in this fixture only).
+// Native timed flags use 30-day months in this fixture only.
 {
  const {ai,q}=packageQuote(7);reply(q);const began=now;draft(ai,[]);ai.currentAttitude=-40;ai.managerReady=false;
  const sent=replies.length;now=began+179;r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert.equal(replies.length,sent);
- now=began+180;player.lists.WJ_ty_support_contacted=player.lists.WJ_ty_support_contacted.filter(c=>c!==ai);
+ const other=person('different sender up to expiry');draft(other,[]);other.currentAttitude=-40;
+ r.run('WJ_ty_ai_lobby_begin',other,{root:other});assert.equal(replies.length,sent);
+ now=began+180;
  chosenPackage=15;r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});chosenPackage=null;assert.equal(replies.length,sent+1);assert.equal(replies.at(-1).wj_ty_support_gain,100);
- reply(replies.at(-1),false);now=began;
- assert(!inList(player,'WJ_ty_support_contacted',manual),'Human-initiated offers acquire no AI half-year cooldown');
+ reply(replies.at(-1),false);
+ const markedUntil=player.expiryFlags[contactFlag];
+ assert.equal(markedUntil,now+180);
+ const manualDuringCooldown=send(person('manual during cooldown',false),['gold']);reply(manualDuringCooldown);
+ assert.equal(player.expiryFlags[contactFlag],markedUntil,'Manual offers neither require nor change the AI cooldown');
+ independentQuote();
+ player.lists.WJ_ty_support_contacted=[ai];
+ player.expiryLists.WJ_ty_support_contacted=new Map([[ai,now+5]]);
+ assert(!r.check(triggers.WJ_ty_support_offer_available.children,other,{},{PACKAGE:15}),'Respect an unexpired saved pair even for a different sender');
+ now+=5;
+ assert(r.check(triggers.WJ_ty_support_offer_available.children,other,{},{PACKAGE:15}),'A saved pair does not renew the cooldown');
 }
 console.log('PASS half-year pre-boundary blocking / calendar-expiry release, and unchanged manual requests.');
 
