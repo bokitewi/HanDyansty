@@ -6,7 +6,7 @@
 # 变量一览
 #   家族：hd_yiguan_qiao_house（侨姓）、hd_yiguan_qiao_origin（籍贯县）、hd_yiguan_qiaowu_married（侨吴联姻，20 年）
 #   角色：hd_yiguan_northerner（北人）
-#         hd_yiguan_gt_nanqian_pending（南迁请求待复，90 天）、hd_yiguan_gt_nanqian_refused（被拒，2 年）、hd_yiguan_gt_nanqian_paid（已付威望）
+#         hd_yiguan_gt_nanqian_pending（南迁请求待复，无时限，成功/被拒/中止时清）、hd_yiguan_gt_nanqian_refused（被拒，2 年）、hd_yiguan_gt_nanqian_paid（已付威望，无时限，同上）
 #         hd_yiguan_gt_beihuan_done（已起兵北还，终身）、hd_yiguan_gt_bh_paid（北还已付威望）、hd_yiguan_gt_bh_*（北还快照）
 #         流亡者：变量列表 hd_yiguan_gt_funders（资助者）、hd_yiguan_gt_funders_x2（兵钱兼有的资助者，排名记 2 份）、
 #                 hd_yiguan_gt_funder_count、hd_yiguan_gt_fund_troops（兵士档份数）
@@ -43,16 +43,21 @@ hd_yiguan_gt_leave_noble_family_effect = {
 			add_gold = treasury
 			remove_treasury = { value = treasury }
 		}
-		every_held_title = {
-			limit = { is_noble_family_title = yes }
-			# 爵位（WJ peerage）挂在世族头衔上：先走爵位系统的清理。on_title_destroyed 钩子（WJ_peerage_on_actions.txt:27）本也会清，
-			# 这里显式先清一次作保险；清后头衔已无 wj_peer_rank，钩子不会重复执行
-			if = {
-				limit = { has_variable = wj_peer_rank }
-				WJ_peer_clear_family = yes
-			}
-			holder = { destroy_title = prev }
+		hd_yiguan_gt_destroy_noble_family_titles_effect = yes
+	}
+}
+
+# 角色。只销毁所持世族头衔（不退庄园、不动国库）。起兵北还在确认冒险者头衔建成后调用，退款另算（hd_yiguan_gt_beihuan_execute_effect）
+hd_yiguan_gt_destroy_noble_family_titles_effect = {
+	every_held_title = {
+		limit = { is_noble_family_title = yes }
+		# 爵位（WJ peerage）挂在世族头衔上：先走爵位系统的清理。on_title_destroyed 钩子（WJ_peerage_on_actions.txt:27）本也会清，
+		# 这里显式先清一次作保险；清后头衔已无 wj_peer_rank，钩子不会重复执行
+		if = {
+			limit = { has_variable = wj_peer_rank }
+			WJ_peer_clear_family = yes
 		}
+		holder = { destroy_title = prev }
 	}
 }
 
@@ -83,12 +88,10 @@ hd_yiguan_gt_mark_qiao_effect = {
 # 决议效果。Scope：迁徙者；须已存 scope:hd_yiguan_gt_dest
 hd_yiguan_gt_nanqian_request_effect = {
 	save_scope_as = hd_yiguan_gt_migrant
-	set_variable = { name = hd_yiguan_gt_nanqian_pending value = scope:hd_yiguan_gt_dest days = 90 }
-	set_variable = { name = hd_yiguan_gt_nanqian_paid value = hd_yiguan_gt_nanqian_cost_value days = 120 }
-	if = {
-		limit = { is_ai = yes }
-		hd_yiguan_gt_bump_counter_effect = { NAME = nanqian }
-	}
+	# 2026-12-05：待复与已付改为无时限（原 90 天 / 120 天长短不一，会退款错位、并行请求），在 4002 成功、4003 被拒、4004 中止时清理
+	set_variable = { name = hd_yiguan_gt_nanqian_pending value = scope:hd_yiguan_gt_dest }
+	set_variable = { name = hd_yiguan_gt_nanqian_paid value = hd_yiguan_gt_nanqian_cost_value }
+	# AI 全局年计数改为南迁成功时才计（hd_yiguan_gt_nanqian_execute_rest_effect 收尾）
 	scope:hd_yiguan_gt_dest = { trigger_event = hd_yiguan.4001 }
 	debug_log = "hd_yiguan_gentry: nanqian requested"
 }
@@ -104,7 +107,7 @@ hd_yiguan_gt_nanqian_refund_effect = {
 }
 
 # 举族南迁执行。Scope：迁徙者（root）；须已存 scope:hd_yiguan_gt_dest
-# 次序：存旧主、胡人宗主与籍贯 → 收家属名单 → （玩家且投天朝制而无世族：先立世族）→ 封臣交胡人宗主 → 实地交胡人宗主
+# 次序：存旧主、胡人宗主与籍贯 → 收家属名单 → （玩家且投天朝制而无世族：先立世族，立不成即中止）→ 封臣交胡人宗主 → 实地交胡人宗主
 #       → 分支（天朝制保留世族改投 / 其余销毁世族入宫廷）→ 家属随行 → 打侨姓标记 → 好感、催化剂、侨吴之争
 hd_yiguan_gt_nanqian_execute_effect = {
 	save_scope_as = hd_yiguan_gt_migrant
@@ -122,59 +125,59 @@ hd_yiguan_gt_nanqian_execute_effect = {
 	# b. 取不到（或有地者）：直属主君是胡人（未汉化）即取他，否则取最高宗主
 	#    （4002 执行前刚复核过沦陷区判定：有地者最高宗主必为胡人；无地者走到这里说明宅邸县不在胡人治下，则最高宗主为胡人）
 	liege ?= { save_scope_as = hd_yiguan_gt_old_liege }
+	# 2026-12-05 权臣按独立算：「最高宗主」一律改取实际宗主（hd_yiguan_save_overlord_effect，权臣体系内为权臣，结果 scope:hd_yiguan_overlord）
+	clear_saved_scope = hd_yiguan_overlord
 	if = {
 		limit = {
 			is_landed = no
 			domicile ?= {
 				domicile_location ?= {
 					county ?= {
-						holder ?= {
-							top_liege = {
-								hd_yiguan_is_hu_trigger = yes
-								NOT = { hd_yiguan_is_sinicized_trigger = yes }
-							}
-						}
+						holder ?= { hd_yiguan_overlord_is_hu_trigger = yes }
 					}
 				}
 			}
 		}
-		domicile.domicile_location.county.holder.top_liege = { save_scope_as = hd_yiguan_gt_hu_lord }
+		domicile.domicile_location.county.holder = { hd_yiguan_save_overlord_effect = yes }
+		scope:hd_yiguan_overlord ?= { save_scope_as = hd_yiguan_gt_hu_lord }
 	}
-	else_if = {
-		limit = {
-			scope:hd_yiguan_gt_old_liege ?= {
-				hd_yiguan_is_hu_trigger = yes
-				NOT = { hd_yiguan_is_sinicized_trigger = yes }
-			}
-		}
-		scope:hd_yiguan_gt_old_liege = { save_scope_as = hd_yiguan_gt_hu_lord }
-	}
-	else_if = {
-		limit = {
-			exists = top_liege
-			NOT = { top_liege = root }
-		}
-		top_liege = { save_scope_as = hd_yiguan_gt_hu_lord }
-	}
-	else_if = {
-		limit = { exists = scope:hd_yiguan_gt_old_liege }
-		scope:hd_yiguan_gt_old_liege = { save_scope_as = hd_yiguan_gt_hu_lord }
-	}
-	# 最高宗主与胡人宗主不是同一人时另记一次好感：只在最高宗主本身是胡人（未汉化）且不是目的地时
-	# （无地世族的最高宗主多半是晋帝，常常就是目的地，不能记"弃地南奔"）
 	if = {
 		limit = {
-			exists = top_liege
-			exists = scope:hd_yiguan_gt_hu_lord
-			NOT = { top_liege = root }
-			NOT = { top_liege = scope:hd_yiguan_gt_hu_lord }
-			NOT = { top_liege = scope:hd_yiguan_gt_dest }
-			top_liege = {
-				hd_yiguan_is_hu_trigger = yes
-				NOT = { hd_yiguan_is_sinicized_trigger = yes }
-			}
+			NOT = { exists = scope:hd_yiguan_gt_hu_lord }
+			scope:hd_yiguan_gt_old_liege ?= { hd_yiguan_is_raw_hu_trigger = yes }
 		}
-		top_liege = { save_scope_as = hd_yiguan_gt_old_top }
+		scope:hd_yiguan_gt_old_liege = { save_scope_as = hd_yiguan_gt_hu_lord }
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_yiguan_gt_hu_lord } }
+		clear_saved_scope = hd_yiguan_overlord
+		hd_yiguan_save_overlord_effect = yes
+		if = {
+			limit = {
+				exists = scope:hd_yiguan_overlord
+				NOT = { scope:hd_yiguan_overlord = root }
+			}
+			scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_gt_hu_lord }
+		}
+		else_if = {
+			limit = { exists = scope:hd_yiguan_gt_old_liege }
+			scope:hd_yiguan_gt_old_liege = { save_scope_as = hd_yiguan_gt_hu_lord }
+		}
+	}
+	# 实际宗主与胡人宗主不是同一人时另记一次好感：只在实际宗主本身是胡人（未汉化）且不是目的地时
+	# （无地世族的最高宗主多半是晋帝，常常就是目的地，不能记"弃地南奔"）
+	clear_saved_scope = hd_yiguan_overlord
+	hd_yiguan_save_overlord_effect = yes
+	if = {
+		limit = {
+			exists = scope:hd_yiguan_overlord
+			exists = scope:hd_yiguan_gt_hu_lord
+			NOT = { scope:hd_yiguan_overlord = root }
+			NOT = { scope:hd_yiguan_overlord = scope:hd_yiguan_gt_hu_lord }
+			NOT = { scope:hd_yiguan_overlord = scope:hd_yiguan_gt_dest }
+			scope:hd_yiguan_overlord = { hd_yiguan_is_raw_hu_trigger = yes }
+		}
+		scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_gt_old_top }
 	}
 	if = {
 		limit = { exists = capital_county }
@@ -195,52 +198,26 @@ hd_yiguan_gt_nanqian_execute_effect = {
 	}
 
 	# 2. 家属名单：配偶、子女、未婚兄弟姐妹（须在交出头衔之前收，交出后廷臣去向未验证）
-	# 筛选仿原版 ep3_frankokratia_events.txt:7853-7871 / mpo_migration_events.txt:1825-1844
+	# 2026-12-05 丙-4：筛选统一走 hd_yiguan_gt_family_ok_trigger（议会/宫廷职位、别人的配偶、别家的继承人不带；旧主宫中只收未婚者；旧主即目的地时不从其宫中拉人）
 	every_spouse = {
 		limit = {
-			is_ruler = no
-			is_imprisoned = no
-			OR = {
-				is_courtier_of = root
-				AND = {
-					exists = scope:hd_yiguan_gt_old_liege
-					is_courtier_of = scope:hd_yiguan_gt_old_liege
-				}
-			}
+			NOT = { is_in_list = hd_yiguan_gt_family }
+			hd_yiguan_gt_family_ok_trigger = yes
 		}
 		add_to_list = hd_yiguan_gt_family
 	}
 	every_child = {
 		limit = {
-			is_ruler = no
-			is_imprisoned = no
-			is_hostage = no
-			is_foreign_court_guest = no
 			NOT = { is_in_list = hd_yiguan_gt_family }
-			OR = {
-				is_courtier_of = root
-				AND = {
-					exists = scope:hd_yiguan_gt_old_liege
-					is_courtier_of = scope:hd_yiguan_gt_old_liege
-				}
-			}
+			hd_yiguan_gt_family_ok_trigger = yes
 		}
 		add_to_list = hd_yiguan_gt_family
 	}
 	every_sibling = {
 		limit = {
-			is_ruler = no
 			is_married = no
-			is_imprisoned = no
-			is_hostage = no
 			NOT = { is_in_list = hd_yiguan_gt_family }
-			OR = {
-				is_courtier_of = root
-				AND = {
-					exists = scope:hd_yiguan_gt_old_liege
-					is_courtier_of = scope:hd_yiguan_gt_old_liege
-				}
-			}
+			hd_yiguan_gt_family_ok_trigger = yes
 		}
 		add_to_list = hd_yiguan_gt_family
 	}
@@ -255,7 +232,23 @@ hd_yiguan_gt_nanqian_execute_effect = {
 		}
 		create_noble_family_effect = { GOVERNMENT_GIVER = scope:hd_yiguan_gt_dest }
 	}
+	# 2026-12-05 丙-6：交出实地之前复核世族头衔确已在手；玩家投天朝制而世族没立成，就中止（4004 退款），免得交地后一无所有
+	if = {
+		limit = {
+			is_ai = no
+			scope:hd_yiguan_gt_dest = { government_has_flag = government_is_celestial }
+			NOT = { any_held_title = { is_noble_family_title = yes } }
+		}
+		debug_log = "hd_yiguan_gentry: nanqian noble family not created, aborted"
+		trigger_event = hd_yiguan.4004
+	}
+	else = {
+		hd_yiguan_gt_nanqian_execute_rest_effect = yes
+	}
+}
 
+# 举族南迁执行·交地之后（第 4–10 步）。只由 hd_yiguan_gt_nanqian_execute_effect 调用，沿用其存下的作用域与名单
+hd_yiguan_gt_nanqian_execute_rest_effect = {
 	# 4. 封臣一律交胡人宗主（先例 mpo 09_dlc_mpo_scripted_effects.txt:700-713）
 	if = {
 		limit = {
@@ -439,7 +432,11 @@ hd_yiguan_gt_nanqian_execute_effect = {
 		}
 	}
 
-	# 10. 收尾
+	# 10. 收尾（AI 全局年计数在成功时才计）
+	if = {
+		limit = { is_ai = yes }
+		hd_yiguan_gt_bump_counter_effect = { NAME = nanqian }
+	}
 	remove_variable = hd_yiguan_gt_nanqian_pending
 	remove_variable = hd_yiguan_gt_nanqian_paid
 	hd_yiguan_recalc_group_effect = yes
@@ -451,10 +448,10 @@ hd_yiguan_gt_nanqian_execute_effect = {
 # 决议（或 AI 资助复核 4015）付威望 → 4011 择州 → hd_yiguan_gt_beihuan_execute_effect → 胜利后 C 发 4021
 ############################################################
 
-# 角色（流亡者）。付威望后进入择州事件；决议的 cost 已扣，这里只记退款额
+# 角色（流亡者）。付威望后进入择州事件；决议的 cost（或 4015 的扣款）已扣，这里只记退款额（冲突期之外为加倍后的数）
 # 不设期限：玩家可把 4011 开着不点；四条出口（起兵成功、时机未至、宣战失败、4011 条件不符）都会清掉
 hd_yiguan_gt_beihuan_begin_effect = {
-	set_variable = { name = hd_yiguan_gt_bh_paid value = medium_prestige_value }
+	set_variable = { name = hd_yiguan_gt_bh_paid value = hd_yiguan_gt_beihuan_cost_value }
 	trigger_event = hd_yiguan.4011
 }
 
@@ -471,21 +468,23 @@ hd_yiguan_gt_beihuan_refund_effect = {
 # 结果：scope:hd_yiguan_gt_bh_def_$KEY$（州选项可见性与守方选取共用 hd_yiguan_gt_bh_def_ok_trigger）
 # 州按汉代原州的静态地理区域（uuii_han_*_region）判定，不看 k_uuii_* 的运行时法理：南北朝剧本 280.1.1 起（zz_hd_nbc_dejure.txt）
 # 河南、洛阳、河内等郡改挂洛州、司州等新州，地理区域不随法理改挂变化（原版 map_data/geographical_regions/_geographical_regions.info）
-# 计数在 order_by 内联写（具名数值收不了 $REGION$ 参数）；候选守方都是独立君主，every_realm_county 即其体系所持县
+# 计数在 order_by 内联写（具名数值收不了 $REGION$ 参数）；候选守方都是独立君主或权臣，every_realm_county 即其体系所持县
 # （先例原版 03_dlc_fp2_script_values.txt:596）
 hd_yiguan_gt_bh_find_def_effect = {
 	clear_saved_scope = hd_yiguan_gt_bh_def_$KEY$
 	every_county_in_region = {	# 写法同原版 03_dlc_fp2_script_values.txt:739
 		region = $REGION$
 		limit = {
-			holder ?= {
-				top_liege = {
-					hd_yiguan_gt_bh_def_ok_trigger = yes
-					NOT = { is_in_list = hd_yiguan_gt_bh_defs_$KEY$ }
-				}
+			holder ?= { hd_yiguan_gt_overlord_check_trigger = { CHECK = hd_yiguan_gt_bh_def_ok_trigger } }
+		}
+		# 实际宗主（权臣按独立算，2026-12-05）：hd_yiguan_save_overlord_effect 结果在 scope:hd_yiguan_overlord
+		holder = { hd_yiguan_save_overlord_effect = yes }
+		scope:hd_yiguan_overlord = {
+			if = {
+				limit = { NOT = { is_in_list = hd_yiguan_gt_bh_defs_$KEY$ } }
+				add_to_list = hd_yiguan_gt_bh_defs_$KEY$
 			}
 		}
-		holder.top_liege = { add_to_list = hd_yiguan_gt_bh_defs_$KEY$ }	# 写法同 zz_hd_yiguan_event_effects.txt:hd_yiguan_join_south_effect
 	}
 	ordered_in_list = {
 		list = hd_yiguan_gt_bh_defs_$KEY$
@@ -685,9 +684,7 @@ hd_yiguan_gt_bh_pick_stage_effect = {
 			every_neighboring_county = {
 				limit = {
 					NOT = { is_in_list = hd_yiguan_gt_bh_stage_counties }
-					holder ?= {
-						top_liege = { hd_yiguan_is_han_regime_trigger = yes }
-					}
+					holder ?= { hd_yiguan_gt_overlord_check_trigger = { CHECK = hd_yiguan_is_han_regime_trigger } }	# 实际宗主（权臣按独立算）
 				}
 				add_to_list = hd_yiguan_gt_bh_stage_counties
 			}
@@ -776,7 +773,12 @@ hd_yiguan_gt_bh_raise_companion_effect = {
 
 # 起兵北还执行。Scope：流亡者（root）；$REGION$ 所选汉代原州（静态地理区域），$DEF$ 守方（4011 的 immediate 已求出）
 # 战争目标与弱宣称都给 hd_yiguan_gt_bh_pick_kingdom_effect 求出的运行时法理王国（scope:hd_yiguan_gt_bh_kingdom）
-# 次序（spike_cb_kingdom.md）：校验 → 快照 → 同伴名单 → 集结地 → 退出世族 → 变冒险者 → 弱宣称 → 宣战 → 取战争 → 本人出兵 → 同伴出兵 → 记账
+# 次序（2026-12-05 丙-2、丙-3 重排，目的：不出现世族头衔已毁、冒险者头衔未建成、人悬空）：
+#   复核全部前提（4011 可挂起不点）→ 快照、同伴、集结地、出兵地点 → 存折金与国库 → 国库入私囊 → 建冒险者头衔
+#   → 确认建成（is_landless_adventurer）→ 退庄园折金、销毁世族头衔 → 弱宣称 → 宣战 → 本人出兵（不成即白和）→ 同伴 → 记账
+# 失败出口：
+#   A 前提不符 / 冒险者没建成：国库还原，人仍是原身份，退威望，发 4013（scope:hd_yiguan_gt_bh_fail = flag:target 或 flag:camp）
+#   B 已成冒险者但战争没开成、或开了却没出成兵（白和收场）：退威望，记一生一次、清资助账，发 4013（flag:war）
 hd_yiguan_gt_beihuan_execute_effect = {
 	save_scope_as = hd_yiguan_gt_bh_exile
 	clear_saved_scope = hd_yiguan_gt_bh_kingdom
@@ -784,6 +786,8 @@ hd_yiguan_gt_beihuan_execute_effect = {
 	$DEF$ = { save_scope_as = hd_yiguan_gt_bh_def }
 	clear_saved_scope = hd_yiguan_gt_bh_war
 	clear_saved_scope = hd_yiguan_gt_bh_spawn
+	clear_saved_scope = hd_yiguan_gt_bh_army
+	clear_saved_scope = hd_yiguan_gt_bh_fail
 	if = {
 		limit = { exists = scope:hd_yiguan_gt_bh_def }
 		hd_yiguan_gt_bh_pick_kingdom_effect = { REGION = $REGION$ }
@@ -793,7 +797,8 @@ hd_yiguan_gt_beihuan_execute_effect = {
 			exists = scope:hd_yiguan_gt_bh_def
 			exists = scope:hd_yiguan_gt_bh_kingdom
 			scope:hd_yiguan_gt_bh_def = { hd_yiguan_gt_bh_def_ok_trigger = yes }
-			is_at_war = no
+			hd_yiguan_gt_beihuan_can_start_trigger = yes	# 4011 可挂起不点：执行时复核年度上限、阶段、资格等全部前提
+			has_variable = hd_yiguan_gt_bh_paid
 			NOT = { is_at_war_with = scope:hd_yiguan_gt_bh_def }
 		}
 		# 1. 快照、同伴名单、集结地（都在变冒险者之前）
@@ -801,8 +806,17 @@ hd_yiguan_gt_beihuan_execute_effect = {
 		hd_yiguan_gt_bh_collect_companions_effect = yes
 		hd_yiguan_gt_bh_pick_stage_effect = yes
 
-		# 2. 本人：退出世族，移到集结地，变无地冒险者（REASON 不用 exile/conquest 等，免被逐出、免加好感减值）
-		hd_yiguan_gt_leave_noble_family_effect = yes
+		# 2. 预存庄园折金与国库（变冒险者后宅邸可能已换成营地、国库可能不在，须先求值）；国库先入私囊，失败时还原
+		save_scope_value_as = { name = hd_yiguan_gt_bh_dom_refund value = hd_yiguan_gt_bh_domicile_refund_value }
+		save_scope_value_as = { name = hd_yiguan_gt_bh_treasury value = 0 }
+		if = {
+			limit = { has_treasury = yes }
+			save_scope_value_as = { name = hd_yiguan_gt_bh_treasury value = treasury }
+			add_gold = scope:hd_yiguan_gt_bh_treasury
+			remove_treasury = { value = scope:hd_yiguan_gt_bh_treasury }
+		}
+
+		# 3. 移到集结地，建无地冒险者头衔（REASON 不用 exile/conquest 等，免被逐出、免加好感减值）
 		if = {
 			limit = { exists = scope:hd_yiguan_gt_bh_stage }
 			set_location = scope:hd_yiguan_gt_bh_stage	# 先例 zz_hd_yiguan_war_effects.txt：义军首领先移地再建营地
@@ -811,101 +825,150 @@ hd_yiguan_gt_beihuan_execute_effect = {
 			REASON = flag:voluntary
 			FLAVOR_CHAR = scope:hd_yiguan_gt_bh_exile
 		}
-		location ?= { save_scope_as = hd_yiguan_gt_bh_spawn }
-		if = {
-			limit = { NOT = { exists = scope:hd_yiguan_gt_bh_spawn } }
-			domicile ?= {
-				domicile_location ?= { save_scope_as = hd_yiguan_gt_bh_spawn }
-			}
-		}
-		add_unpressed_claim = scope:hd_yiguan_gt_bh_kingdom	# 弱宣称（先例 ep3_laamp_events.txt:156）
-
-		# 3. 宣战并取战争作用域（先例 07_frankokratia_scripted_effects.txt:212-221）
-		if = {
-			limit = {
-				scope:hd_yiguan_gt_bh_def = { is_alive = yes }
-				NOT = { is_at_war_with = scope:hd_yiguan_gt_bh_def }
-			}
-			start_war = {
-				cb = hd_yiguan_beihuan_cb
-				target = scope:hd_yiguan_gt_bh_def
-				target_title = scope:hd_yiguan_gt_bh_kingdom
-			}
-		}
-		random_character_war = {
-			limit = {
-				primary_attacker = scope:hd_yiguan_gt_bh_exile
-				using_cb = hd_yiguan_beihuan_cb
-			}
-			save_scope_as = hd_yiguan_gt_bh_war
-		}
 
 		if = {
-			limit = {
-				exists = scope:hd_yiguan_gt_bh_war
-				exists = scope:hd_yiguan_gt_bh_spawn
-			}
-			# 4. 本人出兵：北府兵 + 事件征召兵，同一效果内立即生成（北还 CB 无军即判负）
-			spawn_army = {
-				name = hd_yiguan_gt_beihuan_army
-				levies = hd_yiguan_gt_beihuan_levy_total_value
-				men_at_arms = {
-					type = hd_yiguan_beifu
-					stacks = hd_yiguan_gt_beihuan_beifu_total_value
-				}
-				location = scope:hd_yiguan_gt_bh_spawn
-				origin = scope:hd_yiguan_gt_bh_spawn
-				uses_supply = yes
-				inheritable = no
-				war = scope:hd_yiguan_gt_bh_war
-				war_keep_on_attacker_victory = yes	# 先例原版 07_ep3_wars.txt:114-134
-				save_temporary_scope_as = hd_yiguan_gt_bh_army
-			}
-			scope:hd_yiguan_gt_bh_army ?= { assign_commander = scope:hd_yiguan_gt_bh_exile }
+			limit = { is_landless_adventurer = yes }
+			# 4. 确认建成后：退庄园折金、销毁世族头衔（退款不走原版 refund 效果：那时读的宅邸已是营地）
+			add_gold = scope:hd_yiguan_gt_bh_dom_refund
+			hd_yiguan_gt_destroy_noble_family_titles_effect = yes
 
-			# 5. 同伴：变冒险者、加入攻方、出兵
-			every_in_list = {
-				list = hd_yiguan_gt_bh_companions
-				hd_yiguan_gt_bh_raise_companion_effect = yes
-			}
-
-			# 6. 记账：一生一次、全局年计数、催化剂、通告资助者
-			set_variable = hd_yiguan_gt_beihuan_done
-			remove_variable = hd_yiguan_gt_bh_paid
-			remove_variable = hd_yiguan_gt_ai_chk
-			hd_yiguan_gt_bump_counter_effect = { NAME = beihuan }
-			hd_yiguan_fire_catalyst_effect = { CATALYST = catalyst_hd_yiguan_beihuan CHAR = scope:hd_yiguan_gt_bh_exile }
-			# 冲突期拖延（负值，点数不足不扣）：兵事未息，延缓 →停滞
-			hd_yiguan_fire_delay_catalyst_effect = { CATALYST = catalyst_hd_yiguan_beihuan_delay TOWARD = hd_yiguan_phase_tingzhi VALUE = 50 CHAR = scope:hd_yiguan_gt_bh_exile }
+			# 5. 出兵地点（宣战之前定，没有就不宣战）
+			location ?= { save_scope_as = hd_yiguan_gt_bh_spawn }
 			if = {
-				limit = { has_variable_list = hd_yiguan_gt_funders }
-				every_in_list = {
-					variable = hd_yiguan_gt_funders
-					limit = {
-						is_alive = yes
-						is_ai = no
-					}
-					trigger_event = hd_yiguan.4012
+				limit = { NOT = { exists = scope:hd_yiguan_gt_bh_spawn } }
+				domicile ?= {
+					domicile_location ?= { save_scope_as = hd_yiguan_gt_bh_spawn }
 				}
 			}
+			add_unpressed_claim = scope:hd_yiguan_gt_bh_kingdom	# 弱宣称（先例 ep3_laamp_events.txt:156）
+
+			# 6. 宣战并取战争作用域（先例 07_frankokratia_scripted_effects.txt:212-221）
 			if = {
 				limit = {
-					is_ai = yes
-					NOT = { owns_story_of_type = story_adventurer_ai }
+					exists = scope:hd_yiguan_gt_bh_spawn
+					scope:hd_yiguan_gt_bh_def = { is_alive = yes }
+					NOT = { is_at_war_with = scope:hd_yiguan_gt_bh_def }
 				}
-				create_story = story_adventurer_ai
+				start_war = {
+					cb = hd_yiguan_beihuan_cb
+					target = scope:hd_yiguan_gt_bh_def
+					target_title = scope:hd_yiguan_gt_bh_kingdom
+				}
+				random_character_war = {
+					limit = {
+						primary_attacker = scope:hd_yiguan_gt_bh_exile
+						using_cb = hd_yiguan_beihuan_cb
+					}
+					save_scope_as = hd_yiguan_gt_bh_war
+				}
 			}
-			debug_log = "hd_yiguan_gentry: beihuan war declared"
+
+			# 7. 本人出兵：北府兵 + 事件征召兵，同一效果内立即生成（北还 CB 无军即判负）
+			if = {
+				limit = { exists = scope:hd_yiguan_gt_bh_war }
+				spawn_army = {
+					name = hd_yiguan_gt_beihuan_army
+					levies = hd_yiguan_gt_beihuan_levy_total_value
+					men_at_arms = {
+						type = hd_yiguan_beifu
+						stacks = hd_yiguan_gt_beihuan_beifu_total_value
+					}
+					location = scope:hd_yiguan_gt_bh_spawn
+					origin = scope:hd_yiguan_gt_bh_spawn
+					uses_supply = yes
+					inheritable = no
+					war = scope:hd_yiguan_gt_bh_war
+					war_keep_on_attacker_victory = yes	# 先例原版 07_ep3_wars.txt:114-134
+					save_temporary_scope_as = hd_yiguan_gt_bh_army
+				}
+				# 战争已开却没出成兵：不能退了款还让攻方空营挨打，以白和收场，下面按失败处理
+				if = {
+					limit = { NOT = { exists = scope:hd_yiguan_gt_bh_army } }
+					debug_log = "hd_yiguan_gentry: beihuan army spawn FAILED, war ended white peace"
+					scope:hd_yiguan_gt_bh_war = { end_war = white_peace }	# 写法同原版 00_war.txt:1040
+					clear_saved_scope = hd_yiguan_gt_bh_war
+				}
+			}
+
+			if = {
+				limit = { exists = scope:hd_yiguan_gt_bh_army }
+				scope:hd_yiguan_gt_bh_army = { assign_commander = scope:hd_yiguan_gt_bh_exile }
+
+				# 8. 同伴：变冒险者、加入攻方、出兵
+				every_in_list = {
+					list = hd_yiguan_gt_bh_companions
+					hd_yiguan_gt_bh_raise_companion_effect = yes
+				}
+
+				# 9. 记账：一生一次、全局年计数、催化剂、通告资助者
+				set_variable = hd_yiguan_gt_beihuan_done
+				remove_variable = hd_yiguan_gt_bh_paid
+				remove_variable = hd_yiguan_gt_ai_chk
+				hd_yiguan_gt_bump_counter_effect = { NAME = beihuan }
+				hd_yiguan_fire_catalyst_effect = { CATALYST = catalyst_hd_yiguan_beihuan CHAR = scope:hd_yiguan_gt_bh_exile }
+				# 冲突期拖延（负值，点数不足不扣）：兵事未息，延缓 →停滞
+				hd_yiguan_fire_delay_catalyst_effect = { CATALYST = catalyst_hd_yiguan_beihuan_delay TOWARD = hd_yiguan_phase_tingzhi VALUE = 50 CHAR = scope:hd_yiguan_gt_bh_exile }
+				if = {
+					limit = { has_variable_list = hd_yiguan_gt_funders }
+					every_in_list = {
+						variable = hd_yiguan_gt_funders
+						limit = {
+							is_alive = yes
+							is_ai = no
+						}
+						trigger_event = hd_yiguan.4012
+					}
+				}
+				if = {
+					limit = {
+						is_ai = yes
+						NOT = { owns_story_of_type = story_adventurer_ai }
+					}
+					create_story = story_adventurer_ai
+				}
+				debug_log = "hd_yiguan_gentry: beihuan war declared"
+			}
+			else = {
+				# 失败出口 B：人已是冒险者，回不去了。退威望、记一生一次、清资助账（4021 不会再来）
+				debug_log = "hd_yiguan_gentry: beihuan start_war FAILED after becoming adventurer"
+				hd_yiguan_gt_beihuan_refund_effect = yes
+				set_variable = hd_yiguan_gt_beihuan_done
+				remove_variable = hd_yiguan_gt_ai_chk
+				hd_yiguan_gt_clear_funding_effect = yes
+				if = {
+					limit = {
+						is_ai = yes
+						NOT = { owns_story_of_type = story_adventurer_ai }
+					}
+					create_story = story_adventurer_ai
+				}
+				save_scope_value_as = { name = hd_yiguan_gt_bh_fail value = flag:war }
+				trigger_event = hd_yiguan.4013
+			}
 		}
 		else = {
-			debug_log = "hd_yiguan_gentry: beihuan start_war FAILED"
+			# 失败出口 A（冒险者没建成）：世族头衔未动，国库还原
+			debug_log = "hd_yiguan_gentry: beihuan adventurer title NOT created, aborted"
+			if = {
+				limit = {
+					has_treasury = yes
+					scope:hd_yiguan_gt_bh_treasury > 0
+				}
+				add_gold = {
+					value = scope:hd_yiguan_gt_bh_treasury
+					multiply = -1
+				}
+				add_treasury = scope:hd_yiguan_gt_bh_treasury	# 写法同原版 10_tgp_interactions.txt:3912
+			}
 			hd_yiguan_gt_beihuan_refund_effect = yes
+			save_scope_value_as = { name = hd_yiguan_gt_bh_fail value = flag:camp }
 			trigger_event = hd_yiguan.4013
 		}
 	}
 	else = {
 		debug_log = "hd_yiguan_gentry: beihuan target invalid"
 		hd_yiguan_gt_beihuan_refund_effect = yes
+		save_scope_value_as = { name = hd_yiguan_gt_bh_fail value = flag:target }
 		trigger_event = hd_yiguan.4013
 	}
 }
@@ -1419,9 +1482,12 @@ hd_yiguan_gt_office_effect = {
 	}
 	else = {
 		scope:hd_yiguan_gt_of_gentry = {
-			add_character_modifier = {
-				modifier = hd_yiguan_gt_qingwang_modifier
-				years = 10
+			if = {	# 2026-12-05：已有则不重复添加
+				limit = { NOT = { has_character_modifier = hd_yiguan_gt_qingwang_modifier } }
+				add_character_modifier = {
+					modifier = hd_yiguan_gt_qingwang_modifier
+					years = 10
+				}
 			}
 		}
 		debug_log = "hd_yiguan_gentry: office fallback qingwang"

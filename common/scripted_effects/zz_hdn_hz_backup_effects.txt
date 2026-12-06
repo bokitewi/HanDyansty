@@ -1,0 +1,658 @@
+﻿# 汉赵线第三期「节」：四条备用入口（机制/备用入口.md）与两处内战驱动。由 hdn_hz_pulse_effect 调用。
+# 共同：压力值是全局变量，只在心跳里加减（每跳 30 天），整段包在 hidden_effect 里，不向玩家显示、不进面板。
+# 原锚点在世是前提；锚点一死即作废（走原入口）。年份下限前不触发，但照常累积。
+# 达阈值、年份下限已到、硬条件成立 → 开窗口（hdn_hz_bkN_open，按跳计）；窗口内每跳再查硬条件，成立即执行（接现有节点执行体并设原节点 done）；
+# 窗口用尽未执行 → 压力归零重算（设计稿未写到窗口失效后怎么办，见报告）。被夺者活着、无地，不杀不囚。
+
+# 压力值加减（下限 0）
+hdn_hz_press_add_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:$V$ } }
+		set_global_variable = { name = $V$ value = 0 }
+	}
+	change_global_variable = { name = $V$ add = $N$ }
+	if = {
+		limit = { global_var:$V$ < 0 }
+		set_global_variable = { name = $V$ value = 0 }
+	}
+}
+
+hdn_hz_backup_effect = {
+	hdn_hz_bk1_effect = yes
+	hdn_hz_bk2_effect = yes
+	hdn_hz_bk3_effect = yes
+	hdn_hz_bk4_effect = yes
+	# 内战驱动：汉赵10 石虎举兵（hz_chuhu）、③ 玩家石勒拒之（hz_bk3）
+	hdn_hz_civil_drive_effect = { K = hz_chuhu LOG = hz10 ATTID = shangdang_shi_010 SIZE = 10000 NAME = hdn_hz_shihu_army_name }
+	hdn_hz_civil_drive_effect = { K = hz_bk3 LOG = bk3 ATTID = shangdang_shi_010 SIZE = 10000 NAME = hdn_hz_shihu_army_name }
+}
+
+# 举兵者已独立并持宣称（hd_j16_$K$_claim、hd_j16_$K$_go）之后，每跳试开内战一次，开成即止
+hdn_hz_civil_drive_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_j16_$K$_go
+			NOT = { has_global_variable = hdn_hz_$K$_war }
+		}
+		if = {
+			limit = { exists = scope:hdn_hz_cw_att }
+			clear_saved_scope = hdn_hz_cw_att
+		}
+		hd_j16_304_res_effect = { ID = $ATTID$ AS = hdn_hz_cw_att }
+		if = {
+			limit = { exists = scope:hdn_hz_cw_att }
+			hd_j16_b1_usurp_civil_war_effect = { KIND = $K$ LOG = $LOG$ ATT = scope:hdn_hz_cw_att SIZE = $SIZE$ NAME = $NAME$ }
+			if = {
+				limit = { exists = scope:hd_nbc_war_$K$ }
+				set_global_variable = hdn_hz_$K$_war
+				debug_log = "HDN_HZ $LOG$ FIRE civil_war_started"
+			}
+		}
+		else = {
+			set_global_variable = hdn_hz_$K$_war
+			debug_log = "HDN_HZ $LOG$ SKIP civil_war_rebel_gone"
+		}
+	}
+}
+
+# 窗口：开窗、计跳、到期归零。$K$ = bk1..bk4，$V$ 压力变量，$W$ 窗口跳数
+hdn_hz_bk_window_tick_effect = {
+	change_global_variable = { name = hdn_hz_$K$_open add = 1 }
+	if = {
+		limit = { global_var:hdn_hz_$K$_open > $W$ }
+		remove_global_variable = hdn_hz_$K$_open
+		set_global_variable = { name = $V$ value = 0 }
+		debug_log = "HDN_HZ $K$ WAIT window_expired_reset"
+	}
+}
+
+############################################################
+# ① 石勒自立 → 石勒称赵王执行体 hd_j16_shile_wang_effect（原节点 E2-Z10，done 变量 hd_j16_shile_wang_done）
+# 锚点刘聪 xiongnu_liu_023。累积自石勒归汉了结（hd_304_shile_done）起。压力 hdn_hz_shile_lixin，阈值 60，年份下限 320，窗口 14 跳。
+# 每跳 +1 石勒是汉主封臣且有地；+1 县数 ≥ 汉主三分之一；+1 襄国郡治在石勒国内；−1 石勒对汉主好感 ≥ 50。
+# 一次 +10 己吾加官（汉赵9 写入）；+5 袭蓟擒王浚（hd_j16_jicheng_won）；+5 取并州（hd_j16_bingzhou316_won）。
+# 硬条件：刘聪在世；石勒在世有地、在汉主国内；石勒县数 ≥ 汉主一半；汉国不在嗣位之争中。
+# 电脑石勒执行；玩家石勒收 hdn_hz.1301（用原称王事件的文案）a 称王 / b 仍奉汉（压力归零重算）。
+############################################################
+hdn_hz_bk1_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk1_done } }
+		if = {
+			limit = {
+				OR = {
+					global_var:hd_j16_start_year >= 346
+					has_global_variable = hd_j16_shile_wang_done
+				}
+			}
+			set_global_variable = hdn_hz_bk1_done
+			debug_log = "HDN_HZ bk1 SKIP orig_done_or_prestart"
+		}
+		else_if = {
+			limit = { hd_j16_dead_trigger = { ID = xiongnu_liu_023 } }
+			set_global_variable = hdn_hz_bk1_done
+			debug_log = "HDN_HZ bk1 SKIP anchor_dead"
+		}
+		else_if = {
+			limit = { has_global_variable = hd_304_shile_done }
+			hdn_hz_res_han_effect = { AS = hdn_hz_b1_han }
+			hd_j16_304_res_effect = { ID = shangdang_shi_003 AS = hdn_hz_b1_sl }
+			if = {
+				limit = {
+					exists = scope:hdn_hz_b1_han
+					exists = scope:hdn_hz_b1_sl
+				}
+				hidden_effect = {
+					if = {
+						limit = {
+							scope:hdn_hz_b1_sl = {
+								is_landed = yes
+								NOT = { this = scope:hdn_hz_b1_han }
+								hdn_hz_in_realm_of_trigger = { WHO = scope:hdn_hz_b1_han }
+							}
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_shile_lixin N = 1 }
+					}
+					if = {
+						limit = {
+							scope:hdn_hz_b1_sl = {
+								is_landed = yes
+								sub_realm_size >= { value = scope:hdn_hz_b1_han.sub_realm_size divide = 3 }
+							}
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_shile_lixin N = 1 }
+					}
+					if = {
+						limit = { title:d_xiangguo.title_capital_county ?= { hdn_hz_county_in_realm_trigger = { WHO = scope:hdn_hz_b1_sl } } }
+						hdn_hz_press_add_effect = { V = hdn_hz_shile_lixin N = 1 }
+					}
+					if = {
+						limit = { scope:hdn_hz_b1_sl = { opinion = { target = scope:hdn_hz_b1_han value >= 50 } } }
+						hdn_hz_press_add_effect = { V = hdn_hz_shile_lixin N = -1 }
+					}
+					if = {
+						limit = {
+							has_global_variable = hd_j16_jicheng_won
+							NOT = { has_global_variable = hdn_hz_bk1_jicheng }
+						}
+						set_global_variable = hdn_hz_bk1_jicheng
+						hdn_hz_press_add_effect = { V = hdn_hz_shile_lixin N = 5 }
+					}
+					if = {
+						limit = {
+							has_global_variable = hd_j16_bingzhou316_won
+							NOT = { has_global_variable = hdn_hz_bk1_bingzhou }
+						}
+						set_global_variable = hdn_hz_bk1_bingzhou
+						hdn_hz_press_add_effect = { V = hdn_hz_shile_lixin N = 5 }
+					}
+				}
+				if = {
+					limit = { exists = global_var:hdn_hz_bk1_open }
+					if = {
+						limit = { hdn_hz_bk1_hard_trigger = yes }
+						hdn_hz_bk1_fire_effect = yes
+					}
+					else = {
+						hdn_hz_bk_window_tick_effect = { K = bk1 V = hdn_hz_shile_lixin W = 14 }
+					}
+				}
+				else_if = {
+					limit = {
+						exists = global_var:hdn_hz_shile_lixin
+						global_var:hdn_hz_shile_lixin >= 60
+						current_date >= 320.1.1
+						hdn_hz_bk1_hard_trigger = yes
+					}
+					set_global_variable = { name = hdn_hz_bk1_open value = 0 }
+					debug_log = "HDN_HZ bk1 FIRE window_open"
+					hdn_hz_bk1_fire_effect = yes
+				}
+			}
+		}
+	}
+}
+
+hdn_hz_bk1_fire_effect = {
+	if = {
+		limit = { scope:hdn_hz_b1_sl = { is_ai = yes } }
+		set_global_variable = hdn_hz_bk1_done
+		set_global_variable = hd_j16_shile_wang_done
+		if = {
+			limit = { exists = global_var:hdn_hz_bk1_open }
+			remove_global_variable = hdn_hz_bk1_open
+		}
+		scope:hdn_hz_b1_sl = { hd_j16_shile_wang_effect = yes }
+		set_global_variable = hdn_hz_bk1_fired	# 历史事件列表「已触发」读它
+		debug_log = "HDN_HZ bk1 FIRE shile_wang"
+	}
+	else_if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk1_asked } }
+		set_global_variable = hdn_hz_bk1_asked
+		scope:hdn_hz_b1_sl = { trigger_event = hdn_hz.1301 }
+		debug_log = "HDN_HZ bk1 WAIT player_asked"
+	}
+}
+
+############################################################
+# ② 靳准夺位 → 靳准之乱执行体 hd_j16_jinzhun_effect（原节点 E2-H10，done 变量 hd_j16_jinzhun_done）
+# 锚点刘聪。累积自刘乂之废 fire（hd_j16_liuyi_fei_result）起。压力 hdn_hz_jinzhun_quan，阈值 36，年份下限 320，窗口 3 跳。
+# 每跳 +1 靳准在汉主议会；+1 汉主压力 ≥ 2 级；+1 汉主年满 50；−2 靳准不在任何议会位。一次 +10 汉主后妃中有靳氏女（库里有才认）。
+# 硬条件：刘聪在世且是汉主；靳准在世，在汉主宫廷或为其封臣（国内）；汉主是电脑。
+# 设计表的「玩家汉主收原有事件」与硬条件「汉主是电脑」相抵，按硬条件写：玩家汉主不触发（见报告）。
+############################################################
+hdn_hz_bk2_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk2_done } }
+		if = {
+			limit = {
+				OR = {
+					global_var:hd_j16_start_year >= 346
+					has_global_variable = hd_j16_jinzhun_done
+				}
+			}
+			set_global_variable = hdn_hz_bk2_done
+			debug_log = "HDN_HZ bk2 SKIP orig_done_or_prestart"
+		}
+		else_if = {
+			limit = { hd_j16_dead_trigger = { ID = xiongnu_liu_023 } }
+			set_global_variable = hdn_hz_bk2_done
+			debug_log = "HDN_HZ bk2 SKIP anchor_dead"
+		}
+		else_if = {
+			limit = { has_global_variable = hd_j16_liuyi_fei_result }
+			hdn_hz_res_han_effect = { AS = hdn_hz_b2_han }
+			hd_j16_304_res_effect = { ID = hd_j16_jin_zhun AS = hdn_hz_b2_zhun }
+			if = {
+				limit = {
+					exists = scope:hdn_hz_b2_han
+					exists = scope:hdn_hz_b2_zhun
+				}
+				hidden_effect = {
+					if = {
+						limit = { scope:hdn_hz_b2_zhun = { is_councillor_of = scope:hdn_hz_b2_han } }
+						hdn_hz_press_add_effect = { V = hdn_hz_jinzhun_quan N = 1 }
+					}
+					if = {
+						limit = { scope:hdn_hz_b2_han = { stress_level >= 2 } }
+						hdn_hz_press_add_effect = { V = hdn_hz_jinzhun_quan N = 1 }
+					}
+					if = {
+						limit = { scope:hdn_hz_b2_han = { age >= 50 } }
+						hdn_hz_press_add_effect = { V = hdn_hz_jinzhun_quan N = 1 }
+					}
+					if = {
+						limit = { scope:hdn_hz_b2_zhun = { is_councillor = no } }
+						hdn_hz_press_add_effect = { V = hdn_hz_jinzhun_quan N = -2 }
+					}
+					if = {
+						limit = {
+							NOT = { has_global_variable = hdn_hz_bk2_jinnv }
+							exists = scope:hdn_hz_b2_zhun.dynasty
+							scope:hdn_hz_b2_han = {
+								OR = {
+									any_spouse = { dynasty ?= scope:hdn_hz_b2_zhun.dynasty }
+									any_concubine = { dynasty ?= scope:hdn_hz_b2_zhun.dynasty }
+								}
+							}
+						}
+						set_global_variable = hdn_hz_bk2_jinnv
+						hdn_hz_press_add_effect = { V = hdn_hz_jinzhun_quan N = 10 }
+					}
+				}
+				if = {
+					limit = { exists = global_var:hdn_hz_bk2_open }
+					if = {
+						limit = { hdn_hz_bk2_hard_trigger = yes }
+						hdn_hz_bk2_fire_effect = yes
+					}
+					else = {
+						hdn_hz_bk_window_tick_effect = { K = bk2 V = hdn_hz_jinzhun_quan W = 3 }
+					}
+				}
+				else_if = {
+					limit = {
+						exists = global_var:hdn_hz_jinzhun_quan
+						global_var:hdn_hz_jinzhun_quan >= 36
+						current_date >= 320.1.1
+						hdn_hz_bk2_hard_trigger = yes
+					}
+					set_global_variable = { name = hdn_hz_bk2_open value = 0 }
+					debug_log = "HDN_HZ bk2 FIRE window_open"
+					hdn_hz_bk2_fire_effect = yes
+				}
+			}
+		}
+	}
+}
+
+hdn_hz_bk2_fire_effect = {
+	set_global_variable = hdn_hz_bk2_done
+	set_global_variable = hd_j16_jinzhun_done
+	if = {
+		limit = { exists = global_var:hdn_hz_bk2_open }
+		remove_global_variable = hdn_hz_bk2_open
+	}
+	if = {
+		limit = { exists = scope:hd_304_han }
+		clear_saved_scope = hd_304_han
+	}
+	if = {
+		limit = { exists = scope:hd_j16_jz_zhun }
+		clear_saved_scope = hd_j16_jz_zhun
+	}
+	scope:hdn_hz_b2_han = { save_scope_as = hd_304_han }
+	scope:hdn_hz_b2_zhun = { save_scope_as = hd_j16_jz_zhun }
+	hd_j16_jinzhun_effect = yes
+	set_global_variable = hdn_hz_bk2_fired	# 历史事件列表「已触发」读它
+	debug_log = "HDN_HZ bk2 FIRE jinzhun"
+}
+
+############################################################
+# ③ 石虎夺位 → 石虎废弘执行体 hd_j16_shihu_fei_effect，对象改为在位的石勒（原节点 E2-Z50，done 变量 hd_j16_shihu_fei_done；同时了结 E2-Z40 专权）
+# 锚点石勒 shangdang_shi_003。累积自石勒称帝 fire 或石勒已立储起。压力 hdn_hz_shihu_ji，阈值 60，年份下限 335，窗口 8 跳。
+# 每跳 +1 石虎有地且在石勒国内；+1 石虎县数 ≥ 储君两倍；+1 储君未成年或军事 < 10；−1 石虎对石勒好感 ≥ 50。一次：汉赵10 夺其兵权减半。
+# 储君取 designated_heir，没有则取 primary_heir；都没有时后两项不加。
+# 硬条件：石勒在世；石虎未被除；石虎在世有地、在石勒国内；石虎县数 ≥ 石勒一半。
+# 都是电脑：执行。玩家石勒收 hdn_hz.1302 a 逊位 / b 拒之（石虎举兵，内战 KIND = hz_bk3）；玩家石虎收 hdn_hz.1303 a 举兵夺位 / b 隐忍（压力归零）。
+############################################################
+hdn_hz_bk3_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk3_done } }
+		if = {
+			limit = {
+				OR = {
+					global_var:hd_j16_start_year >= 346
+					has_global_variable = hd_j16_shihu_fei_done
+					has_global_variable = hdn_hz_shihu_removed
+				}
+			}
+			set_global_variable = hdn_hz_bk3_done
+			debug_log = "HDN_HZ bk3 SKIP orig_done_or_prestart"
+		}
+		else_if = {
+			limit = { hd_j16_dead_trigger = { ID = shangdang_shi_003 } }
+			set_global_variable = hdn_hz_bk3_done
+			debug_log = "HDN_HZ bk3 SKIP anchor_dead"
+		}
+		else = {
+			hd_j16_304_res_effect = { ID = shangdang_shi_003 AS = hdn_hz_b3_sl }
+			hd_j16_304_res_effect = { ID = shangdang_shi_010 AS = hdn_hz_b3_hu }
+			if = {
+				limit = { exists = scope:hdn_hz_b3_heir }
+				clear_saved_scope = hdn_hz_b3_heir
+			}
+			scope:hdn_hz_b3_sl ?= {
+				if = {
+					limit = { exists = designated_heir }
+					designated_heir = { save_scope_as = hdn_hz_b3_heir }
+				}
+				else_if = {
+					limit = { exists = primary_heir }
+					primary_heir = { save_scope_as = hdn_hz_b3_heir }
+				}
+			}
+			if = {
+				limit = {
+					exists = scope:hdn_hz_b3_sl
+					exists = scope:hdn_hz_b3_hu
+					OR = {
+						has_global_variable = hd_j16_shile_emperor_result
+						scope:hdn_hz_b3_sl = { exists = designated_heir }
+					}
+				}
+				hidden_effect = {
+					if = {
+						limit = {
+							scope:hdn_hz_b3_hu = {
+								is_landed = yes
+								NOT = { this = scope:hdn_hz_b3_sl }
+								hdn_hz_in_realm_of_trigger = { WHO = scope:hdn_hz_b3_sl }
+							}
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_shihu_ji N = 1 }
+					}
+					if = {
+						limit = {
+							exists = scope:hdn_hz_b3_heir
+							NOT = { scope:hdn_hz_b3_heir = scope:hdn_hz_b3_hu }
+							scope:hdn_hz_b3_hu = { sub_realm_size >= { value = scope:hdn_hz_b3_heir.sub_realm_size multiply = 2 } }
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_shihu_ji N = 1 }
+					}
+					if = {
+						limit = {
+							scope:hdn_hz_b3_heir ?= {
+								NOT = { this = scope:hdn_hz_b3_hu }
+								OR = {
+									is_adult = no
+									martial < 10
+								}
+							}
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_shihu_ji N = 1 }
+					}
+					if = {
+						limit = { scope:hdn_hz_b3_hu = { opinion = { target = scope:hdn_hz_b3_sl value >= 50 } } }
+						hdn_hz_press_add_effect = { V = hdn_hz_shihu_ji N = -1 }
+					}
+				}
+				if = {
+					limit = { exists = global_var:hdn_hz_bk3_open }
+					if = {
+						limit = { hdn_hz_bk3_hard_trigger = yes }
+						hdn_hz_bk3_fire_effect = yes
+					}
+					else = {
+						hdn_hz_bk_window_tick_effect = { K = bk3 V = hdn_hz_shihu_ji W = 8 }
+					}
+				}
+				else_if = {
+					limit = {
+						exists = global_var:hdn_hz_shihu_ji
+						global_var:hdn_hz_shihu_ji >= 60
+						current_date >= 335.1.1
+						hdn_hz_bk3_hard_trigger = yes
+					}
+					set_global_variable = { name = hdn_hz_bk3_open value = 0 }
+					debug_log = "HDN_HZ bk3 FIRE window_open"
+					hdn_hz_bk3_fire_effect = yes
+				}
+			}
+		}
+	}
+}
+
+hdn_hz_bk3_fire_effect = {
+	if = {
+		limit = {
+			scope:hdn_hz_b3_sl = { is_ai = yes }
+			scope:hdn_hz_b3_hu = { is_ai = yes }
+		}
+		hdn_hz_bk3_exec_effect = yes
+	}
+	else_if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk3_asked } }
+		set_global_variable = hdn_hz_bk3_asked
+		if = {
+			limit = { scope:hdn_hz_b3_sl = { is_ai = no } }
+			scope:hdn_hz_b3_sl = { trigger_event = hdn_hz.1302 }
+			debug_log = "HDN_HZ bk3 WAIT shile_player_asked"
+		}
+		else = {
+			scope:hdn_hz_b3_hu = { trigger_event = hdn_hz.1303 }
+			debug_log = "HDN_HZ bk3 WAIT shihu_player_asked"
+		}
+	}
+}
+
+# 执行。需 scope:hdn_hz_b3_sl、scope:hdn_hz_b3_hu
+hdn_hz_bk3_exec_effect = {
+	set_global_variable = hdn_hz_bk3_done
+	set_global_variable = hd_j16_shihu_fei_done
+	if = {
+		limit = { NOT = { has_global_variable = hd_j16_shihu_zhuan_done } }
+		set_global_variable = hd_j16_shihu_zhuan_done
+		set_global_variable = hd_j16_shihu_zhuan_skip
+		debug_log = "HD_J16 e2_z40 SKIP preempted_by_hdn_bk3"
+	}
+	if = {
+		limit = { exists = global_var:hdn_hz_bk3_open }
+		remove_global_variable = hdn_hz_bk3_open
+	}
+	if = {
+		limit = { exists = scope:hd_j16_hf_hong }
+		clear_saved_scope = hd_j16_hf_hong
+	}
+	if = {
+		limit = { exists = scope:hd_j16_hf_hu }
+		clear_saved_scope = hd_j16_hf_hu
+	}
+	scope:hdn_hz_b3_sl = { save_scope_as = hd_j16_hf_hong }
+	scope:hdn_hz_b3_hu = { save_scope_as = hd_j16_hf_hu }
+	hd_j16_shihu_fei_effect = yes
+	set_global_variable = hdn_hz_bk3_fired	# 历史事件列表「已触发」读它
+	debug_log = "HDN_HZ bk3 FIRE shihu_usurp"
+}
+
+############################################################
+# ④ 冉闵举事 → 冉闵建魏（照 hd_nbc.0130 选项 a，去掉诛赵主；对象为在位的赵主）。原节点 E3-R10，done 变量 hd_nbc_ranmin_done。
+# 锚点石虎 shangdang_shi_010。累积自东宫之变 fire（hd_j16_donggong_result）起。压力 hdn_hz_ranmin_qi，阈值 48，年份下限 351，窗口 23 跳。
+# 每跳 +1 冉闵有地或是赵主骑士（统兵将领）；+1 赵主恐惧 ≥ 50；+1 赵主正与晋、燕或凉（凉州王国持有者）交战。
+# 一次 +10 东宫之变；+10 冉闵有「平梁犊之功」。
+# 硬条件：石虎在世；冉闵在世、成年、未下狱；冉闵县数 ≥ 赵主五分之一，或是赵主骑士。
+# 电脑冉闵执行；玩家冉闵收 hdn_hz.1304 a 建魏 / b 不动（压力归零）。不设 hd_hev_346_ranmin（那是石鉴、李农卒年的前置，见报告）。
+############################################################
+hdn_hz_bk4_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk4_done } }
+		if = {
+			limit = {
+				OR = {
+					global_var:hd_j16_start_year >= 370
+					has_global_variable = hd_nbc_ranmin_done
+				}
+			}
+			set_global_variable = hdn_hz_bk4_done
+			debug_log = "HDN_HZ bk4 SKIP orig_done_or_prestart"
+		}
+		else_if = {
+			limit = { hd_j16_dead_trigger = { ID = shangdang_shi_010 } }
+			set_global_variable = hdn_hz_bk4_done
+			debug_log = "HDN_HZ bk4 SKIP anchor_dead"
+		}
+		else_if = {
+			limit = { has_global_variable = hd_j16_donggong_result }
+			hd_j16_b4_res_zhao_effect = { AS = hdn_hz_b4_zhao }
+			hd_j16_304_res_effect = { ID = hd_nbc_ran_min AS = hdn_hz_b4_min }
+			if = {
+				limit = {
+					exists = scope:hdn_hz_b4_zhao
+					exists = scope:hdn_hz_b4_min
+				}
+				hd_j16_b4_res_jin_effect = { AS = hdn_hz_b4_jin }
+				hd_j16_b4_res_yan_effect = { AS = hdn_hz_b4_yan }
+				hidden_effect = {
+					if = {
+						limit = { NOT = { has_global_variable = hdn_hz_bk4_donggong } }
+						set_global_variable = hdn_hz_bk4_donggong
+						hdn_hz_press_add_effect = { V = hdn_hz_ranmin_qi N = 10 }
+					}
+					if = {
+						limit = {
+							NOT = { has_global_variable = hdn_hz_bk4_liangdu }
+							scope:hdn_hz_b4_min = { has_character_modifier = hdn_hz_pingliangdu_modifier }
+						}
+						set_global_variable = hdn_hz_bk4_liangdu
+						hdn_hz_press_add_effect = { V = hdn_hz_ranmin_qi N = 10 }
+					}
+					if = {
+						limit = {
+							scope:hdn_hz_b4_min = {
+								OR = {
+									is_landed = yes
+									is_knight_of = scope:hdn_hz_b4_zhao
+								}
+							}
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_ranmin_qi N = 1 }
+					}
+					if = {
+						limit = { scope:hdn_hz_b4_zhao = { dread >= 50 } }
+						hdn_hz_press_add_effect = { V = hdn_hz_ranmin_qi N = 1 }
+					}
+					if = {
+						limit = {
+							scope:hdn_hz_b4_zhao = {
+								OR = {
+									AND = {
+										exists = scope:hdn_hz_b4_jin
+										is_at_war_with = scope:hdn_hz_b4_jin
+									}
+									AND = {
+										exists = scope:hdn_hz_b4_yan
+										is_at_war_with = scope:hdn_hz_b4_yan
+									}
+									AND = {
+										exists = title:k_uuii_liangzhou.holder
+										is_at_war_with = title:k_uuii_liangzhou.holder
+									}
+								}
+							}
+						}
+						hdn_hz_press_add_effect = { V = hdn_hz_ranmin_qi N = 1 }
+					}
+				}
+				if = {
+					limit = { exists = global_var:hdn_hz_bk4_open }
+					if = {
+						limit = { hdn_hz_bk4_hard_trigger = yes }
+						hdn_hz_bk4_fire_effect = yes
+					}
+					else = {
+						hdn_hz_bk_window_tick_effect = { K = bk4 V = hdn_hz_ranmin_qi W = 23 }
+					}
+				}
+				else_if = {
+					limit = {
+						exists = global_var:hdn_hz_ranmin_qi
+						global_var:hdn_hz_ranmin_qi >= 48
+						current_date >= 351.1.1
+						hdn_hz_bk4_hard_trigger = yes
+					}
+					set_global_variable = { name = hdn_hz_bk4_open value = 0 }
+					debug_log = "HDN_HZ bk4 FIRE window_open"
+					hdn_hz_bk4_fire_effect = yes
+				}
+			}
+		}
+	}
+}
+
+hdn_hz_bk4_fire_effect = {
+	if = {
+		limit = { scope:hdn_hz_b4_min = { is_ai = yes } }
+		scope:hdn_hz_b4_min = { hdn_hz_bk4_exec_effect = yes }
+	}
+	else_if = {
+		limit = { NOT = { has_global_variable = hdn_hz_bk4_asked } }
+		set_global_variable = hdn_hz_bk4_asked
+		scope:hdn_hz_b4_min = { trigger_event = hdn_hz.1304 }
+		debug_log = "HDN_HZ bk4 WAIT player_asked"
+	}
+}
+
+# 建魏执行体。Scope：冉闵。照 hd_nbc.0130 a：取魏郡里属赵的县（玩家所持不取）与魏郡头衔，独立，国号魏、称帝，一万五千事件兵，通报 hd_nbc.0904；不杀赵主
+hdn_hz_bk4_exec_effect = {
+	save_scope_as = hdn_hz_b4x_min
+	set_global_variable = hdn_hz_bk4_done
+	set_global_variable = hd_nbc_ranmin_done
+	if = {
+		limit = { exists = global_var:hdn_hz_bk4_open }
+		remove_global_variable = hdn_hz_bk4_open
+	}
+	hd_j16_b4_res_zhao_effect = { AS = hdn_hz_b4x_zhao }
+	if = {
+		limit = { exists = scope:hdn_hz_b4x_zhao }
+		title:d_weijun = {
+			every_de_jure_county = {
+				limit = {
+					holder ?= {
+						is_ai = yes
+						NOT = { this = scope:hdn_hz_b4x_min }
+						hdn_hz_in_realm_of_trigger = { WHO = scope:hdn_hz_b4x_zhao }
+					}
+				}
+				add_to_list = hdn_hz_b4x_counties
+			}
+		}
+		every_in_list = {
+			list = hdn_hz_b4x_counties
+			save_scope_as = hdn_hz_b4x_county
+			hd_nbc_give_county_effect = { COUNTY = scope:hdn_hz_b4x_county TO = scope:hdn_hz_b4x_min }
+		}
+		if = {
+			limit = {
+				NOT = { has_title = title:d_weijun }
+				OR = {
+					NOT = { exists = title:d_weijun.holder }
+					title:d_weijun.holder ?= { is_ai = yes }
+				}
+			}
+			create_title_and_vassal_change = { type = usurped save_scope_as = hdn_hz_b4x_change add_claim_on_loss = no }
+			title:d_weijun = { change_title_holder = { holder = scope:hdn_hz_b4x_min change = scope:hdn_hz_b4x_change } }
+			resolve_title_and_vassal_change = scope:hdn_hz_b4x_change
+		}
+	}
+	hd_nbc_become_independent_effect = yes
+	if = {
+		limit = { has_title = title:d_weijun }
+		set_primary_title_to = title:d_weijun
+		hd_nbc_found_realm_effect = { NAME = dynn_title_wei STYLE = huangdi FIXED = yes }
+		hd_nbc_spawn_army_effect = { SIZE = 15000 WHERE = title:d_weijun.title_capital_county NAME = hd_nbc_ranmin_army_name }
+	}
+	save_scope_as = hd_news_a
+	scope:hdn_hz_b4x_zhao ?= { save_scope_as = hd_news_b }
+	hd_world_news_send_effect = { EVENT = hd_nbc.0904 }
+	set_global_variable = hdn_hz_bk4_fired	# 历史事件列表「已触发」读它
+	debug_log = "HDN_HZ bk4 FIRE ranmin_wei"
+}

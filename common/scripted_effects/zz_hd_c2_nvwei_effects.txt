@@ -1,0 +1,240 @@
+﻿# CK2 事件转写·女侍卫（hd_c2_nvwei，2026-12-05）。设计稿 §3.6。
+# 作用域约定：scope:hd_c2_nw_liege 主君；scope:hd_c2_nw_guard 女侍卫；scope:hd_c2_nw_recruit 授刀候选；
+#   scope:hd_c2_nw_battle 存在＝战阵中（否则为出行遇袭）；scope:hd_c2_nw_outcome 救主结果：
+#   flag:protected 护住 / protected_well 力挽 / failed 失手主君负伤 / failed_terribly 侍卫重伤 / betray_hurt 坐视主君重伤 / betray_fail 坐视未遂。
+# 伤一律走原版 increase_wounds_no_death_effect；CK2「主君被杀」改为主君重伤（两级伤势）。
+
+# 在主君（当前作用域）宫中取女侍卫
+hd_c2_nvwei_pick_guard_effect = {
+	random_court_position_holder = {
+		type = bodyguard_court_position
+		limit = { $TRIGGER$ = yes }
+		save_scope_as = hd_c2_nw_guard
+	}
+}
+
+# 授刀：得女卫特质，并取得原版「无视性别军规」资格（可任贴身侍卫、当骑士）
+hd_c2_nvwei_grant_effect = {
+	scope:hd_c2_nw_recruit = {
+		add_trait = shieldmaiden
+		if = {
+			limit = { NOT = { has_character_modifier = ignores_gender_army_rules } }
+			add_character_modifier = { modifier = ignores_gender_army_rules }
+		}
+	}
+}
+
+# 侍卫一步定救主结果（CK2 79009：掷盾/掷矛/坐视，再按成败分四档；坐视又分两档）
+hd_c2_nvwei_resolve_effect = {
+	scope:hd_c2_nw_guard = {
+		random_list = {
+			30 = {
+				modifier = { factor = 1.3 prowess >= 14 }
+				modifier = { factor = 1.2 has_trait = craven }
+				save_scope_value_as = { name = hd_c2_nw_outcome value = flag:protected }
+			}
+			20 = {
+				modifier = { factor = 3 has_relation_friend = scope:hd_c2_nw_liege }
+				modifier = { factor = 3 has_relation_lover = scope:hd_c2_nw_liege }
+				modifier = { factor = 1.3 has_trait = brave }
+				modifier = { factor = 1.3 prowess >= 16 }
+				save_scope_value_as = { name = hd_c2_nw_outcome value = flag:protected_well }
+			}
+			10 = {
+				modifier = { factor = 1.3 prowess < 12 }
+				save_scope_value_as = { name = hd_c2_nw_outcome value = flag:failed }
+			}
+			10 = {
+				modifier = { factor = 1.5 has_trait = brave }
+				save_scope_value_as = { name = hd_c2_nw_outcome value = flag:failed_terribly }
+			}
+			6 = {
+				trigger = { hd_c2_nvwei_may_betray_trigger = yes }
+				modifier = { factor = 4 has_relation_rival = scope:hd_c2_nw_liege }
+				modifier = {
+					factor = 4
+					opinion = { target = scope:hd_c2_nw_liege value < -25 }
+				}
+				modifier = { factor = 0.5 is_close_family_of = scope:hd_c2_nw_liege }
+				modifier = { factor = 1.5 scope:hd_c2_nw_liege = { prowess < 8 } }
+				save_scope_value_as = { name = hd_c2_nw_outcome value = flag:betray_hurt }
+			}
+			6 = {
+				trigger = { hd_c2_nvwei_may_betray_trigger = yes }
+				modifier = { factor = 4 has_relation_rival = scope:hd_c2_nw_liege }
+				modifier = {
+					factor = 4
+					opinion = { target = scope:hd_c2_nw_liege value < -25 }
+				}
+				modifier = { factor = 0.5 is_close_family_of = scope:hd_c2_nw_liege }
+				modifier = { factor = 2 scope:hd_c2_nw_liege = { prowess >= 12 } }
+				save_scope_value_as = { name = hd_c2_nw_outcome value = flag:betray_fail }
+			}
+		}
+	}
+}
+
+# 侍卫重伤致残（不致死）
+hd_c2_nvwei_guard_maim_effect = {
+	scope:hd_c2_nw_guard = {
+		random_list = {
+			3 = {
+				trigger = { NOT = { has_trait = one_eyed } }
+				add_trait_force_tooltip = one_eyed
+			}
+			3 = {
+				trigger = { NOT = { has_trait = disfigured } }
+				add_trait_force_tooltip = disfigured
+			}
+			2 = {
+				trigger = { NOT = { has_trait = maimed } }
+				apply_maimed_trait_and_modifier_effect = yes
+			}
+			4 = {
+				# 只是重伤
+			}
+		}
+		increase_wounds_no_death_effect = { REASON = fight }
+	}
+}
+
+# 落实救主结果的「客观」部分（伤、修正）；好感由各选项另给
+hd_c2_nvwei_apply_outcome_effect = {
+	if = {
+		limit = { scope:hd_c2_nw_outcome = flag:protected }
+		scope:hd_c2_nw_liege = {
+			add_character_modifier = {
+				modifier = hd_c2_nvwei_jiesheng_modifier
+				years = 1
+			}
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:protected_well }
+		scope:hd_c2_nw_liege = {
+			add_character_modifier = {
+				modifier = hd_c2_nvwei_jiesheng_modifier
+				years = 1
+			}
+		}
+		scope:hd_c2_nw_guard = {
+			add_character_modifier = {
+				modifier = hd_c2_nvwei_favored_modifier
+				years = 3
+			}
+			add_prestige = minor_prestige_gain
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:failed }
+		scope:hd_c2_nw_liege = {
+			increase_wounds_no_death_effect = { REASON = fight }
+		}
+		scope:hd_c2_nw_guard = {
+			add_character_modifier = {
+				modifier = hd_c2_nvwei_inattentive_modifier
+				years = 3
+			}
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:failed_terribly }
+		hd_c2_nvwei_guard_maim_effect = yes
+		scope:hd_c2_nw_guard = {
+			add_character_modifier = {
+				modifier = hd_c2_nvwei_clumsy_modifier
+				years = 3
+			}
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:betray_hurt }
+		scope:hd_c2_nw_liege = {
+			increase_wounds_no_death_effect = { REASON = fight }
+			increase_wounds_no_death_effect = { REASON = fight }
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:betray_fail }
+		scope:hd_c2_nw_guard = {
+			add_character_modifier = {
+				modifier = hd_c2_nvwei_suspected_modifier
+				years = 3
+			}
+		}
+	}
+}
+
+# AI 主君：替选项做决定（好感与处置）
+hd_c2_nvwei_ai_aftermath_effect = {
+	if = {
+		limit = {
+			OR = {
+				scope:hd_c2_nw_outcome = flag:protected
+				scope:hd_c2_nw_outcome = flag:protected_well
+			}
+		}
+		scope:hd_c2_nw_liege = {
+			add_opinion = { target = scope:hd_c2_nw_guard modifier = grateful_opinion opinion = 20 }
+		}
+		scope:hd_c2_nw_guard = {
+			add_opinion = { target = scope:hd_c2_nw_liege modifier = pleased_opinion opinion = 15 }
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:failed_terribly }
+		scope:hd_c2_nw_liege = {
+			add_opinion = { target = scope:hd_c2_nw_guard modifier = respect_opinion opinion = 15 }
+		}
+		scope:hd_c2_nw_guard = {
+			add_opinion = { target = scope:hd_c2_nw_liege modifier = grateful_opinion opinion = 15 }
+		}
+	}
+	else_if = {
+		limit = { scope:hd_c2_nw_outcome = flag:betray_fail }
+		scope:hd_c2_nw_liege = {
+			revoke_court_position = {
+				recipient = scope:hd_c2_nw_guard
+				court_position = bodyguard_court_position
+			}
+			add_opinion = { target = scope:hd_c2_nw_guard modifier = angry_opinion opinion = -30 }
+		}
+	}
+}
+
+# 主君与侍卫结为朋友（好感够、非宿敌、尚非朋友）
+hd_c2_nvwei_try_friend_effect = {
+	if = {
+		limit = {
+			scope:hd_c2_nw_guard = {
+				opinion = { target = scope:hd_c2_nw_liege value >= 30 }
+				NOT = { has_relation_friend = scope:hd_c2_nw_liege }
+				NOT = { has_relation_rival = scope:hd_c2_nw_liege }
+			}
+			scope:hd_c2_nw_liege = {
+				NOT = { has_relation_rival = scope:hd_c2_nw_guard }
+			}
+		}
+		scope:hd_c2_nw_liege = {
+			set_relation_friend = {
+				target = scope:hd_c2_nw_guard
+				reason = hd_c2_nvwei_friend_reason
+			}
+		}
+	}
+}
+
+# 救主之后：玩家主君看 0141；AI 主君直接落结果。在主君作用域调用。
+hd_c2_nvwei_dispatch_effect = {
+	save_scope_as = hd_c2_nw_liege
+	if = {
+		limit = { is_ai = no }
+		trigger_event = hd_c2_nvwei.0141
+	}
+	else_if = {
+		limit = { hd_c2_participant_trigger = yes }
+		hd_c2_nvwei_resolve_effect = yes
+		hd_c2_nvwei_apply_outcome_effect = yes
+		hd_c2_nvwei_ai_aftermath_effect = yes
+	}
+}

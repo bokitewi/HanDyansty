@@ -1,0 +1,971 @@
+﻿# 家族四机制深化 · 家族集团的盟好与合并：效果（docs/家族四机制深化/设计草案.md §6.9，2026-12-05 追加）
+#
+# 数据：同盟作用域变量 hd_fb_ally（对方同盟）、hd_fb_ally_end（到期月序），双向各存一份；
+#       hd_fb_ally_ban（背约禁约 5 年）、hd_fb_ally_mg_cd（合并冷却 10 年）。变量表见 hd_fb_ally_triggers.txt 文件头。
+# 作用域名一律 hd_fb_al_ 前缀，免得与 hd_fb_df_*（政敌胜负）等外层效果撞名。
+# 注意：hd_fr_change_effect / hd_fr_change_mutual_effect 会改写 scope:char、scope:target_char、scope:hd_fr_house_*。
+
+############################################################
+# 好感（照政敌 hd_fb_rival_opinions_effect）
+############################################################
+
+# A、B = 同盟。两盟族长互相挂 +15 好感（400 天，每年续期）
+hd_fb_ally_opinions_effect = {
+	$A$ = { save_scope_as = hd_fb_al_op_a }
+	$B$ = { save_scope_as = hd_fb_al_op_b }
+	scope:hd_fb_al_op_a = {
+		every_confederation_member_house = {
+			house_head ?= {
+				if = {
+					limit = { is_alive = yes }
+					save_scope_as = hd_fb_al_op_ha
+					scope:hd_fb_al_op_b = {
+						every_confederation_member_house = {
+							house_head ?= {
+								if = {
+									limit = { is_alive = yes }
+									save_scope_as = hd_fb_al_op_hb
+									add_opinion = { target = scope:hd_fb_al_op_ha modifier = hd_fb_ally_opinion days = 400 }
+									scope:hd_fb_al_op_ha = { add_opinion = { target = scope:hd_fb_al_op_hb modifier = hd_fb_ally_opinion days = 400 } }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# A、B = 同盟。两盟族长互相撤掉盟好好感
+hd_fb_ally_remove_opinions_effect = {
+	$A$ = { save_scope_as = hd_fb_al_ro_a }
+	$B$ = { save_scope_as = hd_fb_al_ro_b }
+	scope:hd_fb_al_ro_a = {
+		every_confederation_member_house = {
+			house_head ?= {
+				if = {
+					limit = { is_alive = yes }
+					save_scope_as = hd_fb_al_ro_ha
+					scope:hd_fb_al_ro_b = {
+						every_confederation_member_house = {
+							house_head ?= {
+								if = {
+									limit = { is_alive = yes }
+									save_scope_as = hd_fb_al_ro_hb
+									if = {
+										limit = { has_opinion_modifier = { modifier = hd_fb_ally_opinion target = scope:hd_fb_al_ro_ha } }
+										remove_opinion = { target = scope:hd_fb_al_ro_ha modifier = hd_fb_ally_opinion }
+									}
+									scope:hd_fb_al_ro_ha = {
+										if = {
+											limit = { has_opinion_modifier = { modifier = hd_fb_ally_opinion target = scope:hd_fb_al_ro_hb } }
+											remove_opinion = { target = scope:hd_fb_al_ro_hb modifier = hd_fb_ally_opinion }
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 订立、续订、结束、减半（A、B = 同盟）
+############################################################
+
+# 订立或续订：双向写入，到期 = 现在 + 5 年；发好感；通知两盟玩家。TOAST = 提示标题键
+hd_fb_ally_bloc_form_effect = {
+	$A$ = { save_scope_as = hd_fb_al_fm_a }
+	$B$ = { save_scope_as = hd_fb_al_fm_b }
+	save_scope_value_as = { name = hd_fb_al_fm_end value = hd_fb_ally_new_end_value }
+	scope:hd_fb_al_fm_a = {
+		set_variable = { name = hd_fb_ally value = scope:hd_fb_al_fm_b }
+		set_variable = { name = hd_fb_ally_end value = scope:hd_fb_al_fm_end }
+	}
+	scope:hd_fb_al_fm_b = {
+		set_variable = { name = hd_fb_ally value = scope:hd_fb_al_fm_a }
+		set_variable = { name = hd_fb_ally_end value = scope:hd_fb_al_fm_end }
+	}
+	hd_fb_ally_opinions_effect = { A = scope:hd_fb_al_fm_a B = scope:hd_fb_al_fm_b }
+	hd_fb_ally_toast_effect = { A = scope:hd_fb_al_fm_a B = scope:hd_fb_al_fm_b TOAST = $TOAST$ TYPE = event_toast_effect_good }
+	debug_log = hd_fb_ally.formed
+}
+
+# 结束：双向删除（只删指向对方的那一份），撤好感，通知两盟玩家。TOAST = 提示标题键
+hd_fb_ally_bloc_end_effect = {
+	$A$ = { save_scope_as = hd_fb_al_en_a }
+	$B$ = { save_scope_as = hd_fb_al_en_b }
+	hd_fb_ally_toast_effect = { A = scope:hd_fb_al_en_a B = scope:hd_fb_al_en_b TOAST = $TOAST$ TYPE = event_toast_effect_bad }
+	scope:hd_fb_al_en_a = {
+		if = {
+			limit = { var:hd_fb_ally ?= scope:hd_fb_al_en_b }
+			remove_variable = hd_fb_ally
+			remove_variable = hd_fb_ally_end
+		}
+	}
+	scope:hd_fb_al_en_b = {
+		if = {
+			limit = { var:hd_fb_ally ?= scope:hd_fb_al_en_a }
+			remove_variable = hd_fb_ally
+			remove_variable = hd_fb_ally_end
+		}
+	}
+	hd_fb_ally_remove_opinions_effect = { A = scope:hd_fb_al_en_a B = scope:hd_fb_al_en_b }
+	debug_log = hd_fb_ally.ended
+}
+
+# 剩余期限减半（两边写同一个到期月序）
+hd_fb_ally_bloc_halve_effect = {
+	$A$ = {
+		save_scope_as = hd_fb_al_hv_a
+		save_scope_value_as = { name = hd_fb_al_hv_end value = hd_fb_ally_halved_end_value }
+	}
+	$B$ = { save_scope_as = hd_fb_al_hv_b }
+	scope:hd_fb_al_hv_a = { set_variable = { name = hd_fb_ally_end value = scope:hd_fb_al_hv_end } }
+	scope:hd_fb_al_hv_b = {
+		if = {
+			limit = { var:hd_fb_ally ?= scope:hd_fb_al_hv_a }
+			set_variable = { name = hd_fb_ally_end value = scope:hd_fb_al_hv_end }
+		}
+	}
+}
+
+# 通知两盟的玩家（成员族长或族人）
+hd_fb_ally_toast_effect = {
+	$A$ = { save_scope_as = hd_fb_al_ts_a }
+	$B$ = { save_scope_as = hd_fb_al_ts_b }
+	if = {
+		limit = {
+			exists = scope:hd_fb_al_ts_a.leading_house.house_head
+			exists = scope:hd_fb_al_ts_b.leading_house.house_head
+		}
+		every_player = {
+			limit = {
+				OR = {
+					house.house_confederation ?= scope:hd_fb_al_ts_a
+					house.house_confederation ?= scope:hd_fb_al_ts_b
+				}
+			}
+			send_interface_toast = {
+				type = $TYPE$
+				title = $TOAST$
+				left_icon = scope:hd_fb_al_ts_a.leading_house.house_head
+				right_icon = scope:hd_fb_al_ts_b.leading_house.house_head
+				custom_tooltip = $TOAST$_tt
+			}
+		}
+	}
+}
+
+############################################################
+# 互动入口：订立 / 续订（ACTOR、RECIPIENT = 两盟主）
+############################################################
+hd_fb_ally_propose_accept_effect = {
+	$ACTOR$.house.house_confederation ?= { save_scope_as = hd_fb_al_pa_a }
+	$RECIPIENT$.house.house_confederation ?= { save_scope_as = hd_fb_al_pa_b }
+	if = {
+		limit = {
+			exists = scope:hd_fb_al_pa_a
+			exists = scope:hd_fb_al_pa_b
+			scope:hd_fb_al_pa_a = { hd_fb_ally_bloc_is_ally_of_trigger = { OTHER = scope:hd_fb_al_pa_b } }
+		}
+		custom_tooltip = hd_fb_ally_renew_tt
+		hidden_effect = {
+			hd_fb_ally_bloc_form_effect = { A = scope:hd_fb_al_pa_a B = scope:hd_fb_al_pa_b TOAST = hd_fb_ally_renewed_toast }
+		}
+	}
+	else_if = {
+		limit = {
+			exists = scope:hd_fb_al_pa_a
+			exists = scope:hd_fb_al_pa_b
+		}
+		custom_tooltip = hd_fb_ally_form_tt
+		hidden_effect = {
+			hd_fb_ally_bloc_form_effect = { A = scope:hd_fb_al_pa_a B = scope:hd_fb_al_pa_b TOAST = hd_fb_ally_formed_toast }
+		}
+	}
+}
+
+############################################################
+# 联手对敌：盟好集团（RECIPIENT 所在）与目标集团（TARGET 所在）成为政敌
+############################################################
+hd_fb_ally_joint_accept_effect = {
+	$RECIPIENT$.house.house_confederation ?= { save_scope_as = hd_fb_al_jt_b }
+	$TARGET$.house.house_confederation ?= { save_scope_as = hd_fb_al_jt_t }
+	custom_tooltip = hd_fb_ally_joint_tt
+	hidden_effect = {
+		if = {
+			limit = {
+				exists = scope:hd_fb_al_jt_b
+				exists = scope:hd_fb_al_jt_t
+			}
+			hd_fb_make_rivals_effect = { A = scope:hd_fb_al_jt_b B = scope:hd_fb_al_jt_t }
+		}
+	}
+}
+
+############################################################
+# 背约（ACTOR = 背约的盟主，RECIPIENT = 被背弃的盟主）
+# 威望 -200；本集团凝聚力 -10（最后一步）；两盟主家族关系 -0.5；对方集团各族长对背约者 -20（5 年）；本集团 5 年内不得盟好
+############################################################
+hd_fb_ally_betray_effect = {
+	$ACTOR$ = { save_scope_as = hd_fb_al_bt_a }
+	$RECIPIENT$ = { save_scope_as = hd_fb_al_bt_r }
+	scope:hd_fb_al_bt_a.house.house_confederation ?= { save_scope_as = hd_fb_al_bt_ba }
+	scope:hd_fb_al_bt_r.house.house_confederation ?= { save_scope_as = hd_fb_al_bt_br }
+	scope:hd_fb_al_bt_a = { add_prestige = -200 }
+	custom_tooltip = hd_fb_ally_betray_tt
+	hidden_effect = {
+		if = {
+			limit = {
+				exists = scope:hd_fb_al_bt_ba
+				exists = scope:hd_fb_al_bt_br
+			}
+			if = {
+				limit = {
+					exists = scope:hd_fb_al_bt_a.house
+					exists = scope:hd_fb_al_bt_r.house
+				}
+				scope:hd_fb_al_bt_a.house = {
+					hd_fr_change_mutual_effect = {
+						HOUSE = scope:hd_fb_al_bt_r.house
+						VALUE = -0.5
+						REASON = hd_fb_ally_betray
+						CHAR = scope:hd_fb_al_bt_a
+						TARGET_CHAR = scope:hd_fb_al_bt_r
+					}
+				}
+			}
+			scope:hd_fb_al_bt_br = {
+				every_confederation_member_house = {
+					house_head ?= {
+						if = {
+							limit = {
+								is_alive = yes
+								NOT = { this = scope:hd_fb_al_bt_a }
+							}
+							add_opinion = { target = scope:hd_fb_al_bt_a modifier = hd_fb_ally_betrayed_opinion years = 5 }
+						}
+					}
+				}
+			}
+			hd_fb_ally_bloc_end_effect = { A = scope:hd_fb_al_bt_ba B = scope:hd_fb_al_bt_br TOAST = hd_fb_ally_betrayed_toast }
+			scope:hd_fb_al_bt_ba = {
+				set_variable = { name = hd_fb_ally_ban value = 1 years = 5 }
+				# 最后一步
+				change_cohesion = -10
+			}
+		}
+	}
+}
+
+############################################################
+# 争功（共同政敌败北时）
+############################################################
+
+# 败方同盟作用域：由 hd_fb_bloc_defeat_effect 在结算完各胜方之后调用（需变量列表 hd_fb_df_tmp = 各胜方，scope:hd_fb_df_loser）。
+# 胜方中两两互为盟好者：盟约剩余期限减半，两盟主各「争功」一次。每对只处理一次。
+hd_fb_ally_on_rival_defeated_effect = {
+	every_in_list = {
+		variable = hd_fb_df_tmp
+		save_scope_as = hd_fb_al_dw_a
+		clear_saved_scope = hd_fb_al_dw_b
+		if = {
+			limit = { hd_fb_ally_bloc_has_ally_trigger = yes }
+			var:hd_fb_ally ?= { save_scope_as = hd_fb_al_dw_b }
+		}
+		if = {
+			limit = {
+				exists = scope:hd_fb_al_dw_b
+				NOT = { is_in_list = hd_fb_al_zg_done }
+				scope:hd_fb_df_loser = { is_target_in_variable_list = { name = hd_fb_df_tmp target = scope:hd_fb_al_dw_b } }
+			}
+			add_to_list = hd_fb_al_zg_done
+			scope:hd_fb_al_dw_b = { add_to_list = hd_fb_al_zg_done }
+			hd_fb_ally_bloc_halve_effect = { A = scope:hd_fb_al_dw_a B = scope:hd_fb_al_dw_b }
+			hd_fb_ally_zhenggong_effect = { A = scope:hd_fb_al_dw_a B = scope:hd_fb_al_dw_b }
+			debug_log = hd_fb_ally.zhenggong
+		}
+	}
+}
+
+# A、B = 互为盟好的两同盟：两位盟主各自决定推功或据功（玩家收事件 hd_fb_ally.0010，AI 按性格直接结算）
+hd_fb_ally_zhenggong_effect = {
+	clear_saved_scope = hd_fb_al_zg_la
+	clear_saved_scope = hd_fb_al_zg_lb
+	$A$ = {
+		leading_house.house_head ?= {
+			if = {
+				limit = { is_alive = yes }
+				save_scope_as = hd_fb_al_zg_la
+			}
+		}
+	}
+	$B$ = {
+		leading_house.house_head ?= {
+			if = {
+				limit = { is_alive = yes }
+				save_scope_as = hd_fb_al_zg_lb
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_al_zg_la
+			exists = scope:hd_fb_al_zg_lb
+		}
+		scope:hd_fb_al_zg_la = { hd_fb_ally_zg_decide_effect = { PARTNER = scope:hd_fb_al_zg_lb } }
+		scope:hd_fb_al_zg_lb = { hd_fb_ally_zg_decide_effect = { PARTNER = scope:hd_fb_al_zg_la } }
+	}
+}
+
+# 盟主人物作用域：争功抉择
+hd_fb_ally_zg_decide_effect = {
+	$PARTNER$ = { save_scope_as = hd_fb_al_zg_partner }
+	if = {
+		limit = { is_ai = no }
+		trigger_event = hd_fb_ally.0010
+	}
+	else = {
+		random_list = {
+			60 = {
+				modifier = { add = 30 has_trait = humble }
+				modifier = { add = 30 has_trait = content }
+				modifier = { add = 30 has_trait = generous }
+				modifier = { add = -30 has_trait = ambitious }
+				modifier = { add = -30 has_trait = arrogant }
+				modifier = { add = -30 has_trait = greedy }
+				hd_fb_ally_zg_tuigong_effect = yes
+			}
+			40 = {
+				modifier = { add = 30 has_trait = ambitious }
+				modifier = { add = 30 has_trait = arrogant }
+				modifier = { add = 30 has_trait = greedy }
+				modifier = { add = -20 has_trait = humble }
+				modifier = { add = -20 has_trait = content }
+				modifier = { add = -20 has_trait = generous }
+				hd_fb_ally_zg_jugong_effect = yes
+			}
+		}
+	}
+}
+
+# 盟主人物作用域（需 scope:hd_fb_al_zg_partner）：推功于彼——两盟主家族关系 +0.2，自己威望 -50
+hd_fb_ally_zg_tuigong_effect = {
+	save_scope_as = hd_fb_al_tg_self
+	add_prestige = -50
+	if = {
+		limit = {
+			exists = house
+			exists = scope:hd_fb_al_zg_partner.house
+		}
+		house = {
+			hd_fr_change_mutual_effect = {
+				HOUSE = scope:hd_fb_al_zg_partner.house
+				VALUE = 0.2
+				REASON = hd_fb_ally_tuigong
+				CHAR = scope:hd_fb_al_tg_self
+				TARGET_CHAR = scope:hd_fb_al_zg_partner
+			}
+		}
+	}
+	hidden_effect = {
+		scope:hd_fb_al_zg_partner = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = no
+				}
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_fb_ally_tuigong_toast
+					left_icon = scope:hd_fb_al_tg_self
+					custom_tooltip = hd_fb_ally_tuigong_toast_tt
+				}
+			}
+		}
+	}
+}
+
+# 盟主人物作用域（需 scope:hd_fb_al_zg_partner）：据功自居——威望 +150，两盟主家族关系 -0.3，盟约立即终止
+hd_fb_ally_zg_jugong_effect = {
+	save_scope_as = hd_fb_al_jg_self
+	add_prestige = 150
+	if = {
+		limit = {
+			exists = house
+			exists = scope:hd_fb_al_zg_partner.house
+		}
+		house = {
+			hd_fr_change_mutual_effect = {
+				HOUSE = scope:hd_fb_al_zg_partner.house
+				VALUE = -0.3
+				REASON = hd_fb_ally_jugong
+				CHAR = scope:hd_fb_al_jg_self
+				TARGET_CHAR = scope:hd_fb_al_zg_partner
+			}
+		}
+	}
+	custom_tooltip = hd_fb_ally_jugong_end_tt
+	hidden_effect = {
+		clear_saved_scope = hd_fb_al_jg_ba
+		clear_saved_scope = hd_fb_al_jg_bb
+		house.house_confederation ?= { save_scope_as = hd_fb_al_jg_ba }
+		scope:hd_fb_al_zg_partner.house.house_confederation ?= { save_scope_as = hd_fb_al_jg_bb }
+		if = {
+			limit = {
+				exists = scope:hd_fb_al_jg_ba
+				exists = scope:hd_fb_al_jg_bb
+				scope:hd_fb_al_jg_ba = { hd_fb_ally_bloc_is_ally_of_trigger = { OTHER = scope:hd_fb_al_jg_bb } }
+			}
+			hd_fb_ally_bloc_end_effect = { A = scope:hd_fb_al_jg_ba B = scope:hd_fb_al_jg_bb TOAST = hd_fb_ally_jugong_toast }
+		}
+	}
+}
+
+############################################################
+# 合并（互动语境：scope:actor = 强集团盟主，scope:recipient = 弱集团盟主）
+############################################################
+
+# 威逼的关系代价：两盟主家族关系 -0.3（不论成败）
+hd_fb_ally_mg_threat_relation_effect = {
+	if = {
+		limit = {
+			exists = scope:actor.house
+			exists = scope:recipient.house
+		}
+		scope:actor.house = {
+			hd_fr_change_mutual_effect = {
+				HOUSE = scope:recipient.house
+				VALUE = -0.3
+				REASON = hd_fb_ally_merge_threat
+				CHAR = scope:actor
+				TARGET_CHAR = scope:recipient
+			}
+		}
+	}
+}
+
+# 清掉 AI 发起时记在发起者身上的利诱 / 威逼标记
+hd_fb_ally_mg_clear_ai_marks_effect = {
+	scope:actor = {
+		remove_variable = hd_fb_mg_ai_gold
+		remove_variable = hd_fb_mg_ai_threat
+	}
+}
+
+# 对方同意：执行合并。应答可能晚于发起（玩家隔几天才回应）：两集团须仍都存在且不同，否则不动作
+hd_fb_ally_merge_accept_effect = {
+	clear_saved_scope = hd_fb_al_mg_strong
+	clear_saved_scope = hd_fb_al_mg_weak
+	scope:actor.house.house_confederation ?= { save_scope_as = hd_fb_al_mg_strong }
+	scope:recipient.house.house_confederation ?= { save_scope_as = hd_fb_al_mg_weak }
+	scope:actor.house ?= { save_scope_as = hd_fb_al_mg_strong_house }
+	scope:recipient.house ?= { save_scope_as = hd_fb_al_mg_weak_house }
+	custom_tooltip = hd_fb_ally_merge_result_tt
+	hidden_effect = {
+		if = {
+			limit = {
+				exists = scope:hd_fb_al_mg_strong
+				exists = scope:hd_fb_al_mg_weak
+				NOT = { scope:hd_fb_al_mg_strong = scope:hd_fb_al_mg_weak }
+			}
+		scope:hd_fb_al_mg_strong = { set_variable = { name = hd_fb_ally_mg_cd value = 1 years = 10 } }
+		# 1. 记下弱集团全部成员家族（存临时列表，不能存在将被解散的弱集团上）
+		scope:hd_fb_al_mg_weak = {
+			every_confederation_member_house = { add_to_list = hd_fb_al_mg_houses }
+		}
+		# 2. 解散弱集团（回调 hd_fb_on_bloc_destroyed_effect 清掉它的政敌、盟好、君主扶植 / 查禁、成员修正）。之后不再碰弱集团作用域
+		scope:hd_fb_al_mg_weak = { disband_confederation = yes }
+		# 3. 逐个并入强集团：先判仍不在任何集团（加入回调会连带拉入下级家族，名单里靠后的可能已被拉进来），再判成员资格
+		every_in_list = {
+			list = hd_fb_al_mg_houses
+			save_scope_as = hd_fb_al_mg_h
+			save_scope_as = house
+			if = {
+				limit = {
+					NOT = { exists = house_confederation }
+					exists = house_head
+					scope:hd_fb_al_mg_strong = { tgp_is_valid_member_house_shared_trigger = yes }
+				}
+				scope:hd_fb_al_mg_strong = { add_confederation_member_house = scope:hd_fb_al_mg_h }
+			}
+		}
+		# 4. 关系：自愿并入的各家族与强盟主家族 +0.1；原弱盟主家族未遭威逼 +0.2（遭威逼的 -0.3 已在互动里结算）
+		every_in_list = {
+			list = hd_fb_al_mg_houses
+			save_scope_as = hd_fb_al_mg_h
+			if = {
+				limit = {
+					house_confederation ?= scope:hd_fb_al_mg_strong
+					exists = house_head
+					exists = scope:hd_fb_al_mg_strong_house.house_head
+				}
+				if = {
+					limit = { this = scope:hd_fb_al_mg_weak_house }
+					if = {
+						limit = { NOT = { hd_fb_ally_mg_threat_used_trigger = yes } }
+						hd_fr_change_mutual_effect = {
+							HOUSE = scope:hd_fb_al_mg_strong_house
+							VALUE = 0.2
+							REASON = hd_fb_ally_merge_join
+							CHAR = scope:hd_fb_al_mg_h.house_head
+							TARGET_CHAR = scope:hd_fb_al_mg_strong_house.house_head
+						}
+					}
+				}
+				else = {
+					hd_fr_change_mutual_effect = {
+						HOUSE = scope:hd_fb_al_mg_strong_house
+						VALUE = 0.1
+						REASON = hd_fb_ally_merge_join
+						CHAR = scope:hd_fb_al_mg_h.house_head
+						TARGET_CHAR = scope:hd_fb_al_mg_strong_house.house_head
+					}
+				}
+				# 并入家族的玩家族长：通知（对方盟主本人已在应答时知情）
+				house_head = {
+					if = {
+						limit = {
+							is_ai = no
+							NOT = { this = scope:recipient }
+						}
+						trigger_event = hd_fb_ally.0030
+					}
+				}
+			}
+		}
+		debug_log = hd_fb_ally.merged
+		# 5. 最后一步：强集团凝聚力 -10（发起时 ≥75，不会解散）
+		scope:hd_fb_al_mg_strong = { change_cohesion = -10 }
+		}
+	}
+}
+
+# 对方拒绝：用了威逼则关系 -0.3，并且两集团直接成为政敌（受政敌上限与休战限制；若互为盟好，先断盟约）
+hd_fb_ally_merge_decline_effect = {
+	if = {
+		limit = { hd_fb_ally_mg_threat_used_trigger = yes }
+		hd_fb_ally_mg_threat_relation_effect = yes
+		custom_tooltip = hd_fb_ally_merge_threat_rival_tt
+		hidden_effect = {
+			clear_saved_scope = hd_fb_al_md_a
+			clear_saved_scope = hd_fb_al_md_b
+			scope:actor.house.house_confederation ?= { save_scope_as = hd_fb_al_md_a }
+			scope:recipient.house.house_confederation ?= { save_scope_as = hd_fb_al_md_b }
+			if = {
+				limit = {
+					exists = scope:hd_fb_al_md_a
+					exists = scope:hd_fb_al_md_b
+				}
+				if = {
+					limit = { scope:hd_fb_al_md_a = { hd_fb_ally_bloc_is_ally_of_trigger = { OTHER = scope:hd_fb_al_md_b } } }
+					hd_fb_ally_bloc_end_effect = { A = scope:hd_fb_al_md_a B = scope:hd_fb_al_md_b TOAST = hd_fb_ally_threat_end_toast }
+				}
+				hd_fb_make_rivals_effect = { A = scope:hd_fb_al_md_a B = scope:hd_fb_al_md_b }
+			}
+		}
+	}
+	hidden_effect = { hd_fb_ally_mg_clear_ai_marks_effect = yes }
+}
+
+############################################################
+# 同盟解散回调（hd_fb_on_bloc_destroyed_effect 调用；同盟作用域 = 被解散者）
+############################################################
+hd_fb_ally_on_bloc_destroyed_effect = {
+	save_scope_as = hd_fb_al_bd_self
+	clear_saved_scope = hd_fb_al_bd_other
+	var:hd_fb_ally ?= { save_scope_as = hd_fb_al_bd_other }
+	if = {
+		limit = { exists = scope:hd_fb_al_bd_other }
+		scope:hd_fb_al_bd_other = {
+			if = {
+				limit = { var:hd_fb_ally ?= scope:hd_fb_al_bd_self }
+				remove_variable = hd_fb_ally
+				remove_variable = hd_fb_ally_end
+			}
+		}
+		hd_fb_ally_remove_opinions_effect = { A = scope:hd_fb_al_bd_self B = scope:hd_fb_al_bd_other }
+	}
+	remove_variable = hd_fb_ally
+	remove_variable = hd_fb_ally_end
+}
+
+############################################################
+# 年度流程（yearly_global_pulse → hd_fb_ally_yearly）
+############################################################
+
+hd_fb_ally_yearly_effect = {
+	# 1. 盟约维护：到期、单边残留、两盟主不再同朝 → 解除；有效的每对续期好感
+	every_confederation = {
+		limit = { has_variable = hd_fb_ally }
+		hd_fb_ally_bloc_maintain_effect = yes
+	}
+	# 2. AI 盟主：背约、联手对敌、续约、提议盟好（每个集团每年至多一项）
+	every_confederation = {
+		limit = {
+			has_leading_house = yes
+			exists = leading_house.house_head
+			leading_house.house_head = {
+				is_ai = yes
+				is_alive = yes
+				is_imprisoned = no
+			}
+		}
+		hd_fb_ally_bloc_ai_effect = yes
+	}
+	# 3. AI 合并：每年全天下至多一个集团尝试一次（合并会解散集团，不放进上面的遍历）
+	random_confederation = {
+		limit = {
+			has_leading_house = yes
+			exists = leading_house.house_head
+			leading_house.house_head = {
+				is_ai = yes
+				is_alive = yes
+				is_imprisoned = no
+			}
+			cohesion >= 75
+			NOT = { has_variable = hd_fb_ally_mg_cd }
+			leading_house.house_head = { hd_fb_can_pay_cost_trigger = { INFLUENCE = 300 COHESION = 10 } }
+		}
+		hd_fb_ally_bloc_ai_merge_effect = yes
+	}
+}
+
+# 同盟作用域（带 hd_fb_ally 变量的）
+hd_fb_ally_bloc_maintain_effect = {
+	save_scope_as = hd_fb_al_mt_self
+	clear_saved_scope = hd_fb_al_mt_other
+	var:hd_fb_ally ?= { save_scope_as = hd_fb_al_mt_other }
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = scope:hd_fb_al_mt_other }
+				hd_fb_ally_bloc_has_ally_trigger = no
+				NOT = { scope:hd_fb_al_mt_other = { var:hd_fb_ally ?= scope:hd_fb_al_mt_self } }
+				NOT = { exists = leading_house.house_head }
+				NOT = { exists = scope:hd_fb_al_mt_other.leading_house.house_head }
+				NOT = {
+					hd_fb_same_court_trigger = {
+						A = scope:hd_fb_al_mt_self.leading_house.house_head
+						B = scope:hd_fb_al_mt_other.leading_house.house_head
+					}
+				}
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_fb_al_mt_other
+				scope:hd_fb_al_mt_other = { var:hd_fb_ally ?= scope:hd_fb_al_mt_self }
+			}
+			hd_fb_ally_bloc_end_effect = { A = scope:hd_fb_al_mt_self B = scope:hd_fb_al_mt_other TOAST = hd_fb_ally_expired_toast }
+		}
+		else = {
+			remove_variable = hd_fb_ally
+			remove_variable = hd_fb_ally_end
+		}
+	}
+	else_if = {
+		limit = { NOT = { is_in_list = hd_fb_al_y_done } }
+		add_to_list = hd_fb_al_y_done
+		scope:hd_fb_al_mt_other = { add_to_list = hd_fb_al_y_done }
+		hd_fb_ally_opinions_effect = { A = scope:hd_fb_al_mt_self B = scope:hd_fb_al_mt_other }
+	}
+}
+
+# 同盟作用域（AI 盟主）：每年至多一项
+hd_fb_ally_bloc_ai_effect = {
+	save_scope_as = hd_fb_al_ai_bloc
+	leading_house.house_head = { save_scope_as = hd_fb_al_ai_l }
+	clear_saved_scope = hd_fb_al_ai_pb
+	clear_saved_scope = hd_fb_al_ai_pl
+	if = {
+		limit = { hd_fb_ally_bloc_has_ally_trigger = yes }
+		var:hd_fb_ally ?= {
+			save_scope_as = hd_fb_al_ai_pb
+			leading_house.house_head ?= { save_scope_as = hd_fb_al_ai_pl }
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_al_ai_pb
+			exists = scope:hd_fb_al_ai_pl
+		}
+		random_list = {
+			100 = {
+				# 按兵不动
+			}
+			# 背约：盟好集团已成更有吸引力的攻击目标（对方凝聚力低，本方盟主野心或狡诈）
+			3 = {
+				trigger = {
+					cohesion >= 30
+					scope:hd_fb_al_ai_pb.cohesion < 35
+					scope:hd_fb_al_ai_l = {
+						OR = {
+							has_trait = ambitious
+							has_trait = deceitful
+						}
+					}
+				}
+				modifier = { add = 3 scope:hd_fb_al_ai_l = { has_trait = ambitious } }
+				modifier = { add = 3 scope:hd_fb_al_ai_l = { has_trait = deceitful } }
+				modifier = { add = 3 hd_fr_at_most_quarrel_trigger = { A = scope:hd_fb_al_ai_l B = scope:hd_fb_al_ai_pl } }
+				hd_fb_ally_betray_effect = { ACTOR = scope:hd_fb_al_ai_l RECIPIENT = scope:hd_fb_al_ai_pl }
+			}
+			# 联手对敌：本集团有盟好尚未与之为敌的政敌
+			30 = {
+				trigger = {
+					scope:hd_fb_al_ai_pl = { is_imprisoned = no }
+					any_in_list = {
+						variable = hd_fb_rivals
+						save_temporary_scope_as = hd_fb_al_ai_jc
+						exists = leading_house.house_head
+						scope:hd_fb_al_ai_pb = { hd_fb_bloc_can_rival_with_trigger = { OTHER = scope:hd_fb_al_ai_jc } }
+					}
+				}
+				modifier = { add = 20 scope:hd_fb_al_ai_l = { has_trait = vengeful } }
+				modifier = { add = 20 scope:hd_fb_al_ai_l = { has_trait = ambitious } }
+				hd_fb_ally_ai_joint_effect = yes
+			}
+			# 续约：剩余不足 1 年（窗口内只碰上一次年度脉冲，权重给高）
+			400 = {
+				trigger = {
+					hd_fb_ally_left_months_value <= 12
+					hd_fb_ally_can_propose_trigger = { ACTOR = scope:hd_fb_al_ai_l RECIPIENT = scope:hd_fb_al_ai_pl }
+				}
+				scope:hd_fb_al_ai_l = { hd_fb_ally_ai_run_propose_effect = { RECIPIENT = scope:hd_fb_al_ai_pl } }
+			}
+		}
+	}
+	else_if = {
+		limit = {
+			cohesion >= 25
+			hd_fb_ally_bloc_banned_trigger = no
+		}
+		hd_fb_ally_ai_seek_effect = yes
+	}
+}
+
+# 同盟作用域：联手对敌（需 scope:hd_fb_al_ai_l、hd_fb_al_ai_pl、hd_fb_al_ai_pb）
+hd_fb_ally_ai_joint_effect = {
+	clear_saved_scope = hd_fb_al_ai_jt
+	random_in_list = {
+		variable = hd_fb_rivals
+		limit = {
+			save_temporary_scope_as = hd_fb_al_ai_jc
+			exists = leading_house.house_head
+			scope:hd_fb_al_ai_pb = { hd_fb_bloc_can_rival_with_trigger = { OTHER = scope:hd_fb_al_ai_jc } }
+		}
+		leading_house.house_head = { save_scope_as = hd_fb_al_ai_jt }
+	}
+	if = {
+		limit = { exists = scope:hd_fb_al_ai_jt }
+		scope:hd_fb_al_ai_l = {
+			if = {
+				limit = { scope:hd_fb_al_ai_pl = { is_ai = yes } }
+				run_interaction = {
+					interaction = hd_fb_ally_joint_interaction
+					actor = scope:hd_fb_al_ai_l
+					recipient = scope:hd_fb_al_ai_pl
+					secondary_recipient = scope:hd_fb_al_ai_jt
+					execute_threshold = accept
+				}
+			}
+			else = {
+				run_interaction = {
+					interaction = hd_fb_ally_joint_interaction
+					actor = scope:hd_fb_al_ai_l
+					recipient = scope:hd_fb_al_ai_pl
+					secondary_recipient = scope:hd_fb_al_ai_jt
+					send_threshold = maybe
+				}
+			}
+		}
+	}
+}
+
+# 盟主人物作用域（AI）：向 RECIPIENT 提议盟好或续约。对 AI 直接按接受度执行，对玩家发出请求
+hd_fb_ally_ai_run_propose_effect = {
+	$RECIPIENT$ = { save_scope_as = hd_fb_al_rp_r }
+	if = {
+		limit = { scope:hd_fb_al_rp_r = { is_ai = yes } }
+		run_interaction = {
+			interaction = hd_fb_ally_propose_interaction
+			actor = this
+			recipient = scope:hd_fb_al_rp_r
+			execute_threshold = accept
+		}
+	}
+	else = {
+		run_interaction = {
+			interaction = hd_fb_ally_propose_interaction
+			actor = this
+			recipient = scope:hd_fb_al_rp_r
+			send_threshold = maybe
+		}
+	}
+}
+
+# 同盟作用域（AI 盟主，无盟好）：寻找盟好对象。
+# 有政敌：同朝中与本集团有共同政敌、或与本盟主家族友好以上且阶级相同的集团，中等概率；无政敌：友好以上且阶级相同，低概率
+hd_fb_ally_ai_seek_effect = {
+	clear_variable_list = hd_fb_al_ai_cands
+	every_confederation = {
+		limit = {
+			NOT = { this = scope:hd_fb_al_ai_bloc }
+			has_leading_house = yes
+			exists = leading_house.house_head
+			save_temporary_scope_as = hd_fb_al_ai_c
+			hd_fb_ally_can_propose_trigger = { ACTOR = scope:hd_fb_al_ai_l RECIPIENT = scope:hd_fb_al_ai_c.leading_house.house_head }
+			OR = {
+				hd_fb_ally_blocs_share_rival_trigger = { A = scope:hd_fb_al_ai_bloc B = scope:hd_fb_al_ai_c }
+				AND = {
+					hd_fr_at_least_friendly_trigger = { A = scope:hd_fb_al_ai_l B = scope:hd_fb_al_ai_c.leading_house.house_head }
+					hd_fb_heads_same_class_trigger = { A = scope:hd_fb_al_ai_l B = scope:hd_fb_al_ai_c.leading_house.house_head }
+				}
+			}
+		}
+		scope:hd_fb_al_ai_bloc = { add_to_variable_list = { name = hd_fb_al_ai_cands target = prev } }
+	}
+	if = {
+		limit = { any_in_list = { variable = hd_fb_al_ai_cands count >= 1 } }
+		random_list = {
+			100 = {
+				# 不提议
+			}
+			8 = {
+				modifier = { add = 32 hd_fb_bloc_has_rival_trigger = yes }
+				clear_saved_scope = hd_fb_al_ai_pick
+				random_in_list = {
+					variable = hd_fb_al_ai_cands
+					weight = {
+						base = 10
+						modifier = {
+							add = 40
+							save_temporary_scope_as = hd_fb_al_ai_w
+							hd_fb_ally_blocs_share_rival_trigger = { A = scope:hd_fb_al_ai_bloc B = scope:hd_fb_al_ai_w }
+						}
+						modifier = {
+							add = 20
+							hd_fr_at_least_friendly_trigger = { A = scope:hd_fb_al_ai_l B = leading_house.house_head }
+						}
+					}
+					leading_house.house_head = { save_scope_as = hd_fb_al_ai_pick }
+				}
+				if = {
+					limit = { exists = scope:hd_fb_al_ai_pick }
+					scope:hd_fb_al_ai_l = { hd_fb_ally_ai_run_propose_effect = { RECIPIENT = scope:hd_fb_al_ai_pick } }
+				}
+			}
+		}
+	}
+	clear_variable_list = hd_fb_al_ai_cands
+}
+
+# 同盟作用域（AI 盟主，凝聚力 ≥75、不在合并冷却）：低概率挑一个强弱比 ≥2、估算会同意的同朝集团提议合并。
+# 威逼只对两盟主家族关系不睦以下者；有余钱（金额 2 倍）时利诱。
+hd_fb_ally_bloc_ai_merge_effect = {
+	save_scope_as = hd_fb_al_am_bloc
+	leading_house.house_head = { save_scope_as = actor }
+	random = {
+		chance = 40
+		modifier = {
+			add = 20
+			scope:actor = { has_trait = ambitious }
+		}
+		modifier = {
+			add = -20
+			scope:actor = { has_trait = content }
+		}
+		clear_variable_list = hd_fb_al_am_cands
+		every_confederation = {
+			limit = {
+				NOT = { this = scope:hd_fb_al_am_bloc }
+				has_leading_house = yes
+				exists = leading_house.house_head
+			}
+			leading_house.house_head = { save_scope_as = recipient }
+			if = {
+				limit = { hd_fb_ally_can_merge_trigger = yes }
+				hd_fb_ally_ai_mg_options_effect = yes
+				save_scope_value_as = { name = hd_fb_al_am_est value = hd_fb_ally_mg_est_value }
+				if = {
+					limit = { scope:hd_fb_al_am_est >= 10 }
+					set_variable = { name = hd_fb_al_am_est value = scope:hd_fb_al_am_est days = 1 }
+					scope:hd_fb_al_am_bloc = { add_to_variable_list = { name = hd_fb_al_am_cands target = prev } }
+				}
+			}
+		}
+		clear_saved_scope = recipient
+		ordered_in_list = {
+			variable = hd_fb_al_am_cands
+			order_by = var:hd_fb_al_am_est
+			leading_house.house_head = { save_scope_as = recipient }
+		}
+		if = {
+			limit = { exists = scope:recipient }
+			hd_fb_ally_ai_mg_options_effect = yes
+			scope:actor = {
+				if = {
+					limit = { scope:hd_fb_al_ai_g = 1 }
+					set_variable = { name = hd_fb_mg_ai_gold value = 1 days = 180 }
+				}
+				if = {
+					limit = { scope:hd_fb_al_ai_t = 1 }
+					set_variable = { name = hd_fb_mg_ai_threat value = 1 days = 180 }
+				}
+			}
+			if = {
+				limit = { scope:recipient = { is_ai = yes } }
+				run_interaction = {
+					interaction = hd_fb_ally_merge_interaction
+					actor = scope:actor
+					recipient = scope:recipient
+					execute_threshold = accept
+				}
+				# 对 AI 的提议当场了结：仍留着威逼标记说明未经应答效果处理（未被接受），按拒绝结算威逼后果
+				if = {
+					limit = {
+						scope:actor = { has_variable = hd_fb_mg_ai_threat }
+						exists = scope:recipient.house.house_confederation
+						NOT = { scope:recipient.house.house_confederation ?= scope:actor.house.house_confederation }
+					}
+					hd_fb_ally_merge_decline_effect = yes
+				}
+				hd_fb_ally_mg_clear_ai_marks_effect = yes
+			}
+			else = {
+				# 对玩家：标记留 180 天，由玩家应答时（on_accept / on_decline）读取并清除
+				run_interaction = {
+					interaction = hd_fb_ally_merge_interaction
+					actor = scope:actor
+					recipient = scope:recipient
+					send_threshold = maybe
+				}
+			}
+			debug_log = hd_fb_ally.ai_merge_attempt
+		}
+		clear_variable_list = hd_fb_al_am_cands
+	}
+}
+
+# AI 合并：决定是否利诱 / 威逼，存 scope:hd_fb_al_ai_g、scope:hd_fb_al_ai_t（1 / 0）。需 scope:actor、scope:recipient
+hd_fb_ally_ai_mg_options_effect = {
+	save_scope_value_as = { name = hd_fb_al_ai_g value = 0 }
+	save_scope_value_as = { name = hd_fb_al_ai_t value = 0 }
+	if = {
+		limit = { scope:actor = { gold >= hd_fb_ally_mg_ai_gold_need_value } }
+		save_scope_value_as = { name = hd_fb_al_ai_g value = 1 }
+	}
+	if = {
+		limit = {
+			hd_fr_at_most_quarrel_trigger = { A = scope:actor B = scope:recipient }
+			hd_fb_ally_mg_threat_part_value > 0
+		}
+		save_scope_value_as = { name = hd_fb_al_ai_t value = 1 }
+	}
+}

@@ -1,0 +1,338 @@
+﻿# HD 2026-12-03 坞堡：县主（或其上级领主）平毁境内坞堡
+# 结构照原版 oust_trade_post_interaction（gdp_republic_interactions.txt）改写；不要 DLC 条件
+# HD 2026-12-04 第二版：花费威望 150；对同一坞堡主家族 5 年冷却；坞堡主握有县主把柄时不可拆；删 ai_potential（已废弃）并入 is_shown/is_available；
+#   后果：好感 -50、两家关系大降、坞堡主所在家族同盟其他家族对县主家族小降、朝廷世族满意度 -5（hd_wubao_raze_consequences_effect）
+#   新增坞堡主自拆互动 hd_wubao_dismantle_interaction（仿原版 dismantle_trade_post_interaction，无代价）
+# HD 2026-12-05 平毁四条限制：所在县控制力 ≥80；不能以下犯上（坞堡主是发起人的领主/上级、最高头衔等级更高、任公卿时不可，最高领主本人除外）；
+#   威望按门第 150/300/500；县主的最高领主「听其所为」期间禁拆，「严禁兼并」期间免威望、不扣世族满意度
+
+hd_wubao_raze_interaction = {
+	icon = oust_from_trade_post_interaction
+	category = interaction_category_diplomacy
+	desc = hd_wubao_raze_interaction_desc
+	notification_text = hd_wubao_raze_interaction_notification
+	interface_priority = 90
+	common_interaction = yes
+
+	target_type = district
+	target_filter = trade_post
+	target_source = recipient
+
+	force_notification = yes
+
+	# HD 2026-12-05 威望按坞堡主门第分档：普通 150 / 豪族 300 / 主导家族 500；所选坞堡所在县县主的最高领主「严禁兼并」期间免费
+	# cost 支持脚本值并可读 scope:recipient（原版先例 00_diarch_interactions.txt：value = scope:recipient.increase_crown_authority_prestige_cost）
+	cost = {
+		prestige = hd_wubao_raze_prestige_cost_value
+	}
+
+	is_available = {
+		is_landed = yes
+		is_adult = yes
+		is_imprisoned = no
+	}
+
+	is_shown = {
+		scope:actor = { is_landed = yes }
+		scope:recipient = {
+			this != scope:actor
+			# 对方在发起人（或其附庸）治下的县里有坞堡
+			any_owned_trade_post_district = {
+				district_type = district_type:hd_wubao_district
+				district_province.county.holder ?= {
+					OR = {
+						this = scope:actor
+						is_vassal_or_below_of = scope:actor
+					}
+				}
+			}
+		}
+	}
+
+	is_valid_showing_failures_only = {
+		scope:actor = {
+			is_adult = yes
+			is_imprisoned = no
+			NOT = { is_at_war_with = scope:recipient }
+		}
+		# 坞堡主握有县主的把柄时不可拆（方向同原版 oust_trade_post_interaction：recipient 对 actor 有 hook）
+		scope:recipient = {
+			NOT = { has_hook = scope:actor }
+		}
+		# 对同一坞堡主家族 5 年冷却
+		trigger_if = {
+			limit = { exists = scope:recipient.house }
+			custom_tooltip = {
+				text = hd_wubao_raze_cooldown_tt
+				scope:actor = {
+					NOT = {
+						is_target_in_variable_list = {
+							name = hd_wubao_raze_cd_houses
+							target = scope:recipient.house
+						}
+					}
+				}
+			}
+		}
+		# HD 2026-12-05 不能以下犯上（发起人是独立统治者即最高领主本人时不受此限）
+		trigger_if = {
+			limit = { scope:actor = { is_independent_ruler = no } }
+			custom_tooltip = {
+				text = hd_wubao_raze_liege_tt
+				NOT = { scope:recipient = { is_liege_or_above_of = scope:actor } }
+			}
+			custom_tooltip = {
+				text = hd_wubao_raze_higher_rank_tt
+				scope:recipient = { highest_held_title_tier <= scope:actor.highest_held_title_tier }
+			}
+			custom_tooltip = {
+				text = hd_wubao_raze_minister_tt
+				NOT = { scope:recipient = { tgp_is_any_minister = yes } }
+			}
+		}
+	}
+
+	has_valid_target_showing_failures_only = {
+		scope:target ?= {
+			district_type = district_type:hd_wubao_district
+			district_province.county.holder ?= {
+				OR = {
+					this = scope:actor
+					is_vassal_or_below_of = scope:actor
+				}
+			}
+		}
+		# HD 2026-12-05 逐座判断：所在县控制力 ≥80；县主的最高领主未处于「听其所为」期
+		trigger_if = {
+			limit = { exists = scope:target }
+			custom_tooltip = {
+				text = hd_wubao_raze_control_low_tt
+				scope:target.district_province.county = { county_control >= 80 }
+			}
+			custom_tooltip = {
+				text = hd_wubao_raze_allowed_policy_tt
+				NOT = { scope:target.district_province.county.holder.top_liege ?= { hd_wubao_jianbing_allowed_trigger = yes } }
+			}
+		}
+	}
+
+	auto_accept = yes
+
+	on_accept = {
+		scope:target ?= {
+			district_province.county = { save_scope_as = hd_wubao_target_county }
+		}
+		# 拆除前记下「严禁兼并」期（免世族满意度扣分），hd_wubao_raze_consequences_effect 读
+		if = {
+			limit = {
+				scope:hd_wubao_target_county.holder.top_liege ?= { hd_wubao_jianbing_banned_trigger = yes }
+			}
+			save_scope_value_as = { name = hd_wubao_raze_under_ban value = 1 }
+		}
+
+		scope:actor = {
+			send_interface_toast = {
+				type = event_toast_effect_neutral
+				title = hd_wubao_raze_interaction_toast_title
+				left_icon = scope:target.district_province.county
+				right_icon = scope:recipient
+
+				# 拆除目标坞堡
+				scope:target.district_province ?= {
+					hd_wubao_remove_province_effect = yes
+				}
+				custom_tooltip = hd_wubao_raze_consequences_tt
+			}
+		}
+
+		scope:recipient = {
+			add_opinion = {
+				target = scope:actor
+				modifier = hd_wubao_razed_opinion
+			}
+		}
+
+		hidden_effect = {
+			hd_wubao_raze_consequences_effect = yes
+			scope:recipient = { hd_wubao_refresh_later_effect = yes }
+		}
+	}
+
+	# AI：低频，只对仇敌/交恶者下手
+	ai_frequency = 120
+
+	ai_targets = {
+		ai_recipients = vassals
+	}
+	ai_targets = {
+		ai_recipients = peer_vassals
+	}
+	ai_targets = {
+		ai_recipients = liege
+	}
+	ai_targets = {
+		ai_recipients = sub_realm_domicile_owners
+	}
+	ai_targets = {
+		ai_recipients = nearby_domicile_owners
+	}
+
+	ai_set_target = {
+		scope:recipient = {
+			ordered_owned_trade_post_district = {
+				limit = {
+					district_type = district_type:hd_wubao_district
+					district_province.county.holder ?= {
+						OR = {
+							this = scope:actor
+							is_vassal_or_below_of = scope:actor
+						}
+					}
+					# HD 2026-12-05 AI 只挑可平毁的：控制力 ≥80、县主的最高领主不在「听其所为」期
+					district_province.county = { county_control >= 80 }
+					NOT = { district_province.county.holder.top_liege ?= { hd_wubao_jianbing_allowed_trigger = yes } }
+				}
+				order_by = {
+					value = district_province.county.prosperity_level
+				}
+				save_scope_as = target
+			}
+		}
+	}
+
+	ai_will_do = {
+		base = 0
+		modifier = {
+			add = 100
+			scope:actor = { has_relation_rival = scope:recipient }
+		}
+		modifier = {
+			add = 50
+			scope:actor = {
+				opinion = {
+					target = scope:recipient
+					value <= -50
+				}
+			}
+		}
+		# 自家县的坞堡更想拆
+		modifier = {
+			factor = 1.5
+			scope:recipient = {
+				any_owned_trade_post_district = {
+					district_type = district_type:hd_wubao_district
+					district_province.county.holder ?= { this = scope:actor }
+				}
+			}
+		}
+		# 自己在打仗、坞堡在自己直辖县：小加成（只放大上面的仇敌/交恶分，不单独促成平毁）
+		modifier = {
+			factor = 1.25
+			scope:actor = { is_at_war = yes }
+			scope:recipient = {
+				any_owned_trade_post_district = {
+					district_type = district_type:hd_wubao_district
+					district_province.county.holder ?= { this = scope:actor }
+				}
+			}
+		}
+	}
+
+	ai_accept = {
+		base = 100 # auto_accept，拒绝不了
+	}
+}
+
+# 坞堡主自拆：对自己使用，选一座坞堡拆掉，无代价（原版拆除/驱逐/索取贸易站的入口已排除坞堡区）
+# AI 段照原版 dismantle_trade_post_interaction：超出贸易站上限时才拆
+hd_wubao_dismantle_interaction = {
+	icon = dismantle_trade_post_interaction
+	category = interaction_category_vassal
+	desc = hd_wubao_dismantle_interaction_desc
+	interface_priority = 90
+	common_interaction = yes
+
+	target_type = district
+	target_filter = trade_post
+	target_source = actor
+
+	force_notification = yes
+
+	ai_frequency = 60
+
+	is_available = {
+		trigger_if = {
+			limit = { is_ai = yes }
+			trade_post_count > trade_post_limit
+		}
+	}
+
+	is_shown = {
+		scope:recipient = {
+			this = scope:actor
+		}
+		scope:actor = {
+			any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+		}
+	}
+
+	is_highlighted = {
+		scope:actor = {
+			trade_post_count > trade_post_limit
+		}
+	}
+	highlighted_reason = hd_wubao_dismantle_interaction_highlight_reason
+
+	has_valid_target_showing_failures_only = {
+		scope:target ?= {
+			district_type = district_type:hd_wubao_district
+		}
+	}
+
+	auto_accept = yes
+
+	on_accept = {
+		scope:actor = {
+			send_interface_toast = {
+				type = event_toast_effect_neutral
+				title = hd_wubao_dismantle_interaction_toast_title
+				left_icon = scope:target.district_province.county
+
+				scope:target.district_province ?= {
+					hd_wubao_remove_province_effect = yes
+				}
+			}
+			hidden_effect = {
+				hd_wubao_refresh_later_effect = yes
+			}
+		}
+	}
+
+	ai_targets = {
+		ai_recipients = self
+	}
+
+	# AI 先拆停用的、再拆年值低的
+	ai_set_target = {
+		scope:actor = {
+			ordered_owned_trade_post_district = {
+				limit = {
+					district_type = district_type:hd_wubao_district
+				}
+				order_by = {
+					value = 100
+					subtract = hd_wubao_single_yield_value
+				}
+				save_scope_as = target
+			}
+		}
+	}
+
+	ai_will_do = {
+		base = 100
+	}
+
+	ai_accept = {
+		base = 100
+	}
+}

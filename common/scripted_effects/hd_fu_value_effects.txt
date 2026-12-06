@@ -1,0 +1,210 @@
+﻿# 家族团结度的对外价值（hd_fu_value，2026-12-05 追加；设计草案 §4.9）效果。
+
+############################################################
+# 二、一门同仇：好感
+# 由 change_house_relation_effect（10_dlc_tgp_house_relation_scripted_effects.txt）在监禁、处决、被杀、谋杀秘密揭露、谋杀未遂五类原因时调用（外层已包 hidden_effect）。
+# VICTIM = 受害者，CULPRIT = 凶手。受害者家族友善 -8、和睦 -15，期限 10 年。
+# 范围：受害者家族的族长，加上与受害者同一宫廷或同一国（同一最高领主）的同族成年人；受害者已死时以族长所在国为准。
+# 只遍历受害者本家族成员（every_house_member），不做全局遍历。凶手须存活且不是受害者同族。
+############################################################
+hd_fu_value_kin_wrong_effect = {
+	if = {
+		limit = {
+			exists = $VICTIM$
+			exists = $VICTIM$.house
+			$CULPRIT$ ?= {
+				is_alive = yes
+				NOT = { house ?= $VICTIM$.house }
+			}
+			$VICTIM$.house = {
+				OR = {
+					hd_fu_unity_stage_trigger = { STAGE = friendly }
+					hd_fu_unity_stage_trigger = { STAGE = harmonious }
+				}
+			}
+		}
+		$VICTIM$ = { save_scope_as = hd_fu_value_victim }
+		$CULPRIT$ = { save_scope_as = hd_fu_value_culprit }
+		clear_saved_scope = hd_fu_value_court
+		clear_saved_scope = hd_fu_value_realm
+		scope:hd_fu_value_victim = {
+			if = {
+				limit = { is_alive = yes }
+				court_owner ?= { save_scope_as = hd_fu_value_court }
+				top_liege ?= { save_scope_as = hd_fu_value_realm }
+			}
+		}
+		if = {
+			limit = { NOT = { exists = scope:hd_fu_value_realm } }
+			scope:hd_fu_value_victim.house.house_head ?= {
+				top_liege ?= { save_scope_as = hd_fu_value_realm }
+			}
+		}
+		scope:hd_fu_value_victim.house = {
+			every_house_member = {
+				limit = {
+					is_alive = yes
+					is_adult = yes
+					NOT = { this = scope:hd_fu_value_victim }
+					OR = {
+						is_house_head = yes
+						AND = {
+							exists = scope:hd_fu_value_court
+							court_owner ?= scope:hd_fu_value_court
+						}
+						AND = {
+							exists = scope:hd_fu_value_realm
+							top_liege ?= scope:hd_fu_value_realm
+						}
+					}
+				}
+				if = {
+					limit = { house = { hd_fu_unity_stage_trigger = { STAGE = harmonious } } }
+					add_opinion = {
+						target = scope:hd_fu_value_culprit
+						modifier = hd_fu_value_kin_wrong_harmonious_opinion
+						years = 10
+					}
+				}
+				else = {
+					add_opinion = {
+						target = scope:hd_fu_value_culprit
+						modifier = hd_fu_value_kin_wrong_friendly_opinion
+						years = 10
+					}
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 五、宗室将才
+# 由 hd_fu_mech_yearly_effect（hd_fu_effects.txt）每年调用；作用域 = 族长，scope:hd_fu_head 已存。
+# 族长是统治者、家族友善 / 和睦时，族长的廷臣与国内同族封臣中任将领或骑士者，每人每年 8% / 15% 军事或勇武 +1，每人累计最多 +4。
+############################################################
+hd_fu_value_yearly_effect = {
+	if = {
+		limit = {
+			is_ruler = yes
+			hd_fu_value_general_chance_value > 0
+		}
+		save_temporary_scope_value_as = {
+			name = hd_fu_value_gen_chance
+			value = hd_fu_value_general_chance_value
+		}
+		every_courtier = {
+			limit = { hd_fu_value_general_candidate_trigger = { HEAD = scope:hd_fu_head } }
+			add_to_temporary_list = hd_fu_value_gens
+		}
+		every_vassal_or_below = {
+			limit = {
+				house ?= scope:hd_fu_head.house
+				hd_fu_value_general_candidate_trigger = { HEAD = scope:hd_fu_head }
+			}
+			add_to_temporary_list = hd_fu_value_gens
+		}
+		every_in_list = {
+			list = hd_fu_value_gens
+			random = {
+				chance = { value = scope:hd_fu_value_gen_chance }
+				hd_fu_value_general_grow_effect = yes
+			}
+		}
+	}
+}
+
+# 人物作用域（成长者）。军事与勇武中较高的一项权重 2、另一项 1（相等时各半）；累计次数记在 var:hd_fu_value_gen_count（不带期限）。
+hd_fu_value_general_grow_effect = {
+	save_scope_as = hd_fu_value_gen
+	if = {
+		limit = { has_variable = hd_fu_value_gen_count }
+		change_variable = { name = hd_fu_value_gen_count add = 1 }
+	}
+	else = {
+		set_variable = { name = hd_fu_value_gen_count value = 1 }
+	}
+	random_list = {
+		1 = {
+			modifier = {
+				add = 1
+				martial > prowess
+			}
+			add_martial_skill = 1
+			hd_fu_value_general_notify_effect = { SKILL = martial }
+		}
+		1 = {
+			modifier = {
+				add = 1
+				prowess > martial
+			}
+			add_prowess_skill = 1
+			hd_fu_value_general_notify_effect = { SKILL = prowess }
+		}
+	}
+}
+
+# 界面消息：成长者本人是玩家时给本人；族长是玩家（且不是本人）时给族长。只显示，不再执行。
+hd_fu_value_general_notify_effect = {
+	if = {
+		limit = { is_ai = no }
+		send_interface_message = {
+			type = event_generic_good_with_text
+			title = hd_fu_value_general_msg_title
+			desc = hd_fu_value_general_msg_self_desc
+			left_icon = scope:hd_fu_head
+			show_as_tooltip = { add_$SKILL$_skill = 1 }
+		}
+	}
+	if = {
+		limit = {
+			scope:hd_fu_head = { is_ai = no }
+			NOT = { this = scope:hd_fu_head }
+		}
+		scope:hd_fu_head = {
+			send_interface_message = {
+				type = event_generic_good_with_text
+				title = hd_fu_value_general_msg_title
+				desc = hd_fu_value_general_msg_head_desc
+				left_icon = scope:hd_fu_value_gen
+				show_as_tooltip = {
+					scope:hd_fu_value_gen = { add_$SKILL$_skill = 1 }
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 六、族学家教
+# 由 on_16th_birthday 追加的 hd_fu_value_coming_of_age（hd_fu_value_on_actions.txt，延后 3 天，排在原版 childhood_education.0007 落定教育特质之后）调用。
+# 作用域 = 新成年者。按 5% / 10% 把教育特质提高一档（原版 rank_up_education_effect；4 档、5 档不动）。
+############################################################
+hd_fu_value_school_effect = {
+	random = {
+		chance = { value = hd_fu_value_school_chance_value }
+		save_scope_as = hd_fu_value_pupil
+		rank_up_education_effect = yes
+		if = {
+			limit = { is_ai = no }
+			send_interface_message = {
+				type = event_generic_good_with_text
+				title = hd_fu_value_school_msg_title
+				desc = hd_fu_value_school_msg_self_desc
+				left_icon = scope:hd_fu_value_pupil
+			}
+		}
+		every_parent = {
+			limit = {
+				is_alive = yes
+				is_ai = no
+			}
+			send_interface_message = {
+				type = event_generic_good_with_text
+				title = hd_fu_value_school_msg_title
+				desc = hd_fu_value_school_msg_parent_desc
+				left_icon = scope:hd_fu_value_pupil
+			}
+		}
+	}
+}

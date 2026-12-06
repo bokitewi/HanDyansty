@@ -1,0 +1,472 @@
+﻿# 家族四机制深化 · D1 家族同盟核心：触发器（docs/家族四机制深化/设计草案.md §2、§6.1~6.5）
+#
+# 同盟数据存放：一律存在同盟（house_confederation）作用域变量上（原版有先例：tgp_set_house_bloc_leading_house_effect
+#   对同盟 set_variable recent_leader_change；同盟上挂变量列表 joining_house_members）。盟主更替时数据随同盟走，不用迁移。
+#   hd_fb_stance       flag:yongjun / zhongli / kangjun（未设视为 zhongli）
+#   hd_fb_demand       flag:kaituo / jinqu / shoujiu（未设即「暂无」none）
+#   hd_fb_stance_cd    立场冷却（3 年）      hd_fb_demand_cd   要求冷却（5 年）
+#   hd_fb_stance_lock  立场锁定（年数由调用方定）
+#   hd_fb_rivals       变量列表：政敌同盟（双向登记）
+#   hd_fb_truce        变量列表：10 年内不得再为政敌的同盟（带期限）
+#   hd_fb_pingji_once  变量列表：已被对方（或对其）成功抨击过一次的同盟（10 年）
+#   hd_fb_mod_holders  变量列表：本盟发出的拥君/抗君成员修正持有人（刷新时先清）
+#   hd_fb_display_holder  当前挂着显示修正的盟主
+# 对外一律走具名接口，不要直接读写这些变量。
+#
+# 参数为人物的触发器：第一步先把参数存成临时作用域（照 hd_fr_level_trigger），参数可传 scope:x、root、this、var:x。
+# 无家族、不在同盟、同盟无数据时一律为假，不报错。
+
+############################################################
+# 内部：同盟作用域
+############################################################
+
+# 同盟作用域：立场为 $STANCE$（未设视为 zhongli）
+hd_fb_bloc_stance_is_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_fb_stance }
+		var:hd_fb_stance = flag:$STANCE$
+	}
+	trigger_else = {
+		flag:zhongli = flag:$STANCE$
+	}
+}
+
+# 同盟作用域：政治要求为 $DEMAND$（未设视为 none）
+hd_fb_bloc_demand_is_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_fb_demand }
+		var:hd_fb_demand = flag:$DEMAND$
+	}
+	trigger_else = {
+		flag:none = flag:$DEMAND$
+	}
+}
+
+# 同盟作用域：还能再添政敌（每盟最多 2 个）
+hd_fb_bloc_can_add_rival_trigger = {
+	NOT = { any_in_list = { variable = hd_fb_rivals count >= 2 } }
+}
+
+# 同盟作用域：至少有一个政敌
+hd_fb_bloc_has_rival_trigger = {
+	any_in_list = { variable = hd_fb_rivals count >= 1 }
+}
+
+# 同盟作用域：盟内有一对成员家族是敌对或世仇（成员超过 15 家不遍历，视为假）
+hd_fb_bloc_has_feud_pair_trigger = {
+	save_temporary_scope_as = hd_fb_fp_bloc
+	any_confederation_member_house = { count <= 15 }
+	any_confederation_member_house = {
+		save_temporary_scope_as = hd_fb_fp_h
+		any_house_relation = {
+			OR = {
+				has_house_relation_level = rivalry
+				has_house_relation_level = feud
+			}
+			any_relation_house = {
+				NOT = { this = scope:hd_fb_fp_h }
+				house_confederation ?= scope:hd_fb_fp_bloc
+			}
+		}
+	}
+}
+
+# 同盟作用域：所有成员家族与盟主家族都在和睦以上（至少 2 家）
+hd_fb_bloc_all_cordial_trigger = {
+	exists = leading_house
+	leading_house = { save_temporary_scope_as = hd_fb_ac_lead }
+	any_confederation_member_house = { count >= 2 }
+	any_confederation_member_house = { count <= 15 }
+	NOT = {
+		any_confederation_member_house = {
+			NOT = { this = scope:hd_fb_ac_lead }
+			NOT = {
+				any_house_relation = {
+					OR = {
+						has_house_relation_level = cordial
+						has_house_relation_level = friendly
+						has_house_relation_level = amity
+					}
+					any_relation_house = { this = scope:hd_fb_ac_lead }
+				}
+			}
+		}
+	}
+}
+
+# 同盟作用域：立场效果生效——盟主不是独立统治者（有君主可拥可抗）
+hd_fb_bloc_stance_effective_trigger = {
+	exists = leading_house.house_head
+	leading_house.house_head = {
+		exists = top_liege
+		NOT = { top_liege = this }
+	}
+}
+
+############################################################
+# 对外接口（D2、D3、E 调用）
+############################################################
+
+# 人物作用域：此人的家族属于某个家族同盟
+hd_fb_in_bloc_trigger = {
+	exists = house.house_confederation
+}
+
+# 两人家族同属一个家族同盟（同一家族也为真）
+hd_fb_same_bloc_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_sb_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_sb_b }
+	exists = scope:hd_fb_sb_a.house.house_confederation
+	exists = scope:hd_fb_sb_b.house.house_confederation
+	scope:hd_fb_sb_a.house.house_confederation = scope:hd_fb_sb_b.house.house_confederation
+}
+
+# 此人家族所在同盟凝聚力不低于 VALUE
+hd_fb_cohesion_at_least_trigger = {
+	exists = $WHO$
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_ca_who }
+	exists = scope:hd_fb_ca_who.house.house_confederation
+	scope:hd_fb_ca_who.house.house_confederation.cohesion >= $VALUE$
+}
+
+# 人物作用域：是某家族同盟盟主家族的族长
+hd_fb_is_leader_trigger = {
+	exists = house.house_confederation.leading_house
+	house.house_confederation.leading_house = house
+	house.house_head ?= this
+}
+
+# 两人所在同盟互为政敌
+hd_fb_rival_blocs_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_rb_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_rb_b }
+	exists = scope:hd_fb_rb_a.house.house_confederation
+	exists = scope:hd_fb_rb_b.house.house_confederation
+	NOT = { scope:hd_fb_rb_a.house.house_confederation = scope:hd_fb_rb_b.house.house_confederation }
+	OR = {
+		scope:hd_fb_rb_a.house.house_confederation = {
+			is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_rb_b.house.house_confederation }
+		}
+		scope:hd_fb_rb_b.house.house_confederation = {
+			is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_rb_a.house.house_confederation }
+		}
+	}
+}
+
+# 此人家族所在同盟的政治立场为 STANCE（yongjun / zhongli / kangjun）；在同盟里但未设过视为 zhongli；不在同盟里一律为假
+hd_fb_stance_is_trigger = {
+	exists = $WHO$
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_si_who }
+	exists = scope:hd_fb_si_who.house.house_confederation
+	scope:hd_fb_si_who.house.house_confederation = { hd_fb_bloc_stance_is_trigger = { STANCE = $STANCE$ } }
+}
+
+# 此人家族所在同盟的政治要求为 DEMAND（kaituo / jinqu / shoujiu / none）；不在同盟里一律为假
+hd_fb_demand_is_trigger = {
+	exists = $WHO$
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_di_who }
+	exists = scope:hd_fb_di_who.house.house_confederation
+	scope:hd_fb_di_who.house.house_confederation = { hd_fb_bloc_demand_is_trigger = { DEMAND = $DEMAND$ } }
+}
+
+# 此人家族所在同盟的立场处于锁定期
+hd_fb_stance_locked_trigger = {
+	exists = $WHO$
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_sl_who }
+	exists = scope:hd_fb_sl_who.house.house_confederation
+	scope:hd_fb_sl_who.house.house_confederation = { has_variable = hd_fb_stance_lock }
+}
+
+# 盟主人物作用域：付得起 INFLUENCE 影响力（政体无影响力时按 1:1 看威望），且扣掉 COHESION 凝聚力后仍 > 0（否则同盟当场解散）
+hd_fb_can_pay_cost_trigger = {
+	trigger_if = {
+		limit = { government_has_flag = government_has_influence }
+		influence >= $INFLUENCE$
+	}
+	trigger_else = {
+		prestige >= $INFLUENCE$
+	}
+	custom_tooltip = {
+		text = hd_fb_cost_cohesion_tt
+		exists = house.house_confederation
+		house.house_confederation = { cohesion > $COHESION$ }
+	}
+}
+
+############################################################
+# 内部：阶级、生效范围、同朝
+############################################################
+
+# 两人族长的阶级（var:hd_party_my_group）相同；任一方读不到为假
+hd_fb_heads_same_class_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_hc_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_hc_b }
+	exists = scope:hd_fb_hc_a.house.house_head.var:hd_party_my_group
+	exists = scope:hd_fb_hc_b.house.house_head.var:hd_party_my_group
+	scope:hd_fb_hc_a.house.house_head.var:hd_party_my_group = scope:hd_fb_hc_b.house.house_head.var:hd_party_my_group
+}
+
+# 两人族长的阶级不同；任一方读不到为假
+hd_fb_heads_diff_class_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_hd_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_hd_b }
+	exists = scope:hd_fb_hd_a.house.house_head.var:hd_party_my_group
+	exists = scope:hd_fb_hd_b.house.house_head.var:hd_party_my_group
+	NOT = { scope:hd_fb_hd_a.house.house_head.var:hd_party_my_group = scope:hd_fb_hd_b.house.house_head.var:hd_party_my_group }
+}
+
+# 立场 STANCE 对 WHO 生效：WHO 所在同盟立场为 STANCE，盟主不独立，WHO 与盟主同一最高领主且 WHO 不是该最高领主本人
+hd_fb_stance_active_trigger = {
+	hd_fb_stance_is_trigger = { WHO = $WHO$ STANCE = $STANCE$ }
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_sa_who }
+	scope:hd_fb_sa_who.house.house_confederation = { hd_fb_bloc_stance_effective_trigger = yes }
+	exists = scope:hd_fb_sa_who.top_liege
+	scope:hd_fb_sa_who.top_liege = scope:hd_fb_sa_who.house.house_confederation.leading_house.house_head.top_liege
+	NOT = { scope:hd_fb_sa_who.top_liege = scope:hd_fb_sa_who }
+}
+
+# 两位盟主同朝：同一最高领主（其一是另一方的最高领主也算在内）
+hd_fb_same_court_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_sc_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_sc_b }
+	exists = scope:hd_fb_sc_a.top_liege
+	scope:hd_fb_sc_a.top_liege = scope:hd_fb_sc_b.top_liege
+}
+
+# 互勉治理（规格书 6.4 第 25 档）：A、B 不同家族、两家同属一个同盟，且该同盟凝聚力 ≥25
+hd_fb_mutual_governance_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_mg_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_mg_b }
+	exists = scope:hd_fb_mg_a.house.house_confederation
+	exists = scope:hd_fb_mg_b.house
+	NOT = { scope:hd_fb_mg_a.house = scope:hd_fb_mg_b.house }
+	scope:hd_fb_mg_b.house.house_confederation ?= scope:hd_fb_mg_a.house.house_confederation
+	scope:hd_fb_mg_a.house.house_confederation.cohesion >= 25
+}
+
+# 同盟作用域：可与 $OTHER$（同盟）成为政敌：都未满 2 个、不在休战期、尚非政敌、不是同一同盟
+hd_fb_bloc_can_rival_with_trigger = {
+	NOT = { this = $OTHER$ }
+	hd_fb_bloc_can_add_rival_trigger = yes
+	$OTHER$ = { hd_fb_bloc_can_add_rival_trigger = yes }
+	NOT = { is_target_in_variable_list = { name = hd_fb_rivals target = $OTHER$ } }
+	NOT = { is_target_in_variable_list = { name = hd_fb_truce target = $OTHER$ } }
+	NOT = { $OTHER$ = { is_target_in_variable_list = { name = hd_fb_truce target = prev } } }
+	# hd_fb_ally 盟好合并 开始：互为盟好的两个集团不能成为政敌（累计登记、宣布、联手对敌、威逼被拒共用此闸门）
+	NOT = { hd_fb_ally_bloc_is_ally_of_trigger = { OTHER = $OTHER$ } }
+	# hd_fb_ally 盟好合并 结束
+}
+
+############################################################
+# 内部：AI 选立场时参考「君主施政是否合乎本盟要求」（自拟近似，同盟作用域）
+#   开拓：盟主的最高领主近 5 年作为主攻方打过仗（年度流程记 var:hd_fb_offensive_war）
+#   进取：天下时代阶段为「安定·进取」或「安定·开拓」
+#   守旧：天下时代阶段为「安定」或「复苏」
+############################################################
+hd_fb_bloc_policy_match_trigger = {
+	OR = {
+		AND = {
+			hd_fb_bloc_demand_is_trigger = { DEMAND = kaituo }
+			leading_house.house_head.top_liege ?= { has_variable = hd_fb_offensive_war }
+		}
+		AND = {
+			hd_fb_bloc_demand_is_trigger = { DEMAND = jinqu }
+			situation:dynastic_cycle ?= {
+				OR = {
+					situation_current_phase = situation_dynastic_cycle_phase_stability_advancement
+					situation_current_phase = situation_dynastic_cycle_phase_stability_expansion
+				}
+			}
+		}
+		AND = {
+			hd_fb_bloc_demand_is_trigger = { DEMAND = shoujiu }
+			situation:dynastic_cycle ?= {
+				OR = {
+					situation_current_phase = situation_dynastic_cycle_phase_stability
+					situation_current_phase = situation_dynastic_cycle_phase_hd_recovery
+				}
+			}
+		}
+	}
+}
+
+# 有政治要求而君主施政不合
+hd_fb_bloc_policy_mismatch_trigger = {
+	has_variable = hd_fb_demand
+	NOT = { hd_fb_bloc_policy_match_trigger = yes }
+}
+
+# hd_fb_ally 盟好合并 开始（设计草案 §6.9；变量与其余触发器见 hd_fb_ally_triggers.txt、hd_fb_ally_effects.txt）
+# 盟约数据存在同盟作用域：hd_fb_ally = 对方同盟（双向各存一份），hd_fb_ally_end = 到期月序（年 × 12 + 月，见 hd_fb_ally_now_value）。
+# 到期即失效：以下触发器都比较到期月序，不依赖年度清理。
+
+# 同盟作用域：当前有未到期的盟好
+hd_fb_ally_bloc_has_ally_trigger = {
+	exists = var:hd_fb_ally
+	trigger_if = {
+		limit = { has_variable = hd_fb_ally_end }
+		var:hd_fb_ally_end > hd_fb_ally_now_value
+	}
+	trigger_else = {
+		always = no
+	}
+}
+
+# 同盟作用域：与 $OTHER$（同盟）互为盟好且未到期
+hd_fb_ally_bloc_is_ally_of_trigger = {
+	hd_fb_ally_bloc_has_ally_trigger = yes
+	var:hd_fb_ally ?= $OTHER$
+}
+
+# 对外接口：两人家族所在的集团互为盟好。无家族、不在集团、同一集团一律为假
+hd_fb_allied_blocs_trigger = {
+	exists = $A$
+	exists = $B$
+	$A$ ?= { save_temporary_scope_as = hd_fb_ab_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_ab_b }
+	exists = scope:hd_fb_ab_a.house.house_confederation
+	exists = scope:hd_fb_ab_b.house.house_confederation
+	NOT = { scope:hd_fb_ab_a.house.house_confederation = scope:hd_fb_ab_b.house.house_confederation }
+	scope:hd_fb_ab_a.house.house_confederation = {
+		hd_fb_ally_bloc_is_ally_of_trigger = { OTHER = scope:hd_fb_ab_b.house.house_confederation }
+	}
+}
+
+# 对外接口（人物作用域）：其家族所在集团当前有盟好
+hd_fb_has_ally_trigger = {
+	exists = house.house_confederation
+	house.house_confederation = { hd_fb_ally_bloc_has_ally_trigger = yes }
+}
+# hd_fb_ally 盟好合并 结束
+
+# hd_fb_class 阶级态度 开始（作者 12-05 追加：朋党阶级对君主的态度影响盟主属于该阶级的集团；只读朋党变量）
+# 同盟作用域：盟主（盟主家族族长）所属阶级、在其所属朝廷里的态度为 ATTITUDE（support / neutral / oppose）
+# 读盟主身上 var:hd_party_my_group（flag:<组名>）与 var:hd_party_my_court（朝廷君主），再读君主身上 var:hd_party_<组名>_attitude；任何一环取不到为假
+hd_fb_class_bloc_attitude_is_trigger = {
+	leading_house.house_head ?= {
+		exists = var:hd_party_my_court
+		OR = {
+			AND = {
+				var:hd_party_my_group ?= flag:huanguan
+				var:hd_party_my_court = { var:hd_party_huanguan_attitude ?= flag:$ATTITUDE$ }
+			}
+			AND = {
+				var:hd_party_my_group ?= flag:waiqi
+				var:hd_party_my_court = { var:hd_party_waiqi_attitude ?= flag:$ATTITUDE$ }
+			}
+			AND = {
+				var:hd_party_my_group ?= flag:wuxun
+				var:hd_party_my_court = { var:hd_party_wuxun_attitude ?= flag:$ATTITUDE$ }
+			}
+			AND = {
+				var:hd_party_my_group ?= flag:shizu
+				var:hd_party_my_court = { var:hd_party_shizu_attitude ?= flag:$ATTITUDE$ }
+			}
+			AND = {
+				var:hd_party_my_group ?= flag:hanmen
+				var:hd_party_my_court = { var:hd_party_hanmen_attitude ?= flag:$ATTITUDE$ }
+			}
+		}
+	}
+}
+
+# 对外接口：WHO 所在集团的盟主所属阶级、在盟主所属朝廷里的态度为 ATTITUDE；无家族、不在集团、盟主无阶级或朝廷变量、朝廷无该态度变量一律为假
+hd_fb_leader_class_attitude_is_trigger = {
+	exists = $WHO$
+	$WHO$ ?= {
+		house.house_confederation ?= { hd_fb_class_bloc_attitude_is_trigger = { ATTITUDE = $ATTITUDE$ } }
+	}
+}
+
+# 同盟作用域：立场实际生效且与盟主阶级态度相悖（拥君而阶级对抗，或抗君而阶级拥护）
+hd_fb_class_bloc_stance_contrary_trigger = {
+	hd_fb_bloc_stance_effective_trigger = yes
+	OR = {
+		AND = {
+			hd_fb_bloc_stance_is_trigger = { STANCE = yongjun }
+			hd_fb_class_bloc_attitude_is_trigger = { ATTITUDE = oppose }
+		}
+		AND = {
+			hd_fb_bloc_stance_is_trigger = { STANCE = kangjun }
+			hd_fb_class_bloc_attitude_is_trigger = { ATTITUDE = support }
+		}
+	}
+}
+# hd_fb_class 阶级态度 结束
+
+# hd_fb_faction 派系同进退 开始（作者 12-05 追加：凝聚力 > 75 的集团，盟主领导派系则盟员相从；盟主无派系则盟员派系意愿 -75）
+# 同盟作用域：凝聚力大于 75
+hd_fb_faction_bloc_cohesive_trigger = {
+	cohesion > 75
+}
+
+# 对外接口（人物作用域）：其所在集团的盟主（盟主家族族长）当前是某派系的领导者；不在集团为假
+hd_fb_leader_leads_faction_trigger = {
+	exists = house.house_confederation.leading_house.house_head
+	house.house_confederation.leading_house.house_head = { save_temporary_scope_as = hd_fb_lf_lead }
+	exists = scope:hd_fb_lf_lead.joined_faction
+	scope:hd_fb_lf_lead.joined_faction.faction_leader ?= scope:hd_fb_lf_lead
+}
+
+# 人物作用域：意愿 -75 的条件——在凝聚力 > 75 的集团、不是盟主本人、盟主有君主（立场生效）且不在任何派系
+hd_fb_faction_leader_idle_trigger = {
+	exists = house.house_confederation.leading_house.house_head
+	house.house_confederation = {
+		hd_fb_faction_bloc_cohesive_trigger = yes
+		hd_fb_bloc_stance_effective_trigger = yes
+	}
+	house.house_confederation.leading_house.house_head = { save_temporary_scope_as = hd_fb_fi_lead }
+	NOT = { this = scope:hd_fb_fi_lead }
+	scope:hd_fb_fi_lead = { is_a_faction_member = no }
+}
+
+# 人物作用域：意愿 +50 的条件——在凝聚力 > 75 的集团、不是盟主本人，盟主是 FACTION 的普通成员（不是领导者）
+hd_fb_faction_leader_member_of_trigger = {
+	exists = $FACTION$
+	exists = house.house_confederation.leading_house.house_head
+	house.house_confederation = { hd_fb_faction_bloc_cohesive_trigger = yes }
+	house.house_confederation.leading_house.house_head = { save_temporary_scope_as = hd_fb_fm_lead }
+	NOT = { this = scope:hd_fb_fm_lead }
+	scope:hd_fb_fm_lead.joined_faction ?= $FACTION$
+	NOT = { $FACTION$.faction_leader ?= scope:hd_fb_fm_lead }
+}
+
+# 人物作用域（强制跟进内部用，读 scope:hd_fb_ff_faction）：资格粗判——成年、是派系目标的直属封臣、与目标无停战；用于「先退后入」前与提示玩家前
+# （不调 common_can_character_join_trigger：它内部用 root 指加入者，在效果里 root 不是成员本人）
+hd_fb_faction_follow_prejudge_trigger = {
+	exists = scope:hd_fb_ff_faction.faction_target
+	is_adult = yes
+	liege ?= scope:hd_fb_ff_faction.faction_target
+	NOT = { has_truce = scope:hd_fb_ff_faction.faction_target }
+}
+# hd_fb_faction 派系同进退 结束
+
+# hd_fb_marriage 凝聚力联姻 开始（作者 12-05 追加）
+# 两人家族不同、同属一个集团，且该集团凝聚力不低于 VALUE
+hd_fb_mg_bloc_pair_trigger = {
+	hd_fb_same_bloc_trigger = { A = $A$ B = $B$ }
+	$A$ ?= { save_temporary_scope_as = hd_fb_mp_a }
+	$B$ ?= { save_temporary_scope_as = hd_fb_mp_b }
+	NOT = { scope:hd_fb_mp_a.house = scope:hd_fb_mp_b.house }
+	hd_fb_cohesion_at_least_trigger = { WHO = $A$ VALUE = $VALUE$ }
+}
+# 两位新人或两位主事人，任一对满足
+hd_fb_mg_bloc_any_pair_trigger = {
+	OR = {
+		hd_fb_mg_bloc_pair_trigger = { A = scope:secondary_actor B = scope:secondary_recipient VALUE = $VALUE$ }
+		hd_fb_mg_bloc_pair_trigger = { A = scope:actor B = scope:recipient VALUE = $VALUE$ }
+	}
+}
+# hd_fb_marriage 凝聚力联姻 结束

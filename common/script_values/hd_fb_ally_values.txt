@@ -1,0 +1,201 @@
+﻿# 家族四机制深化 · 家族集团的盟好与合并：数值（docs/家族四机制深化/设计草案.md §6.9，2026-12-05 追加）
+# 盟约期限不用定时变量（要读剩余期限、要减半），改存「到期月序」：月序 = 年 × 12 + 月。
+
+############################################################
+# 时间
+############################################################
+
+# 当前月序
+hd_fb_ally_now_value = {
+	value = current_year
+	multiply = 12
+	add = current_month
+}
+
+# 新订或续订的盟约到期月序：当前 + 60 个月（5 年）
+hd_fb_ally_new_end_value = {
+	value = hd_fb_ally_now_value
+	add = 60
+}
+
+# 同盟作用域：盟约剩余月数（无盟约为 0）
+hd_fb_ally_left_months_value = {
+	value = 0
+	if = {
+		limit = { has_variable = hd_fb_ally_end }
+		add = var:hd_fb_ally_end
+		subtract = hd_fb_ally_now_value
+	}
+	min = 0
+}
+
+# 同盟作用域：剩余期限减半后的到期月序（向下取整，至少剩 1 个月）
+hd_fb_ally_halved_end_value = {
+	value = hd_fb_ally_left_months_value
+	divide = 2
+	floor = yes
+	min = 1
+	add = hd_fb_ally_now_value
+}
+
+# 同盟作用域：剩余年数（四舍五入，提示用）
+hd_fb_ally_left_years_value = {
+	value = hd_fb_ally_left_months_value
+	divide = 12
+	round = yes
+}
+
+############################################################
+# 联手对敌（互动语境：scope:recipient = 盟好盟主，scope:secondary_recipient = 目标集团盟主）
+############################################################
+
+# 盟约剩余越长越愿意：剩余月数 ÷ 12 × 5（满 5 年 +25）
+hd_fb_ally_joint_left_part_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:recipient.house.house_confederation }
+		scope:recipient.house.house_confederation = {
+			add = hd_fb_ally_left_months_value
+		}
+		divide = 12
+		multiply = 5
+		round = yes
+	}
+}
+
+############################################################
+# 合并（互动语境：scope:actor = 强集团盟主，scope:recipient = 弱集团盟主）
+############################################################
+
+# 弱方强度（凝聚力 × 成员家数）
+hd_fb_ally_mg_str_r_value = {
+	value = 0
+	scope:recipient ?= { add = hd_fb_bloc_strength_value }
+}
+
+# 强弱比 × 100（整数，避免小数比较）；对方强度为 0 视为 1000（10 倍）
+hd_fb_ally_mg_ratio100_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:actor
+			hd_fb_ally_mg_str_r_value > 0
+		}
+		scope:actor = { add = hd_fb_bloc_strength_value }
+		multiply = 100
+		divide = hd_fb_ally_mg_str_r_value
+		floor = yes
+	}
+	else = {
+		add = 1000
+	}
+}
+
+# 强弱比每高出 1 倍 +15（比值 2 倍 = +15、3 倍 = +30），上限 +60（自拟）
+hd_fb_ally_mg_ratio_part_value = {
+	value = hd_fb_ally_mg_ratio100_value
+	subtract = 100
+	multiply = 15
+	divide = 100
+	floor = yes
+	min = 0
+	max = 60
+}
+
+# 威逼：+（强弱比 - 2）× 20，上限 +40
+hd_fb_ally_mg_threat_part_value = {
+	value = hd_fb_ally_mg_ratio100_value
+	subtract = 200
+	multiply = 20
+	divide = 100
+	floor = yes
+	min = 0
+	max = 40
+}
+
+# 利诱金额：弱集团成员家数 × 50，下限 100
+hd_fb_ally_mg_gold_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:recipient.house.house_confederation }
+		scope:recipient.house.house_confederation = { add = list_size:confederation_member_house }
+		multiply = 50
+	}
+	min = 100
+}
+
+# AI 利诱的余钱门槛：利诱金额的 2 倍
+hd_fb_ally_mg_ai_gold_need_value = {
+	value = hd_fb_ally_mg_gold_value
+	multiply = 2
+}
+
+# 对发起者好感 × 0.25
+hd_fb_ally_mg_opinion_part_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:actor
+			exists = scope:recipient
+		}
+		scope:recipient = { add = "opinion(scope:actor)" }
+		multiply = 0.25
+		floor = yes
+	}
+}
+
+# AI 发起前的接受度估算：与互动 ai_accept 同式（hd_fb_ally_merge_interaction），不含把柄。
+# 需 scope:actor、scope:recipient；scope:hd_fb_al_ai_g = 1 表示打算利诱，scope:hd_fb_al_ai_t = 1 表示打算威逼。
+hd_fb_ally_mg_est_value = {
+	value = -50
+	add = hd_fb_ally_mg_ratio_part_value
+	# 两盟主家族关系
+	scope:recipient = { save_temporary_scope_as = hd_fr_a }
+	scope:actor = { save_temporary_scope_as = hd_fr_b }
+	add = hd_fr_pair_score_value
+	if = {
+		limit = { hd_fb_allied_blocs_trigger = { A = scope:actor B = scope:recipient } }
+		add = 30
+	}
+	if = {
+		limit = { hd_fb_heads_same_class_trigger = { A = scope:actor B = scope:recipient } }
+		add = 15
+	}
+	else_if = {
+		limit = { hd_fb_heads_diff_class_trigger = { A = scope:actor B = scope:recipient } }
+		add = -30
+	}
+	if = {
+		limit = { hd_fb_ally_same_stance_trigger = { A = scope:actor B = scope:recipient } }
+		add = 10
+	}
+	else_if = {
+		limit = { hd_fb_ally_opposed_stance_trigger = { A = scope:actor B = scope:recipient } }
+		add = -30
+	}
+	if = {
+		limit = { hd_fb_ruler_policy_is_trigger = { WHO = scope:recipient POLICY = chajin } }
+		add = 20
+	}
+	if = {
+		limit = { scope:recipient.house.house_confederation.cohesion < 25 }
+		add = 30
+	}
+	if = {
+		limit = { scope:recipient = { has_trait = ambitious } }
+		add = -20
+	}
+	if = {
+		limit = { scope:recipient = { has_trait = content } }
+		add = 15
+	}
+	add = hd_fb_ally_mg_opinion_part_value
+	if = {
+		limit = { scope:hd_fb_al_ai_g ?= 1 }
+		add = 30
+	}
+	if = {
+		limit = { scope:hd_fb_al_ai_t ?= 1 }
+		add = hd_fb_ally_mg_threat_part_value
+	}
+}

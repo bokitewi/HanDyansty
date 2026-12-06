@@ -1,0 +1,470 @@
+﻿# CK2 事件转写·求仙（hd_c2_qiuxian，2026-12-05）：共用效果。设计稿 §3.11。
+# 状态都记在故事 story_hd_c2_qiuxian 的变量上：
+#   hd_c2_qx_type     方士型 flag:youshui / jianshu / danding / huanshu
+#   hd_c2_qx_adviser  受命访求的重臣（可无）
+#   hd_c2_qx_fangshi  方士
+#   hd_c2_qx_fraud    方士是骗子（有此变量即是）
+#   hd_c2_qx_huseng   方士是胡僧
+#   hd_c2_qx_funds    访求经费 0/1/2
+#   hd_c2_qx_own      方士本是自家廷臣（结束时不逐出）
+#   hd_c2_qx_tick     巡检计数（超时收尾）
+# 每个事件在 immediate 里调 hd_c2_qiuxian_load_effect 取回作用域：scope:qx_story / qx_fangshi / qx_adviser。
+
+hd_c2_qiuxian_load_effect = {
+	random_owned_story = {
+		limit = { story_type = story_hd_c2_qiuxian }
+		save_scope_as = qx_story
+		if = {
+			limit = { exists = var:hd_c2_qx_fangshi }
+			var:hd_c2_qx_fangshi = { save_scope_as = qx_fangshi }
+		}
+		if = {
+			limit = { exists = var:hd_c2_qx_adviser }
+			var:hd_c2_qx_adviser = { save_scope_as = qx_adviser }
+		}
+	}
+}
+
+# 开链：建故事（包在 hidden_effect 里调用，避免选项提示模拟执行）
+hd_c2_qiuxian_start_effect = {
+	set_variable = hd_c2_qx_done
+	if = {
+		limit = { NOT = { hd_c2_qiuxian_has_story_trigger = yes } }
+		create_story = {
+			type = story_hd_c2_qiuxian
+			save_scope_as = qx_story
+		}
+	}
+}
+
+# 记下方士型：TYPE = youshui / jianshu / danding / huanshu
+hd_c2_qiuxian_set_type_effect = {
+	scope:qx_story = {
+		set_variable = {
+			name = hd_c2_qx_type
+			value = flag:$TYPE$
+		}
+	}
+}
+
+# 随机一型（「交诸臣自议」或不速之客）
+hd_c2_qiuxian_random_type_effect = {
+	random_list = {
+		25 = { hd_c2_qiuxian_set_type_effect = { TYPE = youshui } }
+		25 = { hd_c2_qiuxian_set_type_effect = { TYPE = jianshu } }
+		25 = { hd_c2_qiuxian_set_type_effect = { TYPE = danding } }
+		25 = { hd_c2_qiuxian_set_type_effect = { TYPE = huanshu } }
+	}
+}
+
+# 生成或取来方士（须已有 scope:qx_story 且已记型）。结果 scope:qx_fangshi，记进故事。
+hd_c2_qiuxian_make_fangshi_effect = {
+	# 幻术型：佛法已东来时，一半是胡僧（CK2 学识线原是僧伽罗佛教童女；"异教"版本）
+	if = {
+		limit = {
+			hd_c2_qiuxian_type_trigger = { TYPE = huanshu }
+			hd_c2_qiuxian_buddhism_arrived_trigger = yes
+		}
+		random = {
+			chance = 50
+			create_character = {
+				age = { 35 55 }
+				gender = male
+				dynasty = none
+				culture = culture:kangju
+				faith = faith:mahayana_faith
+				rite = rite:mahayana
+				random_traits = no
+				learning = { 12 18 }
+				diplomacy = { 6 10 }
+				trait = education_learning_4
+				trait = lifestyle_mystic
+				trait = patient
+				trait = calm
+				trait = humble
+				location = root.location
+				save_scope_as = qx_fangshi
+			}
+			scope:qx_story = { set_variable = hd_c2_qx_huseng }
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:qx_fangshi } }
+		hd_c2_find_person_effect = {
+			WHO = root
+			TRIGGER = hd_c2_qiuxian_fangshi_candidate_trigger
+			TEMPLATE = hd_c2_qiuxian_$TYPE$_template
+			NAME = qx_fangshi
+		}
+		if = {
+			limit = {
+				exists = scope:qx_fangshi_source
+				scope:qx_fangshi_source = flag:court
+			}
+			scope:qx_story = { set_variable = hd_c2_qx_own }
+		}
+	}
+	scope:qx_fangshi = {
+		set_variable = hd_c2_qx_is_fangshi
+	}
+	scope:qx_story = {
+		set_variable = {
+			name = hd_c2_qx_fangshi
+			value = scope:qx_fangshi
+		}
+	}
+	# 真假：CK2 九成是骗子；这里底数七成五，访求者才干高、经费足则真人机会大
+	random_list = {
+		25 = {
+			modifier = {
+				add = 10
+				exists = scope:qx_adviser
+				hd_c2_qiuxian_adviser_skilled_trigger = yes
+			}
+			modifier = {
+				add = 10
+				scope:qx_story = {
+					has_variable = hd_c2_qx_funds
+					var:hd_c2_qx_funds >= 2
+				}
+			}
+			modifier = {
+				add = 5
+				scope:qx_story = {
+					has_variable = hd_c2_qx_funds
+					var:hd_c2_qx_funds = 1
+				}
+			}
+		}
+		75 = {
+			scope:qx_story = { set_variable = hd_c2_qx_fraud }
+		}
+	}
+}
+
+# 掷试炼结果：S 成、F 败、X 重挫的权重；XF 骗子时重挫加权；SKILL 主角所凭才干；EVENT 结果事件
+hd_c2_qiuxian_roll_effect = {
+	random_list = {
+		$S$ = {
+			modifier = { add = 10 $SKILL$ >= 10 }
+			modifier = { add = 10 $SKILL$ >= 15 }
+			modifier = { add = 10 $SKILL$ >= 20 }
+			set_variable = {
+				name = hd_c2_qx_res
+				value = flag:success
+			}
+		}
+		$F$ = {
+			modifier = {
+				add = 15
+				hd_c2_qiuxian_fraud_trigger = yes
+			}
+			set_variable = {
+				name = hd_c2_qx_res
+				value = flag:fail
+			}
+		}
+		$X$ = {
+			modifier = {
+				add = $XF$
+				hd_c2_qiuxian_fraud_trigger = yes
+			}
+			set_variable = {
+				name = hd_c2_qx_res
+				value = flag:severe
+			}
+		}
+	}
+	trigger_event = {
+		id = $EVENT$
+		days = 7
+	}
+}
+
+# 一步试炼成功：方士好感
+hd_c2_qiuxian_step_pass_effect = {
+	scope:qx_fangshi ?= {
+		add_opinion = {
+			target = root
+			modifier = hd_c2_qiuxian_good_student_opinion
+			years = 10
+		}
+	}
+	remove_variable = hd_c2_qx_res
+}
+
+# 求仙收尾：方士（非自家旧人且仍在朝）离去，故事结束
+hd_c2_qiuxian_end_effect = {
+	hd_c2_qiuxian_load_effect = yes
+	remove_variable = hd_c2_qx_res
+	if = {
+		limit = {
+			exists = scope:qx_fangshi
+			scope:qx_fangshi = {
+				is_alive = yes
+				is_imprisoned = no
+				is_courtier_of = root
+			}
+			NOT = { scope:qx_story = { has_variable = hd_c2_qx_own } }
+		}
+		scope:qx_fangshi = { move_to_pool = yes }
+	}
+	scope:qx_story ?= { end_story = yes }
+}
+
+# 重伤：两次加伤，不致死（替代 CK2 的死亡结局）
+hd_c2_qiuxian_grave_wound_effect = {
+	increase_wounds_no_death_effect = { REASON = $REASON$ }
+	increase_wounds_no_death_effect = { REASON = $REASON$ }
+	add_character_modifier = { modifier = hd_c2_qiuxian_shangshen_modifier }
+}
+
+# 发狂：志怪开启为原版 possessed（附身），关闭为 lunatic（心疾）
+hd_c2_qiuxian_madness_effect = {
+	if = {
+		limit = { hd_c2_zhiguai_on_trigger = yes }
+		if = {
+			limit = { NOT = { has_trait = possessed } }
+			add_trait = possessed_1
+		}
+	}
+	else = {
+		if = {
+			limit = { NOT = { has_trait = lunatic } }
+			add_trait = lunatic_1
+		}
+	}
+	add_stress = major_stress_gain
+}
+
+# 遣重臣访求（WHO = 受命者）：记进故事、好感，约三至五月后回报（0003）
+hd_c2_qiuxian_send_adviser_effect = {
+	$WHO$ = { save_scope_as = qx_adviser }
+	scope:qx_story = {
+		set_variable = {
+			name = hd_c2_qx_adviser
+			value = scope:qx_adviser
+		}
+	}
+	scope:qx_adviser = {
+		add_opinion = {
+			target = root
+			modifier = hd_c2_qiuxian_took_advice_opinion
+			years = 5
+		}
+	}
+	trigger_event = {
+		id = hd_c2_qiuxian.0003
+		days = { 90 150 }
+	}
+}
+
+# 访求无果之后：一半机会方士自己找上门（0012），否则求仙作罢
+hd_c2_qiuxian_maybe_stranger_effect = {
+	random_list = {
+		50 = {
+			trigger_event = {
+				id = hd_c2_qiuxian.0012
+				days = { 300 400 }
+			}
+		}
+		50 = {
+			hd_c2_qiuxian_end_effect = yes
+		}
+	}
+}
+
+# 按故事里记的方士型生成或取来方士
+hd_c2_qiuxian_make_by_type_effect = {
+	if = {
+		limit = { hd_c2_qiuxian_type_trigger = { TYPE = youshui } }
+		hd_c2_qiuxian_make_fangshi_effect = { TYPE = youshui }
+	}
+	else_if = {
+		limit = { hd_c2_qiuxian_type_trigger = { TYPE = jianshu } }
+		hd_c2_qiuxian_make_fangshi_effect = { TYPE = jianshu }
+	}
+	else_if = {
+		limit = { hd_c2_qiuxian_type_trigger = { TYPE = danding } }
+		hd_c2_qiuxian_make_fangshi_effect = { TYPE = danding }
+	}
+	else = {
+		hd_c2_qiuxian_make_fangshi_effect = { TYPE = huanshu }
+	}
+}
+
+# 方士入朝：成为廷臣，排第一步试炼与亲属进言
+hd_c2_qiuxian_join_effect = {
+	if = {
+		limit = {
+			NOT = { scope:qx_fangshi = { is_courtier_of = root } }
+		}
+		add_courtier = scope:qx_fangshi
+	}
+	scope:qx_fangshi = {
+		add_opinion = {
+			target = root
+			modifier = hd_c2_qiuxian_sought_me_opinion
+			years = 10
+		}
+	}
+	hidden_effect = {
+		scope:qx_story = { set_variable = hd_c2_qx_joined }
+		if = {
+			limit = { hd_c2_qiuxian_type_trigger = { TYPE = youshui } }
+			trigger_event = { id = hd_c2_qiuxian.0110 days = { 120 180 } }
+		}
+		else_if = {
+			limit = { hd_c2_qiuxian_type_trigger = { TYPE = jianshu } }
+			trigger_event = { id = hd_c2_qiuxian.0210 days = { 120 180 } }
+		}
+		else_if = {
+			limit = { hd_c2_qiuxian_type_trigger = { TYPE = danding } }
+			trigger_event = { id = hd_c2_qiuxian.0310 days = { 120 180 } }
+		}
+		else = {
+			trigger_event = { id = hd_c2_qiuxian.0410 days = { 120 180 } }
+		}
+		trigger_event = { id = hd_c2_qiuxian.0030 days = { 50 70 } }
+	}
+}
+
+# 方士下狱：真方士且志怪开启 → 约两月后牢中空空（0034）；求仙结束
+hd_c2_qiuxian_jail_effect = {
+	if = {
+		limit = {
+			NOT = { scope:qx_fangshi = { is_courtier_of = root } }
+		}
+		add_courtier = scope:qx_fangshi
+	}
+	imprison = {
+		target = scope:qx_fangshi
+		type = dungeon
+	}
+	hidden_effect = {
+		if = {
+			limit = {
+				NOT = { hd_c2_qiuxian_fraud_trigger = yes }
+				hd_c2_zhiguai_on_trigger = yes
+			}
+			set_variable = {
+				name = hd_c2_qx_escapee
+				value = scope:qx_fangshi
+			}
+			trigger_event = {
+				id = hd_c2_qiuxian.0034
+				days = { 50 70 }
+			}
+		}
+		hd_c2_qiuxian_end_effect = yes
+	}
+}
+
+# ===== 转生（CK2 RIP.21225/21226、21425/21426、21991；补做 2026-12-05）=====
+# 只在志怪开启、玩家、第三步重挫（导引剑术型、幻术型）时出现；AI 不走转生。
+# 魂魄去处：优先本人的继承人（未满十六岁）→ 本家族最幼的孩子（五岁以下）→ CK2 原逻辑：新生一个本人的孩子。
+# 结果存 scope:qx_reborn_kind = flag:heir / kin / newborn（新生儿到执行时才生成，以免玩家不选时多出一个孩子）。
+hd_c2_qiuxian_pick_reborn_effect = {
+	if = {
+		limit = {
+			player_heir ?= {
+				is_alive = yes
+				age < 16
+			}
+		}
+		player_heir = { save_scope_as = qx_reborn }
+		save_scope_value_as = {
+			name = qx_reborn_kind
+			value = flag:heir
+		}
+	}
+	else_if = {
+		limit = {
+			exists = house
+			house = {
+				any_house_member = {
+					is_alive = yes
+					age <= 5
+					NOT = { this = root }
+				}
+			}
+		}
+		house = {
+			ordered_house_member = {
+				limit = {
+					is_alive = yes
+					age <= 5
+					NOT = { this = root }
+				}
+				order_by = {
+					value = 100
+					subtract = age
+				}
+				save_scope_as = qx_reborn
+			}
+		}
+		save_scope_value_as = {
+			name = qx_reborn_kind
+			value = flag:kin
+		}
+	}
+	else = {
+		save_scope_value_as = {
+			name = qx_reborn_kind
+			value = flag:newborn
+		}
+	}
+}
+
+# 执行转生：主角死去（玩家点选项触发，非定时），魂魄转入 scope:qx_reborn，得「前世」修正并承四分之一才干
+hd_c2_qiuxian_rebirth_effect = {
+	save_scope_as = qx_prev_life
+	if = {
+		limit = { scope:qx_reborn_kind ?= flag:newborn }
+		create_character = {
+			age = 0
+			gender_female_chance = 50
+			random_traits = no
+			dynasty = none
+			culture = root.culture
+			faith = root.faith
+			employer = root
+			save_scope_as = qx_reborn
+		}
+		scope:qx_reborn = {
+			if = {
+				limit = { root = { is_male = yes } }
+				set_father = root
+			}
+			else = { set_mother = root }
+			if = {
+				limit = { exists = root.house }
+				set_house = root.house
+			}
+		}
+	}
+	save_scope_value_as = { name = qx_prev_dip value = { value = root.diplomacy multiply = 0.25 floor = yes } }
+	save_scope_value_as = { name = qx_prev_mar value = { value = root.martial multiply = 0.25 floor = yes } }
+	save_scope_value_as = { name = qx_prev_ste value = { value = root.stewardship multiply = 0.25 floor = yes } }
+	save_scope_value_as = { name = qx_prev_int value = { value = root.intrigue multiply = 0.25 floor = yes } }
+	save_scope_value_as = { name = qx_prev_lea value = { value = root.learning multiply = 0.25 floor = yes } }
+	scope:qx_reborn ?= {
+		add_character_modifier = { modifier = hd_c2_qiuxian_qianshi_modifier }
+		add_diplomacy_skill = scope:qx_prev_dip
+		add_martial_skill = scope:qx_prev_mar
+		add_stewardship_skill = scope:qx_prev_ste
+		add_intrigue_skill = scope:qx_prev_int
+		add_learning_skill = scope:qx_prev_lea
+		set_variable = {
+			name = hd_c2_qx_prev_life
+			value = scope:qx_prev_life
+		}
+		trigger_event = {
+			id = hd_c2_qiuxian.0520
+			days = 3
+		}
+	}
+	set_variable = hd_c2_qx_done
+	hd_c2_qiuxian_end_effect = yes
+	death = { death_reason = death_hd_c2_qiuxian_shijie }
+}

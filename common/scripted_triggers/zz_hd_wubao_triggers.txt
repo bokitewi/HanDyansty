@@ -1,0 +1,192 @@
+﻿# HD 2026-12-03 坞堡（世家大族土地兼并）触发器
+# HD 2026-12-04 第二版：加启用/已建成/开工记录/兼并禁令等共用触发器
+
+# 角色：可经营坞堡的郡国制庄园主（持有坞堡的资格；新建另须持世族头衔，见建造规则）
+hd_wubao_is_estate_lord_trigger = {
+	government_has_flag = government_is_celestial
+	domicile ?= { is_domicile_type = east_asian_estate }
+}
+
+# 角色：持有世族头衔（本人）
+hd_wubao_has_nf_title_trigger = {
+	any_held_title = { is_noble_family_title = yes }
+}
+
+# 省份：该县县主的最高领主行郡国制（独立统治者的最高领主即其本人）
+# 用于按地点区分坞堡区与原版贸易办事处区（区划的 can_construct 里取不到建造者），也是坞堡启用条件之一
+hd_wubao_celestial_location_trigger = {
+	county.holder ?= {
+		top_liege = { government_has_flag = government_is_celestial }
+	}
+}
+
+# 目标省是否在建造者“本国”境内（目标县主的最高领主 = 建造者的最高领主）
+# 比较写法仿原版 common/activities/pulse_actions/tour_actions.txt：scope:province.county.holder.top_liege = scope:host.top_liege
+hd_wubao_is_domestic_target_trigger = {
+	exists = $PROVINCE$.county.holder
+	$PROVINCE$.county.holder.top_liege = $BUILDER$.top_liege
+}
+
+# 境外目标须在“外交范围的一半”以内
+# 起点：有地者用首都省 capital_province；无地家主用庄园所在地 domicile.domicile_location（原版先例 funeral.txt）
+# 距离比较仿原版 ecumenical_council.txt：squared_distance = { target = X value < ... }
+hd_wubao_within_foreign_range_trigger = {
+	trigger_if = {
+		limit = { has_game_rule = unrestricted_diplomatic_range }
+		always = yes
+	}
+	trigger_else_if = {
+		limit = {
+			$BUILDER$ = {
+				is_landed = yes
+				exists = capital_province
+			}
+		}
+		$PROVINCE$ = {
+			squared_distance = {
+				target = $BUILDER$.capital_province
+				value <= hd_wubao_foreign_max_sq_distance_value
+			}
+		}
+	}
+	trigger_else_if = {
+		limit = {
+			exists = $BUILDER$.domicile.domicile_location
+		}
+		$PROVINCE$ = {
+			squared_distance = {
+				target = $BUILDER$.domicile.domicile_location
+				value <= hd_wubao_foreign_max_sq_distance_value
+			}
+		}
+	}
+	trigger_else = {
+		always = no
+	}
+}
+
+# 省份：坞堡区与坞堡建筑的 is_enabled 共用条件（区划存在时才查，开工前直接放行）
+# 1 坞堡主是郡国制庄园主；2 所在县县主的最高领主行郡国制（落入非郡国制政权则停用，回来自然恢复）；3 未因超出上限被停用
+hd_wubao_province_enabled_trigger = {
+	trigger_if = {
+		limit = { exists = trade_post_district }
+		trade_post_owner ?= { hd_wubao_is_estate_lord_trigger = yes }
+		hd_wubao_celestial_location_trigger = yes
+		NOT = { has_variable = hd_wubao_suspended }
+	}
+}
+
+# 省份：该省有已建成的坞堡（主建筑 hd_wubao_01 带旗标 hd_wubao_built_flag；区划作用域 has_building_with_flag 仿原版 gdp_republic_interactions.txt 3271）
+hd_wubao_province_built_trigger = {
+	trade_post_district ?= {
+		district_type = district_type:hd_wubao_district
+		has_building_with_flag = hd_wubao_built_flag
+	}
+}
+
+# 省份：实体坞堡——已建成且启用（年结算、私兵、衣冠南渡加固、屠城掠财都只认它）
+hd_wubao_province_active_trigger = {
+	hd_wubao_province_built_trigger = yes
+	hd_wubao_province_enabled_trigger = yes
+}
+
+# 区划：同上，区划作用域
+hd_wubao_district_active_trigger = {
+	district_type = district_type:hd_wubao_district
+	district_province = { hd_wubao_province_active_trigger = yes }
+}
+
+# 区划：已建成的坞堡区（门第判定用，不要求启用）
+hd_wubao_district_built_trigger = {
+	district_type = district_type:hd_wubao_district
+	has_building_with_flag = hd_wubao_built_flag
+}
+
+# 省份：$BUILDER$ 已在此开工并付过款（on_start 记下 hd_wubao_payer），且坞堡区仍在（在建或已建）
+# 建造规则据此跳过开工前的各项检查（引擎施工期间重判规则时不至于因已扣款、名额已占而判不合格）
+# 防残留：只有扣款记录、却已没有坞堡区也没有在建贸易站时不算（不跳过现金检查）
+# has_ongoing_trade_post_construction：原版 trigger_localization/00_building_triggers.txt 有定义（省份作用域），脚本里无用例
+hd_wubao_started_by_trigger = {
+	has_variable = hd_wubao_payer
+	var:hd_wubao_payer = $BUILDER$
+	OR = {
+		trade_post_district ?= { district_type = district_type:hd_wubao_district }
+		has_ongoing_trade_post_construction = yes
+	}
+}
+
+# 角色（君主）：朋党「兼并田产」事件 hd_party_chain.42 选了「严禁兼并」，5 年内（存日期比较，不用定时变量）
+hd_wubao_jianbing_banned_trigger = {
+	has_variable = hd_wubao_jianbing_banned_date
+	var:hd_wubao_jianbing_banned_date >= {
+		value = current_date
+		subtract = hd_wubao_jianbing_policy_days_value
+	}
+}
+
+# 角色（君主）：同上，选了「听其所为」，5 年内兼并费七折
+hd_wubao_jianbing_allowed_trigger = {
+	has_variable = hd_wubao_jianbing_allowed_date
+	var:hd_wubao_jianbing_allowed_date >= {
+		value = current_date
+		subtract = hd_wubao_jianbing_policy_days_value
+	}
+}
+
+# 县（头衔）：饥荒或田亩绝收（主 mod hd_cycle_modifiers.txt）
+hd_wubao_county_famine_trigger = {
+	OR = {
+		has_county_modifier = hd_famine_county_modifier
+		has_county_modifier = hd_famine_crop_failure_county_modifier
+	}
+}
+
+############################################################
+# HD 2026-12-05 造价减免（同盟 / 团结度），均需 scope:hd_wubao_builder、scope:hd_wubao_prov（与 hd_wubao_total_cost_value 同一对作用域）
+# 「治下」：目标县县主本人或其任一上级领主（any_liege_or_above）满足条件即算；该人最高头衔须在伯爵领到王国级之间（含两端），
+#   帝国级及以上（含天子/霸权）、男爵都不算；建造者本人不算
+############################################################
+
+# 人物：可作「同盟成员家族治下」的那位领主
+hd_wubao_bloc_overlord_trigger = {
+	NOT = { this = scope:hd_wubao_builder }
+	highest_held_title_tier >= tier_county
+	highest_held_title_tier <= tier_kingdom
+	house.house_confederation ?= scope:hd_wubao_builder.house.house_confederation
+}
+
+# 人物：可作「本家族成员治下」的那位领主
+hd_wubao_kin_overlord_trigger = {
+	NOT = { this = scope:hd_wubao_builder }
+	highest_held_title_tier >= tier_county
+	highest_held_title_tier <= tier_kingdom
+	house ?= scope:hd_wubao_builder.house
+}
+
+# 同盟减免：建造者家族所在家族同盟凝聚力在「合作」档及以上（≥50），且目标县处于同盟成员家族（含本家族）的人治下
+hd_wubao_bloc_discount_trigger = {
+	exists = scope:hd_wubao_builder.house.house_confederation
+	scope:hd_wubao_builder.house.house_confederation.cohesion >= hd_wubao_bloc_coop_cohesion_value
+	scope:hd_wubao_prov.county.holder ?= {
+		OR = {
+			hd_wubao_bloc_overlord_trigger = yes
+			any_liege_or_above = { hd_wubao_bloc_overlord_trigger = yes }
+		}
+	}
+}
+
+# 团结度减免：建造者家族团结度在正向阶段（原版 clan_house_unity 五阶段 antagonistic 对抗 / competitive 竞争 / impassive 冷漠（中性）/ friendly 友善 / harmonious 和谐，取后两档；判定用主 mod hd_fu_unity_stage_trigger），且目标县处于本家族成员治下
+hd_wubao_unity_discount_trigger = {
+	scope:hd_wubao_builder.house ?= {
+		OR = {
+			hd_fu_unity_stage_trigger = { STAGE = friendly }
+			hd_fu_unity_stage_trigger = { STAGE = harmonious }
+		}
+	}
+	scope:hd_wubao_prov.county.holder ?= {
+		OR = {
+			hd_wubao_kin_overlord_trigger = yes
+			any_liege_or_above = { hd_wubao_kin_overlord_trigger = yes }
+		}
+	}
+}

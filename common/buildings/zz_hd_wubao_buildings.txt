@@ -1,0 +1,146 @@
+﻿# HD 2026-12-03 坞堡主建筑（世家大族土地兼并），只做一级
+# county_modifier 作用于所在县（建筑启用时才生效，见 is_enabled）
+# HD 2026-12-04 第二版县效果：征召兵 -100%（原版 levy_size 县修正最低先例 -1）、农业税 -200%、其余十个税种各 -50%（逐个写，不用 all_tax_mult 以免农业税被叠两次）、民众好感 -5（农民起义选县读 popular_opinion）
+
+hd_wubao_01 = {
+	type_icon = district_buildings/manor_houses_district.dds
+
+	assets = {
+		asset = {
+			type = pdxmesh
+			names = { "gdp_eastern_tradepost_01_a_mesh" }
+		}
+	}
+
+	# HD 2026-12-04 不写 cost：郡国制带 replace_gold_cost_by_treasury，建筑金钱可能改由国库出（无地家主国库为 0 会被挡住），无法静态确认，
+	# 故全部费用（基础 300 + 兼并费，境外 ×3）在 on_start 从出钱人私人金钱扣；建造规则 can_build_external_trade_post 先查现金够不够。
+	# 无 cost 的建筑先例：原版 99_background_graphics_buildings.txt
+	construction_time = 365
+
+	# 已建成判定用（区划作用域 has_building_with_flag，见 hd_wubao_province_built_trigger）
+	flag = hd_wubao_built_flag
+
+	can_construct_potential = {
+		always = yes
+	}
+	can_construct = {
+	}
+	can_construct_showing_failures_only = {
+	}
+
+	# 启用：坞堡主是郡国制庄园主、所在县属郡国制政权、未因超出上限停用
+	is_enabled = {
+		hd_wubao_province_enabled_trigger = yes
+	}
+
+	county_modifier = {
+		levy_size = -1
+		agricultural_tax_mult = -2
+		generic_tax_mult = -0.5
+		mining_tax_mult = -0.5
+		religious_tax_mult = -0.5
+		urban_tax_mult = -0.5
+		artisan_tax_mult = -0.5
+		maritime_tax_mult = -0.5
+		tribal_tax_mult = -0.5
+		civic_tax_mult = -0.5
+		woodland_tax_mult = -0.5
+		commerce_tax_mult = -0.5
+		popular_opinion_add = -5
+	}
+
+	# root = 省份，scope:character = 出钱人（_buildings.info）
+	# 开工：按建造规则同一套算法（hd_wubao_total_cost_value）从私人金钱扣全款；省份上记出钱人与实扣金额（取消时全额退还），登记到全局坞堡省份列表（年脉冲兜底清理用）
+	on_start = {
+		save_scope_as = hd_wubao_prov
+		if = {
+			limit = { exists = scope:character }
+			scope:character = { save_scope_as = hd_wubao_builder }
+		}
+		else = {
+			trade_post_owner ?= { save_scope_as = hd_wubao_builder }
+		}
+		if = {
+			limit = { exists = scope:hd_wubao_builder }
+			save_scope_value_as = {
+				name = hd_wubao_paid
+				value = hd_wubao_total_cost_value
+			}
+			scope:hd_wubao_builder = {
+				remove_short_term_gold = scope:hd_wubao_paid
+			}
+			set_variable = {
+				name = hd_wubao_payer
+				value = scope:hd_wubao_builder
+			}
+			set_variable = {
+				name = hd_wubao_paid_amount
+				value = scope:hd_wubao_paid
+			}
+			if = {
+				limit = {
+					NOT = { is_target_in_global_variable_list = { name = hd_wubao_provinces target = this } }
+				}
+				add_to_global_variable_list = {
+					name = hd_wubao_provinces
+					target = this
+				}
+			}
+			scope:hd_wubao_builder = {
+				hd_wubao_refresh_effect = yes
+			}
+		}
+	}
+
+	# 取消：按记下的金额全额退还；出钱人已死则退给其 primary_heir（没有则不退）
+	on_cancelled = {
+		if = {
+			limit = {
+				has_variable = hd_wubao_payer
+				has_variable = hd_wubao_paid_amount
+			}
+			save_scope_value_as = {
+				name = hd_wubao_refund
+				value = var:hd_wubao_paid_amount
+			}
+			var:hd_wubao_payer ?= {
+				if = {
+					limit = { is_alive = yes }
+					add_gold = scope:hd_wubao_refund
+					hd_wubao_refresh_effect = yes
+				}
+				else = {
+					primary_heir ?= {
+						add_gold = scope:hd_wubao_refund
+					}
+				}
+			}
+		}
+		hd_wubao_clear_province_vars_effect = yes
+	}
+
+	# 建成：清扣款记录、记建成日期（停用排序用：越早越优先保留），给出钱人刷新（用 scope:character，不在这里取 trade_post_owner）
+	on_complete = {
+		if = {
+			limit = { has_variable = hd_wubao_payer }
+			remove_variable = hd_wubao_payer
+		}
+		if = {
+			limit = { has_variable = hd_wubao_paid_amount }
+			remove_variable = hd_wubao_paid_amount
+		}
+		set_variable = {
+			name = hd_wubao_built_date
+			value = current_date
+		}
+		scope:character ?= {
+			hd_wubao_refresh_effect = yes
+		}
+	}
+
+	ai_value = {
+		base = 9
+		ai_income_building_modifier = yes
+		ai_trade_post_new_district_modifier = yes
+	}
+}

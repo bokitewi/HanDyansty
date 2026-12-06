@@ -1,0 +1,299 @@
+﻿# 家族四机制深化 · E2 史实同盟与家族关系的开局预置：通用效果（docs/家族四机制深化/设计草案.md §3.7、§6.7；E期裁定.md；E1_写入清单.md）
+# 各剧本的逐条数据在 hd_fb_preset_effects_scenarios.txt（hd_fb_preset_<剧本>_effect），由 events/hd_fb_preset_events.txt 的隐藏事件调用。
+#
+# 写法要点：
+# - 人物一律 character:<id> ?= { is_alive = yes … } 取其家族；取不到、不在世、不合格都静默跳过（只写 debug_log）。
+# - 建盟用现成 tgp_create_house_bloc_effect（同盟类型按盟主家族志向走现成逻辑，无志向默认礼仪型）。
+# - 成员不用 tgp_join_historical_house_bloc_effect（它会把盟主与成员关系压成和睦），改用引擎 add_confederation_member_house，
+#   加入前判 tgp_is_valid_member_house_shared_trigger。
+# - 凝聚力：没有 set_cohesion 的先例，用 change_cohesion 补差额。
+# - 立场、要求：D1 接口 hd_fb_set_stance_effect / hd_fb_set_demand_effect，在盟主家族族长身上调用（中立、无也照样调用）；随后清掉冷却（玩家盟主开局可调），改在同盟上记 3 年 hd_fb_preset_hold 挡住 AI 盟主重选。
+# - 家族关系：先判原版 house_relation_is_valid_to_start_trigger（门槛保持原版，不满足静默跳过），再调原版封装 set_house_relation_level_effect（确定值，不套性格倍率）。
+#
+# 临时作用域（只在预置事件内有效）：
+#   scope:hd_fb_pb_lead_<BID>  盟主家族        scope:hd_fb_pb_any_<BID>  扫到的第一家合格成员（只作「能建」的凭据）
+#   scope:hd_fb_pb_bloc_<BID>  建成的同盟      scope:hd_fb_pr_a / hd_fb_pr_b  关系两方家族
+#   列表 hd_fb_pb_leaders      本剧本已选定的盟主家族
+
+############################################################
+# 同盟
+############################################################
+
+# 盟主候选（名单原定盟主）：WHO 在世、有家族，其家族满足 hd_fb_preset_leader_house_ok_trigger。已有盟主时不再取。
+hd_fb_preset_lead_effect = {
+	if = {
+		limit = { NOT = { exists = scope:hd_fb_pb_lead_$BID$ } }
+		character:$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = house
+					house = { hd_fb_preset_leader_house_ok_trigger = yes }
+				}
+				house = {
+					save_scope_as = hd_fb_pb_lead_$BID$
+					add_to_list = hd_fb_pb_leaders
+				}
+			}
+		}
+	}
+}
+
+# 替代盟主候选（E1 第六节、E期裁定 三之二）：另须族长的顶层君主就是 COURT（E1 给出的所属朝廷君主）
+hd_fb_preset_sub_lead_effect = {
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_fb_pb_lead_$BID$ }
+			exists = character:$COURT$
+		}
+		character:$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = house
+					house = { hd_fb_preset_leader_house_ok_trigger = yes }
+					house.house_head.top_liege ?= character:$COURT$
+				}
+				house = {
+					save_scope_as = hd_fb_pb_lead_$BID$
+					add_to_list = hd_fb_pb_leaders
+				}
+			}
+		}
+	}
+}
+
+# 预扫成员：WHO 的家族能入盟就记下（至少一家合格才建盟，免得建出只有盟主一家的空壳）
+hd_fb_preset_scan_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_fb_pb_lead_$BID$
+			NOT = { exists = scope:hd_fb_pb_any_$BID$ }
+		}
+		character:$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = house
+					house = { hd_fb_preset_member_house_ok_trigger = { LEAD = scope:hd_fb_pb_lead_$BID$ } }
+				}
+				house = { save_scope_as = hd_fb_pb_any_$BID$ }
+			}
+		}
+	}
+}
+
+# 建盟并设专名（专名键 hd_fb_preset_bloc_<BID>；记 hd_fb_custom_name，盟主更替时不改回默认名）
+hd_fb_preset_create_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_fb_pb_lead_$BID$
+			exists = scope:hd_fb_pb_any_$BID$
+			scope:hd_fb_pb_lead_$BID$ = {
+				NOT = { exists = house_confederation }
+				exists = house_head
+			}
+		}
+		scope:hd_fb_pb_lead_$BID$ = {
+			tgp_create_house_bloc_effect = { TYPE = none } # 同原版 10_tgp_japan_interactions 的无类型写法；旧写法 flag:hd_fb_preset 无人读取、报 set but never used
+			house_confederation ?= {
+				save_scope_as = hd_fb_pb_bloc_$BID$
+				set_confederation_name = hd_fb_preset_bloc_$BID$
+				set_variable = hd_fb_custom_name # 专名标记：换盟主时原版效果见此不改回默认名
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_fb_pb_bloc_$BID$ } }
+		debug_log = HD_FB_PRESET.BLOC_NOT_BUILT.$BID$
+	}
+}
+
+# 成员入盟：WHO 在世、有家族，家族合格（同一顶层君主、郡国制、不在别的同盟/联盟里）才加入
+hd_fb_preset_join_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_fb_pb_bloc_$BID$
+			exists = scope:hd_fb_pb_lead_$BID$
+		}
+		character:$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = house
+					house = { hd_fb_preset_member_house_ok_trigger = { LEAD = scope:hd_fb_pb_lead_$BID$ } }
+				}
+				house = { save_scope_as = house }
+				if = {
+					limit = {
+						scope:hd_fb_pb_bloc_$BID$ = { tgp_is_valid_member_house_shared_trigger = yes }
+					}
+					scope:hd_fb_pb_bloc_$BID$ = { add_confederation_member_house = scope:house }
+				}
+			}
+		}
+	}
+}
+
+# 凝聚力设为 COHESION（补差额）；盟主族长设立场 STANCE、政治要求 DEMAND（D1 接口；冷却随即清除，改记 3 年保护期 hd_fb_preset_hold）
+hd_fb_preset_finish_effect = {
+	if = {
+		limit = { exists = scope:hd_fb_pb_bloc_$BID$ }
+		scope:hd_fb_pb_bloc_$BID$ = {
+			save_scope_value_as = {
+				name = hd_fb_pb_dc
+				value = {
+					value = $COHESION$
+					subtract = scope:hd_fb_pb_bloc_$BID$.cohesion # 写法同原版 10_tgp_japan_modifiers.txt:418
+				}
+			}
+			change_cohesion = scope:hd_fb_pb_dc
+			leading_house.house_head ?= {
+				if = {
+					limit = { is_alive = yes }
+					hd_fb_set_stance_effect = { STANCE = $STANCE$ }
+					hd_fb_set_demand_effect = { DEMAND = $DEMAND$ }
+					# 清掉刚起的冷却，玩家接手盟主开局即可调整；改以 3 年保护期挡住 AI 盟主年度重选（hd_fb_ai_choose_effect 判此变量）
+					hd_fb_clear_stance_cooldowns_effect = yes
+				}
+			}
+			set_variable = { name = hd_fb_preset_hold value = 1 years = 3 }
+		}
+	}
+}
+
+# 核对：盟主是否仍是预期家族、是否只剩盟主一家（加入家族时原版回调会拉入其下级世族并让其退出原同盟，可能打乱预置）
+hd_fb_preset_verify_bloc_effect = {
+	if = {
+		limit = { exists = scope:hd_fb_pb_bloc_$BID$ }
+		if = {
+			limit = { scope:hd_fb_pb_bloc_$BID$.leading_house ?= scope:hd_fb_pb_lead_$BID$ }
+			debug_log = HD_FB_PRESET.BLOC_OK.$BID$
+		}
+		else = {
+			debug_log = HD_FB_PRESET.BLOC_LEADER_CHANGED.$BID$
+		}
+		if = {
+			limit = {
+				scope:hd_fb_pb_bloc_$BID$ = {
+					NOT = { any_confederation_member_house = { count >= 2 } }
+				}
+			}
+			debug_log = HD_FB_PRESET.BLOC_SINGLE_HOUSE.$BID$
+		}
+	}
+}
+
+# 核对：名单成员（第一位代表人物）的家族是否在本盟
+hd_fb_preset_verify_member_effect = {
+	if = {
+		limit = { exists = scope:hd_fb_pb_bloc_$BID$ }
+		character:$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = house
+				}
+				if = {
+					limit = { house.house_confederation ?= scope:hd_fb_pb_bloc_$BID$ }
+					debug_log = HD_FB_PRESET.MEMBER_IN.$BID$.$WHO$
+				}
+				else = {
+					debug_log = HD_FB_PRESET.MEMBER_OUT.$BID$.$WHO$
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 家族关系
+############################################################
+
+# 联姻：开局在世夫妻分属两家、两家族长都在郡国制朝廷（以 tgp_uses_house_blocs_trigger 代「汉地朝廷」），
+# 且至少一方族长是统治者、持名门头衔或有官职 → 两家设和睦。已是和睦及以上的不动；关系门槛不满足静默跳过。
+# 每对夫妻只从丈夫一侧遍历一次。
+hd_fb_preset_marriage_effect = {
+	every_living_character = {
+		limit = {
+			is_female = no
+			is_married = yes
+			exists = house
+			exists = house.house_head
+			house.house_head = { tgp_uses_house_blocs_trigger = yes }
+		}
+		save_scope_as = hd_fb_pm_a
+		every_spouse = {
+			limit = {
+				is_alive = yes
+				exists = house
+				NOT = { house = scope:hd_fb_pm_a.house }
+				exists = house.house_head
+				house.house_head = { tgp_uses_house_blocs_trigger = yes }
+				OR = {
+					house.house_head = { hd_fb_preset_head_notable_trigger = yes }
+					scope:hd_fb_pm_a.house.house_head = { hd_fb_preset_head_notable_trigger = yes }
+				}
+				NOT = { hd_fr_at_least_cordial_trigger = { A = scope:hd_fb_pm_a B = this } }
+				house_relation_is_valid_to_start_trigger = {
+					HOUSE = scope:hd_fb_pm_a.house
+					OTHER_HOUSE = house
+				}
+			}
+			house = { save_scope_as = hd_fb_pm_hb }
+			scope:hd_fb_pm_a.house = {
+				set_house_relation_level_effect = {
+					HOUSE = scope:hd_fb_pm_hb
+					LEVEL = cordial
+					REASON = hd_fb_preset_marriage
+				}
+			}
+		}
+	}
+	clear_saved_scope = hd_fb_pm_a
+	clear_saved_scope = hd_fb_pm_hb
+}
+
+# 关系一方取家族：SIDE = a | b。已取到就不再取（代表人物按名单顺序依次尝试）
+hd_fb_preset_rel_pick_effect = {
+	if = {
+		limit = { NOT = { exists = scope:hd_fb_pr_$SIDE$ } }
+		character:$WHO$ ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = house
+				}
+				house = { save_scope_as = hd_fb_pr_$SIDE$ }
+			}
+		}
+	}
+}
+
+# 两方都取到、不同家族、满足原版建立门槛时设为 LEVEL；随后清掉两方，供下一条使用
+hd_fb_preset_rel_set_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_fb_pr_a
+			exists = scope:hd_fb_pr_b
+			NOT = { scope:hd_fb_pr_a = scope:hd_fb_pr_b }
+			house_relation_is_valid_to_start_trigger = {
+				HOUSE = scope:hd_fb_pr_a
+				OTHER_HOUSE = scope:hd_fb_pr_b
+			}
+		}
+		scope:hd_fb_pr_a = {
+			set_house_relation_level_effect = {
+				HOUSE = scope:hd_fb_pr_b
+				LEVEL = $LEVEL$
+				REASON = $REASON$
+			}
+		}
+		debug_log = HD_FB_PRESET.REL_OK.$RID$
+	}
+	else = {
+		debug_log = HD_FB_PRESET.REL_SKIP.$RID$
+	}
+	clear_saved_scope = hd_fb_pr_a
+	clear_saved_scope = hd_fb_pr_b
+}

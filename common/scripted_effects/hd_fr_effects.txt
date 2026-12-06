@@ -1,0 +1,476 @@
+﻿# 家族四机制深化 · A1 家族关系核心：效果（docs/家族四机制深化/设计草案.md §2、§3.2、§3.3、§3.4）
+#
+# 对外接口（名字钉死）：
+#   hd_fr_change_effect = { HOUSE = <家族> VALUE = <数> REASON = <键> CHAR = <人> TARGET_CHAR = <人> }
+#   hd_fr_change_mutual_effect = { 同上 }
+#   作用域：行为方家族（dynasty house）。HOUSE = 另一方家族。五个参数都必须写；CHAR、TARGET_CHAR 传真实人物
+#   （没有自然人物时传两家族长），本地化 house_relation_reason_<REASON>_desc 读 scope:char 与 scope:target_char。
+#   单向：倍率看 HOUSE（承受方）族长；VALUE 为负用降幅表，为正用升幅表。
+#   双向：倍率取两家族长倍率的平均。两家之间只有一个关系对象，双向效果也只结算一次。
+#   两家不存在、相同、或关系建立不了（原版门槛：两家都是 AI 时各需 ≥5 人、同一最高领主或独立且级别相近、外交范围内）时静默跳过。
+#   结算后若关系存在，存为 scope:hd_fr_relation（否则该作用域被清空）。
+#   直接调引擎 impact_house_relation，不转调 change_house_relation_effect（后者也套了倍率，转调会乘两次）。
+
+############################################################
+# 内部：两家都存在、不同，且关系已存在或可以建立
+############################################################
+hd_fr_prepare_pair_effect = {
+	save_scope_value_as = { name = hd_fr_pair_ok value = 0 }
+	if = {
+		limit = {
+			exists = scope:hd_fr_house_a
+			exists = scope:hd_fr_house_b
+			NOT = { scope:hd_fr_house_a = scope:hd_fr_house_b }
+			scope:hd_fr_house_a = {
+				OR = {
+					has_house_relation_with = scope:hd_fr_house_b
+					house_relation_is_valid_to_start_trigger = {
+						HOUSE = scope:hd_fr_house_a
+						OTHER_HOUSE = scope:hd_fr_house_b
+					}
+				}
+			}
+		}
+		save_scope_value_as = { name = hd_fr_pair_ok value = 1 }
+	}
+}
+
+# 内部：结算并存下关系作用域
+hd_fr_apply_steps_effect = {
+	impact_house_relation = {
+		target = scope:hd_fr_house_b
+		steps = scope:hd_fr_steps
+		description = house_relation_reason_$REASON$_desc
+	}
+	clear_saved_scope = hd_fr_relation
+	scope:hd_fr_house_a = {
+		random_house_relation = {
+			limit = { any_relation_house = { this = scope:hd_fr_house_b } }
+			save_scope_as = hd_fr_relation
+		}
+	}
+}
+
+############################################################
+# 单向变化
+############################################################
+hd_fr_change_effect = {
+	save_scope_as = hd_fr_house_a
+	clear_saved_scope = hd_fr_house_b
+	$HOUSE$ ?= { save_scope_as = hd_fr_house_b }
+	$CHAR$ ?= { save_scope_as = char }
+	$TARGET_CHAR$ ?= { save_scope_as = target_char }
+	hd_fr_prepare_pair_effect = yes
+	if = {
+		limit = { scope:hd_fr_pair_ok = 1 }
+		save_scope_value_as = { name = hd_fr_raw value = $VALUE$ }
+		save_scope_value_as = { name = hd_fr_mult value = 1 }
+		scope:hd_fr_house_b.house_head ?= {
+			if = {
+				limit = { scope:hd_fr_raw < 0 }
+				save_scope_value_as = { name = hd_fr_mult value = hd_fr_head_down_mult_value }
+			}
+			else = {
+				save_scope_value_as = { name = hd_fr_mult value = hd_fr_head_up_mult_value }
+			}
+		}
+		save_scope_value_as = {
+			name = hd_fr_steps
+			value = {
+				value = scope:hd_fr_raw
+				multiply = scope:hd_fr_mult
+			}
+		}
+		hd_fr_apply_steps_effect = { REASON = $REASON$ }
+	}
+}
+
+############################################################
+# 双向变化
+############################################################
+hd_fr_change_mutual_effect = {
+	save_scope_as = hd_fr_house_a
+	clear_saved_scope = hd_fr_house_b
+	$HOUSE$ ?= { save_scope_as = hd_fr_house_b }
+	$CHAR$ ?= { save_scope_as = char }
+	$TARGET_CHAR$ ?= { save_scope_as = target_char }
+	hd_fr_prepare_pair_effect = yes
+	if = {
+		limit = { scope:hd_fr_pair_ok = 1 }
+		save_scope_value_as = { name = hd_fr_raw value = $VALUE$ }
+		save_scope_value_as = { name = hd_fr_mult_a value = 1 }
+		save_scope_value_as = { name = hd_fr_mult_b value = 1 }
+		scope:hd_fr_house_a.house_head ?= {
+			if = {
+				limit = { scope:hd_fr_raw < 0 }
+				save_scope_value_as = { name = hd_fr_mult_a value = hd_fr_head_down_mult_value }
+			}
+			else = {
+				save_scope_value_as = { name = hd_fr_mult_a value = hd_fr_head_up_mult_value }
+			}
+		}
+		scope:hd_fr_house_b.house_head ?= {
+			if = {
+				limit = { scope:hd_fr_raw < 0 }
+				save_scope_value_as = { name = hd_fr_mult_b value = hd_fr_head_down_mult_value }
+			}
+			else = {
+				save_scope_value_as = { name = hd_fr_mult_b value = hd_fr_head_up_mult_value }
+			}
+		}
+		save_scope_value_as = {
+			name = hd_fr_steps
+			value = {
+				value = scope:hd_fr_mult_a
+				add = scope:hd_fr_mult_b
+				multiply = 0.5
+				multiply = scope:hd_fr_raw
+			}
+		}
+		hd_fr_apply_steps_effect = { REASON = $REASON$ }
+	}
+}
+
+############################################################
+# 挂钩用效果（由 common/on_action/hd_fr_on_actions.txt 等调用）
+############################################################
+
+# 举孝廉、举茂才、辟召：举主家族 → 被举者家族 +0.1（单向，倍率看受惠的被举者族长）
+# RECOMMENDER = 举主，CANDIDATE = 被举者，REASON = hd_fr_xiaolian / hd_fr_maocai / hd_fr_bizhao
+hd_fr_recommend_effect = {
+	$RECOMMENDER$ = { save_scope_as = hd_fr_rec_r }
+	$CANDIDATE$ = { save_scope_as = hd_fr_rec_c }
+	if = {
+		limit = {
+			exists = scope:hd_fr_rec_r.house
+			exists = scope:hd_fr_rec_c.house
+			NOT = { scope:hd_fr_rec_r.house = scope:hd_fr_rec_c.house }
+		}
+		scope:hd_fr_rec_r.house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fr_rec_c.house
+				VALUE = hd_fr_recommend_value
+				REASON = $REASON$
+				CHAR = scope:hd_fr_rec_r
+				TARGET_CHAR = scope:hd_fr_rec_c
+			}
+		}
+	}
+}
+
+# 授予头衔：root = 新持有人，scope:previous_holder = 授予者，scope:title = 头衔
+# 县 +0.1、郡 +0.2、州及以上 +0.3；同一对家族 5 年只计一次（年份存在关系作用域变量 hd_fr_grant_year 上）
+hd_fr_title_grant_effect = {
+	scope:previous_holder = { save_scope_as = hd_fr_granter }
+	root = { save_scope_as = hd_fr_grantee }
+	save_scope_value_as = { name = hd_fr_grant_blocked value = 0 }
+	scope:hd_fr_granter.house = {
+		random_house_relation = {
+			limit = {
+				any_relation_house = { this = scope:hd_fr_grantee.house }
+				has_variable = hd_fr_grant_year
+				hd_fr_years_since_grant_value < 5
+			}
+			save_scope_value_as = { name = hd_fr_grant_blocked value = 1 }
+		}
+	}
+	if = {
+		limit = { scope:hd_fr_grant_blocked = 0 }
+		if = {
+			limit = { scope:title = { tier = tier_county } }
+			save_scope_value_as = { name = hd_fr_grant_amount value = hd_fr_grant_county_value }
+		}
+		else_if = {
+			limit = { scope:title = { tier = tier_duchy } }
+			save_scope_value_as = { name = hd_fr_grant_amount value = hd_fr_grant_duchy_value }
+		}
+		else = {
+			save_scope_value_as = { name = hd_fr_grant_amount value = hd_fr_grant_kingdom_value }
+		}
+		clear_saved_scope = hd_fr_relation
+		scope:hd_fr_granter.house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fr_grantee.house
+				VALUE = scope:hd_fr_grant_amount
+				REASON = hd_fr_title_grant
+				CHAR = scope:hd_fr_granter
+				TARGET_CHAR = scope:hd_fr_grantee
+			}
+		}
+		scope:hd_fr_relation ?= {
+			set_variable = { name = hd_fr_grant_year value = current_year }
+		}
+	}
+}
+
+# 并肩作战获胜：主战方家族与各盟友家族 +0.1（双向），同一家族只算一次
+# LEADER = 主战方（scope:attacker 或 scope:defender），SIDE = attacker 或 defender
+hd_fr_war_victory_effect = {
+	$LEADER$ = { save_scope_as = hd_fr_war_leader }
+	scope:war = {
+		every_war_$SIDE$ = {
+			limit = {
+				NOT = { this = scope:hd_fr_war_leader }
+				exists = house
+				NOT = { house = scope:hd_fr_war_leader.house }
+			}
+			save_scope_as = hd_fr_war_ally
+			house = {
+				if = {
+					limit = { NOT = { is_in_list = hd_fr_war_houses } }
+					add_to_list = hd_fr_war_houses
+					scope:hd_fr_war_leader.house = {
+						hd_fr_change_mutual_effect = {
+							HOUSE = scope:hd_fr_war_ally.house
+							VALUE = hd_fr_war_victory_value
+							REASON = hd_fr_war_victory
+							CHAR = scope:hd_fr_war_leader
+							TARGET_CHAR = scope:hd_fr_war_ally
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# 门生故吏：root = 举主（elder）。每名门生所在家族（不同于举主家族）各 +0.1（双向），同一家族只算一次
+hd_fr_disciple_pulse_effect = {
+	root = { save_scope_as = hd_fr_elder }
+	every_relation = {
+		type = disciple
+		limit = {
+			is_alive = yes
+			exists = house
+			NOT = { house = scope:hd_fr_elder.house }
+		}
+		save_scope_as = hd_fr_disciple
+		house = {
+			if = {
+				limit = { NOT = { is_in_list = hd_fr_disciple_houses } }
+				add_to_list = hd_fr_disciple_houses
+				scope:hd_fr_elder.house = {
+					hd_fr_change_mutual_effect = {
+						HOUSE = scope:hd_fr_disciple.house
+						VALUE = hd_fr_disciple_pulse_value
+						REASON = hd_fr_disciple_loyal
+						CHAR = scope:hd_fr_disciple
+						TARGET_CHAR = scope:hd_fr_elder
+					}
+				}
+			}
+		}
+	}
+}
+
+# 门生背弃举主：root = 门生，scope:hd_fr_new_master = 新雇主。新雇主与举主交战中 → 举主家族承受 -0.3（单向，倍率看举主族长）
+hd_fr_disciple_betrayal_effect = {
+	root = { save_scope_as = hd_fr_turncoat }
+	every_relation = {
+		type = elder
+		limit = {
+			is_alive = yes
+			exists = house
+			NOT = { house = scope:hd_fr_turncoat.house }
+			is_at_war_with = scope:hd_fr_new_master
+		}
+		save_scope_as = hd_fr_betrayed_elder
+		scope:hd_fr_turncoat.house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fr_betrayed_elder.house
+				VALUE = hd_fr_disciple_betrayal_value
+				REASON = hd_fr_disciple_betrayal
+				CHAR = scope:hd_fr_turncoat
+				TARGET_CHAR = scope:hd_fr_betrayed_elder
+			}
+		}
+	}
+	add_character_flag = { flag = hd_fr_betrayed_elder_cd years = 5 }
+}
+
+# 同朝共事：root = 统治者（王国级以上）。上次 5 年脉冲时已同在议会、此刻仍在议会、互相好感为正的两人，
+# 两家 +0.1（双向）。随后给现任议员登记本次年份。
+hd_fr_council_pulse_effect = {
+	every_councillor = {
+		limit = {
+			NOT = { has_council_position = councillor_spouse }
+			exists = house
+			hd_fr_council_veteran_trigger = { LIEGE = root }
+		}
+		add_to_list = hd_fr_council_vets
+	}
+	every_in_list = {
+		list = hd_fr_council_vets
+		save_scope_as = hd_fr_cv_a
+		add_to_list = hd_fr_council_done
+		every_in_list = {
+			list = hd_fr_council_vets
+			limit = {
+				NOT = { is_in_list = hd_fr_council_done }
+				NOT = { house = scope:hd_fr_cv_a.house }
+				opinion = { target = scope:hd_fr_cv_a value > 0 }
+				reverse_opinion = { target = scope:hd_fr_cv_a value > 0 }
+			}
+			save_scope_as = hd_fr_cv_b
+			scope:hd_fr_cv_a.house = {
+				hd_fr_change_mutual_effect = {
+					HOUSE = scope:hd_fr_cv_b.house
+					VALUE = hd_fr_council_value
+					REASON = hd_fr_council_colleague
+					CHAR = scope:hd_fr_cv_a
+					TARGET_CHAR = scope:hd_fr_cv_b
+				}
+			}
+		}
+	}
+	every_councillor = {
+		limit = { NOT = { has_council_position = councillor_spouse } }
+		set_variable = { name = hd_fr_council_of value = root }
+		set_variable = { name = hd_fr_council_year value = current_year }
+	}
+}
+
+# 年度嫌隙：root = 族长（已过 hd_fr_grievance_head_eligible_trigger）。
+# 先掷概率，再在「同朝」候选族长里按权重抽一家；玩家收到事件，AI 直接结算 -0.1（再套降幅倍率）。
+hd_fr_grievance_pulse_effect = {
+	random = {
+		chance = hd_fr_grievance_chance_value
+		hd_fr_grievance_pick_effect = yes
+	}
+}
+
+hd_fr_grievance_pick_effect = {
+	root = { save_scope_as = hd_fr_gr_self }
+	# 候选池：同一最高领主之下、与本家相关的族长
+	# 1) 已有关系的家族
+	house = {
+		every_house_relation = {
+			every_relation_house = {
+				limit = { NOT = { this = scope:hd_fr_gr_self.house } }
+				house_head ?= { add_to_list = hd_fr_gr_pool }
+			}
+		}
+	}
+	# 2) 最高领主本人
+	top_liege ?= {
+		if = {
+			limit = { NOT = { this = scope:hd_fr_gr_self } }
+			house.house_head ?= { add_to_list = hd_fr_gr_pool }
+		}
+	}
+	# 3) 直属领主的直属封臣（同僚）
+	liege ?= {
+		every_vassal = {
+			limit = { NOT = { this = scope:hd_fr_gr_self } }
+			house.house_head ?= { add_to_list = hd_fr_gr_pool }
+		}
+	}
+	# 4) 最高领主与本人所在宫廷主人的议会成员（同朝公卿）
+	top_liege ?= {
+		every_councillor = {
+			limit = { NOT = { this = scope:hd_fr_gr_self } }
+			house.house_head ?= { add_to_list = hd_fr_gr_pool }
+		}
+	}
+	liege_or_court_owner ?= {
+		every_councillor = {
+			limit = { NOT = { this = scope:hd_fr_gr_self } }
+			house.house_head ?= { add_to_list = hd_fr_gr_pool }
+		}
+	}
+	# 5) 领地相邻的同级领主（相邻迭代器只接受县级及以上领主，男爵级跳过此类候选）
+	if = {
+		limit = {
+			is_landed = yes
+			highest_held_title_tier >= tier_county
+		}
+		every_neighboring_realm_same_rank_owner = {
+			house.house_head ?= { add_to_list = hd_fr_gr_pool }
+		}
+	}
+	random_in_list = {
+		list = hd_fr_gr_pool
+		limit = {
+			is_alive = yes
+			exists = house
+			NOT = { house = scope:hd_fr_gr_self.house }
+			# 同朝
+			top_liege = scope:hd_fr_gr_self.top_liege
+			# 满足建立关系条件（或已有关系）
+			house = {
+				OR = {
+					has_house_relation_with = scope:hd_fr_gr_self.house
+					house_relation_is_valid_to_start_trigger = {
+						HOUSE = scope:hd_fr_gr_self.house
+						OTHER_HOUSE = this
+					}
+				}
+			}
+		}
+		weight = {
+			base = 100
+			# 已是不睦以下 ×3
+			modifier = {
+				factor = 3
+				hd_fr_at_most_quarrel_trigger = { A = this B = scope:hd_fr_gr_self }
+			}
+			# 政敌同盟成员 ×3（家族四机制深化 D1 已接入）
+			modifier = {
+				factor = 3
+				hd_fb_rival_blocs_trigger = { A = this B = scope:hd_fr_gr_self }
+			}
+			# 领地相邻或同郡 ×2
+			modifier = {
+				factor = 2
+				OR = {
+					AND = {
+						is_landed = yes
+						highest_held_title_tier >= tier_county
+						scope:hd_fr_gr_self = { highest_held_title_tier >= tier_county }
+						any_neighboring_realm_same_rank_owner = { this = scope:hd_fr_gr_self }
+					}
+					AND = {
+						exists = capital_county.de_jure_liege
+						exists = scope:hd_fr_gr_self.capital_county.de_jure_liege
+						capital_county.de_jure_liege = scope:hd_fr_gr_self.capital_county.de_jure_liege
+					}
+				}
+			}
+			# 已是和睦以上 ×0.25
+			modifier = {
+				factor = 0.25
+				hd_fr_at_least_cordial_trigger = { A = this B = scope:hd_fr_gr_self }
+			}
+			# 同盟盟友（同一 house_confederation）×0.25
+			modifier = {
+				factor = 0.25
+				exists = house.house_confederation
+				house.house_confederation ?= scope:hd_fr_gr_self.house.house_confederation
+			}
+		}
+		save_scope_as = hd_fr_gr_target
+	}
+	if = {
+		limit = { exists = scope:hd_fr_gr_target }
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hd_fr.0001
+		}
+		else = {
+			hd_fr_grievance_apply_effect = yes
+		}
+	}
+}
+
+# 嫌隙结算：scope:hd_fr_gr_self 对 scope:hd_fr_gr_target 心生嫌隙。承受方为计较者自家（倍率看 scope:hd_fr_gr_self 的族长即其本人）
+hd_fr_grievance_apply_effect = {
+	scope:hd_fr_gr_target.house = {
+		hd_fr_change_effect = {
+			HOUSE = scope:hd_fr_gr_self.house
+			VALUE = hd_fr_grievance_value
+			REASON = hd_fr_grievance
+			CHAR = scope:hd_fr_gr_self
+			TARGET_CHAR = scope:hd_fr_gr_target
+		}
+	}
+}

@@ -1,28 +1,38 @@
-﻿# 两晋十六国统一史实线（j16）卒年机制。设计：01_架构.md §6，D10、D11、D15，A1-F5、A1-F6；08 §1.3、§5。
-# 数据行在 zz_hd_j16_deaths_effects.txt（第 2 期起由 tools/hd_j16/gen_deaths_effects.py 生成），本文件只放机制。
+﻿# 两晋十六国统一史实线（j16）卒年机制。设计：01_架构.md §6，D10、D11、A1-F5、A1-F6；08 §1.3、§5。
+# 2026-12-04 汉赵线第二期「卒」改造（用户：「禁止强制死亡」）：
+#   病逝不再杀人，改挂减寿修正（hd_j16_lifespan_effect）；被杀类「前置满十年转病逝」（D15）删除，改为前提始终不成立就不执行（不再转病逝，不设作废日）。
+# 数据行在 zz_hd_j16_deaths_effects.txt（由 tools/hd_j16/gen_deaths_effects.py 从 tools/hd_j16/两晋十六国_卒年表.tsv 生成），本文件只放机制。
 #
 # 调用形式（对外宏参数名固定为 ID、KILLER，生成器正则据此收指针；KILLER 是凶手人物 ID）：
-#   N 病逝        hd_j16_death_effect = { ID DATE DATE10 }
+#   N 病逝 → 减寿  hd_j16_lifespan_effect = { ID DATE DATE1 }       DATE1 = DATE 加 1 年（宏里做不了日期加法，由生成器算好传入）
 #   K 被杀        hd_j16_death_kill_effect = { ID DATE DATE10 REASON KILLER }
 #   K 带前置节点  hd_j16_death_kill_pre_effect = { ID DATE DATE10 REASON KILLER PRE }   PRE 填前置节点 fire 的结果变量（全局变量名）
 #   无凶手的非病死（部众所杀、自缢、自尽、投水）
 #                 hd_j16_death_die_effect = { ID DATE DATE10 REASON }
 #                 hd_j16_death_die_pre_effect = { ID DATE DATE10 REASON PRE }
 #   X 结局        不走本文件，保持各自的独立效果（D11），由 deaths 文件直接调用
-#   DATE10 = 史料日期 DATE 加 10 年（宏里做不了日期加法，由生成器算好传入；N 类也必须带，宏没有可选参数）。
+#   DATE10 = 史料日期 DATE 加 10 年：只用于「解析不到人」的了结（见 hd_j16_death_prepare_effect）。
 # done 变量沿用 hd_nbc_death_<ID>_done（旧档与 A3 冉闵读它）。判断「已死」一律用 hd_j16_dead_trigger。
 #
-# 单条流程（01 §6.2）：已 done → 不动；未到 DATE → 不动；在库中已死 → 设 done；
-#   解析不到人 → 已过 DATE10 当即设 done（记 SKIP missing_prestart，晚开局首跳全段扫时就是这种）；否则计数，满 24 跳（约 2 年）设 done，记 SKIP missing；
-#   K 类前提不成立（PRE 未设、凶手解析不到或已死）→ D15 顺延，每跳重查；到 DATE10 仍不成立 → 改按 N 类病逝，记 SKIP d15_to_N（D15「满 DATE + 10 年」）；
-#   AI → 到日即死；玩家 → N 类弹 hd_nbc.0100「病笃」，K 类弹 hd_j16.0001「大限」，强撑每人只能一次（D10，两事件共用 hd_j16_endured）。
-#   玩家待答标记 hd_j16_dx_asked（365 天兜底）在 hd_nbc.0100、hd_j16.0001 的选项里清掉，没回复前不重复弹。
+# 减寿（照三国线 zz_hdn_sq_effects.txt 第六节，直接复用 hdn_sq_tiannian_modifier / hdn_sq_bingdu_modifier）：
+#   到 DATE 起电脑挂「天年将尽」（健康 -2），到 DATE1 仍在世换「病笃」（健康 -4）；不升第三档，不杀。玩家不挂，已挂的转成玩家时摘掉。
+#   「满一年」按 DATE1 比日期，不用计数：晚开局首跳全段扫时，已过 DATE1 的人直接挂「病笃」。人死（任何死因）后设 done。
+#
+# 被杀类单条流程（01 §6.2）：已 done → 不动；未到 DATE → 不动；在库中已死 → 设 done；
+#   解析不到人 → 已过 DATE10 当即设 done（记 SKIP missing_prestart）；否则计数，满 24 跳（约 2 年）设 done，记 SKIP missing；
+#   前提不成立（PRE 未设、凶手解析不到或已死）→ 每跳重查（记 WAIT pre 一次）；始终不成立就始终不执行，不再转病逝；
+#   AI → 当跳执行；玩家 → 弹 hd_j16.0001「大限」（可强撑一次，D10）。
+#   玩家待答标记 hd_j16_dx_asked（365 天兜底）在 hd_j16.0001 的选项里清掉，没回复前不重复弹。
 # 本文件内部用的 scope：hd_j16_dv（当事人）、hd_j16_dk（凶手）。每行开头先清掉，免得串到上一行的人。
 # DATE10 ≤ 段止 + 10 年，deaths 文件的粗筛上限「段止 + 11 年」罩得住：段内条目在窗口内每跳重查，窗口外的首跳全段扫时一律已过 DATE10。
+#
+# 旧的到日病逝 hd_j16_death_effect、hd_j16_death_natural_effect 与玩家「病笃」hd_nbc.0100 卒年表已不再调用；
+#   只因范围外的 22、89、531、617 剧本（经 zz_hd_nbc_history_effects.txt 的 hd_nbc_hist_death_effect 转发）和 370 袁真玩家分支仍在用而保留。
 
 ############################################################
 # 对外入口
 ############################################################
+# 旧的到日病逝入口：卒年表不再调用，只因 22/89/531/617 剧本（hd_nbc_hist_death_effect 转发）与袁真玩家分支仍在用而保留
 hd_j16_death_effect = {
 	if = {
 		limit = {
@@ -65,7 +75,7 @@ hd_j16_death_kill_pre_effect = {
 				hd_j16_death_violent_effect = { ID = $ID$ REASON = $REASON$ HAS_KILLER = yes }
 			}
 			else = {
-				hd_j16_death_defer_effect = { ID = $ID$ DATE10 = $DATE10$ }
+				hd_j16_death_wait_effect = { ID = $ID$ }
 			}
 		}
 	}
@@ -89,9 +99,149 @@ hd_j16_death_die_pre_effect = {
 				hd_j16_death_violent_effect = { ID = $ID$ REASON = $REASON$ HAS_KILLER = no }
 			}
 			else = {
-				hd_j16_death_defer_effect = { ID = $ID$ DATE10 = $DATE10$ }
+				hd_j16_death_wait_effect = { ID = $ID$ }
 			}
 		}
+	}
+}
+
+############################################################
+# 减寿（病逝类）。不杀人，不设带天数的变量
+############################################################
+hd_j16_lifespan_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_nbc_death_$ID$_done }
+			current_date >= $DATE$
+		}
+		if = {
+			limit = { exists = scope:hd_j16_dv }
+			clear_saved_scope = hd_j16_dv
+		}
+		if = {
+			limit = { hd_j16_dead_trigger = { ID = $ID$ } }
+			# 任何死因都认：人已不在，这一行了结
+			set_global_variable = hd_nbc_death_$ID$_done
+			debug_log = "HD_J16 death_$ID$ DONE lifespan_dead"
+		}
+		else = {
+			# 取不到人（hbirth 尚未出场）就等下一跳，不设 done
+			hd_j16_resolve_effect = { ID = $ID$ AS = hd_j16_dv }
+			if = {
+				limit = { exists = scope:hd_j16_dv }
+				hd_j16_lifespan_apply_effect = { ID = $ID$ DATE1 = $DATE1$ }
+			}
+		}
+	}
+}
+
+# 对 scope:hd_j16_dv 按日期挂档。另一处也可直接调用（先自己存好 scope:hd_j16_dv）
+hd_j16_lifespan_apply_effect = {
+	scope:hd_j16_dv = {
+		if = {
+			limit = { is_ai = no }
+			if = {
+				limit = { has_character_modifier = hdn_sq_tiannian_modifier }
+				remove_character_modifier = hdn_sq_tiannian_modifier
+			}
+			if = {
+				limit = { has_character_modifier = hdn_sq_bingdu_modifier }
+				remove_character_modifier = hdn_sq_bingdu_modifier
+			}
+		}
+		else_if = {
+			limit = { current_date >= $DATE1$ }
+			if = {
+				limit = { has_character_modifier = hdn_sq_tiannian_modifier }
+				remove_character_modifier = hdn_sq_tiannian_modifier
+			}
+			if = {
+				limit = { NOT = { has_character_modifier = hdn_sq_bingdu_modifier } }
+				add_character_modifier = hdn_sq_bingdu_modifier
+				debug_log = "HD_J16 death_$ID$ FIRE lifespan_stage2"
+			}
+		}
+		else_if = {
+			limit = {
+				NOT = { has_character_modifier = hdn_sq_tiannian_modifier }
+				NOT = { has_character_modifier = hdn_sq_bingdu_modifier }
+			}
+			add_character_modifier = hdn_sq_tiannian_modifier
+			debug_log = "HD_J16 death_$ID$ FIRE lifespan_stage1"
+		}
+	}
+}
+
+############################################################
+# 锚点人物的死后跳数（2026-12-04 汉赵线第二期：304–346 段节点时间窗相对化）
+# 由生成物 hd_j16_deaths_effect 每跳最先调用（心跳每 30 天一跳，不受十年分段粗筛限制），先于各节点。
+# global_var:hd_j16_dm_<ID>：第一次发现此人已死（hd_j16_dead_trigger，任何死因）的那一跳设 0，之后每跳 +1，到 240（约 20 年）停。
+#   节点用 hd_j16_dead_within_trigger = { ID = x TICKS = n }（死后 0～n 跳内）判窗口，不看绝对日期。
+#   用跳数而不存日期、不用带天数的全局变量（实测约一半时间到期）；粒度一跳（30 天），死后最晚一跳才被发现。
+# 只在 304 开局记（346 及以后开局，这些锚点的下游节点由开局前标记了结）。
+############################################################
+hd_j16_death_anchors_effect = {
+	if = {
+		limit = { global_var:hd_j16_start_year = 304 }
+		hd_j16_death_anchor_tick_effect = { ID = xiongnu_liu_020 }     # 刘渊 → E1-H40、E1-H60（追加；第三期删 H40 时本行须保留）
+		hd_j16_death_anchor_tick_effect = { ID = si_ma_zhong }         # 晋惠帝 → E1-B40、E1-B50（追加）
+		hd_j16_death_anchor_tick_effect = { ID = wang_rong_2 }         # 王戎 → E1-J05
+		hd_j16_death_anchor_tick_effect = { ID = tuoba_luguan }        # 拓跋禄官 → E1-T10
+		hd_j16_death_anchor_tick_effect = { ID = hd_304_luo_shang }    # 罗尚 → E1-C20
+		hd_j16_death_anchor_tick_effect = { ID = hd_304_si_ma_yue }    # 东海王司马越 → E1-B60
+		hd_j16_death_anchor_tick_effect = { ID = si_ma_chi }           # 晋怀帝 → E1-J30、E1-J40（追加）
+		hd_j16_death_anchor_tick_effect = { ID = tuoba_027 }           # 拓跋猗卢 → E1-T30
+		hd_j16_death_anchor_tick_effect = { ID = si_ma_ye }            # 晋愍帝 → E2-J11、J15
+		hd_j16_death_anchor_tick_effect = { ID = xiongnu_liu_023 }     # 刘聪 → E2-H10、H20、H30
+		hd_j16_death_anchor_tick_effect = { ID = liaoxi_duan_005 }     # 段疾陆眷 → E1-M10 ③
+		hd_j16_death_anchor_tick_effect = { ID = anding_zhang_005 }    # 张寔 → E2-H40
+		hd_j16_death_anchor_tick_effect = { ID = si_ma_rui }           # 晋元帝 → E2-J30
+		hd_j16_death_anchor_tick_effect = { ID = si_ma_shao }          # 晋明帝 → E2-J35
+		hd_j16_death_anchor_tick_effect = { ID = 247347 }              # 吐延 → E2-X20
+		hd_j16_death_anchor_tick_effect = { ID = xiongnu_liu_041 }     # 刘曜 → E2-H60
+		hd_j16_death_anchor_tick_effect = { ID = changli_murong_004 }  # 慕容廆 → E2-M20、M30
+		hd_j16_death_anchor_tick_effect = { ID = shangdang_shi_003 }   # 石勒 → E2-Z40、Z45、Z50
+		hd_j16_death_anchor_tick_effect = { ID = bacong_li_009 }       # 李雄 → E2-C10
+		hd_j16_death_anchor_tick_effect = { ID = tuoba_006 }           # 拓跋翳槐 → E2-T10 ⑤
+		hd_j16_death_anchor_tick_effect = { ID = si_ma_yue_2 }         # 晋康帝 → E2-J60
+		hd_j16_death_anchor_tick_effect = { ID = xunyang_tao_002 }     # 陶侃 → E2-J50 第一跳
+		hd_j16_death_anchor_tick_effect = { ID = yingchuan_yu_026 }    # 庾亮 → E2-J50 第二跳
+		hd_j16_death_anchor_tick_effect = { ID = yingchuan_yu_031 }    # 庾翼 → E2-J70
+		hd_j16_death_anchor_tick_effect = { ID = tuoba_029 }           # 拓跋贺傉 → E2-T10 ③（第二期追加）
+		# 节点了结后的跳数（第二期追加：弱依赖节点的上游是另一个节点时用）
+		hd_j16_node_anchor_tick_effect = { KEY = zongshe }              # E1-T10 猗卢总摄三部了结 → E1-T20
+	}
+}
+
+# 节点了结后的跳数（第二期追加）。global_var:hd_j16_nm_<KEY>：第一次见到 hd_j16_<KEY>_done 的那一跳设 0，之后每跳 +1，到 240 停。
+# 节点的 done 在本跳节点里才设，计数下一跳才见到：比实际了结晚一跳（30 天）
+hd_j16_node_anchor_tick_effect = {
+	if = {
+		limit = { has_global_variable = hd_j16_nm_$KEY$ }
+		if = {
+			limit = { global_var:hd_j16_nm_$KEY$ < 240 }
+			change_global_variable = { name = hd_j16_nm_$KEY$ add = 1 }
+		}
+	}
+	else_if = {
+		limit = { has_global_variable = hd_j16_$KEY$_done }
+		set_global_variable = { name = hd_j16_nm_$KEY$ value = 0 }
+		debug_log = "HD_J16 node_anchor_$KEY$ FIRE done"
+	}
+}
+
+hd_j16_death_anchor_tick_effect = {
+	if = {
+		limit = { has_global_variable = hd_j16_dm_$ID$ }
+		if = {
+			limit = { global_var:hd_j16_dm_$ID$ < 240 }
+			change_global_variable = { name = hd_j16_dm_$ID$ add = 1 }
+		}
+	}
+	else_if = {
+		limit = { hd_j16_dead_trigger = { ID = $ID$ } }
+		set_global_variable = { name = hd_j16_dm_$ID$ value = 0 }
+		debug_log = "HD_J16 anchor_$ID$ FIRE dead"
 	}
 }
 
@@ -142,7 +292,7 @@ hd_j16_death_prepare_effect = {
 	}
 }
 
-# N 类（含 K 类满 10 年转 N）。scope:hd_j16_dv 已存好
+# 旧的到日病逝（卒年表已不用；只供 hd_nbc_hist_death_effect 转发与袁真玩家分支）。scope:hd_j16_dv 已存好
 hd_j16_death_natural_effect = {
 	scope:hd_j16_dv = {
 		if = {
@@ -203,20 +353,16 @@ hd_j16_death_violent_effect = {
 	}
 }
 
-# D15 顺延：前提不成立时每跳重查；到 DATE10（史料日期 + 10 年）仍不成立，改按 N 类病逝。
-# 晚开局首跳就已过 DATE10 的，当跳直接转 N。hd_j16_dd_<ID> 只用来让「顺延」日志记一次
-hd_j16_death_defer_effect = {
+# 前提不成立：每跳重查，不设作废日（304–346 段节点已改为从锚点死亡日起算，前置节点可能比史料晚很多年才发生）。
+# 前提始终不成立，这一行就始终不执行，人照常活着；十年分段粗筛（段起 + 21 年）过后不再检查。hd_j16_dd_<ID> 只用来让「等待」日志记一次
+hd_j16_death_wait_effect = {
 	if = {
-		limit = { current_date >= $DATE10$ }
-		debug_log = "HD_J16 death_$ID$ SKIP d15_to_N"
-		hd_j16_death_natural_effect = { ID = $ID$ }
-	}
-	else_if = {
 		limit = { NOT = { has_global_variable = hd_j16_dd_$ID$ } }
 		set_global_variable = hd_j16_dd_$ID$
-		debug_log = "HD_J16 death_$ID$ WAIT d15_defer"
+		debug_log = "HD_J16 death_$ID$ WAIT pre"
 	}
 }
+
 
 ############################################################
 # 大限事件（hd_j16.0001）选项 a 用：按记下的死因赴死。Root：玩家当事人

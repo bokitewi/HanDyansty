@@ -24,8 +24,10 @@ hd_yiguan_spawn_uprising_effect = {
 	$COUNTY$ = {
 		save_scope_as = hd_yiguan_up_county
 		title_province = { save_scope_as = hd_yiguan_up_province }
+		# 守方为县主的实际宗主（权臣体系内为权臣，否则为最高宗主；共用约定 §3，与丁侧选起事县同口径）
 		holder ?= {
-			top_liege = { save_scope_as = hd_yiguan_up_defender }
+			hd_yiguan_save_overlord_effect = yes
+			scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_up_defender }
 		}
 	}
 	$LEADER$ = { save_scope_as = hd_yiguan_up_leader }
@@ -39,14 +41,14 @@ hd_yiguan_spawn_uprising_effect = {
 			random_neighboring_county = {
 				limit = {
 					has_variable = hd_yiguan_occ
-					holder ?= { top_liege = scope:hd_yiguan_up_defender }
+					holder ?= { hd_yiguan_overlord_is_trigger = { LORD = scope:hd_yiguan_up_defender } }
 				}
 				save_scope_as = hd_yiguan_up_n1
 			}
 			random_neighboring_county = {
 				limit = {
 					has_variable = hd_yiguan_occ
-					holder ?= { top_liege = scope:hd_yiguan_up_defender }
+					holder ?= { hd_yiguan_overlord_is_trigger = { LORD = scope:hd_yiguan_up_defender } }
 					NOT = { this = scope:hd_yiguan_up_n1 }
 				}
 				save_scope_as = hd_yiguan_up_n2
@@ -144,24 +146,131 @@ hd_yiguan_spawn_uprising_effect = {
 
 # 生成义军首领（汉人，军事 12–18）。$COUNTY$：起事县。结果：scope:hd_yiguan_new_leader
 hd_yiguan_create_rebel_leader_effect = {
+	clear_saved_scope = hd_yiguan_leader_rite
 	$COUNTY$ = {
 		title_province = { save_scope_as = hd_yiguan_leader_province }
 		culture = { save_scope_as = hd_yiguan_leader_culture }
 		faith = { save_scope_as = hd_yiguan_leader_faith }
 		rite ?= { save_scope_as = hd_yiguan_leader_rite }
 	}
-	create_character = {
-		location = scope:hd_yiguan_leader_province
-		template = new_commander_character
-		age = { 25 45 }
-		gender_female_chance = 0
-		dynasty = generate
-		culture = scope:hd_yiguan_leader_culture
-		faith = scope:hd_yiguan_leader_faith
-		rite = scope:hd_yiguan_leader_rite
-		martial = { 12 18 }
-		trait = brave
-		save_scope_as = hd_yiguan_new_leader
+	clear_saved_scope = hd_yiguan_new_leader
+	# 不套模板（同丁侧流民帅、北府名将）：new_commander_character 自带随机性格表，再加 brave 可能重复、对立或超出性格数
+	# 显式给：军事教育 2 级 + 勇敢、野心、暴怒（三性格互不对立）；rite 无值时不写
+	if = {
+		limit = { exists = scope:hd_yiguan_leader_rite }
+		create_character = {
+			location = scope:hd_yiguan_leader_province
+			age = { 25 45 }
+			gender_female_chance = 0
+			random_traits = no
+			dynasty = generate
+			culture = scope:hd_yiguan_leader_culture
+			faith = scope:hd_yiguan_leader_faith
+			rite = scope:hd_yiguan_leader_rite
+			martial = { 12 18 }
+			trait = education_martial_2
+			trait = brave
+			trait = ambitious
+			trait = wrathful
+			save_scope_as = hd_yiguan_new_leader
+		}
+	}
+	else = {
+		create_character = {
+			location = scope:hd_yiguan_leader_province
+			age = { 25 45 }
+			gender_female_chance = 0
+			random_traits = no
+			dynasty = generate
+			culture = scope:hd_yiguan_leader_culture
+			faith = scope:hd_yiguan_leader_faith
+			martial = { 12 18 }
+			trait = education_martial_2
+			trait = brave
+			trait = ambitious
+			trait = wrathful
+			save_scope_as = hd_yiguan_new_leader
+		}
+	}
+	scope:hd_yiguan_new_leader ?= { hd_yiguan_mark_generated_leader_effect = yes }
+}
+
+# 标记"脚本生成的义军首领"（善后效果只处理带此标记者；带史实身份的人不打）。Scope：刚生成的角色
+# 丁侧生成的流民帅、北府将领也应在 create_character 后调用本效果
+hd_yiguan_mark_generated_leader_effect = {
+	set_variable = hd_yiguan_gen_leader
+}
+
+############################
+# 义军/流民帅战败、白和或宣战失败后的首领善后（共用约定 §5 乙-5；丁亦调用）。Scope：首领
+# 只处理带 hd_yiguan_gen_leader 标记、仍在世且无地者：
+#  被俘 → 不动，留给胜者处置；
+#  未被俘 → 有冒险者营地则销毁（原版 destroy_laamp_effect），再投奔兵力最强的汉人政权为廷臣；
+#  无处可去 → 离开游戏（death_vanished，同 north_events 的 hd_yiguan_evn_cleanup_leader_effect）
+############################
+hd_yiguan_war_cleanup_leader_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			has_variable = hd_yiguan_gen_leader
+			is_imprisoned = no
+		}
+		save_scope_as = hd_yiguan_cl_leader
+		if = {
+			limit = { any_held_title = { has_variable = adventurer_creation_reason } }
+			destroy_laamp_effect = { ADVENTURER = scope:hd_yiguan_cl_leader }
+		}
+		if = {
+			limit = { is_landed = no }
+			clear_saved_scope = hd_yiguan_cl_host
+			situation:hd_yiguan_nandu ?= {
+				situation_participant_group:hd_yiguan_grp_south ?= {
+					every_situation_group_participant = {
+						limit = {
+							is_alive = yes
+							is_landed = yes
+						}
+						add_to_list = hd_yiguan_cl_hosts
+					}
+				}
+				situation_participant_group:hd_yiguan_grp_north_han ?= {
+					every_situation_group_participant = {
+						limit = {
+							is_alive = yes
+							is_landed = yes
+						}
+						add_to_list = hd_yiguan_cl_hosts
+					}
+				}
+			}
+			# 不投奔本战守方（流民帅作乱、北府兵变时守方就是南方政权），也不投奔正与之交战者；丁从宣战失败处调用时无 scope:defender
+			ordered_in_list = {
+				list = hd_yiguan_cl_hosts
+				limit = {
+					NOT = { this = scope:hd_yiguan_cl_leader }
+					NOT = { is_at_war_with = scope:hd_yiguan_cl_leader }
+					trigger_if = {
+						limit = { exists = scope:defender }
+						NOT = { this = scope:defender }
+					}
+				}
+				order_by = max_military_strength
+				save_scope_as = hd_yiguan_cl_host
+			}
+			if = {
+				limit = {
+					exists = scope:hd_yiguan_cl_host
+					scope:hd_yiguan_cl_leader = { is_ruler = no }
+				}
+				scope:hd_yiguan_cl_host = { add_courtier = scope:hd_yiguan_cl_leader }
+				debug_log = "hd_yiguan_war: cleanup leader joined a Han court"
+			}
+			else_if = {
+				limit = { is_ruler = no }	# 仍是统治者（如尚持世族头衔）则不动
+				death = { death_reason = death_vanished }
+				debug_log = "hd_yiguan_war: cleanup leader vanished"
+			}
+		}
 	}
 }
 
@@ -184,7 +293,7 @@ hd_yiguan_reinforce_uprising_effect = {
 }
 
 ############################
-# 义军胜利：取得目标县与占领县，独立并改天朝制，销毁营地
+# 义军胜利：取得目标县与相邻占领县，独立并改天朝制，销毁营地
 # 守方为胡人宗主（非汉化，即沦陷区起义）时：主头衔不足公国级则补立郡号、重算参与者组；
 # 响应起义而一并独立的封臣 3 天后收"归南之议"（hd_yiguan.2120，旧事件改编模块；事件自查是否与南方政权接壤），同旧版；首领本人不收
 ############################
@@ -202,13 +311,44 @@ hd_yiguan_uprising_victory_effect = {
 			}
 			scope:defender = { save_scope_as = hd_yiguan_up_hu_def }
 		}
-		hd_uprising_settle_occupied_counties_on_victory_effect = {
-			WAR = scope:hd_yiguan_victory_war
-		}
 		create_title_and_vassal_change = {
 			type = conquest
 			save_scope_as = hd_yiguan_up_change
 			add_claim_on_loss = no
+		}
+		# 所得 = 目标县 + 与任一目标县相邻、属守方体系、战争结束时由攻方一方占领的县（作者 12-05「目标县加相邻占领县」）
+		# 先冻结名单再转手；相邻占领县归占领者本人（首领或响应起义的守方封臣），自己的县不算占领
+		# 不再调用通用 hd_uprising_settle_occupied_counties_on_victory_effect（它拿全部占领县，别的系统在用，不改）
+		every_in_list = {
+			list = target_titles
+			every_neighboring_county = {
+				limit = {
+					is_landless_type_title = no
+					NOT = { is_in_list = target_titles }
+					NOT = { is_in_list = hd_yiguan_up_adj_counties }
+					holder ?= {
+						OR = {
+							this = scope:defender
+							target_is_liege_or_above = scope:defender
+						}
+					}
+					county_controller ?= {
+						is_alive = yes
+						is_attacker_in_war = scope:hd_yiguan_victory_war
+						NOT = { this = prev.holder }
+					}
+				}
+				add_to_list = hd_yiguan_up_adj_counties
+			}
+		}
+		every_in_list = {
+			list = hd_yiguan_up_adj_counties
+			county_controller = { save_temporary_scope_as = hd_yiguan_up_adj_ctrl }
+			change_title_holder = {
+				holder = scope:hd_yiguan_up_adj_ctrl
+				change = scope:hd_yiguan_up_change
+				take_baronies = yes
+			}
 		}
 		every_in_list = {
 			list = target_titles
@@ -318,14 +458,19 @@ hd_yiguan_uprising_failed_allies_effect = {
 # 二、公用
 ############################################################
 
-# 夺取法理头衔内守方领地。Scope：法理头衔（州或郡）。
+# 夺取法理头衔内守方领地。Scope：法理头衔（州或郡）。北伐、讨胡收复、起兵北还共用（2026-12-05 复查修复 §5 乙-3）
 # 须已有 scope:attacker、scope:defender、scope:change（宣战理由结算时由引擎提供，change 由调用方建立）
-# 先例：mod zz_hd_253_beifa_cb.txt、原版 10_tgp_china_wars.txt:816（china_seize_duchy_cb）
+# 结果：list hd_yiguan_seized_counties（本次所夺之县，起兵北还定都用）
+#  1. 县：守方体系内、位于北方八州区域（hd_yiguan_county_in_north_trigger）的县，不越出北方
+#  2. 郡号：守方体系内的持郡者，若该郡法理下有县被夺、且已不剩其体系内的县，郡号一并转交（不留"有郡号、郡内一县不剩"的空壳）
+#  3. 州号一律不转（作者 12-05「不转州号」）；讨胡的目标郡由守方本人持有时照旧转交
+# 只转交已有头衔，不新建头衔。先例：mod zz_hd_253_beifa_cb.txt、原版 10_tgp_china_wars.txt:816（china_seize_duchy_cb）
 hd_yiguan_war_seize_dejure_effect = {
 	save_scope_as = hd_yiguan_seize_root
 	every_de_jure_county = {
 		limit = {
 			is_landless_type_title = no
+			hd_yiguan_county_in_north_trigger = yes
 			holder ?= {
 				OR = {
 					this = scope:defender
@@ -333,18 +478,17 @@ hd_yiguan_war_seize_dejure_effect = {
 				}
 			}
 		}
+		add_to_list = hd_yiguan_seized_counties
 		change_title_holder = {
 			holder = scope:attacker
 			change = scope:change
 			take_baronies = yes
 		}
 	}
-	# 守方本人在此法理头衔下持有的郡（州目标时；目标本身另由下段处理）
-	every_in_de_jure_hierarchy = {
-		continue = { tier > tier_duchy }
+	# 讨胡：目标郡本身由守方持有时交出（不论郡内是否还剩县，同旧版）
+	if = {
 		limit = {
 			tier = tier_duchy
-			NOT = { this = scope:hd_yiguan_seize_root }
 			holder ?= scope:defender
 		}
 		change_title_holder = {
@@ -352,12 +496,44 @@ hd_yiguan_war_seize_dejure_effect = {
 			change = scope:change
 		}
 	}
-	# 目标头衔本身由守方持有时一并交出
-	if = {
-		limit = { holder ?= scope:defender }
-		change_title_holder = {
-			holder = scope:attacker
-			change = scope:change
+	# 空壳郡：按冻结的县名单判断，不依赖头衔变更是否已生效
+	every_in_de_jure_hierarchy = {
+		continue = { tier > tier_duchy }
+		limit = {
+			tier = tier_duchy
+			NOT = {
+				AND = {
+					this = scope:hd_yiguan_seize_root
+					holder ?= scope:defender
+				}
+			}
+			any_de_jure_county = { is_in_list = hd_yiguan_seized_counties }
+			holder ?= {
+				OR = {
+					this = scope:defender
+					target_is_liege_or_above = scope:defender
+				}
+			}
+		}
+		holder = { save_temporary_scope_as = hd_yiguan_seize_duke }
+		if = {
+			limit = {
+				NOT = {
+					any_de_jure_county = {
+						NOT = { is_in_list = hd_yiguan_seized_counties }
+						holder ?= {
+							OR = {
+								this = scope:hd_yiguan_seize_duke
+								target_is_liege_or_above = scope:hd_yiguan_seize_duke
+							}
+						}
+					}
+				}
+			}
+			change_title_holder = {
+				holder = scope:attacker
+				change = scope:change
+			}
 		}
 	}
 }
@@ -477,7 +653,7 @@ hd_yiguan_war_ensure_duchy_effect = {
 ############################################################
 
 ############################
-# 北伐（§6 #10）：夺取守方体系在该州法理下全部县；州内华夏文化县"王师北定"；威望 +中；催化剂"北伐胜利"
+# 北伐（§6 #10）：夺取守方体系在该州法理下、北方区域内的县（州号不转，空壳郡号随县转交）；州内华夏文化县"王师北定"；威望 +中；催化剂"北伐胜利"
 ############################
 hd_yiguan_beifa_victory_effect = {
 	create_title_and_vassal_change = {
@@ -550,7 +726,7 @@ hd_yiguan_beifa_failed_effect = {
 }
 
 ############################
-# 讨胡收复（§6 #11）：夺取守方体系在该郡的全部县；威望 +中、王朝威望 +中；郡内华夏文化县"王师北定"；
+# 讨胡收复（§6 #11）：夺取守方体系在该郡北方区域内的县（守方持有的目标郡照旧转交）；威望 +中、王朝威望 +中；郡内华夏文化县"王师北定"；
 # 免费补一次招集流民（不计冷却）；催化剂"讨胡收复胜利"
 ############################
 hd_yiguan_taohu_victory_effect = {
@@ -603,7 +779,7 @@ hd_yiguan_taohu_victory_effect = {
 
 ############################
 # 起兵北还（§1 第 6 轮、§6 #20–21）：攻方为无地冒险者。
-# 夺取守方体系在该州的全部县（及守方本人在州内持有的郡）→ 独立 → 改天朝制 → 销毁营地 → 定都 → 补立郡号 → 重算组 → 3 天后 hd_yiguan.4021（士族侧）
+# 夺取守方体系在该州北方区域内的县（郡内不剩县的郡号一并转交，hd_yiguan_war_seize_dejure_effect）→ 独立 → 改天朝制 → 销毁营地 → 定都 → 补立郡号 → 重算组 → 3 天后 hd_yiguan.4021（士族侧）
 # 守方持有的州号不交出：交出会使流亡者一跃为州级，士族侧 4021 要求资助者爵位高于流亡者，州级资助者将因此失格（§6 #21）
 # 不走原版 ep3_become_landed_transfer_effect：它会替冒险者创建州头衔、照搬胡人政体（spike_cb_kingdom.md）
 ############################
@@ -620,35 +796,9 @@ hd_yiguan_beihuan_victory_effect = {
 		save_scope_as = change
 		add_claim_on_loss = yes
 	}
+	# 与北伐同口径（2026-12-05 §5 乙-3）：只夺北方区域内守方体系之县，郡内不剩县的郡号一并转交，州号不转
 	scope:hd_yiguan_bh_target ?= {
-		every_de_jure_county = {
-			limit = {
-				is_landless_type_title = no
-				holder ?= {
-					OR = {
-						this = scope:defender
-						target_is_liege_or_above = scope:defender
-					}
-				}
-			}
-			add_to_list = hd_yiguan_bh_taken
-			change_title_holder = {
-				holder = scope:attacker
-				change = scope:change
-				take_baronies = yes
-			}
-		}
-		every_in_de_jure_hierarchy = {
-			continue = { tier > tier_duchy }
-			limit = {
-				tier = tier_duchy
-				holder ?= scope:defender
-			}
-			change_title_holder = {
-				holder = scope:attacker
-				change = scope:change
-			}
-		}
+		hd_yiguan_war_seize_dejure_effect = yes
 	}
 	resolve_title_and_vassal_change = scope:change
 	scope:attacker = {
@@ -677,13 +827,13 @@ hd_yiguan_beihuan_victory_effect = {
 			# 定都：优先州治，否则取所得发展度最高之县（原版 07_ep3_wars.txt 冒险者入侵的选法）
 			if = {
 				limit = {
-					scope:hd_yiguan_bh_target.title_capital_county ?= { is_in_list = hd_yiguan_bh_taken }
+					scope:hd_yiguan_bh_target.title_capital_county ?= { is_in_list = hd_yiguan_seized_counties }
 				}
 				scope:hd_yiguan_bh_target.title_capital_county = { save_scope_as = hd_yiguan_bh_capital }
 			}
 			else = {
 				ordered_in_list = {
-					list = hd_yiguan_bh_taken
+					list = hd_yiguan_seized_counties
 					limit = { holder ?= scope:attacker }
 					order_by = prosperity_level
 					save_scope_as = hd_yiguan_bh_capital
@@ -775,10 +925,13 @@ hd_yiguan_rising_failed_effect = {
 ############################################################
 
 ############################
-# 举兵起义发动。Scope：起义者（有地沦陷区汉人，直属领主为胡人且即最高宗主；决议已校验）
-# 对胡人宗主打独立战争；
+# 举兵起义发动。Scope：起义者（有地沦陷区汉人，实际宗主为未汉化胡人；决议已校验）
+# 对胡人实际宗主（权臣体系内为权臣，否则为最高宗主；hd_yiguan_save_overlord_effect）打独立战争；
 # 事件兵 = 500 + 每个直辖县 100（上限 3000），不可继承；邀请接壤的最强汉人政权助战（hd_yiguan.4101）
-# 结果：scope:hd_yiguan_qy_war（成功时存在）。脚本 start_war 不查宣战理由条件，条件全在决议与此处
+# 须有 scope:hd_yiguan_qy_paid_prestige、scope:hd_yiguan_qy_paid_gold（决议在改挂前存下的实付花费，失败时退还）
+# 结果：scope:hd_yiguan_qy_war（成功时存在）。成功时设冷却年份 hd_yiguan_qiyi_cd_year（决议读，10 年）
+# 2026-12-05 §5 乙-2：能预判的条件全部挪到改挂之前；改挂后宣战仍失败则改挂回原领主（能挂回时）、退还花费、不计冷却、提示玩家
+# 守方若是权臣（引擎里是天子的封臣），不先查 can_declare_war，直接 start_war，成败两处写日志（引擎与脚本坑·战争）
 ############################
 hd_yiguan_qiyi_start_effect = {
 	save_scope_as = hd_yiguan_qy_rebel
@@ -786,55 +939,72 @@ hd_yiguan_qiyi_start_effect = {
 	clear_saved_scope = hd_yiguan_qy_helper
 	clear_saved_scope = hd_yiguan_qy_province
 	clear_saved_scope = hd_yiguan_qy_def
-	top_liege = {
+	clear_saved_scope = hd_yiguan_qy_old_liege
+	clear_saved_scope = hd_yiguan_qy_reattached
+	hd_yiguan_save_overlord_effect = yes
+	scope:hd_yiguan_overlord ?= {
 		if = {
-			limit = { NOT = { this = root } }
+			limit = { NOT = { this = scope:hd_yiguan_qy_rebel } }
 			save_scope_as = hd_yiguan_qy_def
 		}
 	}
-	# 作者 2026-10-26 定：任何层级的汉人封臣都可对胡人最高宗主举兵。独立战争只能打直属领主，
-	# 所以先改挂为最高宗主的直属封臣（宣誓效忠式头衔变更，先例：原版 offer_fealty_interaction_effect）
+	liege ?= { save_scope_as = hd_yiguan_qy_old_liege }
+	# 一、预判（改挂之前）：守方是一方政权、未在应付另一场起义、双方未交战；需改挂时起义者爵级须低于守方
 	if = {
 		limit = {
 			exists = scope:hd_yiguan_qy_def
-			NOT = { liege ?= scope:hd_yiguan_qy_def }
-			NOT = { is_at_war_with = scope:hd_yiguan_qy_def }
-		}
-		create_title_and_vassal_change = {
-			type = swear_fealty
-			save_scope_as = hd_yiguan_qy_reattach
-		}
-		change_liege = {
-			liege = scope:hd_yiguan_qy_def
-			change = scope:hd_yiguan_qy_reattach
-		}
-		resolve_title_and_vassal_change = scope:hd_yiguan_qy_reattach
-	}
-	if = {
-		limit = {
-			exists = scope:hd_yiguan_qy_def
-			liege ?= scope:hd_yiguan_qy_def
-			NOT = { is_at_war_with = scope:hd_yiguan_qy_def }
 			scope:hd_yiguan_qy_def = {
-				is_independent_ruler = yes
+				is_alive = yes
+				hd_yiguan_free_ruler_trigger = yes
 				hd_yiguan_no_active_uprising_trigger = yes
+				NOT = { is_at_war_with = scope:hd_yiguan_qy_rebel }
+			}
+			NOT = { liege ?= { is_at_war_with = scope:hd_yiguan_qy_rebel } }
+			OR = {
+				liege ?= scope:hd_yiguan_qy_def
+				highest_held_title_tier < scope:hd_yiguan_qy_def.highest_held_title_tier
 			}
 		}
-		start_war = {
-			cb = hd_yiguan_qiyi_cb
-			target = scope:hd_yiguan_qy_def
-		}
-		random_character_war = {
-			limit = {
-				primary_attacker = scope:hd_yiguan_qy_rebel
-				using_cb = hd_yiguan_qiyi_cb
+		# 二、改挂：独立战争只能打直属领主，先改挂为实际宗主的直属封臣（宣誓效忠式头衔变更，先例：原版 offer_fealty_interaction_effect）
+		if = {
+			limit = { NOT = { liege ?= scope:hd_yiguan_qy_def } }
+			create_title_and_vassal_change = {
+				type = swear_fealty
+				save_scope_as = hd_yiguan_qy_reattach
 			}
-			save_scope_as = hd_yiguan_qy_war
+			change_liege = {
+				liege = scope:hd_yiguan_qy_def
+				change = scope:hd_yiguan_qy_reattach
+			}
+			resolve_title_and_vassal_change = scope:hd_yiguan_qy_reattach
+			save_scope_value_as = {
+				name = hd_yiguan_qy_reattached
+				value = 1
+			}
+		}
+		# 三、宣战
+		if = {
+			limit = { liege ?= scope:hd_yiguan_qy_def }
+			start_war = {
+				cb = hd_yiguan_qiyi_cb
+				target = scope:hd_yiguan_qy_def
+			}
+			random_character_war = {
+				limit = {
+					primary_attacker = scope:hd_yiguan_qy_rebel
+					using_cb = hd_yiguan_qiyi_cb
+				}
+				save_scope_as = hd_yiguan_qy_war
+			}
 		}
 	}
 	if = {
 		limit = { exists = scope:hd_yiguan_qy_war }
 		debug_log = "hd_yiguan_war: qiyi declared"
+		set_variable = {
+			name = hd_yiguan_qiyi_cd_year
+			value = current_year
+		}
 		capital_province ?= { save_scope_as = hd_yiguan_qy_province }
 		if = {
 			limit = { exists = scope:hd_yiguan_qy_province }
@@ -848,24 +1018,29 @@ hd_yiguan_qiyi_start_effect = {
 				war = scope:hd_yiguan_qy_war
 			}
 		}
-		# 邀援：先找与起义者领地接壤的汉人政权，没有则找与胡人宗主国境接壤者，取兵力最强者
+		# 邀援：先找与起义者领地接壤的汉人政权（按县主的实际宗主认），没有则找与守方国境接壤者，取兵力最强者
 		every_realm_county = {
 			every_neighboring_county = {
 				limit = {
-					holder ?= {
-						top_liege = {
-							hd_yiguan_is_han_regime_trigger = yes
+					exists = holder
+					NOT = { holder = { target_is_same_character_or_above = scope:hd_yiguan_qy_def } }
+				}
+				holder = { hd_yiguan_save_overlord_effect = yes }
+				if = {
+					limit = {
+						scope:hd_yiguan_overlord = {
 							NOT = { is_in_list = hd_yiguan_qy_helpers }
+							hd_yiguan_is_han_regime_trigger = yes
 						}
 					}
+					scope:hd_yiguan_overlord = { add_to_list = hd_yiguan_qy_helpers }
 				}
-				holder.top_liege = { add_to_list = hd_yiguan_qy_helpers }
 			}
 		}
 		hd_yiguan_war_pick_qiyi_helper_effect = yes
 		if = {
 			limit = { NOT = { exists = scope:hd_yiguan_qy_helper } }
-			scope:hd_yiguan_qy_def.top_liege = {
+			scope:hd_yiguan_qy_def = {
 				every_neighboring_top_liege_realm_owner = {
 					limit = {
 						hd_yiguan_is_han_regime_trigger = yes
@@ -882,6 +1057,50 @@ hd_yiguan_qiyi_start_effect = {
 	}
 	else = {
 		debug_log = "hd_yiguan_war: qiyi start_war FAILED"
+		debug_log_scopes = yes
+		# 回滚：已改挂的挂回原领主（原领主在世、爵级高于起义者、未与之交战时；挂不回则留在实际宗主之下，见实装报告）
+		if = {
+			limit = {
+				exists = scope:hd_yiguan_qy_reattached
+				exists = scope:hd_yiguan_qy_old_liege
+				scope:hd_yiguan_qy_old_liege = {
+					is_alive = yes
+					is_landed = yes
+					NOT = { this = scope:hd_yiguan_qy_rebel }
+					NOT = { is_at_war_with = scope:hd_yiguan_qy_rebel }
+					highest_held_title_tier > scope:hd_yiguan_qy_rebel.highest_held_title_tier
+				}
+				NOT = { liege ?= scope:hd_yiguan_qy_old_liege }
+			}
+			create_title_and_vassal_change = {
+				type = swear_fealty
+				save_scope_as = hd_yiguan_qy_rollback
+				add_claim_on_loss = no
+			}
+			change_liege = {
+				liege = scope:hd_yiguan_qy_old_liege
+				change = scope:hd_yiguan_qy_rollback
+			}
+			resolve_title_and_vassal_change = scope:hd_yiguan_qy_rollback
+			debug_log = "hd_yiguan_war: qiyi rollback reattached to old liege"
+		}
+		# 退还花费（不设冷却年份，即不计冷却）
+		if = {
+			limit = { exists = scope:hd_yiguan_qy_paid_prestige }
+			add_prestige = scope:hd_yiguan_qy_paid_prestige
+		}
+		if = {
+			limit = { exists = scope:hd_yiguan_qy_paid_gold }
+			add_gold = scope:hd_yiguan_qy_paid_gold
+		}
+		if = {
+			limit = { is_ai = no }
+			send_interface_toast = {
+				type = event_toast_effect_bad
+				title = hd_yiguan_qiyi_failed_toast
+				custom_tooltip = hd_yiguan_qiyi_failed_toast_desc
+			}
+		}
 	}
 }
 
@@ -924,6 +1143,21 @@ hd_yiguan_guifu_pick_lord_effect = {
 			NOT = { is_at_war_with = scope:hd_yiguan_gf_seeker }
 		}
 		add_to_list = hd_yiguan_gf_candidates
+	}
+	# 权臣按独立算（§5 乙-7）：接壤的是被挟持的天子时，看其权臣（被挟持的天子本人不入组，不会出现在上面）
+	if = {
+		limit = {
+			hd_court_has_regent_trigger = yes
+			any_neighboring_top_liege_realm_owner = { hd_yiguan_is_held_emperor_trigger = yes }
+			title:h_china.var:hd_court_regent = {
+				NOT = { this = scope:hd_yiguan_gf_seeker }
+				hd_yiguan_in_group_trigger = { GROUP = hd_yiguan_grp_south }
+				hd_yiguan_war_landed_tier_value > scope:hd_yiguan_gf_seeker.hd_yiguan_war_landed_tier_value
+				highest_held_title_tier > scope:hd_yiguan_gf_seeker.highest_held_title_tier
+				NOT = { is_at_war_with = scope:hd_yiguan_gf_seeker }
+			}
+		}
+		title:h_china.var:hd_court_regent = { add_to_list = hd_yiguan_gf_candidates }
 	}
 	ordered_in_list = {
 		list = hd_yiguan_gf_candidates
@@ -1082,19 +1316,29 @@ hd_yiguan_ai_war_pulse_effect = {
 	}
 }
 
-# AI 北伐一次。Scope：南方政权 AI。
-# 在北方八州里随机取一个与本国接壤、属胡人或汉化政权（兵力不超过本国 1.25 倍、无停战、未结盟）的县，以其所在州为目标、其独立宗主为守方
+# AI 北伐一次。Scope：南方政权 AI（独立君主或权臣）。
+# 在北方八州里取一个与本国接壤、其实际宗主（hd_yiguan_save_overlord_effect，权臣按独立算）属胡人或汉化政权
+# （兵力不超过本国 1.25 倍、无停战、未结盟、非朝贡关系）的县，以其所在州为目标、其实际宗主为守方
+# 实际宗主要调效果才能取，故先按接壤筛县，再逐县取实际宗主判条件、入候选名单（年度脉冲，开销可接受）
 hd_yiguan_war_ai_try_beifa_effect = {
 	save_scope_as = hd_yiguan_aw_att
 	clear_saved_scope = hd_yiguan_aw_county
 	clear_saved_scope = hd_yiguan_aw_def
 	clear_saved_scope = hd_yiguan_aw_title
 	clear_saved_scope = hd_yiguan_aw_war
-	random_county_in_region = {
+	every_county_in_region = {
 		region = hd_yiguan_north_region
 		limit = {
-			holder ?= {
-				top_liege = {
+			exists = holder
+			NOT = { holder = { target_is_same_character_or_above = scope:hd_yiguan_aw_att } }
+			any_neighboring_county = {
+				holder ?= { target_is_same_character_or_above = scope:hd_yiguan_aw_att }
+			}
+		}
+		holder = { hd_yiguan_save_overlord_effect = yes }
+		if = {
+			limit = {
+				scope:hd_yiguan_overlord = {
 					NOT = { this = scope:hd_yiguan_aw_att }
 					OR = {
 						hd_yiguan_is_hu_regime_trigger = yes
@@ -1117,16 +1361,18 @@ hd_yiguan_war_ai_try_beifa_effect = {
 					}
 				}
 			}
-			any_neighboring_county = {
-				holder ?= { target_is_same_character_or_above = scope:hd_yiguan_aw_att }
-			}
+			add_to_list = hd_yiguan_aw_cands
 		}
+	}
+	random_in_list = {
+		list = hd_yiguan_aw_cands
 		save_scope_as = hd_yiguan_aw_county
 	}
 	if = {
 		limit = { exists = scope:hd_yiguan_aw_county }
 		scope:hd_yiguan_aw_county = {
-			holder.top_liege = { save_scope_as = hd_yiguan_aw_def }
+			holder = { hd_yiguan_save_overlord_effect = yes }
+			scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_aw_def }
 			kingdom ?= { save_scope_as = hd_yiguan_aw_title }
 		}
 	}
@@ -1156,23 +1402,32 @@ hd_yiguan_war_ai_try_beifa_effect = {
 		}
 		else = {
 			debug_log = "hd_yiguan_war: AI beifa start_war FAILED"
+			debug_log_scopes = yes
 		}
 	}
 }
 
-# AI 讨胡收复一次。Scope：北方汉人 AI。
-# 随机取一个与本国接壤、属胡人政权（不含汉化；兵力不超过本国 1.25 倍、无停战、未结盟）的北方县，以其所在郡为目标
+# AI 讨胡收复一次。Scope：北方汉人 AI（独立君主或权臣）。
+# 取一个与本国接壤、其实际宗主属胡人政权（不含汉化；其余条件同北伐）的北方县，以其所在郡为目标
 hd_yiguan_war_ai_try_taohu_effect = {
 	save_scope_as = hd_yiguan_aw_att
 	clear_saved_scope = hd_yiguan_aw_county
 	clear_saved_scope = hd_yiguan_aw_def
 	clear_saved_scope = hd_yiguan_aw_title
 	clear_saved_scope = hd_yiguan_aw_war
-	random_county_in_region = {
+	every_county_in_region = {
 		region = hd_yiguan_north_region
 		limit = {
-			holder ?= {
-				top_liege = {
+			exists = holder
+			NOT = { holder = { target_is_same_character_or_above = scope:hd_yiguan_aw_att } }
+			any_neighboring_county = {
+				holder ?= { target_is_same_character_or_above = scope:hd_yiguan_aw_att }
+			}
+		}
+		holder = { hd_yiguan_save_overlord_effect = yes }
+		if = {
+			limit = {
+				scope:hd_yiguan_overlord = {
 					NOT = { this = scope:hd_yiguan_aw_att }
 					hd_yiguan_is_hu_regime_trigger = yes
 					NOT = { government_has_flag = government_is_herder }
@@ -1181,6 +1436,7 @@ hd_yiguan_war_ai_try_taohu_effect = {
 					NOT = {
 						scope:hd_yiguan_aw_att = { has_truce = prev }
 					}
+					# 朝贡关系两向都不打（同原版 herders_and_tributary_constraints，00_war_and_peace_triggers.txt:1144）
 					NOT = { is_tributary_of_suzerain_or_above = scope:hd_yiguan_aw_att }
 					NOT = {
 						scope:hd_yiguan_aw_att = { is_tributary_of_suzerain_or_above = prev }
@@ -1191,16 +1447,18 @@ hd_yiguan_war_ai_try_taohu_effect = {
 					}
 				}
 			}
-			any_neighboring_county = {
-				holder ?= { target_is_same_character_or_above = scope:hd_yiguan_aw_att }
-			}
+			add_to_list = hd_yiguan_aw_cands
 		}
+	}
+	random_in_list = {
+		list = hd_yiguan_aw_cands
 		save_scope_as = hd_yiguan_aw_county
 	}
 	if = {
 		limit = { exists = scope:hd_yiguan_aw_county }
 		scope:hd_yiguan_aw_county = {
-			holder.top_liege = { save_scope_as = hd_yiguan_aw_def }
+			holder = { hd_yiguan_save_overlord_effect = yes }
+			scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_aw_def }
 			duchy ?= { save_scope_as = hd_yiguan_aw_title }
 		}
 	}
@@ -1229,6 +1487,7 @@ hd_yiguan_war_ai_try_taohu_effect = {
 		}
 		else = {
 			debug_log = "hd_yiguan_war: AI taohu start_war FAILED"
+			debug_log_scopes = yes
 		}
 	}
 }

@@ -1,0 +1,128 @@
+﻿# 家族四机制深化 · 家族同盟：宴会意图「促进凝聚力」效果（2026-12-05，设计草案 §6.10）
+# 均要求已存 scope:activity 与 scope:host。
+
+# 主办者每周脉冲：给本场选了此意图、与主办者同集团的到场者记快照（人物变量 hd_fb_feast_backer = 主办者，120 天）；
+# 改选其他意图者删去。结算时「选了此意图」= has_activity_intent 或快照，防止活动收尾时意图状态读不到。
+hd_fb_feast_snapshot_backers_effect = {
+	scope:activity = {
+		every_attending_character = {
+			if = {
+				limit = {
+					has_activity_intent = hd_fb_feast_cohesion_intent
+					hd_fb_same_bloc_trigger = { A = this B = scope:host }
+				}
+				set_variable = {
+					name = hd_fb_feast_backer
+					value = scope:host
+					days = 120
+				}
+			}
+			else_if = {
+				limit = { var:hd_fb_feast_backer ?= scope:host }
+				remove_variable = hd_fb_feast_backer
+			}
+		}
+	}
+}
+
+# 宴会结束结算（主办者作用域，feast.txt on_complete 主办者分支调用）
+# 主办者不在集团、或无人选此意图：不动作。宴会中主办者换了集团：按此刻所在集团算。
+hd_fb_feast_settle_effect = {
+	if = {
+		limit = {
+			exists = scope:activity
+			exists = scope:host
+			this = scope:host
+			is_alive = yes
+			hd_fb_in_bloc_trigger = yes
+			OR = {
+				hd_fb_feast_is_backer_trigger = yes
+				scope:activity = {
+					any_attending_character = {
+						NOT = { this = scope:host }
+						hd_fb_feast_is_backer_trigger = yes
+					}
+				}
+			}
+		}
+		house.house_confederation = { save_scope_as = hd_fb_feast_bloc }
+		save_scope_value_as = { name = hd_fb_feast_host_on value = 0 }
+		scope:activity = {
+			save_scope_value_as = { name = hd_fb_feast_allies value = hd_fb_feast_ally_count_value }
+		}
+		if = {
+			limit = { hd_fb_feast_is_backer_trigger = yes }
+			save_scope_value_as = { name = hd_fb_feast_host_on value = 1 }
+		}
+		scope:activity = {
+			save_scope_value_as = { name = hd_fb_feast_guests value = hd_fb_feast_backer_guest_count_value }
+		}
+		save_scope_value_as = { name = hd_fb_feast_gain value = hd_fb_feast_gain_value }
+
+		# 主办者家族与到场各盟友家族关系 +0.1（双向）
+		if = {
+			limit = { scope:hd_fb_feast_host_on = 1 }
+			scope:activity = {
+				every_attending_character = {
+					limit = { hd_fb_feast_is_ally_head_trigger = yes }
+					save_scope_as = hd_fb_feast_rel_ally
+					scope:host.house = {
+						hd_fr_change_mutual_effect = {
+							HOUSE = scope:hd_fb_feast_rel_ally.house
+							VALUE = 0.1
+							REASON = hd_fb_feast
+							CHAR = scope:host
+							TARGET_CHAR = scope:hd_fb_feast_rel_ally
+						}
+					}
+				}
+			}
+		}
+
+		# 清快照
+		scope:activity = {
+			every_attending_character = {
+				limit = { var:hd_fb_feast_backer ?= scope:host }
+				remove_variable = hd_fb_feast_backer
+			}
+		}
+
+		# 凝聚力（顺带给同集团的玩家发界面消息，写明到场盟友家数、同盟宾客人数与加值）
+		if = {
+			limit = { scope:hd_fb_feast_gain > 0 }
+			scope:hd_fb_feast_bloc = {
+				tgp_bloc_change_cohesion_effect = {
+					VALUE = scope:hd_fb_feast_gain
+					ICON = scope:host
+					REASON = hd_fb_feast
+				}
+			}
+		}
+		debug_log = hd_fb_feast.settle
+	}
+}
+
+# 人物作用域（行为方，通常是主办者）：所在集团凝聚力增减并通知同集团玩家。可能使集团解散，放在选项最后一步
+hd_fb_feast_change_cohesion_effect = {
+	save_scope_as = hd_fb_feast_cc_who
+	house.house_confederation ?= {
+		tgp_bloc_change_cohesion_effect = {
+			VALUE = $VALUE$
+			ICON = scope:hd_fb_feast_cc_who
+			REASON = $REASON$
+		}
+	}
+}
+
+# 外人家族入盟（人物作用域 = 外人族长）。INVITER = 邀请方家族（盟主家族或主办者家族）。只发原版的入盟界面消息，不弹窗
+hd_fb_feast_outsider_join_effect = {
+	if = {
+		limit = { hd_fb_feast_outsider_can_join_trigger = yes }
+		house = {
+			tgp_join_house_bloc_effect = {
+				INVITER = $INVITER$
+				OPINION = flag:yes
+			}
+		}
+	}
+}

@@ -1,0 +1,84 @@
+﻿# 家族四机制深化 · 家族集团的派系同进退（hd_fb_faction，作者 12-05 追加，设计草案 §6.9）
+# 凝聚力 > 75 的集团，盟主领导派系时：AI 成员跟进加入；玩家成员只收提示，自行决定。
+# 调用：派系创建（tgp_bloc_members_join_faction_effect 内）、盟主季度脉冲（hd_fb_faction_on_actions.txt）。
+
+# 同盟作用域
+hd_fb_faction_follow_bloc_effect = {
+	save_temporary_scope_as = hd_fb_ff_bloc
+	leading_house.house_head ?= {
+		if = {
+			limit = {
+				exists = joined_faction
+				joined_faction.faction_leader ?= this
+				scope:hd_fb_ff_bloc = {
+					hd_fb_faction_bloc_cohesive_trigger = yes
+					hd_fb_bloc_stance_effective_trigger = yes
+					# 拥君立场优先：拥君集团成员本不入派系，不强制跟进
+					NOT = { hd_fb_bloc_stance_is_trigger = { STANCE = yongjun } }
+				}
+			}
+			save_temporary_scope_as = hd_fb_ff_lead
+			joined_faction = { save_temporary_scope_as = hd_fb_ff_faction }
+			scope:hd_fb_ff_bloc = {
+				every_confederation_member = {
+					limit = {
+						NOT = { this = scope:hd_fb_ff_lead }
+						NOT = { joined_faction ?= scope:hd_fb_ff_faction }
+					}
+					if = {
+						limit = { is_ai = yes }
+						hd_fb_faction_follow_member_effect = yes
+					}
+					else = {
+						hd_fb_faction_follow_notify_effect = yes
+					}
+				}
+			}
+			debug_log = hd_fb_faction.follow
+		}
+	}
+}
+
+# 人物作用域（AI 成员）：已在别的派系先退出（该派系在打仗、或自己是其领导者、或预判无资格时不动），再按派系自带条件加入
+hd_fb_faction_follow_member_effect = {
+	save_temporary_scope_as = hd_fb_ff_mem
+	if = {
+		limit = {
+			is_a_faction_member = yes
+			hd_fb_faction_follow_prejudge_trigger = yes
+			joined_faction = {
+				faction_is_at_war = no
+				NOT = { faction_leader ?= scope:hd_fb_ff_mem }
+			}
+		}
+		leave_faction = joined_faction
+	}
+	if = {
+		limit = {
+			is_a_faction_member = no
+			can_join_faction = scope:hd_fb_ff_faction
+		}
+		join_faction = scope:hd_fb_ff_faction
+	}
+}
+
+# 人物作用域（玩家成员）：有资格加入且未在其中时提示一次（同一盟主 1 年内不重复）
+hd_fb_faction_follow_notify_effect = {
+	if = {
+		limit = {
+			NOT = { var:hd_fb_ff_notified ?= scope:hd_fb_ff_lead }
+			hd_fb_faction_follow_prejudge_trigger = yes
+			OR = {
+				is_a_faction_member = no
+				joined_faction = { faction_is_at_war = no }
+			}
+		}
+		set_variable = { name = hd_fb_ff_notified value = scope:hd_fb_ff_lead days = 365 }
+		send_interface_toast = {
+			type = event_toast_effect_neutral
+			title = HD_FB_FF_TOAST
+			left_icon = scope:hd_fb_ff_lead
+			custom_tooltip = HD_FB_FF_TOAST_tt
+		}
+	}
+}

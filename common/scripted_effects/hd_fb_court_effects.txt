@@ -1,0 +1,377 @@
+﻿# 家族四机制深化 · D3 要求效忠与盟内论辩：效果（docs/家族四机制深化/设计草案.md §6.6）
+# 同盟数据一律经 D1 接口读写（hd_fb_lock_stance_effect、hd_fb_set_stance_effect、hd_fb_set_demand_effect、hd_fb_*_trigger）。
+# 自有变量见 hd_fb_court_triggers.txt 文件头。
+# 盟内论辩的活动流程效果仍在 hd_party_debate_effects.txt（键名不改，避免牵连存档与界面注册）。
+
+############################################################
+# 要求效忠（由原 hd_party_loyalty_resolve_effect 迁移）
+############################################################
+
+# 作用域：君主。需 scope:hd_fb_court_ruler（君主）、scope:hd_fb_court_target（盟主）；花费已扣。
+# CHANCE / FAIL = 成功与失败权重的数值名：不动用牵制传 hd_fb_court_loyalty_chance_value / hd_fb_court_loyalty_fail_chance_value，
+#   动用牵制传 hd_fb_court_loyalty_chance_hook_value / hd_fb_court_loyalty_fail_chance_hook_value。
+# 结构沿用原效果：random_list 同时显示成败两支及几率；冷却只在这里写（玩家「作罢」不耗冷却）。
+hd_fb_court_loyalty_resolve_effect = {
+	clear_saved_scope = hd_fb_court_bloc
+	scope:hd_fb_court_target.house.house_confederation ?= { save_scope_as = hd_fb_court_bloc }
+	hidden_effect = {
+		if = {
+			limit = { exists = scope:hd_fb_court_bloc }
+			add_to_variable_list = { name = hd_fb_court_loyalty_cd target = scope:hd_fb_court_bloc years = 5 }
+		}
+	}
+	random_list = {
+		0 = {
+			modifier = { add = $CHANCE$ }
+			desc = hd_fb_court_loyalty_success_tt
+			hd_fb_court_loyalty_success_effect = yes
+		}
+		0 = {
+			modifier = { add = $FAIL$ }
+			desc = hd_fb_court_loyalty_fail_tt
+			hd_fb_court_loyalty_fail_effect = yes
+		}
+	}
+}
+
+# 成功：同盟立场锁定拥君 10 年
+hd_fb_court_loyalty_success_effect = {
+	scope:hd_fb_court_target = {
+		hd_fb_lock_stance_effect = { STANCE = yongjun YEARS = 10 }
+	}
+	custom_tooltip = hd_fb_court_lock_yongjun_years_tt
+	hidden_effect = {
+		save_scope_value_as = { name = hd_fb_court_loyalty_ok value = 1 }
+		scope:hd_fb_court_ruler = {
+			if = {
+				limit = { is_ai = no }
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_fb_court_loyalty_success_tt
+					left_icon = scope:hd_fb_court_target
+				}
+			}
+		}
+		scope:hd_fb_court_target = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_fb_court.0002
+			}
+		}
+	}
+}
+
+# 失败：同盟立场锁定抗君 5 年；全盟各成员家族族长对君主 -15（5 年）
+hd_fb_court_loyalty_fail_effect = {
+	scope:hd_fb_court_target = {
+		hd_fb_lock_stance_effect = { STANCE = kangjun YEARS = 5 }
+	}
+	custom_tooltip = hd_fb_court_lock_kangjun_years_tt
+	custom_tooltip = hd_fb_court_loyalty_fail_opinion_tt
+	hidden_effect = {
+		save_scope_value_as = { name = hd_fb_court_loyalty_ok value = 0 }
+		scope:hd_fb_court_bloc ?= {
+			every_confederation_member_house = {
+				house_head ?= {
+					if = {
+						limit = {
+							is_alive = yes
+							NOT = { this = scope:hd_fb_court_ruler }
+						}
+						add_opinion = {
+							target = scope:hd_fb_court_ruler
+							modifier = hd_fb_court_loyalty_fail_opinion
+							years = 5
+						}
+					}
+				}
+			}
+		}
+		scope:hd_fb_court_ruler = {
+			if = {
+				limit = { is_ai = no }
+				send_interface_toast = {
+					type = event_toast_effect_bad
+					title = hd_fb_court_loyalty_fail_tt
+					left_icon = scope:hd_fb_court_target
+				}
+			}
+		}
+		scope:hd_fb_court_target = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_fb_court.0002
+			}
+		}
+	}
+}
+
+# 作用域：AI 君主。需 scope:hd_fb_court_ruler、scope:hd_fb_court_target。付费顺序照原 AI：
+# 影响力 300（有影响力的政体）→ 正统 ≥100 时付 50 → 威望（有影响力的政体 1000；无影响力的政体按原事件选项 c 付 300）
+hd_fb_court_ai_demand_loyalty_effect = {
+	if = {
+		limit = {
+			government_has_flag = government_has_influence
+			influence >= hd_fb_court_loyalty_influence_cost
+		}
+		change_influence = {
+			value = hd_fb_court_loyalty_influence_cost
+			multiply = -1
+		}
+		hd_fb_court_loyalty_resolve_effect = { CHANCE = hd_fb_court_loyalty_chance_value FAIL = hd_fb_court_loyalty_fail_chance_value }
+	}
+	else_if = {
+		limit = { legitimacy >= hd_fb_court_loyalty_ai_legitimacy_floor }
+		add_legitimacy = {
+			value = hd_fb_court_loyalty_legitimacy_cost
+			multiply = -1
+		}
+		hd_fb_court_loyalty_resolve_effect = { CHANCE = hd_fb_court_loyalty_chance_value FAIL = hd_fb_court_loyalty_fail_chance_value }
+	}
+	else_if = {
+		limit = {
+			government_has_flag = government_has_influence
+			prestige >= hd_fb_court_loyalty_prestige_cost
+		}
+		add_prestige = {
+			value = hd_fb_court_loyalty_prestige_cost
+			multiply = -1
+		}
+		hd_fb_court_loyalty_resolve_effect = { CHANCE = hd_fb_court_loyalty_chance_value FAIL = hd_fb_court_loyalty_fail_chance_value }
+	}
+	else_if = {
+		limit = {
+			NOT = { government_has_flag = government_has_influence }
+			prestige >= hd_fb_court_loyalty_prestige_alt_cost
+		}
+		add_prestige = {
+			value = hd_fb_court_loyalty_prestige_alt_cost
+			multiply = -1
+		}
+		hd_fb_court_loyalty_resolve_effect = { CHANCE = hd_fb_court_loyalty_chance_value FAIL = hd_fb_court_loyalty_fail_chance_value }
+	}
+}
+
+############################################################
+# 盟内论辩：站队计分
+############################################################
+
+# 作用域：被询问的成员（族长或盟主）。需 scope:hd_fb_court_s_host（发起者）、scope:hd_fb_court_s_leader（盟主）。
+# 直接复用 D1 联署计分 hd_fb_cosign_score_value，把「盟主」换成发起者、「目标」换成盟主：
+#   分数 = 与发起者家族关系分 - 与盟主家族关系分 + 对发起者好感 ÷ 2 + 勇敢或野心 10 - 怯懦或知足 10
+# 结果存 scope:hd_fb_court_side_score。会改写 scope:hd_fr_a、scope:hd_fr_b、scope:hd_fb_cs_s_lead、scope:hd_fb_cs_s_tgt、scope:hd_fb_cs_leader。
+hd_fb_court_calc_side_score_effect = {
+	save_scope_as = hd_fr_a
+	scope:hd_fb_court_s_host = { save_scope_as = hd_fr_b }
+	save_scope_value_as = { name = hd_fb_cs_s_lead value = hd_fr_pair_score_value }
+	scope:hd_fb_court_s_leader = { save_scope_as = hd_fr_b }
+	save_scope_value_as = { name = hd_fb_cs_s_tgt value = hd_fr_pair_score_value }
+	scope:hd_fb_court_s_host = { save_scope_as = hd_fb_cs_leader }
+	save_scope_value_as = { name = hd_fb_court_side_score value = hd_fb_cosign_score_value }
+}
+
+# 作用域：AI 嘉宾。需 scope:hd_fb_court_s_host、scope:hd_fb_court_s_leader。按分数定阵营：
+# 发起者本人拥护；盟主本人反对；其余 ≥25 拥护、<0 反对、其间中立
+hd_fb_court_pick_side_effect = {
+	if = {
+		limit = { this = scope:hd_fb_court_s_host }
+		set_variable = { name = hd_debate_side value = flag:support days = 120 }
+	}
+	else_if = {
+		limit = { this = scope:hd_fb_court_s_leader }
+		set_variable = { name = hd_debate_side value = flag:oppose days = 120 }
+	}
+	else = {
+		hd_fb_court_calc_side_score_effect = yes
+		if = {
+			limit = { scope:hd_fb_court_side_score >= hd_fb_court_debate_support_line }
+			set_variable = { name = hd_debate_side value = flag:support days = 120 }
+		}
+		else_if = {
+			limit = { scope:hd_fb_court_side_score < hd_fb_court_debate_oppose_line }
+			set_variable = { name = hd_debate_side value = flag:oppose days = 120 }
+		}
+		else = {
+			set_variable = { name = hd_debate_side value = flag:neutral days = 120 }
+		}
+	}
+}
+
+############################################################
+# 年度（yearly_global_pulse → hd_fb_court_yearly，按同盟遍历）
+############################################################
+
+hd_fb_court_yearly_effect = {
+	every_confederation = {
+		limit = {
+			has_leading_house = yes
+			exists = leading_house.house_head
+		}
+		hd_fb_court_bloc_yearly_effect = yes
+	}
+}
+
+# 同盟作用域
+hd_fb_court_bloc_yearly_effect = {
+	save_scope_as = hd_fb_court_y_bloc
+	clear_saved_scope = hd_fb_court_target
+	clear_saved_scope = hd_fb_court_ruler
+	leading_house.house_head = { save_scope_as = hd_fb_court_target }
+	# 1. AI 君主要求效忠：本朝抗君的同盟、估算成功率 ≥50%、付得起
+	if = {
+		limit = {
+			scope:hd_fb_court_target = {
+				is_alive = yes
+				exists = top_liege
+				NOT = { top_liege = this }
+				top_liege = {
+					is_alive = yes
+					is_ai = yes
+					is_imprisoned = no
+				}
+			}
+			hd_fb_stance_is_trigger = { WHO = scope:hd_fb_court_target STANCE = kangjun }
+		}
+		scope:hd_fb_court_target.top_liege = { save_scope_as = hd_fb_court_ruler }
+		scope:hd_fb_court_ruler = {
+			if = {
+				limit = {
+					hd_fb_court_loyalty_still_valid_trigger = { RULER = scope:hd_fb_court_ruler LEADER = scope:hd_fb_court_target }
+					NOT = { hd_fb_court_loyalty_on_cd_trigger = { RULER = scope:hd_fb_court_ruler LEADER = scope:hd_fb_court_target } }
+					hd_fb_court_ai_can_pay_loyalty_trigger = yes
+					hd_fb_court_loyalty_chance_value >= 50
+				}
+				hd_fb_court_ai_demand_loyalty_effect = yes
+			}
+		}
+	}
+	# 2. AI 成员族长发起盟内论辩：随机取一位「偏好与现状不同」的 AI 族长，25% 起意，估计己方占优才发起
+	if = {
+		limit = {
+			NOT = { has_variable = hd_fb_court_debating }
+			scope:hd_fb_court_target = { is_alive = yes }
+		}
+		random_confederation_member_house = {
+			limit = {
+				exists = house_head
+				house_head = {
+					is_alive = yes
+					is_ai = yes
+					hd_fb_court_can_start_debate_trigger = yes
+					is_available_adult = yes
+					prestige >= hd_party_debate_prestige_cost
+					gold >= hd_party_debate_gold_cost
+					NOT = { has_variable = hd_fb_court_debate_wish }
+					hd_fb_court_ai_wants_debate_trigger = yes
+				}
+			}
+			house_head = {
+				random = {
+					chance = 25
+					hd_fb_court_ai_consider_debate_effect = yes
+				}
+			}
+		}
+	}
+}
+
+# 作用域：AI 族长（已满足发起条件与偏好不同）。需 scope:hd_fb_court_target = 盟主。
+# 选议题（立场优先，其次要求），估计站队：其余成员族长按站队分数计拥护/反对人数，盟主算反对一票；拥护多于反对才发起
+hd_fb_court_ai_consider_debate_effect = {
+	save_scope_as = hd_fb_court_s_host
+	scope:hd_fb_court_target = { save_scope_as = hd_fb_court_s_leader }
+	save_scope_value_as = { name = hd_fb_court_est_sup value = 0 }
+	save_scope_value_as = { name = hd_fb_court_est_opp value = 1 }
+	house.house_confederation = {
+		every_confederation_member_house = {
+			limit = {
+				exists = house_head
+				NOT = { this = scope:hd_fb_court_s_host.house }
+				NOT = { this = scope:hd_fb_court_s_leader.house }
+			}
+			house_head = {
+				if = {
+					limit = {
+						is_alive = yes
+						is_adult = yes
+					}
+					hd_fb_court_calc_side_score_effect = yes
+					if = {
+						limit = { scope:hd_fb_court_side_score >= hd_fb_court_debate_support_line }
+						save_scope_value_as = {
+							name = hd_fb_court_est_sup
+							value = {
+								value = scope:hd_fb_court_est_sup
+								add = 1
+							}
+						}
+					}
+					else_if = {
+						limit = { scope:hd_fb_court_side_score < hd_fb_court_debate_oppose_line }
+						save_scope_value_as = {
+							name = hd_fb_court_est_opp
+							value = {
+								value = scope:hd_fb_court_est_opp
+								add = 1
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if = {
+		limit = { scope:hd_fb_court_est_sup > scope:hd_fb_court_est_opp }
+		# 选议题：立场（未锁定、偏好与现状不同）优先
+		if = {
+			limit = {
+				NOT = { hd_fb_stance_locked_trigger = { WHO = this } }
+				hd_fb_court_prefers_stance_trigger = { STANCE = yongjun }
+				NOT = { hd_fb_stance_is_trigger = { WHO = this STANCE = yongjun } }
+			}
+			set_variable = { name = hd_fb_court_debate_topic value = flag:hd_target_zunwang days = 60 }
+		}
+		else_if = {
+			limit = {
+				NOT = { hd_fb_stance_locked_trigger = { WHO = this } }
+				hd_fb_court_prefers_stance_trigger = { STANCE = kangjun }
+				NOT = { hd_fb_stance_is_trigger = { WHO = this STANCE = kangjun } }
+			}
+			set_variable = { name = hd_fb_court_debate_topic value = flag:hd_target_kangjun days = 60 }
+		}
+		else_if = {
+			limit = {
+				NOT = { hd_fb_stance_locked_trigger = { WHO = this } }
+				hd_fb_court_prefers_stance_trigger = { STANCE = zhongli }
+				NOT = { hd_fb_stance_is_trigger = { WHO = this STANCE = zhongli } }
+			}
+			set_variable = { name = hd_fb_court_debate_topic value = flag:hd_target_zhongli days = 60 }
+		}
+		else_if = {
+			limit = {
+				hd_fb_court_prefers_demand_trigger = { DEMAND = kaituo }
+				NOT = { hd_fb_demand_is_trigger = { WHO = this DEMAND = kaituo } }
+			}
+			set_variable = { name = hd_fb_court_debate_topic value = flag:hd_target_kaituo days = 60 }
+		}
+		else_if = {
+			limit = {
+				hd_fb_court_prefers_demand_trigger = { DEMAND = jinqu }
+				NOT = { hd_fb_demand_is_trigger = { WHO = this DEMAND = jinqu } }
+			}
+			set_variable = { name = hd_fb_court_debate_topic value = flag:hd_target_jinqu days = 60 }
+		}
+		else_if = {
+			limit = {
+				hd_fb_court_prefers_demand_trigger = { DEMAND = shoujiu }
+				NOT = { hd_fb_demand_is_trigger = { WHO = this DEMAND = shoujiu } }
+			}
+			set_variable = { name = hd_fb_court_debate_topic value = flag:hd_target_shoujiu days = 60 }
+		}
+		if = {
+			limit = { has_variable = hd_fb_court_debate_topic }
+			set_variable = { name = hd_fb_court_debate_wish value = 1 days = 60 }
+			ai_attempt_to_host_activity = activity_hd_party_debate
+		}
+	}
+}

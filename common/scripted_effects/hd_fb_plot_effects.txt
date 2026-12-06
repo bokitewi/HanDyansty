@@ -1,0 +1,564 @@
+﻿# 家族集团之间的暗中手段：挖墙脚、离间 · 效果
+# 计谋：hd_fb_plot_wajiao（挖墙脚，political）、hd_fb_plot_lijian（离间，hostile）。
+# 发起（玩家互动 / AI 年度）→ 计谋进度与每月被发觉判定 → 事件 hd_fb_plot.0001 / 0002 结算（先结束计谋再执行后果）。
+# 结算用的作用域一律加 hd_fb_plot_ 前缀：scope:hd_fb_plot_o = 发起的盟主，scope:hd_fb_plot_t = 计谋目标。
+
+############################################################
+# 发起
+############################################################
+
+# 盟主作用域：对 TARGET 启动计谋 TYPE（hd_fb_plot_wajiao / hd_fb_plot_lijian）。
+# 结果：启动成功时 scope:hd_fb_plot_started = 1（先 clear_saved_scope 再判，避免沿用上一轮的 new_scheme）
+hd_fb_plot_begin_effect = {
+	clear_saved_scope = new_scheme
+	clear_saved_scope = hd_fb_plot_started
+	begin_scheme_basic_effect = {
+		SCHEME_TYPE = $TYPE$
+		TARGET_TYPE = target_character
+		TARGET_SCOPE = $TARGET$
+	}
+	if = {
+		limit = {
+			exists = scope:new_scheme
+			scope:new_scheme = { scheme_type = $TYPE$ }
+		}
+		save_scope_value_as = { name = hd_fb_plot_started value = 1 }
+	}
+}
+
+# 盟主作用域：挖墙脚的代价与冷却（150 影响力 / 威望，冷却 2 年）
+hd_fb_plot_wajiao_pay_effect = {
+	hd_fb_pay_cost_effect = { INFLUENCE = 150 COHESION = 0 }
+	set_variable = { name = hd_fb_plot_cd_wajiao value = 1 years = 2 }
+}
+
+# 盟主作用域：离间的代价与冷却（150 影响力 / 威望 + 3 凝聚力，冷却 3 年）
+hd_fb_plot_lijian_pay_effect = {
+	hd_fb_pay_cost_effect = { INFLUENCE = 150 COHESION = 3 }
+	set_variable = { name = hd_fb_plot_cd_lijian value = 1 years = 3 }
+}
+
+############################################################
+# 计谋作用域：每月被发觉判定（on_monthly 调用）
+# 头两个月为宽限期；被发觉时按「败露」结算。SCHEME = wajiao | lijian，EVENT = 结算事件
+############################################################
+hd_fb_plot_monthly_effect = {
+	if = {
+		limit = { has_variable = hd_fb_plot_grace }
+		change_variable = { name = hd_fb_plot_grace add = -1 }
+		if = {
+			limit = { var:hd_fb_plot_grace <= 0 }
+			remove_variable = hd_fb_plot_grace
+		}
+	}
+	else_if = {
+		limit = { NOT = { has_variable = hd_fb_plot_resolving } }
+		random = {
+			chance = hd_fb_plot_discovery_chance_value
+			set_variable = { name = hd_fb_plot_resolving value = 1 }
+			save_scope_as = scheme
+			save_scope_value_as = { name = hd_fb_plot_exposed value = 1 }
+			scheme_owner = { trigger_event = { id = $EVENT$ days = 1 } }
+		}
+	}
+}
+
+# 计谋作用域：阶段完成（on_phase_completed 调用）
+hd_fb_plot_phase_done_effect = {
+	if = {
+		limit = { NOT = { has_variable = hd_fb_plot_resolving } }
+		set_variable = { name = hd_fb_plot_resolving value = 1 }
+		save_scope_as = scheme
+		scheme_owner = { trigger_event = { id = $EVENT$ days = 1 } }
+	}
+}
+
+############################################################
+# 挖墙脚：结算（需 scope:hd_fb_plot_o、scope:hd_fb_plot_t）
+############################################################
+
+# 存下对方集团、对方盟主、本方集团
+hd_fb_plot_save_blocs_effect = {
+	clear_saved_scope = hd_fb_plot_vbloc
+	clear_saved_scope = hd_fb_plot_vl
+	clear_saved_scope = hd_fb_plot_vlh
+	clear_saved_scope = hd_fb_plot_obloc
+	scope:hd_fb_plot_t.house.house_confederation ?= {
+		save_scope_as = hd_fb_plot_vbloc
+		leading_house ?= {
+			save_scope_as = hd_fb_plot_vlh
+			house_head ?= { save_scope_as = hd_fb_plot_vl }
+		}
+	}
+	scope:hd_fb_plot_o.house.house_confederation ?= { save_scope_as = hd_fb_plot_obloc }
+}
+
+# 成功：目标家族退出原集团、加入发起者的集团；对方凝聚力 -5；两盟主家族关系 -0.3；
+# 被挖家族与原盟主家族关系 -0.2（自拟）；记一次敌对行为（KIND = pingji）
+hd_fb_plot_wajiao_success_effect = {
+	hd_fb_plot_save_blocs_effect = yes
+	if = {
+		limit = {
+			exists = scope:hd_fb_plot_vbloc
+			exists = scope:hd_fb_plot_obloc
+			exists = scope:hd_fb_plot_vl
+			NOT = { scope:hd_fb_plot_vbloc = scope:hd_fb_plot_obloc }
+		}
+		# 1. 关系与敌对登记（两个集团都还在）
+		scope:hd_fb_plot_o.house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fb_plot_vlh
+				VALUE = -0.3
+				REASON = hd_fb_plot_wajiao
+				CHAR = scope:hd_fb_plot_o
+				TARGET_CHAR = scope:hd_fb_plot_vl
+			}
+		}
+		scope:hd_fb_plot_t.house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fb_plot_vlh
+				VALUE = -0.2
+				REASON = hd_fb_plot_defect
+				CHAR = scope:hd_fb_plot_t
+				TARGET_CHAR = scope:hd_fb_plot_vl
+			}
+		}
+		hd_fb_register_attack_effect = { ATTACKER = scope:hd_fb_plot_o VICTIM = scope:hd_fb_plot_vl KIND = pingji }
+		# 2. 转移（加入前判成员资格；tgp_join_house_bloc_effect 自行把目标从旧集团直接移出，OPINION = flag:no 不加减好感与关系）
+		if = {
+			limit = {
+				scope:hd_fb_plot_obloc = {
+					scope:hd_fb_plot_t.house = { save_temporary_scope_as = house }
+					tgp_is_valid_member_house_shared_trigger = yes
+				}
+			}
+			scope:hd_fb_plot_t.house = {
+				tgp_join_house_bloc_effect = {
+					INVITER = scope:hd_fb_plot_o.house
+					OPINION = flag:no
+				}
+			}
+		}
+		# 3. 对方凝聚力 -5（对方只剩一家时转移后集团已解散，故先判存在）
+		if = {
+			limit = { exists = scope:hd_fb_plot_vbloc }
+			scope:hd_fb_plot_vbloc = { change_cohesion = -5 }
+		}
+	}
+}
+
+# 败露（含到期掷骰失败、中途被发觉、玩家族长拒绝并告发）：两盟主家族关系 -0.2；对方凝聚力 +3；
+# 对方盟主对发起者好感 -20（5 年，自拟）；记一次敌对行为（自拟）
+hd_fb_plot_wajiao_fail_effect = {
+	hd_fb_plot_save_blocs_effect = yes
+	if = {
+		limit = {
+			exists = scope:hd_fb_plot_vl
+			exists = scope:hd_fb_plot_obloc
+		}
+		scope:hd_fb_plot_o.house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fb_plot_vlh
+				VALUE = -0.2
+				REASON = hd_fb_plot_exposed
+				CHAR = scope:hd_fb_plot_o
+				TARGET_CHAR = scope:hd_fb_plot_vl
+			}
+		}
+		hd_fb_plot_exposed_opinion_effect = yes
+		hd_fb_register_attack_effect = { ATTACKER = scope:hd_fb_plot_o VICTIM = scope:hd_fb_plot_vl KIND = pingji }
+		if = {
+			limit = { exists = scope:hd_fb_plot_vbloc }
+			scope:hd_fb_plot_vbloc = { change_cohesion = 3 }
+		}
+	}
+}
+
+# 对方盟主（scope:hd_fb_plot_vl）对发起者好感 -20，5 年
+hd_fb_plot_exposed_opinion_effect = {
+	scope:hd_fb_plot_vl ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				NOT = { this = scope:hd_fb_plot_o }
+			}
+			add_opinion = {
+				target = scope:hd_fb_plot_o
+				modifier = hd_fb_plot_exposed_opinion
+				years = 5
+			}
+		}
+	}
+}
+
+############################################################
+# 离间：结算（需 scope:hd_fb_plot_o、scope:hd_fb_plot_t = 对方盟主）
+############################################################
+
+# 成功：联署强度 N；对方凝聚力 -(8+2N)；挑拨对方盟主与其成员中关系最好的一家 -0.3；记一次敌对行为（自拟）
+hd_fb_plot_lijian_success_effect = {
+	hd_fb_plot_save_blocs_effect = yes
+	if = {
+		limit = {
+			exists = scope:hd_fb_plot_vbloc
+			exists = scope:hd_fb_plot_obloc
+			exists = scope:hd_fb_plot_vl
+			NOT = { scope:hd_fb_plot_vbloc = scope:hd_fb_plot_obloc }
+		}
+		# 联署强度（会改写 scope:hd_fr_a 等；玩家成员另收 hd_fb.0010）
+		hidden_effect = {
+			hd_fb_cosign_effect = { LEADER = scope:hd_fb_plot_o TARGET = scope:hd_fb_plot_vl }
+		}
+		# 挑拨：对方成员家族中与其盟主家族关系最好的一家
+		clear_saved_scope = hd_fb_plot_pair
+		scope:hd_fb_plot_vbloc = {
+			ordered_confederation_member_house = {
+				limit = {
+					NOT = { this = scope:hd_fb_plot_vlh }
+					exists = house_head
+				}
+				order_by = hd_fb_plot_pair_with_leader_value
+				save_scope_as = hd_fb_plot_pair
+			}
+		}
+		scope:hd_fb_plot_pair ?= {
+			house_head = { save_scope_as = hd_fb_plot_pair_head }
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fb_plot_vlh
+				VALUE = -0.3
+				REASON = hd_fb_plot_lijian
+				CHAR = scope:hd_fb_plot_pair_head
+				TARGET_CHAR = scope:hd_fb_plot_vl
+			}
+		}
+		hd_fb_register_attack_effect = { ATTACKER = scope:hd_fb_plot_o VICTIM = scope:hd_fb_plot_vl KIND = pingji }
+		# 最后一步：对方凝聚力降幅（可能使其解散）
+		scope:hd_fb_plot_vbloc = { change_cohesion = hd_fb_plot_lj_cohesion_loss_value }
+	}
+}
+
+# 败露：两盟主家族关系 -0.2；对方盟主好感 -20（5 年，自拟）；记一次敌对行为（自拟）；本集团凝聚力 -5（最后一步）
+hd_fb_plot_lijian_fail_effect = {
+	hd_fb_plot_save_blocs_effect = yes
+	if = {
+		limit = { exists = scope:hd_fb_plot_obloc }
+		if = {
+			limit = { exists = scope:hd_fb_plot_vl }
+			scope:hd_fb_plot_o.house = {
+				hd_fr_change_effect = {
+					HOUSE = scope:hd_fb_plot_vlh
+					VALUE = -0.2
+					REASON = hd_fb_plot_exposed
+					CHAR = scope:hd_fb_plot_o
+					TARGET_CHAR = scope:hd_fb_plot_vl
+				}
+			}
+			hd_fb_plot_exposed_opinion_effect = yes
+			hd_fb_register_attack_effect = { ATTACKER = scope:hd_fb_plot_o VICTIM = scope:hd_fb_plot_vl KIND = pingji }
+		}
+		scope:hd_fb_plot_obloc = { change_cohesion = -5 }
+	}
+}
+
+############################################################
+# 通知（玩家）。需 scope:hd_fb_plot_o、scope:hd_fb_plot_t；scope:hd_fb_plot_vl 可能不存在
+############################################################
+
+# RESULT = success | fail
+hd_fb_plot_wajiao_notify_effect = {
+	scope:hd_fb_plot_o = {
+		if = {
+			limit = { is_ai = no }
+			if = {
+				limit = { flag:$RESULT$ = flag:success }
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_fb_plot_wajiao_success_title
+					left_icon = scope:hd_fb_plot_t
+					custom_tooltip = hd_fb_plot_wajiao_success_owner_tt
+				}
+			}
+			else = {
+				send_interface_toast = {
+					type = event_toast_effect_bad
+					title = hd_fb_plot_wajiao_fail_title
+					left_icon = scope:hd_fb_plot_t
+					custom_tooltip = hd_fb_plot_wajiao_fail_owner_tt
+				}
+			}
+		}
+	}
+	scope:hd_fb_plot_vl ?= {
+		if = {
+			limit = {
+				is_ai = no
+				NOT = { this = scope:hd_fb_plot_o }
+			}
+			if = {
+				limit = { flag:$RESULT$ = flag:success }
+				send_interface_toast = {
+					type = event_toast_effect_bad
+					title = hd_fb_plot_wajiao_success_title
+					left_icon = scope:hd_fb_plot_o
+					right_icon = scope:hd_fb_plot_t
+					custom_tooltip = hd_fb_plot_wajiao_success_victim_tt
+				}
+			}
+			else = {
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_fb_plot_wajiao_fail_title
+					left_icon = scope:hd_fb_plot_o
+					right_icon = scope:hd_fb_plot_t
+					custom_tooltip = hd_fb_plot_wajiao_fail_victim_tt
+				}
+			}
+		}
+	}
+}
+
+hd_fb_plot_lijian_notify_effect = {
+	scope:hd_fb_plot_o = {
+		if = {
+			limit = { is_ai = no }
+			if = {
+				limit = { flag:$RESULT$ = flag:success }
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_fb_plot_lijian_success_title
+					left_icon = scope:hd_fb_plot_t
+					custom_tooltip = hd_fb_plot_lijian_success_owner_tt
+				}
+			}
+			else = {
+				send_interface_toast = {
+					type = event_toast_effect_bad
+					title = hd_fb_plot_lijian_fail_title
+					left_icon = scope:hd_fb_plot_t
+					custom_tooltip = hd_fb_plot_lijian_fail_owner_tt
+				}
+			}
+		}
+	}
+	scope:hd_fb_plot_t ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = no
+			}
+			if = {
+				limit = { flag:$RESULT$ = flag:success }
+				send_interface_toast = {
+					type = event_toast_effect_bad
+					title = hd_fb_plot_lijian_success_title
+					left_icon = scope:hd_fb_plot_o
+					custom_tooltip = hd_fb_plot_lijian_success_victim_tt
+				}
+			}
+			else = {
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_fb_plot_lijian_fail_title
+					left_icon = scope:hd_fb_plot_o
+					custom_tooltip = hd_fb_plot_lijian_fail_victim_tt
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# AI：每年一次（yearly_global_pulse）
+############################################################
+hd_fb_plot_yearly_effect = {
+	every_confederation = {
+		limit = {
+			has_leading_house = yes
+			exists = leading_house.house_head
+		}
+		leading_house.house_head = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+				}
+				add_to_list = hd_fb_plot_ai_leaders
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_fb_plot_ai_leaders
+		limit = {
+			hd_fb_plot_owner_ok_trigger = yes
+			hd_fb_ruler_not_banned_trigger = yes
+			hd_fb_cohesion_at_least_trigger = { WHO = this VALUE = 25 }
+			OR = {
+				NOT = { has_variable = hd_fb_plot_cd_wajiao }
+				NOT = { has_variable = hd_fb_plot_cd_lijian }
+			}
+		}
+		hd_fb_plot_ai_leader_effect = yes
+	}
+}
+
+# AI 盟主作用域：收集候选、估算成功率，择一而行（或不动）
+hd_fb_plot_ai_leader_effect = {
+	save_scope_as = hd_fb_plot_ai_l
+	save_scope_as = owner
+	clear_variable_list = hd_fb_plot_ai_wa
+	clear_variable_list = hd_fb_plot_ai_lj
+	# 挖墙脚候选：估算成功率 ≥40
+	if = {
+		limit = {
+			NOT = { has_variable = hd_fb_plot_cd_wajiao }
+			hd_fb_can_pay_cost_trigger = { INFLUENCE = 150 COHESION = 0 }
+		}
+		every_confederation = {
+			limit = {
+				has_leading_house = yes
+				NOT = { this = scope:hd_fb_plot_ai_l.house.house_confederation }
+				leading_house.house_head ?= { hd_fb_same_court_trigger = { A = this B = scope:hd_fb_plot_ai_l } }
+			}
+			every_confederation_member_house = {
+				limit = { NOT = { this = prev.leading_house } }
+				house_head ?= {
+					if = {
+						limit = { hd_fb_plot_ai_wajiao_candidate_trigger = yes }
+						save_scope_as = target
+						if = {
+							limit = { hd_fb_plot_wa_chance_value >= 40 }
+							scope:hd_fb_plot_ai_l = { add_to_variable_list = { name = hd_fb_plot_ai_wa target = prev } }
+						}
+					}
+				}
+			}
+		}
+	}
+	# 离间候选：估算成功率 ≥35
+	if = {
+		limit = {
+			NOT = { has_variable = hd_fb_plot_cd_lijian }
+			hd_fb_cohesion_at_least_trigger = { WHO = this VALUE = 50 }
+			hd_fb_can_pay_cost_trigger = { INFLUENCE = 150 COHESION = 3 }
+			NOR = {
+				has_trait = just
+				has_trait = honest
+			}
+		}
+		every_confederation = {
+			limit = {
+				has_leading_house = yes
+				NOT = { this = scope:hd_fb_plot_ai_l.house.house_confederation }
+			}
+			leading_house.house_head ?= {
+				if = {
+					limit = { hd_fb_plot_ai_lijian_candidate_trigger = yes }
+					save_scope_as = target
+					if = {
+						limit = { hd_fb_plot_lj_chance_value >= 35 }
+						scope:hd_fb_plot_ai_l = { add_to_variable_list = { name = hd_fb_plot_ai_lj target = prev } }
+					}
+				}
+			}
+		}
+	}
+	clear_saved_scope = target
+	random_list = {
+		100 = {
+			# 按兵不动
+		}
+		25 = {
+			trigger = {
+				any_in_list = { variable = hd_fb_plot_ai_wa count >= 1 }
+			}
+			modifier = { add = 15 has_trait = ambitious }
+			modifier = { add = 15 has_trait = gregarious }
+			modifier = { add = -10 has_trait = content }
+			modifier = { add = -10 has_trait = shy }
+			hd_fb_plot_ai_do_wajiao_effect = yes
+		}
+		20 = {
+			trigger = {
+				any_in_list = { variable = hd_fb_plot_ai_lj count >= 1 }
+			}
+			modifier = { add = 15 has_trait = deceitful }
+			modifier = { add = 15 has_trait = ambitious }
+			modifier = { add = 15 has_trait = vengeful }
+			modifier = { add = -10 has_trait = content }
+			modifier = { add = -10 has_trait = forgiving }
+			hd_fb_plot_ai_do_lijian_effect = yes
+		}
+	}
+	clear_variable_list = hd_fb_plot_ai_wa
+	clear_variable_list = hd_fb_plot_ai_lj
+	clear_saved_scope = owner
+	clear_saved_scope = target
+}
+
+hd_fb_plot_ai_do_wajiao_effect = {
+	clear_saved_scope = hd_fb_plot_ai_t
+	random_in_list = {
+		variable = hd_fb_plot_ai_wa
+		weight = {
+			base = 10
+			modifier = {
+				add = 10
+				hd_fr_at_most_rivalry_trigger = { A = this B = house.house_confederation.leading_house.house_head }
+			}
+			modifier = {
+				add = 10
+				hd_fr_at_least_friendly_trigger = { A = this B = scope:hd_fb_plot_ai_l }
+			}
+		}
+		save_scope_as = hd_fb_plot_ai_t
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_plot_ai_t
+			can_start_scheme = {
+				type = hd_fb_plot_wajiao
+				target_character = scope:hd_fb_plot_ai_t
+			}
+			hd_fb_plot_wajiao_can_start_trigger = { TARGET = scope:hd_fb_plot_ai_t }
+		}
+		hd_fb_plot_begin_effect = { TYPE = hd_fb_plot_wajiao TARGET = scope:hd_fb_plot_ai_t }
+		if = {
+			limit = { exists = scope:hd_fb_plot_started }
+			hd_fb_plot_wajiao_pay_effect = yes
+		}
+	}
+}
+
+hd_fb_plot_ai_do_lijian_effect = {
+	clear_saved_scope = hd_fb_plot_ai_t
+	random_in_list = {
+		variable = hd_fb_plot_ai_lj
+		weight = {
+			base = 10
+			modifier = {
+				add = 15
+				hd_fb_rival_blocs_trigger = { A = scope:hd_fb_plot_ai_l B = this }
+			}
+			modifier = {
+				add = 10
+				hd_fr_is_feud_trigger = { A = scope:hd_fb_plot_ai_l B = this }
+			}
+		}
+		save_scope_as = hd_fb_plot_ai_t
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_plot_ai_t
+			can_start_scheme = {
+				type = hd_fb_plot_lijian
+				target_character = scope:hd_fb_plot_ai_t
+			}
+			hd_fb_plot_lijian_can_start_trigger = { TARGET = scope:hd_fb_plot_ai_t }
+		}
+		hd_fb_plot_begin_effect = { TYPE = hd_fb_plot_lijian TARGET = scope:hd_fb_plot_ai_t }
+		if = {
+			limit = { exists = scope:hd_fb_plot_started }
+			hd_fb_plot_lijian_pay_effect = yes
+		}
+	}
+}

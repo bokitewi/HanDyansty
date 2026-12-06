@@ -25,10 +25,70 @@ hd_yiguan_gt_han_group_trigger = {
 	}
 }
 
-# 角色。身居汉人政权之下：其主君或雇主的最高宗主是南方政权或北方汉人
+# 角色。此人的「实际宗主」（权臣体系内为权臣，否则为 top_liege；口径同 zz_hd_yiguan_effects.txt 的 hd_yiguan_save_overlord_effect）
+# 满足 $CHECK$（一个无参数的角色触发器名）。触发器里不能存作用域，故以参数代入；判断便宜，不遍历县
+hd_yiguan_gt_overlord_check_trigger = {
+	trigger_if = {
+		limit = { hd_yiguan_overlord_in_regent_realm_trigger = yes }
+		title:h_china.var:hd_court_regent = { $CHECK$ = yes }
+	}
+	trigger_else = {
+		top_liege ?= { $CHECK$ = yes }
+	}
+}
+
+# 角色。身居汉人政权之下：其主君或雇主的实际宗主是南方政权或北方汉人（权臣按独立算）
 hd_yiguan_gt_under_han_regime_trigger = {
 	liege_or_court_owner ?= {
-		top_liege ?= { hd_yiguan_is_han_regime_trigger = yes }
+		hd_yiguan_gt_overlord_check_trigger = { CHECK = hd_yiguan_is_han_regime_trigger }
+	}
+}
+
+# 角色（迁徙者）。其「胡人旧主」满足 $CHECK$（口径同 hd_yiguan_gt_nanqian_execute_effect 里求 scope:hd_yiguan_gt_hu_lord）：
+#   无地且宅邸所在县持有者的实际宗主是未汉化胡人 → 那人；直属主君是未汉化胡人 → 主君；否则 → 自己的实际宗主（不是自己时）
+# 供 AI 的 ai_will_do 用；$CHECK$ 在胡人旧主作用域求值，可用 root 指迁徙者
+hd_yiguan_gt_hu_lord_check_trigger = {
+	trigger_if = {
+		limit = {
+			is_landed = no
+			domicile ?= {
+				domicile_location ?= {
+					county ?= {
+						holder ?= { hd_yiguan_overlord_is_hu_trigger = yes }
+					}
+				}
+			}
+		}
+		domicile.domicile_location.county.holder = {
+			hd_yiguan_gt_overlord_check_trigger = { CHECK = $CHECK$ }
+		}
+	}
+	trigger_else_if = {
+		limit = { liege ?= { hd_yiguan_is_raw_hu_trigger = yes } }
+		liege = { $CHECK$ = yes }
+	}
+	trigger_else_if = {
+		limit = { hd_yiguan_free_ruler_trigger = no }
+		hd_yiguan_gt_overlord_check_trigger = { CHECK = $CHECK$ }
+	}
+	trigger_else = {
+		liege ?= { $CHECK$ = yes }
+	}
+}
+
+# 角色（胡人旧主）。对迁徙者（root）好感 ≤ −20
+hd_yiguan_gt_dislikes_root_trigger = {
+	opinion = {
+		target = root
+		value <= -20
+	}
+}
+
+# 角色（胡人旧主）。迁徙者（root）对其好感 ≤ −20
+hd_yiguan_gt_disliked_by_root_trigger = {
+	reverse_opinion = {	# 写法同原版 coronation.txt:1852
+		target = root
+		value <= -20
 	}
 }
 
@@ -54,11 +114,11 @@ hd_yiguan_gt_nanqian_shown_trigger = {
 	hd_yiguan_is_shizu_trigger = yes
 }
 
-# 角色（候选目的地）。$MIGRANT$ 为迁徙者。独立的南方政权或北方汉人；玩家只能投天朝制（§6 第 17 条）
+# 角色（候选目的地）。$MIGRANT$ 为迁徙者。独立（或为挟天子的权臣）的南方政权或北方汉人；玩家只能投天朝制（§6 第 17 条）
 hd_yiguan_gt_nanqian_dest_trigger = {
 	is_alive = yes
 	is_landed = yes
-	is_independent_ruler = yes
+	hd_yiguan_free_ruler_trigger = yes	# 独立，或挟天子的权臣
 	NOT = { this = $MIGRANT$ }
 	hd_yiguan_gt_han_group_trigger = yes
 	NOT = { is_at_war_with = $MIGRANT$ }
@@ -165,6 +225,49 @@ hd_yiguan_gt_nanqian_still_valid_trigger = {
 	hd_yiguan_gt_nanqian_player_nf_trigger = yes
 }
 
+# 角色（迁徙者的家属候选）。可随迁：不归迁徙者管的人不带走（2026-12-05 复查 丙-4）
+# 须已存 scope:hd_yiguan_gt_migrant、scope:hd_yiguan_gt_dest，可有 scope:hd_yiguan_gt_old_liege；名单 hd_yiguan_gt_family 边收边判
+# 筛选仿原版 ep3_frankokratia_events.txt:7853-7871 / mpo_migration_events.txt:1825-1844，另加议会、宫廷职位、别家继承人
+hd_yiguan_gt_family_ok_trigger = {
+	is_alive = yes
+	is_ruler = no
+	is_imprisoned = no
+	is_hostage = no
+	is_foreign_court_guest = no
+	# 议会成员与宫廷职位持有者：只有在迁徙者本人宫中任职的可带（那是迁徙者自己的属官）
+	trigger_if = {
+		limit = { NOT = { is_courtier_of = scope:hd_yiguan_gt_migrant } }
+		is_councillor = no
+		has_any_court_position = no
+	}
+	# 别人的配偶不带（配偶是迁徙者本人或已在名单内者除外）
+	NOT = {
+		any_spouse = {
+			NOT = { this = scope:hd_yiguan_gt_migrant }
+			NOT = { is_in_list = hd_yiguan_gt_family }
+		}
+	}
+	# 别家的继承人不带：是迁徙者以外的人的头衔继承人
+	NOT = {
+		any_heir_title = {
+			holder ?= { NOT = { this = scope:hd_yiguan_gt_migrant } }
+		}
+	}
+	OR = {
+		is_courtier_of = scope:hd_yiguan_gt_migrant
+		# 在旧主宫中的人：只收未婚者（迁徙者本人的配偶除外）；旧主就是目的地时不从其宫中拉人
+		AND = {
+			exists = scope:hd_yiguan_gt_old_liege
+			NOT = { scope:hd_yiguan_gt_old_liege = scope:hd_yiguan_gt_dest }
+			is_courtier_of = scope:hd_yiguan_gt_old_liege
+			OR = {
+				is_married = no
+				is_spouse_of = scope:hd_yiguan_gt_migrant
+			}
+		}
+	}
+}
+
 ############################
 # 起兵北还
 ############################
@@ -187,7 +290,7 @@ hd_yiguan_gt_zhou_has_hu_trigger = {
 	any_county_in_region = {	# 写法同原版 03_dlc_fp2_script_values.txt:710
 		region = $REGION$
 		holder ?= {
-			top_liege = { hd_yiguan_gt_bh_def_ok_trigger = yes }
+			hd_yiguan_gt_overlord_check_trigger = { CHECK = hd_yiguan_gt_bh_def_ok_trigger }	# 实际宗主（权臣按独立算）
 		}
 	}
 }
@@ -249,11 +352,11 @@ hd_yiguan_gt_beihuan_can_start_trigger = {
 	}
 }
 
-# 角色（资助者候选）。独立的南方政权或北方汉人
+# 角色（资助者候选）。独立（或为挟天子的权臣）的南方政权或北方汉人
 hd_yiguan_gt_funder_base_trigger = {
 	is_alive = yes
 	is_landed = yes
-	is_independent_ruler = yes
+	hd_yiguan_free_ruler_trigger = yes	# 独立，或挟天子的权臣
 	hd_yiguan_is_han_regime_trigger = yes
 }
 
@@ -273,7 +376,7 @@ hd_yiguan_gt_fundable_trigger = {
 hd_yiguan_gt_patron_valid_trigger = {
 	is_alive = yes
 	is_landed = yes
-	is_independent_ruler = yes
+	hd_yiguan_free_ruler_trigger = yes	# 独立，或挟天子的权臣
 	hd_yiguan_is_han_regime_trigger = yes
 	NOT = { this = $EXILE$ }
 	highest_held_title_tier > $EXILE$.highest_held_title_tier
@@ -348,7 +451,7 @@ hd_yiguan_gt_qiaozhi_gentry_trigger = {
 hd_yiguan_gt_qiaozhi_lord_trigger = {
 	is_landed = yes
 	hd_yiguan_is_han_trigger = yes
-	top_liege ?= { hd_yiguan_is_han_regime_trigger = yes }
+	hd_yiguan_gt_overlord_check_trigger = { CHECK = hd_yiguan_is_han_regime_trigger }	# 实际宗主（权臣按独立算）
 	$GENTRY$ = { liege_or_court_owner ?= $LORD$ }
 }
 

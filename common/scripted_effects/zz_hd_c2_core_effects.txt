@@ -1,0 +1,130 @@
+﻿# CK2 事件转写·通用底座（2026-12-05）：人物读取。设计稿 docs/CK2事件转写设计_2026-12-05.md §1、§5。
+#
+# 取人顺序：先本朝廷真人 → 再邻近势力（同级邻国，再邻近最高君主）的廷臣 → 都没有才用模板生成。
+# 参数（scripted effect 参数须全部给出）：
+#   WHO      取人锚点（人物作用域，如 root、scope:liege），通常是事件主角或其主君
+#   TRIGGER  候选条件：一个不带参数的 scripted trigger 名，在候选人作用域里以「$TRIGGER$ = yes」求值
+#   TEMPLATE 兜底模板名（scripted_character_templates），如 hd_c2_adult_male_template
+#   NAME     结果作用域名：成功后 scope:$NAME$ 为所取之人
+# 另存 scope:$NAME$_source 记来源：flag:court / flag:neighbor / flag:generated，供事件文字区分。
+# 已存在 scope:$NAME$ 时三步都跳过（可先手动指定再调用）。
+# 生成的人只有 location，没有雇主（create_character 不能同时写 location 和 employer）；要入朝请在事件里 add_courtier。
+
+# 只取真人，不生成（取不到时 scope:$NAME$ 不存在，调用方自行判断）
+hd_c2_find_existing_person_effect = {
+	# 一、本朝廷
+	if = {
+		limit = { NOT = { exists = scope:$NAME$ } }
+		$WHO$ = {
+			random_courtier = {
+				limit = { $TRIGGER$ = yes }
+				save_scope_as = $NAME$
+			}
+		}
+		if = {
+			limit = { exists = scope:$NAME$ }
+			save_scope_value_as = {
+				name = $NAME$_source
+				value = flag:court
+			}
+		}
+	}
+	# 二、邻近势力：先同级邻国，再邻近的最高君主
+	if = {
+		limit = {
+			NOT = { exists = scope:$NAME$ }
+			$WHO$ = { is_landed = yes }
+		}
+		$WHO$ = {
+			random_neighboring_realm_same_rank_owner = {
+				limit = {
+					any_courtier = { $TRIGGER$ = yes }
+				}
+				random_courtier = {
+					limit = { $TRIGGER$ = yes }
+					save_scope_as = $NAME$
+				}
+			}
+		}
+		if = {
+			limit = { NOT = { exists = scope:$NAME$ } }
+			$WHO$ = {
+				random_neighboring_top_liege_realm_owner = {
+					limit = {
+						any_courtier = { $TRIGGER$ = yes }
+					}
+					random_courtier = {
+						limit = { $TRIGGER$ = yes }
+						save_scope_as = $NAME$
+					}
+				}
+			}
+		}
+		if = {
+			limit = { exists = scope:$NAME$ }
+			save_scope_value_as = {
+				name = $NAME$_source
+				value = flag:neighbor
+			}
+		}
+	}
+}
+
+# 三步齐全：取不到真人就按模板生成（汉名随锚点治所文化）
+hd_c2_find_person_effect = {
+	hd_c2_find_existing_person_effect = {
+		WHO = $WHO$
+		TRIGGER = $TRIGGER$
+		NAME = $NAME$
+	}
+	# 三、模板生成：文化、信仰取锚点治所（无地则取所在地），同 hd_adv 事件写法
+	if = {
+		limit = { NOT = { exists = scope:$NAME$ } }
+		$WHO$ = {
+			if = {
+				limit = {
+					is_landed = yes
+					exists = capital_province
+				}
+				capital_province = { save_scope_as = hd_c2_spawn_province }
+			}
+			else = {
+				location = { save_scope_as = hd_c2_spawn_province }
+			}
+		}
+		create_character = {
+			template = $TEMPLATE$
+			location = scope:hd_c2_spawn_province
+			dynasty = none
+			culture = scope:hd_c2_spawn_province.culture
+			faith = scope:hd_c2_spawn_province.faith
+			save_scope_as = $NAME$
+		}
+		save_scope_value_as = {
+			name = $NAME$_source
+			value = flag:generated
+		}
+	}
+}
+
+# 从「有封地的统治者及其近亲」里给 AI 事件挑主角：本人可用则取本人，否则在近亲里随机取一位可用者。
+# 脉冲只打在有地统治者身上（random_yearly_playable_pulse），近亲要在事件里这样取。
+#   TRIGGER 主角额外条件（scripted trigger 名）；NAME 结果作用域名
+hd_c2_pick_ruler_or_kin_effect = {
+	if = {
+		limit = {
+			hd_c2_basic_available_trigger = yes
+			$TRIGGER$ = yes
+		}
+		save_scope_as = $NAME$
+	}
+	else = {
+		random_close_family_member = {
+			limit = {
+				hd_c2_basic_available_trigger = yes
+				$TRIGGER$ = yes
+			}
+			save_scope_as = $NAME$
+		}
+	}
+}

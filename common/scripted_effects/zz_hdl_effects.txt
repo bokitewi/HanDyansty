@@ -1,0 +1,382 @@
+﻿# 仕途阶梯（hdl_）地基效果。2026-12-05 零批。设计见 docs/仕途阶梯设计_2026-12-05/，接口表见同目录 交接笔记/梯子地基_交接.md。
+# 各线入口在 zz_hdl_jg_effects.txt、zz_hdl_wg_effects.txt、zz_hdl_zq_effects.txt（后面的批次填）。
+
+# ---------------------------------------------------------------------------
+# 阶段写入。作用域：人物。参数：TRACK = jg / wg / zq；LEVEL = 0~4（zq 为 0 或 5）
+#   往高设：记一次「推级」，存执行期标记 scope:hdl_promoted（年度检查据此一年只推一人一级），打日志 HDL PROMOTE，
+#           并把 hdl_line 改成这条线。
+#   往低设：用户定「被廷议换下就退回上一级」，允许降，打日志 HDL DEMOTE，不算推级、不占当年名额，**不改 hdl_line**
+#           （12-05 改：降级检查不再把「最近写的线」改掉）。
+#   级数不变：什么都不写（不重置到任日期）。
+#   两条线各记各的级数；交叉时另一条线的级数保留。
+# 变量（人死即消失）：hdl_<线>（级）、hdl_<线>_date（到这一级的日期）、hdl_<线>_year（年份）、hdl_line（最近一次往高写的线，flag:jg/wg/zq）
+# ---------------------------------------------------------------------------
+hdl_set_stage_effect = {
+	if = {
+		limit = { is_alive = yes }
+		if = {
+			limit = { hdl_stage_$TRACK$ < $LEVEL$ }
+			save_scope_value_as = { name = hdl_promoted value = 1 }
+			debug_log = "HDL PROMOTE $TRACK$ $LEVEL$"
+			debug_log_scopes = yes
+			set_variable = { name = hdl_line value = flag:$TRACK$ }
+			hdl_write_stage_vars_effect = { TRACK = $TRACK$ LEVEL = $LEVEL$ }
+		}
+		else_if = {
+			limit = { hdl_stage_$TRACK$ > $LEVEL$ }
+			debug_log = "HDL DEMOTE $TRACK$ $LEVEL$"
+			debug_log_scopes = yes
+			hdl_write_stage_vars_effect = { TRACK = $TRACK$ LEVEL = $LEVEL$ }
+		}
+	}
+}
+# 计入当年名额的写入：不论往高还是往低，都存 scope:hdl_promoted 并把 hdl_line 改成这条线。
+# 用于实为一次任命的往低写（军功线「入朝后再出镇」四级回三级）。作用域：人物。参数同上
+hdl_set_stage_counted_effect = {
+	if = {
+		limit = { is_alive = yes }
+		if = {
+			limit = { hdl_stage_$TRACK$ > $LEVEL$ }
+			save_scope_value_as = { name = hdl_promoted value = 1 }
+			debug_log = "HDL PROMOTE_COUNTED $TRACK$ $LEVEL$"
+			debug_log_scopes = yes
+			set_variable = { name = hdl_line value = flag:$TRACK$ }
+			hdl_write_stage_vars_effect = { TRACK = $TRACK$ LEVEL = $LEVEL$ }
+		}
+		else = {
+			hdl_set_stage_effect = { TRACK = $TRACK$ LEVEL = $LEVEL$ }
+		}
+	}
+}
+# 内部：写级数、日期、年份。只经上面两个效果调用
+hdl_write_stage_vars_effect = {
+	set_variable = { name = hdl_$TRACK$ value = $LEVEL$ }
+	set_variable = { name = hdl_$TRACK$_date value = current_date }
+	set_variable = { name = hdl_$TRACK$_year value = current_year }
+}
+
+# ---------------------------------------------------------------------------
+# 交叉标记「公卿出镇」（文官线交叉到军功线）。作用域：人物
+#   军功线在公卿出镇时设；此人回到文官线任职、或军功线身份彻底不成立时由军功线清。
+#   文官线降级时读 hdl_crossed_to_jg_trigger，成立就不把文官级数当罢免往下降。
+#   变量：hdl_crossed_to_jg（值为设标记的日期）
+# ---------------------------------------------------------------------------
+hdl_set_crossed_to_jg_effect = {
+	if = {
+		limit = { is_alive = yes }
+		set_variable = { name = hdl_crossed_to_jg value = current_date }
+		debug_log = "HDL CROSSED_TO_JG SET"
+	}
+}
+hdl_clear_crossed_to_jg_effect = {
+	if = {
+		limit = { is_alive = yes has_variable = hdl_crossed_to_jg }
+		remove_variable = hdl_crossed_to_jg
+		debug_log = "HDL CROSSED_TO_JG CLEAR"
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 首次解锁登记：只在第一次满足解锁条件时打 HDL UNLOCK 并存日期；之后每年重算条件，不再打日志。作用域：人物
+# ---------------------------------------------------------------------------
+hdl_register_unlock_effect = {
+	if = {
+		limit = { is_alive = yes NOT = { has_variable = hdl_unlocked_date } }
+		set_variable = { name = hdl_unlocked_date value = current_date }
+		if = {
+			limit = { hdl_is_sample_trigger = yes }
+			set_variable = { name = hdl_sample value = 1 }
+		}
+		debug_log = "HDL UNLOCK"
+		debug_log_scopes = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 年度检查（每个朝廷一年一次，由 zz_hdl_on_actions.txt 的 hdl_yearly_pulse 调用）。作用域：朝廷之主（独立的州级以上郡国制君主）
+#   传给各入口的 scope：
+#     scope:hdl_sovereign         朝廷之主（独立君主；天子朝廷即天子）
+#     scope:hdl_lord              本次放行者。用户 12-05 定「权臣说了算」：天子有挟天子权臣时为该权臣，否则同 hdl_sovereign
+#     scope:hdl_lord_is_player    1 = 放行者是玩家，0 = 电脑（玩家时各入口只做不需替他决定的事）
+#     scope:hdl_sovereign_is_player 1 = 朝廷之主（天子）是玩家。权臣是电脑而天子是玩家时，涉及天子本人权力的动作
+#                                 （授公卿、首辅、召还入朝）不自动做；只看放行者的动作看 hdl_lord_is_player
+#     scope:hdl_lord_is_regent    1 = 放行者是挟天子权臣，0 = 不是
+#     scope:hdl_promoted          本轮已推过一人一级时存在；各入口推级前先判它不存在
+#   候选池：朝廷之主的廷臣 + 治下全部封臣（every_vassal_or_below）+ 直属封臣的廷臣；只收已解锁的人，不收放行者本人。
+#   权臣不是独立君主，不会被当成另一个朝廷再扫一遍；一个朝廷一年只推一人一级。
+#   第四、五级（首辅、专权）只在天子朝廷有：各入口推这两级前先判 scope:hdl_sovereign = { hdl_court_has_top_levels_trigger = yes }。
+# ---------------------------------------------------------------------------
+hdl_ruler_pass_effect = {
+	save_scope_as = hdl_sovereign
+	if = {
+		limit = { has_title = title:h_china hd_court_has_regent_trigger = yes exists = title:h_china.var:hd_court_regent }
+		title:h_china.var:hd_court_regent = { save_scope_as = hdl_lord }
+		save_scope_value_as = { name = hdl_lord_is_regent value = 1 }
+	}
+	else = {
+		save_scope_as = hdl_lord
+		save_scope_value_as = { name = hdl_lord_is_regent value = 0 }
+	}
+	if = {
+		limit = { scope:hdl_lord = { is_ai = no } }
+		save_scope_value_as = { name = hdl_lord_is_player value = 1 }
+	}
+	else = {
+		save_scope_value_as = { name = hdl_lord_is_player value = 0 }
+	}
+	if = {
+		limit = { is_ai = no }
+		save_scope_value_as = { name = hdl_sovereign_is_player value = 1 }
+	}
+	else = {
+		save_scope_value_as = { name = hdl_sovereign_is_player value = 0 }
+	}
+
+	# 出场模板邓艾的一次性校正（两路认人；已校正或原生新数值的人不进）
+	global_var:hd_hb_p_deng_ai ?= { hdl_deng_ai_template_fix_effect = yes }
+	character:deng_ai ?= { hdl_deng_ai_template_fix_effect = yes }
+
+	# 建候选池（先放便宜的条件）
+	every_courtier = {
+		limit = { hdl_candidate_trigger = yes }
+		add_to_list = hdl_pool
+	}
+	every_vassal_or_below = {
+		limit = {
+			hdl_candidate_trigger = yes
+			NOT = { this = scope:hdl_lord }
+		}
+		add_to_list = hdl_pool
+	}
+	every_vassal = {
+		every_courtier = {
+			limit = {
+				hdl_candidate_trigger = yes
+				NOT = { is_in_list = hdl_pool }
+			}
+			add_to_list = hdl_pool
+		}
+	}
+
+	# 维护名单：候选池 + 本朝廷治下所有已在梯子上的电脑（含今年已不满足解锁条件的）
+	every_in_list = {
+		list = hdl_pool
+		add_to_list = hdl_upkeep
+	}
+	every_courtier = {
+		limit = { is_ai = yes hdl_on_ladder_trigger = yes NOT = { is_in_list = hdl_upkeep } }
+		add_to_list = hdl_upkeep
+	}
+	every_vassal_or_below = {
+		limit = { is_ai = yes hdl_on_ladder_trigger = yes NOT = { is_in_list = hdl_upkeep } }
+		add_to_list = hdl_upkeep
+	}
+	every_vassal = {
+		every_courtier = {
+			limit = { is_ai = yes hdl_on_ladder_trigger = yes NOT = { is_in_list = hdl_upkeep } }
+			add_to_list = hdl_upkeep
+		}
+	}
+	# 维护：降级、大功、样板大功年份。每人每年都跑，不受 scope:hdl_promoted 限制；降级不占当年名额。
+	# 依赖两条线的定义：hdl_jg_demote_check_effect、hdl_jg_sample_feats_effect（zz_hdl_jg_effects.txt），
+	# hdl_wg_upkeep_effect（zz_hdl_wg_effects.txt）、hdl_zq_upkeep_effect（zz_hdl_zq_effects.txt，专权降级与称病退出，放在两线之后）。
+	# 四者都只读人物自身状态、不读年检 scope，靠人物变量去重，与入口里的同名调用重复跑无害。
+	every_in_list = {
+		list = hdl_upkeep
+		if = {
+			limit = { is_alive = yes }
+			hdl_jg_demote_check_effect = yes
+			hdl_jg_sample_feats_effect = yes
+			hdl_wg_upkeep_effect = yes
+			hdl_zq_upkeep_effect = yes
+		}
+	}
+
+	if = {
+		limit = { any_in_list = { list = hdl_pool always = yes } }
+		every_in_list = {
+			list = hdl_pool
+			hdl_register_unlock_effect = yes
+			# 史实档样板保底：只补数，不改身份
+			if = {
+				limit = { hdl_sample_priority_trigger = yes }
+				hdl_sample_topup_due_effect = yes
+			}
+		}
+		# 一、史实档样板优先
+		every_in_list = {
+			list = hdl_pool
+			limit = { hdl_sample_priority_trigger = yes }
+			hdl_try_candidate_effect = yes
+		}
+		# 二、其余：放行者是权臣时，他自己治下的人（其封臣、廷臣）在前；同组内按贤望从高到低
+		ordered_in_list = {
+			list = hdl_pool
+			limit = { NOT = { hdl_sample_priority_trigger = yes } }
+			order_by = hdl_candidate_order_value
+			max = 200
+			check_range_bounds = no
+			hdl_try_candidate_effect = yes
+		}
+	}
+}
+
+# 对一个候选依次试军功线、文官线、专权三个入口；本轮已推过人就不再试。作用域：候选人
+hdl_try_candidate_effect = {
+	if = {
+		limit = { NOT = { exists = scope:hdl_promoted } }
+		hdl_jg_try_promote_effect = yes
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdl_promoted } }
+		hdl_wg_try_promote_effect = yes
+	}
+	if = {
+		limit = { NOT = { exists = scope:hdl_promoted } }
+		hdl_zq_try_effect = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 样板保底。作用域：样板人物。参数：TRACK = jg / wg；LEVEL = 2~4
+#   条件见 hdl_sample_topup_allowed_trigger（史实档、电脑、样板、年份已到、还没到这一级）。
+#   补的数：本线主轨（军功线武勋 jungong、文官线仕历 zili）补到门槛；贤望补到门槛对应的数。
+#   只补数，不跳级、不改身份（契约、头衔、席位、武官档都不动）。
+#   直接 add_trait_xp，不经 WJ_ziwang_*_xp_effect（那里正值减半、单次上限 3）。
+#   贤望受上限约束：补完仍不到门槛等级时打 HDL TOPUP CAP_SHORT（上限由入仕途径和资望四轨决定，零批不替他加）。
+# ---------------------------------------------------------------------------
+hdl_sample_topup_effect = {
+	if = {
+		limit = { hdl_sample_topup_allowed_trigger = { TRACK = $TRACK$ LEVEL = $LEVEL$ } }
+		if = {
+			limit = {
+				OR = {
+					NOT = { hdl_main_track_ok_trigger = { TRACK = $TRACK$ LEVEL = $LEVEL$ } }
+					merit < hdl_$TRACK$_$LEVEL$_merit_req
+				}
+			}
+			debug_log = "HDL TOPUP $TRACK$ $LEVEL$"
+			debug_log_scopes = yes
+			if = {
+				limit = { NOT = { has_trait = WJ_mingshi_trait } }
+				add_trait = WJ_mingshi_trait
+			}
+			hdl_topup_main_$TRACK$_effect = { LEVEL = $LEVEL$ }
+			if = {
+				limit = { merit < hdl_$TRACK$_$LEVEL$_merit_req }
+				change_merit = {
+					value = hdl_$TRACK$_$LEVEL$_merit_req
+					subtract = merit
+				}
+			}
+			if = {
+				limit = { NOT = { hdl_merit_level_ok_trigger = { TRACK = $TRACK$ LEVEL = $LEVEL$ } } }
+				debug_log = "HDL TOPUP CAP_SHORT $TRACK$ $LEVEL$"
+			}
+		}
+	}
+}
+hdl_topup_main_jg_effect = {
+	while = {
+		limit = {
+			has_trait_xp = { trait = WJ_mingshi_trait track = jungong value < hdl_jg_$LEVEL$_main_req }
+		}
+		count = 100
+		add_trait_xp = { trait = WJ_mingshi_trait track = jungong value = 1 }
+	}
+}
+hdl_topup_main_wg_effect = {
+	while = {
+		limit = {
+			has_trait_xp = { trait = WJ_mingshi_trait track = zili value < hdl_wg_$LEVEL$_main_req }
+		}
+		count = 100
+		add_trait_xp = { trait = WJ_mingshi_trait track = zili value = 1 }
+	}
+}
+
+# 年度检查里对样板人物调用：每条线只补「史实年份已到、还没到的最高一级」（交叉过来的人如司马懿军功线从 0 起，
+# 不能按「下一级」找，所以从高往低取第一个到期的）。作用域：样板人物
+hdl_sample_topup_due_effect = {
+	hdl_sample_topup_line_effect = { TRACK = jg }
+	hdl_sample_topup_line_effect = { TRACK = wg }
+}
+hdl_sample_topup_line_effect = {
+	if = {
+		limit = { hdl_sample_topup_allowed_trigger = { TRACK = $TRACK$ LEVEL = 4 } }
+		hdl_sample_topup_effect = { TRACK = $TRACK$ LEVEL = 4 }
+	}
+	else_if = {
+		limit = { hdl_sample_topup_allowed_trigger = { TRACK = $TRACK$ LEVEL = 3 } }
+		hdl_sample_topup_effect = { TRACK = $TRACK$ LEVEL = 3 }
+	}
+	else_if = {
+		limit = { hdl_sample_topup_allowed_trigger = { TRACK = $TRACK$ LEVEL = 2 } }
+		hdl_sample_topup_effect = { TRACK = $TRACK$ LEVEL = 2 }
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 称王者建都督区的绕法（通用版，逻辑照 zz_hd_218_startup_effects.txt 的 hd218_dd_lift_king_effect／hd218_dd_restore_king_effect）。
+# 内朝天子条件 WJ_inner_emperor_trigger 要求 WJ_cr_crowned_king = no，称王者（带 wj_cr_independent_king）建不了都督区。
+# 用法：同一效果内紧挨着写 hdl_dd_lift_king_effect = yes → WJ_dd_create_effect = { JIE = N } → hdl_dd_restore_king_effect = yes。
+# 需 scope:actor（建区者）；WJ_dd_create_effect 另需 scope:recipient。建区后的有效性不看天子身份，补回变量不影响。
+# ---------------------------------------------------------------------------
+hdl_dd_lift_king_effect = {
+	scope:actor ?= {
+		if = {
+			limit = { is_alive = yes has_variable = wj_cr_independent_king }
+			remove_variable = wj_cr_independent_king
+			set_variable = hdl_dd_king_lifted
+			debug_log = "HDL DISTRICT KING_LIFTED"
+		}
+	}
+}
+hdl_dd_restore_king_effect = {
+	scope:actor ?= {
+		if = {
+			limit = { is_alive = yes has_variable = hdl_dd_king_lifted }
+			remove_variable = hdl_dd_king_lifted
+			set_variable = wj_cr_independent_king
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 邓艾出场模板校正（2026-12-05 三批地基）。作用域：邓艾。
+#   190 开局的邓艾由出场系统按模板 hd_hb_t_deng_ai 造出，模板是生成器产物，仍是旧数值、旧特质；
+#   人物历史已按用户确认的数值改（east_asian_yizhou_180_200.txt）。这里对模板造的人一次性校正成同一套数值。
+#   以「教育仍是学识四级」认旧模板；253、263 等开局的原生邓艾来自已改的人物历史（军事四级），不进这一段。
+#   能力按模板旧值算差额：外交 2→6、军事 1→24、管理 4→20、谋略 9→12、学识 15→14、武勇 11→14。
+#   人物旗标 hdl_deng_ai_fixed 保证只做一次。不分电脑玩家（这是人物设定，不是梯子推动）。
+#   下次重跑 tools/hd_hbirth/gen_hbirth.py、模板更新为新数值后，这段可删。
+# ---------------------------------------------------------------------------
+hdl_deng_ai_template_fix_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			has_trait = education_learning_4
+			NOT = { has_character_flag = hdl_deng_ai_fixed }
+		}
+		add_character_flag = hdl_deng_ai_fixed
+		remove_trait = education_learning_4
+		add_trait = education_martial_4
+		add_diplomacy_skill = 4		# 2 → 6
+		add_martial_skill = 23		# 1 → 24
+		add_stewardship_skill = 16	# 4 → 20
+		add_intrigue_skill = 3		# 9 → 12
+		add_learning_skill = -1		# 15 → 14
+		add_prowess_skill = 3		# 11 → 14
+		if = { limit = { has_trait = honest } remove_trait = honest }
+		if = { limit = { has_trait = generous } remove_trait = generous }
+		if = { limit = { has_trait = lazy } remove_trait = lazy }
+		if = { limit = { has_trait = humble } remove_trait = humble }
+		if = { limit = { has_trait = craven } remove_trait = craven }
+		if = { limit = { NOT = { has_trait = brave } } add_trait = brave }
+		if = { limit = { NOT = { has_trait = diligent } } add_trait = diligent }
+		if = { limit = { NOT = { has_trait = arrogant } } add_trait = arrogant }
+		if = { limit = { NOT = { has_trait = stuttering } } add_trait = stuttering }
+		debug_log = "HDL DENG_AI TEMPLATE_FIXED"
+		debug_log_scopes = yes
+	}
+}

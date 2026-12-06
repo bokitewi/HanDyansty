@@ -1,0 +1,126 @@
+﻿# 家族团结度机制（hd_fu，家族四机制深化 B1）年度结算。
+# 入口 hd_fu_mech_yearly_effect：族长作用域，由 hd_celestial_house_unity_yearly_effect（zz_hd_celestial_house_unity_effects.txt）每年调用一次。
+# 只遍历族长宫廷里的同族廷臣和族长国内的同族封臣，不做全局遍历。
+
+hd_fu_mech_yearly_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			exists = house
+			is_house_head = yes
+			dm_compat_uses_house_unity_trigger = yes
+			house = { has_house_unity = yes }
+		}
+		save_scope_as = hd_fu_head
+		hd_fu_departure_effect = yes
+		hd_fu_claim_effect = yes
+		hd_fu_concord_effect = yes
+		# hd_fu_value 团结度对外 开始（五、宗室将才：族中任将领或骑士者历练成长）
+		hd_fu_value_yearly_effect = yes
+		# hd_fu_value 团结度对外 结束
+	}
+}
+
+# 4.2 出走：竞争 2%、敌对 6%；冷淡、友善、和睦不出走。逐人结算放进隐藏事件 hd_fu.0001（次日），以免冒险者创建效果的存档作用域漏进年度脉冲。
+hd_fu_departure_effect = {
+	save_temporary_scope_value_as = {
+		name = hd_fu_leave_chance
+		value = hd_fu_leave_chance_value
+	}
+	if = {
+		limit = { scope:hd_fu_leave_chance > 0 }
+		every_courtier = {
+			limit = { hd_fu_leave_candidate_trigger = { HEAD = scope:hd_fu_head } }
+			random = {
+				chance = { value = scope:hd_fu_leave_chance }
+				add_to_temporary_list = hd_fu_leavers
+			}
+		}
+		every_in_list = {
+			list = hd_fu_leavers
+			trigger_event = {
+				id = hd_fu.0001
+				days = 1
+			}
+		}
+	}
+}
+
+# 4.3 宣称：敌对阶段每年 5%，随机一名国内有地同族获得对族长或另一名同族封臣所持头衔（县至公国级）的弱宣称。
+hd_fu_claim_effect = {
+	if = {
+		limit = { house = { hd_fu_unity_stage_trigger = { STAGE = antagonistic } } }
+		random = {
+			chance = { value = hd_fu_claim_chance_value }
+			random_vassal_or_below = {
+				limit = { hd_fu_claimant_trigger = { HEAD = scope:hd_fu_head } }
+				save_scope_as = hd_fu_claimant
+			}
+			if = {
+				limit = { exists = scope:hd_fu_claimant }
+				every_held_title = {
+					limit = { hd_fu_claim_title_trigger = { CLAIMANT = scope:hd_fu_claimant } }
+					add_to_temporary_list = hd_fu_claim_titles
+				}
+				every_vassal_or_below = {
+					limit = {
+						house ?= scope:hd_fu_head.house
+						NOT = { this = scope:hd_fu_claimant }
+					}
+					every_held_title = {
+						limit = { hd_fu_claim_title_trigger = { CLAIMANT = scope:hd_fu_claimant } }
+						add_to_temporary_list = hd_fu_claim_titles
+					}
+				}
+				random_in_list = {
+					list = hd_fu_claim_titles
+					save_scope_as = hd_fu_claim_title
+				}
+				if = {
+					limit = { exists = scope:hd_fu_claim_title }
+					scope:hd_fu_claim_title.holder = { save_scope_as = hd_fu_claim_holder }
+					scope:hd_fu_claimant = { add_unpressed_claim = scope:hd_fu_claim_title }
+					# 通知：玩家族长、玩家宣称者、玩家持有者（各一次）
+					if = {
+						limit = { is_ai = no }
+						trigger_event = hd_fu.0012
+					}
+					scope:hd_fu_claimant = {
+						if = {
+							limit = {
+								is_ai = no
+								NOT = { this = scope:hd_fu_head }
+							}
+							trigger_event = hd_fu.0012
+						}
+					}
+					scope:hd_fu_claim_holder = {
+						if = {
+							limit = {
+								is_ai = no
+								NOT = { this = scope:hd_fu_head }
+								NOT = { this = scope:hd_fu_claimant }
+							}
+							trigger_event = hd_fu.0012
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# 4.5 阖族同心：和睦阶段的族长每年刷新 400 天修正；掉出和睦或卸任族长后自然到期。
+hd_fu_concord_effect = {
+	if = {
+		limit = { has_character_modifier = hd_fu_concord_modifier }
+		remove_character_modifier = hd_fu_concord_modifier
+	}
+	if = {
+		limit = { house = { hd_fu_unity_stage_trigger = { STAGE = harmonious } } }
+		add_character_modifier = {
+			modifier = hd_fu_concord_modifier
+			days = 400
+		}
+	}
+}

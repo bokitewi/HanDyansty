@@ -1,0 +1,211 @@
+﻿# 仕途阶梯（hdl_）地基触发器。2026-12-05 零批。设计见 docs/仕途阶梯设计_2026-12-05/，接口表见同目录 交接笔记/梯子地基_交接.md。
+# 梯子是隐藏的电脑脚本：不做玩家决议，没有玩家可见文本。
+
+# ---------------------------------------------------------------------------
+# 总开关：历史事件规则关闭时整个梯子不跑。作用域：任意
+# ---------------------------------------------------------------------------
+hdl_active_trigger = {
+	hd_history_events_enabled_trigger = yes
+}
+
+# ---------------------------------------------------------------------------
+# 认人：出场系统指针 global_var:hd_hb_p_<键> 与开局原生 character:<键> 两路都认。作用域：人物
+# ---------------------------------------------------------------------------
+hdl_is_person_trigger = {
+	OR = {
+		character:$ID$ ?= this
+		global_var:hd_hb_p_$ID$ ?= this
+	}
+}
+
+# 样板人物：司马懿、邓艾、陆逊。作用域：人物
+hdl_is_sample_trigger = {
+	OR = {
+		hdl_is_person_trigger = { ID = si_ma_yi }
+		hdl_is_person_trigger = { ID = deng_ai }
+		hdl_is_person_trigger = { ID = lu_xun }
+	}
+}
+
+# 样板优先：「电脑只走史实」档下的电脑样板人物。「电脑随机」档没有优先与保底。作用域：人物
+hdl_sample_priority_trigger = {
+	hdn_ai_strict_trigger = yes
+	is_ai = yes
+	hdl_is_sample_trigger = yes
+}
+
+# 样板人物某项大功的史实年份已到（大功不是台阶，由军功线、文官线自己认定后读这里决定史实档何时给）。作用域：人物
+# 参数：WHO = 人物键；FEAT = 大功名。现有：WHO = lu_xun FEAT = chengxiang（244 拜丞相）
+hdl_sample_feat_year_reached_trigger = {
+	hdl_is_person_trigger = { ID = $WHO$ }
+	current_year >= hdl_sy_$WHO$_feat_$FEAT$
+}
+
+# 样板人物某线某级的史实年份已到。没有史实年份的级（表里 9999）永远不成立。作用域：人物
+# 参数：TRACK = jg / wg / zq；LEVEL = 1~4（zq 用 5）
+hdl_sample_year_reached_trigger = {
+	OR = {
+		AND = {
+			hdl_is_person_trigger = { ID = si_ma_yi }
+			current_year >= hdl_sy_si_ma_yi_$TRACK$_$LEVEL$
+		}
+		AND = {
+			hdl_is_person_trigger = { ID = deng_ai }
+			current_year >= hdl_sy_deng_ai_$TRACK$_$LEVEL$
+		}
+		AND = {
+			hdl_is_person_trigger = { ID = lu_xun }
+			current_year >= hdl_sy_lu_xun_$TRACK$_$LEVEL$
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 解锁条件。作用域：人物
+#   是电脑；在世、成年、未被囚；在郡国制朝廷之下，是封臣或廷臣（不是独立君主）；
+#   样板人物到此为止直接放行；其余还要：没有「安于现状」「怯懦」、有「野心勃勃」、五项能力至少两项大于 20。
+# ---------------------------------------------------------------------------
+hdl_unlocked_trigger = {
+	is_ai = yes
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	is_independent_ruler = no
+	OR = {
+		is_ruler = yes
+		is_courtier = yes
+	}
+	exists = top_liege
+	top_liege = { government_has_flag = government_is_celestial }
+	trigger_if = {
+		limit = { hdl_is_sample_trigger = yes }
+		always = yes
+	}
+	trigger_else = {
+		has_trait = ambitious
+		NOT = { has_trait = content }
+		NOT = { has_trait = craven }
+		hdl_skills_over_20_count >= 2
+	}
+}
+
+# 年度扫描的廉价预筛：先判是不是电脑、有没有野心或是不是样板，再算完整解锁条件。作用域：人物
+hdl_candidate_trigger = {
+	is_ai = yes
+	OR = {
+		has_trait = ambitious
+		hdl_is_sample_trigger = yes
+	}
+	hdl_unlocked_trigger = yes
+}
+
+# ---------------------------------------------------------------------------
+# 年度检查要扫的朝廷之主：州级（王国级）以上、郡国制、独立（用户 12-05 定「州级以上的独立君主都扫」）。
+# 电脑与玩家都扫。挟天子权臣是天子的封臣，不在此列，由天子朝廷那一遍代为放行。作用域：人物
+# ---------------------------------------------------------------------------
+hdl_court_lord_trigger = {
+	is_alive = yes
+	is_independent_ruler = yes
+	government_has_flag = government_is_celestial
+	highest_held_title_tier >= tier_kingdom
+}
+
+# 这个朝廷有第四、五级（首辅、专权）：只有天子头衔 h_china 的持有者的朝廷为真（用户 12-05 定）。
+# 首辅（WJ_sync_grand_secretariat_effect）、廷议拜相都只认 h_china 持有者，蜀、吴等其他朝廷最高到第三级。
+# 作用域：朝廷之主（scope:hdl_sovereign）；传挟天子权臣（scope:hdl_lord）也认。
+hdl_court_has_top_levels_trigger = {
+	OR = {
+		has_title = title:h_china
+		hd_court_is_regent_trigger = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 阶段读写接口（后面的块只经这些读写，不直接碰 hdl_ 变量）。作用域：人物
+# 参数：TRACK = jg（军功线）/ wg（文官线）/ zq（专权，第五级）；LEVEL = 0~4（zq 为 0 或 5）
+# ---------------------------------------------------------------------------
+hdl_stage_at_least_trigger = {
+	hdl_stage_$TRACK$ >= $LEVEL$
+}
+hdl_stage_is_trigger = {
+	hdl_stage_$TRACK$ = $LEVEL$
+}
+hdl_stage_below_trigger = {
+	hdl_stage_$TRACK$ < $LEVEL$
+}
+# 当前主线：最近一次往高写（或 hdl_set_stage_counted_effect 写）的是哪条线；往低写不改它（12-05）
+hdl_line_is_trigger = {
+	exists = var:hdl_line
+	var:hdl_line = flag:$TRACK$
+}
+# 「公卿出镇」交叉标记在（军功线设、清；文官线降级时读）
+hdl_crossed_to_jg_trigger = {
+	has_variable = hdl_crossed_to_jg
+}
+# 已在梯子上（任一线到过第一级以上）
+hdl_on_ladder_trigger = {
+	OR = {
+		hdl_stage_jg >= 1
+		hdl_stage_wg >= 1
+		hdl_stage_zq >= 5
+	}
+}
+# 走过两条线（暂用：两线都到过第二级。专权的「两线加成」读它）
+hdl_walked_both_lines_trigger = {
+	hdl_stage_jg >= 2
+	hdl_stage_wg >= 2
+}
+# 到这一级已满 YEARS 年。参数：TRACK、YEARS
+hdl_years_at_stage_trigger = {
+	hdl_years_at_$TRACK$ >= $YEARS$
+}
+
+# ---------------------------------------------------------------------------
+# 门槛读数（读现成的数，不新造计量）。作用域：人物
+# ---------------------------------------------------------------------------
+# 资望某轨不少于 VALUE。参数：TRACK = jungong / zili / zhengji / qingtan；VALUE = 数字或脚本值
+hdl_ziwang_at_least_trigger = {
+	has_trait = WJ_mingshi_trait
+	has_trait_xp = {
+		trait = WJ_mingshi_trait
+		track = $TRACK$
+		value >= $VALUE$
+	}
+}
+# 本线主轨够这一级（军功线读武勋，文官线读仕历）。参数：TRACK = jg / wg；LEVEL = 1~4（第一级恒成立）
+hdl_main_track_ok_trigger = {
+	trigger_if = {
+		limit = { hdl_$TRACK$_$LEVEL$_main_req > 0 }
+		hdl_main_track_ok_$TRACK$_trigger = { LEVEL = $LEVEL$ }
+	}
+}
+hdl_main_track_ok_jg_trigger = {
+	hdl_ziwang_at_least_trigger = { TRACK = jungong VALUE = hdl_jg_$LEVEL$_main_req }
+}
+hdl_main_track_ok_wg_trigger = {
+	hdl_ziwang_at_least_trigger = { TRACK = zili VALUE = hdl_wg_$LEVEL$_main_req }
+}
+# 贤望等级够这一级。参数：TRACK、LEVEL
+hdl_merit_level_ok_trigger = {
+	merit_level >= hdl_$TRACK$_$LEVEL$_merit_level_req
+}
+# 武官档够这一级（只军功线有）。参数：LEVEL = 1~4
+hdl_rank_ok_trigger = {
+	WJ_mr_current_rank >= hdl_jg_$LEVEL$_rank_req
+}
+# 有入仕途径（辟召、孝廉、茂才之一）
+hdl_has_entry_road_trigger = {
+	WJ_has_entry_road_trigger = yes
+}
+
+# ---------------------------------------------------------------------------
+# 保底：此刻该不该给样板人物补某线某级的门槛数。作用域：人物
+#   史实档、电脑、样板、史实年份已到、还没到这一级。只补数，身份与时机仍由各线判断。
+# ---------------------------------------------------------------------------
+hdl_sample_topup_allowed_trigger = {
+	hdl_active_trigger = yes
+	hdl_sample_priority_trigger = yes
+	is_alive = yes
+	hdl_sample_year_reached_trigger = { TRACK = $TRACK$ LEVEL = $LEVEL$ }
+	hdl_stage_below_trigger = { TRACK = $TRACK$ LEVEL = $LEVEL$ }
+}

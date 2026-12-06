@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# 2026-12-04 起已停用：产物已手工改动并经朋党拆分重做，重跑会覆盖手改。勿再运行。
 # 生成"政治派别"页面板，插入 gui/window_tgp_dynastic_cycle.gui 的 selected_group 中
 import re
 MOD = r"E:\documents\Paradox Interactive\Crusader Kings III\mod\HanDyansty"

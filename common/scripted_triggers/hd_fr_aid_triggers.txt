@@ -1,0 +1,449 @@
+﻿# 家族四机制深化 A2：友好家族互动事件 —— 触发器
+# 作用域约定：scope:hd_fra_a 发起方族长，scope:hd_fra_b 世交家族族长，scope:hd_fra_lv 档位（1 和睦 / 2 友好 / 3 亲善）。
+# 档位与关系判定：年度抽取时逐档 has_house_relation_level 存入 scope:hd_fra_lv；应答事件里再用 A1 接口 hd_fr_at_least_*_trigger 复核。
+
+############################################################
+# 抽取资格
+############################################################
+
+# 作用域：族长本人。族长是统治者、或持世族头衔、或有官职。
+hd_fra_head_eligible_trigger = {
+	is_house_head = yes
+	is_adult = yes
+	is_imprisoned = no
+	exists = top_liege
+	OR = {
+		is_ruler = yes
+		any_held_title = { is_noble_family_title = yes }
+		WJ_has_official_position_trigger = yes
+	}
+	house = {
+		any_house_relation = {
+			OR = {
+				has_house_relation_level = cordial
+				has_house_relation_level = friendly
+				has_house_relation_level = amity
+			}
+		}
+	}
+}
+
+# 作用域：候选的世交族长。在世、成年、未被监禁、同一最高领主之下或都独立，且两人不在交战。
+hd_fra_friend_head_valid_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { this = scope:hd_fra_a }
+	NOT = { is_at_war_with = scope:hd_fra_a }
+	OR = {
+		AND = {
+			is_independent_ruler = yes
+			scope:hd_fra_a = { is_independent_ruler = yes }
+		}
+		top_liege ?= scope:hd_fra_a.top_liege
+	}
+}
+
+# 应答事件公共复核：双方在世、未被监禁、仍至少和睦。
+hd_fra_pair_still_valid_trigger = {
+	exists = scope:hd_fra_a
+	exists = scope:hd_fra_b
+	scope:hd_fra_a = { is_alive = yes is_imprisoned = no }
+	scope:hd_fra_b = { is_alive = yes is_imprisoned = no }
+	hd_fr_at_least_cordial_trigger = { A = scope:hd_fra_a B = scope:hd_fra_b }
+}
+hd_fra_pair_still_friendly_trigger = {
+	hd_fra_pair_still_valid_trigger = yes
+	hd_fr_at_least_friendly_trigger = { A = scope:hd_fra_a B = scope:hd_fra_b }
+}
+hd_fra_pair_still_amity_trigger = {
+	hd_fra_pair_still_valid_trigger = yes
+	hd_fr_is_amity_trigger = { A = scope:hd_fra_a B = scope:hd_fra_b }
+}
+
+############################################################
+# 人选
+############################################################
+
+# 世交子弟（结友）：12~25 岁、在世、未被监禁。
+hd_fra_youth_trigger = {
+	is_alive = yes
+	age >= 12
+	age <= 25
+	is_imprisoned = no
+	is_house_head = no
+}
+
+# 说情赦免：发起方家族成员被第三方（AI）监禁，狱主是世交族长的直属封臣或其主君。
+hd_fra_t9_prisoner_trigger = {
+	is_alive = yes
+	is_imprisoned = yes
+	NOT = { this = scope:hd_fra_a }
+	imprisoner ?= {
+		is_ai = yes
+		NOT = { this = scope:hd_fra_a }
+		NOT = { this = scope:hd_fra_b }
+		NOT = { house ?= scope:hd_fra_a.house }
+		NOT = { house ?= scope:hd_fra_b.house }
+		OR = {
+			liege ?= scope:hd_fra_b
+			scope:hd_fra_b.liege ?= this
+		}
+	}
+}
+
+# 代付赎金：发起方家族成员被第三方（AI）监禁，发起方付不起而世交付得起。
+hd_fra_t10_prisoner_trigger = {
+	is_alive = yes
+	is_imprisoned = yes
+	NOT = { this = scope:hd_fra_a }
+	save_temporary_scope_as = hd_fra_tmp_p
+	imprisoner ?= {
+		is_ai = yes
+		NOT = { this = scope:hd_fra_a }
+		NOT = { this = scope:hd_fra_b }
+		NOT = { house ?= scope:hd_fra_a.house }
+		NOT = { house ?= scope:hd_fra_b.house }
+	}
+	scope:hd_fra_a.gold < scope:hd_fra_tmp_p.hd_fra_ransom_value
+	scope:hd_fra_b.gold >= scope:hd_fra_tmp_p.hd_fra_ransom_value
+}
+
+# 收留落难族人：流落四方（人物池中）的成年族人。
+hd_fra_t11_kin_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	is_pool_character = yes
+	NOT = { this = scope:hd_fra_a }
+}
+
+# 举荐子弟 / 引荐名士：16~35 岁、无地、无官、未入仕的近亲。
+hd_fra_t12_youth_trigger = {
+	is_alive = yes
+	age >= 16
+	age <= 35
+	is_ruler = no
+	is_imprisoned = no
+	NOT = { this = scope:hd_fra_a }
+	is_close_or_extended_family_of = scope:hd_fra_a
+	WJ_has_official_position_trigger = no
+	WJ_has_entry_road_trigger = no
+	NOT = { has_character_modifier = hd_fra_jianju_modifier }
+}
+hd_fra_t18_youth_trigger = {
+	is_alive = yes
+	age >= 16
+	age <= 30
+	is_ruler = no
+	is_imprisoned = no
+	NOT = { this = scope:hd_fra_a }
+	is_close_or_extended_family_of = scope:hd_fra_a
+	NOT = { has_character_modifier = hd_fra_mingshi_modifier }
+}
+
+# 托孤教养：3~14 岁、无监护人的族中孩童；或是族长本人年过五十的亲生子女，或父母俱亡。
+hd_fra_t13_child_trigger = {
+	is_alive = yes
+	age >= 3
+	age <= 14
+	is_imprisoned = no
+	num_of_relation_guardian = 0
+	OR = {
+		AND = {
+			is_child_of = scope:hd_fra_a
+			scope:hd_fra_a.age >= 50
+		}
+		NOT = { any_parent = { is_alive = yes } }
+	}
+}
+
+# 共议婚事：未婚未聘、16~30 岁、非统治者的近亲。
+hd_fra_t16_single_trigger = {
+	is_alive = yes
+	age >= 16
+	age <= 30
+	is_ruler = no
+	is_imprisoned = no
+	is_married = no
+	is_betrothed = no
+}
+
+# 庇护罪人：族人被其主君（第三方）视为有罪可拘。
+hd_fra_t21_criminal_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_ruler = no
+	is_imprisoned = no
+	NOT = { this = scope:hd_fra_a }
+	save_temporary_scope_as = hd_fra_tmp_crim
+	liege ?= {
+		NOT = { this = scope:hd_fra_a }
+		NOT = { this = scope:hd_fra_b }
+		save_temporary_scope_as = hd_fra_tmp_c
+		scope:hd_fra_tmp_crim = { has_imprisonment_reason = scope:hd_fra_tmp_c }
+	}
+}
+
+# 通风报信：针对世交族长的敌对计谋，主谋不是发起方及其族人。作用域：计谋。
+hd_fra_t22_scheme_trigger = {
+	is_scheme_category = hostile
+	is_scheme_exposed = no
+	scheme_owner = {
+		NOT = { this = scope:hd_fra_a }
+		NOT = { house ?= scope:hd_fra_a.house }
+	}
+}
+
+# 赈济：作用域为受灾者本人（照 hd_hanfl_in_disaster_trigger 改用 this）。
+hd_fra_in_disaster_trigger = {
+	save_temporary_scope_as = hd_fra_tmp_victim
+	any_character_situation = {
+		OR = {
+			situation_type = natural_disaster_earthquake
+			situation_type = natural_disaster_flood
+			situation_type = natural_disaster_hd_famine
+		}
+		any_participant_group = {
+			participant_group_type = affected_ruler
+			participant_group_has_character = scope:hd_fra_tmp_victim
+		}
+	}
+}
+
+############################################################
+# 各事件前提（作用域：任意；读 scope:hd_fra_a / scope:hd_fra_b / scope:hd_fra_lv）
+############################################################
+
+# 1 借贷请求（和睦起）：发起方无旧债、手头拮据；世交拿得出钱。
+hd_fra_t1_trigger = {
+	scope:hd_fra_a = {
+		NOT = { has_variable = hd_fra_debt_creditor }
+		gold < scope:hd_fra_b.hd_fra_income12_value
+	}
+	scope:hd_fra_b = {
+		gold >= hd_fra_income12_value
+	}
+}
+
+# 3 婚嫁贺礼（和睦起）：世交族长本人或其近亲一年内成婚。
+hd_fra_t3_trigger = {
+	scope:hd_fra_b = {
+		has_character_flag = hd_fra_recent_wed
+		exists = var:hd_fra_wed_char
+	}
+	scope:hd_fra_a = { gold >= hd_fra_income6_half_value }
+}
+
+# 4 丧事吊唁（和睦起）：世交族长一年内痛失近亲。
+hd_fra_t4_trigger = {
+	scope:hd_fra_b = {
+		has_character_flag = hd_fra_mourning
+		exists = var:hd_fra_mourn_char
+	}
+	scope:hd_fra_a = { gold >= hd_fra_income6_half_value }
+}
+
+# 5 升迁贺礼（和睦起）：世交族长本人或其近亲一年内受封、受任县以上头衔。
+hd_fra_t5_trigger = {
+	scope:hd_fra_b = {
+		has_character_flag = hd_fra_promoted
+		exists = var:hd_fra_promo_char
+		exists = var:hd_fra_promo_title
+	}
+	scope:hd_fra_a = { gold >= hd_fra_income6_half_value }
+}
+
+# 6 赈济灾荒（和睦起）：世交领内闹饥荒，或身陷水旱地震。
+hd_fra_t6_trigger = {
+	scope:hd_fra_b = {
+		is_landed = yes
+		OR = {
+			any_realm_county = { has_county_modifier = hd_famine_county_modifier }
+			hd_fra_in_disaster_trigger = yes
+		}
+	}
+	scope:hd_fra_a = { gold >= hd_fra_income6_value }
+}
+
+# 7 同游文会（和睦起）：两家都不在战时，发起方通文墨或善交游。
+hd_fra_t7_trigger = {
+	scope:hd_fra_a = {
+		is_at_war = no
+		OR = {
+			learning >= 10
+			diplomacy >= 10
+		}
+	}
+	scope:hd_fra_b = { is_at_war = no }
+}
+
+# 8 世交子弟结友（和睦起）：两家各有年轻子弟。
+hd_fra_t8_trigger = {
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_youth_trigger = yes } }
+	scope:hd_fra_b.house = { any_house_member = { hd_fra_youth_trigger = yes } }
+}
+
+# 9 说情赦免（友好起）
+hd_fra_t9_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t9_prisoner_trigger = yes } }
+}
+
+# 10 代付赎金（友好起）
+hd_fra_t10_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t10_prisoner_trigger = yes } }
+}
+
+# 11 收留落难族人（友好起）：世交有自己的宫廷。
+hd_fra_t11_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_b = { is_landed = yes }
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t11_kin_trigger = yes } }
+}
+
+# 12 举荐子弟（友好起）：世交有官职或郡以上头衔。
+hd_fra_t12_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_b = {
+		OR = {
+			WJ_has_official_position_trigger = yes
+			highest_held_title_tier >= tier_duchy
+		}
+	}
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t12_youth_trigger = yes } }
+}
+
+# 13 托孤教养（友好起）：世交身体康健、所带被监护人不足两名。
+hd_fra_t13_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_b = {
+		is_physically_able_adult = yes
+		num_of_relation_ward < 2
+	}
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t13_child_trigger = yes } }
+}
+
+# 14 战时援兵（友好起）：发起方有地且在打仗；世交有地、不在打仗、兵力可观。
+hd_fra_t14_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_a = {
+		is_landed = yes
+		is_at_war = yes
+		exists = capital_province
+	}
+	scope:hd_fra_b = {
+		is_landed = yes
+		is_at_war = no
+		max_military_strength >= 500
+	}
+}
+
+# 15 调停纠纷（友好起）：世交家族与第三家不睦或敌对，发起方与第三家不在不睦以下。
+hd_fra_t15_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_b.house = {
+		any_house_relation = {
+			OR = {
+				has_house_relation_level = quarrel
+				has_house_relation_level = rivalry
+			}
+			any_relation_house = {
+				NOT = { this = scope:hd_fra_b.house }
+				NOT = { this = scope:hd_fra_a.house }
+				house_head ?= {
+					is_alive = yes
+					save_temporary_scope_as = hd_fra_tmp_h3h
+					NOT = { hd_fr_at_most_quarrel_trigger = { A = scope:hd_fra_a B = scope:hd_fra_tmp_h3h } }
+				}
+			}
+		}
+	}
+}
+
+# 16 共议婚事（友好起）：两家近亲中各有一名可婚配的异性。
+hd_fra_t16_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_a.house = {
+		any_house_member = {
+			hd_fra_t16_single_trigger = yes
+			is_close_family_of = scope:hd_fra_a
+			save_temporary_scope_as = hd_fra_tmp_x
+			scope:hd_fra_b.house = {
+				any_house_member = {
+					hd_fra_t16_single_trigger = yes
+					is_close_family_of = scope:hd_fra_b
+					sex_opposite_of = scope:hd_fra_tmp_x
+					save_temporary_scope_as = hd_fra_tmp_y
+					scope:hd_fra_tmp_x = { can_marry_character_trigger = { CHARACTER = scope:hd_fra_tmp_y } }
+				}
+			}
+		}
+	}
+}
+
+# 17 互赠典籍或宝物（友好起）：发起方藏有可赠的典籍。
+hd_fra_t17_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_a = {
+		any_character_artifact = {
+			OR = {
+				artifact_type = book
+				artifact_type = journal
+			}
+			artifact_durability > 0
+		}
+	}
+}
+
+# 18 引荐名士（友好起）：世交学识出众或有官职。
+hd_fra_t18_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_b = {
+		OR = {
+			learning >= 12
+			WJ_has_official_position_trigger = yes
+		}
+	}
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t18_youth_trigger = yes } }
+}
+
+# 19 合资营造（友好起）：两家都有地、不在战时、各出得起馈赠额，治所尚无同类工程。
+hd_fra_t19_trigger = {
+	scope:hd_fra_lv >= 2
+	scope:hd_fra_a = {
+		is_landed = yes
+		is_at_war = no
+		exists = capital_county
+		gold >= hd_fra_income6_value
+		NOT = { capital_county = { has_county_modifier = hd_fra_yingzao_county_modifier } }
+	}
+	scope:hd_fra_b = {
+		is_landed = yes
+		is_at_war = no
+		exists = capital_county
+		gold >= hd_fra_income6_value
+		NOT = { capital_county = { has_county_modifier = hd_fra_yingzao_county_modifier } }
+	}
+}
+
+# 20 战场相救（亲善起）：两人在同一场战争同一边。
+hd_fra_t20_trigger = {
+	scope:hd_fra_lv >= 3
+	scope:hd_fra_a = { is_allied_in_war = scope:hd_fra_b }
+}
+
+# 21 庇护罪人（亲善起）：世交有宫廷。
+hd_fra_t21_trigger = {
+	scope:hd_fra_lv >= 3
+	scope:hd_fra_b = { is_landed = yes }
+	scope:hd_fra_a.house = { any_house_member = { hd_fra_t21_criminal_trigger = yes } }
+}
+
+# 22 通风报信（亲善起）：有人正对世交族长施行敌对计谋，发起方耳目尚灵。
+hd_fra_t22_trigger = {
+	scope:hd_fra_lv >= 3
+	scope:hd_fra_a = { intrigue >= 8 }
+	scope:hd_fra_b = { any_targeting_scheme = { hd_fra_t22_scheme_trigger = yes } }
+}

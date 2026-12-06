@@ -4,6 +4,17 @@
 # 曹叡之死由 on_death 设 hd_smy_rui_dead，218 以前的开局下次心跳接 S6a 托孤（原样）。
 # 218 开局 S6 起的后半段（曹爽专权、称病、高平陵）改读桥块写的 global_var:hdn_sq_caoshuang_regent（boki 12-01 第一期），
 # 托孤由桥块「明帝托孤」接手；218 以前的开局没有桥块，2026-12-01 恢复原 S6a 并以开局日期分流。
+#
+# 2026-12-05 接入仕途阶梯（hdl_，设计见 docs/仕途阶梯设计_2026-12-05/司马懿样板.md），按「司马懿是不是玩家」分流：
+#   玩家司马懿：本链原样，八个抉择事件都在；修了五个卡点（尚书令认在位曹氏天子、都督雍凉不硬等曹真、高平陵先查资格、
+#     嗣君已成年时的托孤兜底、「据理力争」不再是死路）。
+#   电脑司马懿：尚书令、遗诏、都督雍凉、坚壁巾帼、曹爽专权称病、高平陵、九锡让给梯子（本链不再替电脑执行）；
+#     「抚军授河内」保留为电脑专属史实事件（hd_smy_check_henei_ai_effect）；太子四友、魏王嗣位、托孤（190 的 S6a）、平辽东仍由本链执行。
+#     历史事件一览各行由 hd_smy_ladder_sync_effect 读梯子阶段接口和专权出口变量点亮。
+#   各节点的抉择者：天子是玩家时照旧发事件给天子（不论司马懿是谁，梯子不替玩家天子授官建区）；
+#     天子是电脑而司马懿是玩家时照旧由脚本直接执行；两边都是电脑时让给梯子。
+#     例外：天子是玩家、司马懿是电脑时，抚军授河内（S2）照旧直接执行（梯子不在玩家天子朝廷授官授地，否则司马懿永远无地）。
+#   防重复：梯子已在发难（司马懿身上有 hdl_zq_chain）或已立他为权臣（title:h_china.var:hdl_zq_regent）时，本链不立权臣、不杀曹爽。
 
 hd_smy_pulse_effect = {
 	if = {
@@ -24,6 +35,9 @@ hd_smy_pulse_effect = {
 		hd_smy_check_s6_effect = yes
 		hd_smy_check_s7_effect = yes
 		hd_smy_check_s8_effect = yes
+		hd_smy_check_henei_ai_effect = yes
+		hd_smy_check_yong_ai_effect = yes
+		hd_smy_ladder_sync_effect = yes
 	}
 }
 
@@ -95,16 +109,23 @@ hd_smy_check_s1_effect = {
 		}
 		debug_log = "HD_SMY S1 SIWEI"
 	}
-	# 受禅：曹丕为天子，授尚书令；抚军计时 3 年
+	# 受禅：在位的曹氏天子授尚书令；抚军计时 3 年。
+	# 12-05 卡点一：原只认曹丕本人为天子，改认在位的曹氏天子（曹丕早死、曹操自己受禅等都能接上）。
+	# 12-05 分流：天子是玩家 → 0030；天子电脑、司马懿玩家 → 直接授；两边都是电脑 → 让给梯子文官线三级（一览由 hd_smy_ladder_sync_effect 点亮）
 	if = {
 		limit = {
 			NOT = { exists = global_var:hd_smy_s1c_done }
-			global_var:hd_zs_p_cao_pi ?= { is_alive = yes has_title = title:h_china }
+			hd_zs_wei_is_cao_trigger = yes
+			scope:hd_zs_wei = { is_alive = yes }
 			scope:hd_smy_y = { hd_zs_in_wei_trigger = yes }
+			OR = {
+				scope:hd_zs_wei = { is_ai = no }
+				scope:hd_smy_y = { is_ai = no }
+			}
 		}
 		set_global_variable = hd_smy_s1c_done
 		hd_sg218_wait_set_effect = { NAME = hd_smy_fujun_wait MONTHS = 36 }
-		global_var:hd_zs_p_cao_pi = {
+		scope:hd_zs_wei = {
 			if = {
 				limit = { is_ai = no }
 				trigger_event = hd_smy.0030
@@ -140,6 +161,8 @@ hd_smy_shangshu_effect = {
 ############################################################
 # S2 抚军录尚书：舞阳侯、授河内郡
 ############################################################
+# 12-05 分流：玩家司马懿 → 0040；天子是玩家而司马懿是电脑 → 照旧直接执行（梯子不在玩家天子朝廷授官，否则司马懿永远无地）；
+# 两边都是电脑 → 走 hd_smy_check_henei_ai_effect
 hd_smy_check_s2_effect = {
 	if = {
 		limit = {
@@ -147,6 +170,10 @@ hd_smy_check_s2_effect = {
 			exists = global_var:hd_smy_s1c_done
 			NOT = { exists = global_var:hd_smy_fujun_wait }
 			hd_zs_wei_is_cao_trigger = yes
+			OR = {
+				scope:hd_smy_y = { is_ai = no }
+				scope:hd_zs_wei = { is_ai = no }
+			}
 			scope:hd_smy_y = { hd_zs_in_wei_trigger = yes }
 		}
 		set_global_variable = hd_smy_s2_done
@@ -157,6 +184,77 @@ hd_smy_check_s2_effect = {
 			}
 			else = { hd_smy_fujun_effect = yes }
 		}
+	}
+}
+
+# 抚军授河内·电脑专属史实事件（12-05，用户定「保留『抚军授河内』作司马懿的专属史实事件」）。
+# 电脑司马懿（史实档、随机档都走）到文官线三级、到史实年份（地基样板年份接口：军功线二级「抚军、出镇」226）、仍无实地时，
+# 由在位的曹氏君主（曹氏天子；天子不是曹氏时取曹氏挟天子权臣）授河内郡、封舞阳侯。只授地封侯，不改契约、不授军号（出镇归梯子军功线）。
+# 授地沿用 S2 写法（河内各县在玩家手里的不转）。授者是玩家时不替玩家授（只打一次日志）；授地没成，一年后再试。
+hd_smy_check_henei_ai_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_smy_s2_done }
+			NOT = { exists = global_var:hd_smy_henei_ai_wait }
+			scope:hd_smy_y = {
+				is_ai = yes
+				hd_zs_in_wei_trigger = yes
+				hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 3 }
+				hdl_sample_year_reached_trigger = { TRACK = jg LEVEL = 2 }
+				hd_zs_lost_realm_trigger = yes
+			}
+		}
+		hd_smy_save_henei_lord_effect = yes
+		if = {
+			limit = { NOT = { exists = scope:hd_smy_henei_lord } }
+			hd_sg218_wait_set_effect = { NAME = hd_smy_henei_ai_wait MONTHS = 12 }
+			debug_log = "HD_SMY HENEI_AI SKIP NO_CAO_LORD"
+		}
+		else_if = {
+			limit = { scope:hd_smy_henei_lord = { is_ai = no } }
+			if = {
+				limit = { NOT = { exists = global_var:hd_smy_henei_ai_player_logged } }
+				set_global_variable = hd_smy_henei_ai_player_logged
+				debug_log = "HD_SMY HENEI_AI SKIP PLAYER_LORD"
+			}
+		}
+		else = {
+			scope:hd_smy_y = {
+				hd_smy_grant_henei_by_effect = { LORD = scope:hd_smy_henei_lord }
+				hd_zs_family_peer_effect = { ISSUER = scope:hd_zs_wei RANK = 2 FOOD = c_uuii_p_1638 }
+			}
+			if = {
+				limit = { scope:hd_smy_y = { hd_zs_lost_realm_trigger = no } }
+				set_global_variable = hd_smy_s2_done
+				debug_log = "HD_SMY HENEI_AI OK"
+			}
+			else = {
+				hd_sg218_wait_set_effect = { NAME = hd_smy_henei_ai_wait MONTHS = 12 }
+				debug_log = "HD_SMY HENEI_AI FAIL retry_in_12_months"
+			}
+		}
+	}
+}
+
+# 授河内的曹氏君主：曹氏天子；天子不是曹氏时取曹氏挟天子权臣（不是司马懿本人）。存 scope:hd_smy_henei_lord，没有则不存
+hd_smy_save_henei_lord_effect = {
+	clear_saved_scope = hd_smy_henei_lord
+	if = {
+		limit = {
+			hd_zs_wei_is_cao_trigger = yes
+			scope:hd_zs_wei = { is_alive = yes }
+		}
+		scope:hd_zs_wei = { save_scope_as = hd_smy_henei_lord }
+	}
+	else_if = {
+		limit = {
+			title:h_china.var:hd_court_regent ?= {
+				is_alive = yes
+				dynasty ?= character:cao_cao.dynasty
+				NOT = { this = scope:hd_smy_y }
+			}
+		}
+		title:h_china.var:hd_court_regent = { save_scope_as = hd_smy_henei_lord }
 	}
 }
 
@@ -174,7 +272,13 @@ hd_smy_fujun_effect = {
 
 # 授河内郡（温县在内），作天子直属封臣；不夺玩家的县。Scope：司马懿；需 scope:hd_zs_wei
 hd_smy_grant_henei_effect = {
+	hd_smy_grant_henei_by_effect = { LORD = scope:hd_zs_wei }
+}
+# 同上，授者可另指（电脑专属「抚军授河内」在天子不是曹氏时由曹氏权臣授，12-05）。只转天子治下电脑持有的县；司马懿改投 LORD。
+# Scope：司马懿；需 scope:hd_zs_wei（天子）。参数 LORD = 授者
+hd_smy_grant_henei_by_effect = {
 	save_scope_as = hd_smy_y
+	$LORD$ = { save_scope_as = hd_smy_henei_lord }
 	if = {
 		limit = { NOT = { has_title = title:d_henei } }
 		create_title_and_vassal_change = { type = granted save_scope_as = hd_smy_henei_change add_claim_on_loss = no }
@@ -198,9 +302,9 @@ hd_smy_grant_henei_effect = {
 		resolve_title_and_vassal_change = scope:hd_smy_henei_change
 	}
 	if = {
-		limit = { is_landed = yes NOT = { liege ?= scope:hd_zs_wei } NOT = { this = scope:hd_zs_wei } }
+		limit = { is_landed = yes NOT = { liege ?= scope:hd_smy_henei_lord } NOT = { this = scope:hd_smy_henei_lord } }
 		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_smy_fealty add_claim_on_loss = no }
-		change_liege = { liege = scope:hd_zs_wei change = scope:hd_smy_fealty }
+		change_liege = { liege = scope:hd_smy_henei_lord change = scope:hd_smy_fealty }
 		resolve_title_and_vassal_change = scope:hd_smy_fealty
 	}
 	if = {
@@ -217,12 +321,17 @@ hd_smy_grant_henei_effect = {
 ############################################################
 # S3 受遗诏辅政（曹丕死后）
 ############################################################
+# 12-05 分流：天子玩家 → 0050；天子电脑、司马懿玩家 → 直接执行；两边都是电脑 → 让给梯子（文官线大功「受遗诏」自认，一览由 hd_smy_ladder_sync_effect 点亮）
 hd_smy_check_s3_effect = {
 	if = {
 		limit = {
 			NOT = { exists = global_var:hd_smy_s3_done }
 			exists = global_var:hd_smy_pi_dead
 			hd_zs_wei_is_cao_trigger = yes
+			OR = {
+				scope:hd_zs_wei = { is_ai = no }
+				scope:hd_smy_y = { is_ai = no }
+			}
 			scope:hd_smy_y = {
 				hd_zs_in_wei_trigger = yes
 				OR = {
@@ -265,6 +374,9 @@ hd_smy_yizhao_one_effect = {
 ############################################################
 # S4 都督雍凉拒亮
 ############################################################
+# 12-05 卡点二：原只在「曹真不在魏」或「北伐之威 ≥ 40」时授，曹真长寿就永远等不到。改为三者任一：
+#   曹真不在魏；北伐之威够（仍 40）；司马懿武勋够（读梯子军功线三级门槛 hdl_jg_3_main_req）或军事够（hd_smy_dudu_martial_req）且边境告急（蜀军在一场北伐里战分领先）。
+# 12-05 分流：天子玩家 → 0060；天子电脑、司马懿玩家 → 直接执行（随机档照旧可能推迟）；两边都是电脑 → 让给梯子军功线三级（一览由 hd_smy_ladder_sync_effect 点亮）
 hd_smy_check_s4_effect = {
 	if = {
 		limit = {
@@ -272,6 +384,10 @@ hd_smy_check_s4_effect = {
 			NOT = { exists = global_var:hd_smy_s4_wait }
 			hd_zs_wei_is_cao_trigger = yes
 			hd_zs_beifa_on_trigger = yes
+			OR = {
+				scope:hd_zs_wei = { is_ai = no }
+				scope:hd_smy_y = { is_ai = no }
+			}
 			scope:hd_smy_y = {
 				hd_zs_in_wei_trigger = yes
 				is_landed = yes
@@ -280,6 +396,15 @@ hd_smy_check_s4_effect = {
 			OR = {
 				NOT = { global_var:hd_zs_p_cao_zhen ?= { hd_zs_in_wei_trigger = yes } }
 				global_var:hd_beifa_wei >= 40
+				AND = {
+					scope:hd_smy_y = {
+						OR = {
+							hdl_ziwang_at_least_trigger = { TRACK = jungong VALUE = hdl_jg_3_main_req }
+							martial >= hd_smy_dudu_martial_req
+						}
+					}
+					hd_smy_border_crisis_trigger = yes
+				}
 			}
 		}
 		set_global_variable = hd_smy_s4_done
@@ -321,34 +446,7 @@ hd_smy_dudu_effect = {
 			hd_court_strip_office_effect = yes
 		}
 	}
-	# 雍州：关中、陇右十郡改挂雍州（三国开局为空壳）
-	title:k_yongzhou = { set_de_jure_liege_title = title:e_hd218_wei }
-	title:d_jingzhao = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_fufeng = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_xianyang = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_shiping = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_tianshui = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_nanan = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_longxi = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_guangwei = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_long1 = { set_de_jure_liege_title = title:k_yongzhou }
-	title:d_longdong = { set_de_jure_liege_title = title:k_yongzhou }
-	create_title_and_vassal_change = { type = granted save_scope_as = hd_smy_yong_change add_claim_on_loss = no }
-	title:k_yongzhou = { change_title_holder = { holder = scope:hd_smy_y change = scope:hd_smy_yong_change } }
-	resolve_title_and_vassal_change = scope:hd_smy_yong_change
-	# 十郡郡守（电脑、直属天子）改投司马懿
-	create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_smy_yong_fealty add_claim_on_loss = no }
-	hd_smy_yong_pull_effect = { DUCHY = d_jingzhao }
-	hd_smy_yong_pull_effect = { DUCHY = d_fufeng }
-	hd_smy_yong_pull_effect = { DUCHY = d_xianyang }
-	hd_smy_yong_pull_effect = { DUCHY = d_shiping }
-	hd_smy_yong_pull_effect = { DUCHY = d_tianshui }
-	hd_smy_yong_pull_effect = { DUCHY = d_nanan }
-	hd_smy_yong_pull_effect = { DUCHY = d_longxi }
-	hd_smy_yong_pull_effect = { DUCHY = d_guangwei }
-	hd_smy_yong_pull_effect = { DUCHY = d_long1 }
-	hd_smy_yong_pull_effect = { DUCHY = d_longdong }
-	resolve_title_and_vassal_change = scope:hd_smy_yong_fealty
+	hd_smy_grant_yong_effect = yes
 	scope:hd_smy_y = {
 		if = {
 			limit = { has_title = title:k_yongzhou }
@@ -398,6 +496,112 @@ hd_smy_dudu_effect = {
 	hd_zs_news_effect = { A = scope:hd_smy_y B = scope:hd_zs_wei EVENT = hd_smy.0900 }
 	debug_log = "HD_SMY S4 DUDU"
 }
+# 授雍州、关中陇右十郡改挂雍州、十郡郡守（电脑、直属天子）改投司马懿（从 hd_smy_dudu_effect 抽出，12-05；电脑专属「都督雍凉」也用）。
+# 需 scope:hd_smy_y、scope:hd_zs_wei
+hd_smy_grant_yong_effect = {
+	# 雍州：关中、陇右十郡改挂雍州（三国开局为空壳）
+	title:k_yongzhou = { set_de_jure_liege_title = title:e_hd218_wei }
+	title:d_jingzhao = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_fufeng = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_xianyang = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_shiping = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_tianshui = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_nanan = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_longxi = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_guangwei = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_long1 = { set_de_jure_liege_title = title:k_yongzhou }
+	title:d_longdong = { set_de_jure_liege_title = title:k_yongzhou }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_smy_yong_change add_claim_on_loss = no }
+	title:k_yongzhou = { change_title_holder = { holder = scope:hd_smy_y change = scope:hd_smy_yong_change } }
+	resolve_title_and_vassal_change = scope:hd_smy_yong_change
+	# 十郡郡守（电脑、直属天子）改投司马懿
+	create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_smy_yong_fealty add_claim_on_loss = no }
+	hd_smy_yong_pull_effect = { DUCHY = d_jingzhao }
+	hd_smy_yong_pull_effect = { DUCHY = d_fufeng }
+	hd_smy_yong_pull_effect = { DUCHY = d_xianyang }
+	hd_smy_yong_pull_effect = { DUCHY = d_shiping }
+	hd_smy_yong_pull_effect = { DUCHY = d_tianshui }
+	hd_smy_yong_pull_effect = { DUCHY = d_nanan }
+	hd_smy_yong_pull_effect = { DUCHY = d_longxi }
+	hd_smy_yong_pull_effect = { DUCHY = d_guangwei }
+	hd_smy_yong_pull_effect = { DUCHY = d_long1 }
+	hd_smy_yong_pull_effect = { DUCHY = d_longdong }
+	resolve_title_and_vassal_change = scope:hd_smy_yong_fealty
+}
+
+# 都督雍凉·电脑专属史实事件（12-05，用户定「『都督雍凉』也留作专属史实事件」）。两边都是电脑时：
+# 电脑司马懿军功线到二级、到史实年份（地基样板年份接口：军功线三级 231）、蜀魏有战事或曹真不在魏时，由在位的曹氏君主
+# （曹氏天子；天子不是曹氏时取曹氏挟天子权臣）授雍州。只授地、十郡郡守改投、主头衔改为雍州；
+# 建都督区、授军号、记军功三级仍由梯子军功线做（下次年检见主头衔是州、门槛够即建区记级）。
+# 授者是玩家时不做（玩家天子仍走 S4 的 0060）。雍州在玩家手里时不做。持部长头衔时不做（主头衔改不成州，梯子也认不了都督）
+hd_smy_check_yong_ai_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_smy_yong_ai_done }
+			NOT = { exists = global_var:hd_smy_yong_ai_wait }
+			NOT = { exists = global_var:hd_smy_s4_done }
+			scope:hd_smy_y = {
+				is_ai = yes
+				hd_zs_in_wei_trigger = yes
+				hd_zs_lost_realm_trigger = no
+				NOT = { has_title = title:k_yongzhou }
+				NOT = { title:h_china.var:hd_court_regent ?= scope:hd_smy_y }
+				hdl_stage_at_least_trigger = { TRACK = jg LEVEL = 2 }
+				hdl_sample_year_reached_trigger = { TRACK = jg LEVEL = 3 }
+			}
+			OR = {
+				hd_zs_beifa_active_trigger = yes
+				NOT = { global_var:hd_zs_p_cao_zhen ?= { hd_zs_in_wei_trigger = yes } }
+			}
+			OR = {
+				NOT = { exists = title:k_yongzhou.holder }
+				title:k_yongzhou.holder = { is_ai = yes }
+			}
+		}
+		hd_smy_save_henei_lord_effect = yes
+		if = {
+			limit = { NOT = { exists = scope:hd_smy_henei_lord } }
+			hd_sg218_wait_set_effect = { NAME = hd_smy_yong_ai_wait MONTHS = 12 }
+			debug_log = "HD_SMY YONG_AI SKIP NO_CAO_LORD"
+		}
+		else_if = {
+			limit = { scope:hd_smy_henei_lord = { is_ai = no } }
+			if = {
+				limit = { NOT = { exists = global_var:hd_smy_yong_ai_player_logged } }
+				set_global_variable = hd_smy_yong_ai_player_logged
+				debug_log = "HD_SMY YONG_AI SKIP PLAYER_LORD"
+			}
+		}
+		else_if = {
+			limit = { scope:hd_smy_y = { tgp_has_minister_title = yes } }
+			hd_sg218_wait_set_effect = { NAME = hd_smy_yong_ai_wait MONTHS = 12 }
+			debug_log = "HD_SMY YONG_AI SKIP HAS_MINISTRY"
+		}
+		else = {
+			hd_smy_grant_yong_effect = yes
+			scope:hd_smy_y = {
+				if = {
+					limit = { has_title = title:k_yongzhou }
+					set_primary_title_to = title:k_yongzhou
+				}
+			}
+			if = {
+				limit = { scope:hd_smy_y = { has_title = title:k_yongzhou } }
+				set_global_variable = hd_smy_yong_ai_done
+				if = {
+					limit = { scope:hd_smy_y = { primary_title = title:k_yongzhou } }
+					debug_log = "HD_SMY YONG_AI OK"
+				}
+				else = { debug_log = "HD_SMY YONG_AI OK_BUT_PRIMARY_NOT_YONG" }
+				debug_log_scopes = yes
+			}
+			else = {
+				hd_sg218_wait_set_effect = { NAME = hd_smy_yong_ai_wait MONTHS = 12 }
+				debug_log = "HD_SMY YONG_AI FAIL retry_in_12_months"
+			}
+		}
+	}
+}
 hd_smy_yong_pull_effect = {
 	title:$DUCHY$.holder ?= {
 		if = {
@@ -440,20 +644,12 @@ hd_smy_check_s4_sub_effect = {
 			}
 		}
 		set_global_variable = hd_hev_smy_06
+		# 12-05 分流：只问玩家司马懿；电脑司马懿的坚壁/求战分支已删（让给梯子，只点亮一览这一行）
 		scope:hd_smy_y = {
 			if = {
 				limit = { is_ai = no }
 				trigger_event = hd_smy.0061
 			}
-			# 电脑：只走史实档坚壁；电脑随机档按全库权重各半（boki 12-01 第一期戊）
-			else_if = {
-				limit = { hdn_ai_random_trigger = yes }
-				random_list = {
-					0 = { modifier = { add = hdn_hist_weight } hd_smy_jianbi_effect = yes }
-					0 = { modifier = { add = hdn_nonhist_weight } hd_smy_qiuzhan_effect = yes }
-				}
-			}
-			else = { hd_smy_jianbi_effect = yes }
 		}
 	}
 	# 巾帼之辱：坚守 30 天后，诸葛亮在世并主政（一次）
@@ -465,12 +661,12 @@ hd_smy_check_s4_sub_effect = {
 			hd_zgl_regent_trigger = yes
 		}
 		set_global_variable = hd_smy_jinguo_done
+		# 坚壁只有玩家会选（12-05 分流），电脑受辱分支已删
 		scope:hd_smy_y = {
 			if = {
 				limit = { is_ai = no }
 				trigger_event = hd_smy.0062
 			}
-			else = { hd_smy_jinguo_accept_effect = yes }
 		}
 	}
 	# 挡住北伐：北伐开始时记下蜀持魏县数；北伐全部结束时未增加，都督司马懿得赏
@@ -490,7 +686,16 @@ hd_smy_check_s4_sub_effect = {
 		if = {
 			limit = {
 				global_var:hd_zs_held_now <= global_var:hd_smy_held_at_start
-				scope:hd_smy_y = { has_character_modifier = hd_smy_dudu_modifier }
+				# 电脑司马懿由梯子授都督（12-05），没有都督修正，改认军功线三级
+				scope:hd_smy_y = {
+					OR = {
+						has_character_modifier = hd_smy_dudu_modifier
+						AND = {
+							is_ai = yes
+							hdl_stage_at_least_trigger = { TRACK = jg LEVEL = 3 }
+						}
+					}
+				}
 			}
 			scope:hd_smy_y = {
 				change_merit = hd_smy_repel_merit_value
@@ -607,6 +812,24 @@ hd_smy_check_s5_effect = {
 					limit = { is_ai = no }
 					trigger_event = hd_smy.0071
 				}
+				# 电脑司马懿：按梯子军功线大功接口记一次两档（12-05）。战争结束钩子当年已给过他大功（多半是「灭一国」）时不重复记
+				else_if = {
+					limit = {
+						hdl_jg_feat_eligible_trigger = yes
+						NOT = { has_variable = hd_smy_liaodong_feat }
+					}
+					set_variable = hd_smy_liaodong_feat
+					if = {
+						limit = {
+							has_variable = hdl_jg_feat_last_year
+							var:hdl_jg_feat_last_year = current_year
+						}
+						debug_log = "HD_SMY S5 LIAODONG_FEAT SKIP already_awarded_this_year"
+					}
+					else = {
+						hdl_jg_feat_award_effect = { TIERS = 2 KIND = smy_liaodong }
+					}
+				}
 			}
 			hd_zs_party_nudge_effect = { WHO = scope:hd_smy_y LORD = scope:hd_zs_wei POWER = 10 }
 			hd_zs_news_effect = { A = scope:hd_smy_y B = global_var:hd_zs_p_gong_sun_yuan EVENT = hd_smy.0930 }
@@ -710,9 +933,49 @@ hd_smy_check_s6_effect = {
 			scope:hd_smy_y = { add_character_modifier = { modifier = hd_smy_yizhao_modifier years = 10 } }
 			hd_sg218_wait_set_effect = { NAME = hd_smy_zhuanquan_wait MONTHS = 24 }
 			set_global_variable = hd_hev_smy_08
+			set_global_variable = hd_smy_s6a_tuogu
 			debug_log = "HD_SMY S6 TUOGU"
 		}
 		else = { debug_log = "HD_SMY S6 NO_TUOGU" }
+	}
+	# 12-05 卡点四·托孤兜底（190、218 两路都认）：托孤只在嗣君未成年时设，嗣君已成年就永远进不了后半段。
+	# 曹叡已死（或曹丕已死且到了司马懿受遗诏的史实年份 hdl_sy_si_ma_yi_jg_4），没有走过托孤（190 的 S6a、218 桥块的「曹爽辅政」），
+	# 而魏帝的首辅是曹氏宗室（不是司马懿），且司马懿受过遗诏（梯子名分接口）或已入朝（在天子议政会或持官署头衔）时，
+	# 也记作「曹氏首辅专权」，两年后进入「专权—称病—高平陵」。后半段只给玩家司马懿，电脑司马懿归梯子专权块
+	hd_smy_save_cs_effect = yes
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_smy_cs_fb }
+			NOT = { exists = global_var:hd_smy_s6a_tuogu }
+			NOT = { exists = global_var:hd_smy_cs_seen }
+			NOT = { exists = global_var:hdn_sq_caoshuang_regent }
+			NOT = { exists = global_var:hd_smy_s6b_done }
+			OR = {
+				exists = global_var:hd_smy_rui_dead
+				AND = {
+					exists = global_var:hd_smy_pi_dead
+					current_year >= hdl_sy_si_ma_yi_jg_4
+				}
+			}
+			hd_zs_wei_is_cao_trigger = yes
+			scope:hd_zs_wei = { is_adult = yes }	# 嗣君已成年；未成年的归 S6a / 桥块托孤（218 托孤在魏帝死后第 3 天）
+			exists = scope:hd_smy_cs
+			scope:hd_smy_cs = { dynasty ?= character:cao_cao.dynasty }
+			scope:hd_zs_wei = { diarch ?= scope:hd_smy_cs }
+			scope:hd_smy_y = {
+				is_ai = no
+				hd_zs_in_wei_trigger = yes
+				OR = {
+					hdl_wg_has_yizhao_trigger = yes
+					is_councillor_of = scope:hd_zs_wei
+					tgp_has_minister_title = yes
+				}
+			}
+		}
+		set_global_variable = hd_smy_cs_fb
+		set_global_variable = hd_hev_smy_08
+		hd_sg218_wait_set_effect = { NAME = hd_smy_zhuanquan_wait MONTHS = 24 }
+		debug_log = "HD_SMY S6 CAO_DIARCH_FALLBACK"
 	}
 	# 218 开局：「曹爽辅政」（桥块 hdn_sq_caoshuang_regent）首次出现时起两年计时（原托孤满 2 年）
 	if = {
@@ -728,26 +991,16 @@ hd_smy_check_s6_effect = {
 	}
 	hd_smy_save_cs_effect = yes
 	# 曹爽专权：辅政满 2 年，辅政一方与司马懿都在魏。
-	# 218 以前的开局照原样认曹爽本人为天子首辅（托孤满 2 年，或自然成为首辅）；218 开局读桥块
+	# 218 以前的开局照原样认曹爽本人为天子首辅（托孤满 2 年，或自然成为首辅）；218 开局读桥块；两路另认托孤兜底（hd_smy_cs_fb）。
+	# 12-05 分流：只给玩家司马懿；电脑司马懿的专权、称病归梯子专权块（一览由 hd_smy_ladder_sync_effect 点亮）
 	if = {
 		limit = {
 			NOT = { exists = global_var:hd_smy_s6b_done }
 			NOT = { exists = global_var:hd_smy_zhuanquan_wait }
 			hd_zs_wei_is_cao_trigger = yes
-			scope:hd_smy_y = { hd_zs_in_wei_trigger = yes }
-			OR = {
-				AND = {
-					game_start_date < 218.1.1
-					global_var:hd_zs_p_cao_shuang ?= { hd_zs_in_wei_trigger = yes }
-					scope:hd_zs_wei = { diarch ?= global_var:hd_zs_p_cao_shuang }
-				}
-				AND = {
-					NOT = { game_start_date < 218.1.1 }
-					exists = global_var:hd_smy_cs_seen
-					exists = global_var:hdn_sq_caoshuang_regent
-					exists = scope:hd_smy_cs
-				}
-			}
+			scope:hd_smy_y = { is_ai = no hd_zs_in_wei_trigger = yes }
+			hd_smy_ladder_took_over_trigger = no
+			hd_smy_cs_regent_trigger = yes
 		}
 		set_global_variable = hd_smy_s6b_done
 		# 尊为太傅，夺其兵权
@@ -763,45 +1016,84 @@ hd_smy_check_s6_effect = {
 				remove_character_modifier = hd_smy_dudu_modifier
 			}
 			add_character_modifier = hd_smy_taifu_modifier
-			if = {
-				limit = { is_ai = no }
-				trigger_event = hd_smy.0080
-			}
-			else = { hd_smy_chengbing_effect = yes }
+			trigger_event = hd_smy.0080
 		}
 		debug_log = "HD_SMY S6 ZHUANQUAN"
+	}
+	# 12-05 卡点五：「据理力争」后半年再问一次称病（只再问一次）；不称病也能走严条件的高平陵（见 S7）
+	if = {
+		limit = {
+			exists = global_var:hd_smy_s6b_done
+			exists = global_var:hd_smy_kangzheng
+			NOT = { exists = global_var:hd_smy_kangzheng_asked }
+			NOT = { exists = global_var:hd_smy_chengbing_ask }
+			NOT = { exists = global_var:hd_smy_s7_done }
+			exists = scope:hd_smy_cs
+			scope:hd_smy_y = {
+				is_ai = no
+				hd_zs_in_wei_trigger = yes
+				NOT = { has_character_modifier = hd_smy_chengbing_modifier }
+			}
+		}
+		set_global_variable = hd_smy_kangzheng_asked
+		scope:hd_smy_y = { trigger_event = hd_smy.0080 }
+		debug_log = "HD_SMY S6 CHENGBING_ASK_AGAIN"
 	}
 }
 
 hd_smy_chengbing_effect = {
 	scope:hd_smy_y = { add_character_modifier = hd_smy_chengbing_modifier }
 	hd_sg218_wait_set_effect = { NAME = hd_smy_chengbing_wait MONTHS = 24 }
+	if = {
+		limit = { exists = global_var:hd_smy_kangzheng }
+		remove_global_variable = hd_smy_kangzheng
+	}
 	debug_log = "HD_SMY S6 CHENGBING"
+}
+
+# 0080「据理力争」：不称病（12-05 卡点五）。半年后再问一次称病；不称病则四年后在对方离京时（领兵在外或出行）也可发难。
+# 第二次再选「据理力争」不重设计时
+hd_smy_kangzheng_effect = {
+	if = {
+		limit = { NOT = { exists = global_var:hd_smy_kangzheng } }
+		set_global_variable = hd_smy_kangzheng
+		hd_sg218_wait_set_effect = { NAME = hd_smy_chengbing_ask MONTHS = 6 }
+		hd_sg218_wait_set_effect = { NAME = hd_smy_kangzheng_wait MONTHS = 48 }
+	}
+	debug_log = "HD_SMY S6 KANGZHENG"
 }
 
 ############################################################
 # S7 高平陵之变。只走史实档：条件满足的第一次心跳即发；其余档每月 10%（boki 12-01 第一期戊）
 ############################################################
+# 12-05 分流：只给玩家司马懿（电脑司马懿的发难归梯子专权块）；梯子已在发难或已立他为权臣时不发。
+# 12-05 卡点五：称病满两年；或「据理力争」不称病满四年且对方离京（领兵在外或出行，近于史实的出城谒陵）
 hd_smy_check_s7_effect = {
 	if = {
 		limit = {
 			NOT = { exists = global_var:hd_smy_s7_done }
-			NOT = { exists = global_var:hd_smy_chengbing_wait }
 			NOT = { exists = global_var:hd_smy_gpl_retry }
-			scope:hd_smy_y = { has_character_modifier = hd_smy_chengbing_modifier }
+			scope:hd_smy_y = { is_ai = no }
+			hd_smy_ladder_took_over_trigger = no
 			exists = scope:hd_smy_cs
-			# 218 以前的开局照原样认曹爽本人为天子首辅（此时 scope:hd_smy_cs 即曹爽）；218 开局读桥块
 			OR = {
 				AND = {
-					game_start_date < 218.1.1
-					global_var:hd_zs_p_cao_shuang ?= { hd_zs_in_wei_trigger = yes }
-					scope:hd_zs_wei = { diarch ?= global_var:hd_zs_p_cao_shuang }
+					scope:hd_smy_y = { has_character_modifier = hd_smy_chengbing_modifier }
+					NOT = { exists = global_var:hd_smy_chengbing_wait }
 				}
 				AND = {
-					NOT = { game_start_date < 218.1.1 }
-					exists = global_var:hdn_sq_caoshuang_regent
+					exists = global_var:hd_smy_kangzheng
+					NOT = { exists = global_var:hd_smy_kangzheng_wait }
+					scope:hd_smy_cs = {
+						OR = {
+							is_commanding_army = yes
+							is_travelling = yes
+						}
+					}
 				}
 			}
+			# 218 以前的开局照原样认曹爽本人为天子首辅（此时 scope:hd_smy_cs 即曹爽）；218 开局读桥块；两路另认托孤兜底
+			hd_smy_cs_regent_trigger = yes
 		}
 		if = {
 			limit = { hdn_ai_strict_trigger = yes }
@@ -816,6 +1108,7 @@ hd_smy_check_s7_effect = {
 	}
 }
 
+# 只给玩家司马懿（12-05 分流，电脑分支已删）
 hd_smy_gaopingling_fire_effect = {
 	scope:hd_smy_y = {
 		if = {
@@ -823,12 +1116,52 @@ hd_smy_gaopingling_fire_effect = {
 			hd_sg218_wait_set_effect = { NAME = hd_smy_gpl_retry MONTHS = 2 }
 			trigger_event = hd_smy.0090
 		}
-		else = { hd_smy_gaopingling_effect = yes }
 	}
 }
 
 # 高平陵。需 scope:hd_smy_y、scope:hd_zs_wei、scope:hd_smy_cs（辅政的曹氏一方）
+# 12-05 卡点三：原先先记完成、先杀曹爽，再看能否立权臣。改为先补资格（无实地先授河内，直属领主是电脑而不是天子先改投天子），
+# 再查能否立权臣（hd_smy_regency_ready_trigger），够格才记完成、动曹爽；不够格不记完成，半年后可再发（hd_smy_gpl_retry）。
+# 梯子已在发难或已立他为权臣时整个不做（12-05 防重复）
 hd_smy_gaopingling_effect = {
+	if = {
+		limit = { hd_smy_ladder_took_over_trigger = yes }
+		debug_log = "HD_SMY S7 SKIP LADDER_TOOK_OVER"
+	}
+	else = {
+		# 1. 补资格
+		scope:hd_smy_y = {
+			if = {
+				limit = { hd_zs_lost_realm_trigger = yes }
+				hd_smy_grant_henei_effect = yes
+			}
+			if = {
+				limit = {
+					hd_zs_lost_realm_trigger = no
+					NOT = { liege ?= scope:hd_zs_wei }
+					NOT = { this = scope:hd_zs_wei }
+					liege ?= { is_ai = yes }
+				}
+				create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_smy_gpl_fealty add_claim_on_loss = no }
+				change_liege = { liege = scope:hd_zs_wei change = scope:hd_smy_gpl_fealty }
+				resolve_title_and_vassal_change = scope:hd_smy_gpl_fealty
+			}
+		}
+		# 2. 查资格；不够格不记完成，留重试
+		if = {
+			limit = { scope:hd_smy_y = { hd_smy_regency_ready_trigger = yes } }
+			hd_smy_gaopingling_do_effect = yes
+		}
+		else = {
+			hd_sg218_wait_set_effect = { NAME = hd_smy_gpl_retry MONTHS = 6 }
+			debug_log = "HD_SMY S7 GAOPINGLING NOT_READY retry_in_6_months"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# 高平陵成事（资格已查过）。需 scope:hd_smy_y、scope:hd_zs_wei、scope:hd_smy_cs
+hd_smy_gaopingling_do_effect = {
 	set_global_variable = hd_smy_s7_done
 	hd_sg218_wait_set_effect = { NAME = hd_smy_jiuxi_wait MONTHS = 12 }
 	scope:hd_zs_wei = {
@@ -850,27 +1183,34 @@ hd_smy_gaopingling_effect = {
 		}
 	}
 	scope:hd_smy_y = {
-		remove_character_modifier = hd_smy_chengbing_modifier
+		if = {
+			limit = { has_character_modifier = hd_smy_chengbing_modifier }
+			remove_character_modifier = hd_smy_chengbing_modifier
+		}
 		if = {
 			limit = { has_character_modifier = hd_smy_taifu_modifier }
 			remove_character_modifier = hd_smy_taifu_modifier
 		}
-		if = {
-			limit = { is_landed = no }
-			hd_smy_grant_henei_effect = yes
-		}
-		else_if = {
-			limit = { NOT = { liege ?= scope:hd_zs_wei } }
-			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_smy_gpl_fealty add_claim_on_loss = no }
-			change_liege = { liege = scope:hd_zs_wei change = scope:hd_smy_gpl_fealty }
-			resolve_title_and_vassal_change = scope:hd_smy_gpl_fealty
-		}
 		hd_smy_regency_effect = yes
+		# 12-05 用户定「让梯子的接班也认旧链立的权臣」：设专权块的接班标记 hdl_zq_installed（值为立的日期，同专权块写法）。
+		# 专权块只有死亡钩子 hdl_zq_on_death 和维护（第五级者退级时清掉它）读这个标记；本链立的权臣不记第五级，维护不碰他。
+		# 218 开局司马氏死者由 hdl_zq_succession_elsewhere_trigger 让给桥块，不重复接班
+		if = {
+			limit = {
+				title:h_china.var:hd_court_regent ?= scope:hd_smy_y
+				NOT = { has_variable = hdl_zq_installed }
+			}
+			set_variable = { name = hdl_zq_installed value = current_date }
+		}
 		hd_zs_house_unity_effect = { VALUE = 30 DESC = hd_zs_unity_rise.desc }
 		if = {
 			limit = { global_var:hd_beifa_wei >= 70 }
 			add_character_modifier = { modifier = hd_smy_yizhong_modifier years = 5 }
 		}
+	}
+	if = {
+		limit = { exists = global_var:hd_smy_kangzheng }
+		remove_global_variable = hd_smy_kangzheng
 	}
 	hd_zs_party_nudge_effect = { WHO = scope:hd_smy_y LORD = scope:hd_zs_wei POWER = 30 }
 	hd_zs_party_stance_effect = { WHO = scope:hd_smy_y LORD = scope:hd_zs_wei STANCE = shoujiu }
@@ -879,7 +1219,12 @@ hd_smy_gaopingling_effect = {
 
 # 挟天子：司马懿为权臣兼丞相（照 hd253_regency_effect，换人）。Scope：司马懿；需 scope:hd_zs_wei
 hd_smy_regency_effect = {
+	# 12-05 防重复：梯子已在发难或已立他为权臣时不再立（桥块「独任司马懿」也经这里）
 	if = {
+		limit = { hd_smy_ladder_took_over_trigger = yes }
+		debug_log = "HD_SMY S7 REGENCY SKIP LADDER_TOOK_OVER"
+	}
+	else_if = {
 		limit = {
 			is_alive = yes
 			is_landed = yes
@@ -928,17 +1273,26 @@ hd_smy_check_s8_effect = {
 			NOT = { exists = global_var:hd_smy_jiuxi_wait }
 			NOT = { exists = global_var:hd_smy_s8_done }
 			title:h_china.var:hd_court_regent ?= scope:hd_smy_y
+			# 12-05 分流：此处只给玩家司马懿；电脑辞让见下
+			scope:hd_smy_y = { is_ai = no }
+		}
+		set_global_variable = hd_smy_s8_done
+		scope:hd_smy_y = { trigger_event = hd_smy.0100 }
+	}
+	# 电脑辞让九锡（12-05 用户定「恢复电脑辞让这一小段」）：梯子立他为权臣（hdl_zq_regent）满一年
+	# （hd_smy_ladder_sync_effect 首次见到时起 12 个月计时 hd_smy_jiuxi_wait）。晋公、晋王仍只给玩家
+	if = {
+		limit = {
+			exists = global_var:hd_smy_zq_regent_seen
+			NOT = { exists = global_var:hd_smy_jiuxi_wait }
+			NOT = { exists = global_var:hd_smy_s8_done }
+			title:h_china.var:hd_court_regent ?= scope:hd_smy_y
+			scope:hd_smy_y = { is_ai = yes }
 		}
 		set_global_variable = hd_smy_s8_done
 		scope:hd_smy_y = {
-			if = {
-				limit = { is_ai = no }
-				trigger_event = hd_smy.0100
-			}
-			else = {
-				add_prestige = 200
-				debug_log = "HD_SMY S8 JIUXI_DECLINED_AI"
-			}
+			add_prestige = 200
+			debug_log = "HD_SMY S8 JIUXI_DECLINED_AI"
 		}
 	}
 	# 晋王：受晋公满 2 年
@@ -951,6 +1305,95 @@ hd_smy_check_s8_effect = {
 		}
 		set_global_variable = hd_smy_s8b_done
 		scope:hd_smy_y = { trigger_event = hd_smy.0101 }
+	}
+}
+
+############################################################
+# 电脑司马懿：读仕途阶梯的阶段接口与专权出口变量，点亮历史事件一览各行（12-05）。不执行任何阶段效果。
+# 不发本链的通报：0940（受遗诏）写死了曹真、曹休、陈群，0900 写死了雍凉，梯子的情形未必相符；高平陵由专权块自发 hdl_zq.0900
+############################################################
+hd_smy_ladder_sync_effect = {
+	if = {
+		limit = { scope:hd_smy_y = { is_ai = yes } }
+		# 一览「受禅授尚书」：文官线三级（公卿）
+		if = {
+			limit = {
+				NOT = { exists = global_var:hd_smy_s1c_done }
+				hd_zs_wei_is_cao_trigger = yes
+				scope:hd_smy_y = { hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 3 } }
+			}
+			set_global_variable = hd_smy_s1c_done
+			debug_log = "HD_SMY LADDER_SYNC S1C wg3"
+		}
+		# 一览「受遗诏辅政」：梯子名分接口认他受过遗诏
+		if = {
+			limit = {
+				NOT = { exists = global_var:hd_smy_s3_done }
+				scope:hd_smy_y = { hdl_wg_has_yizhao_trigger = yes }
+			}
+			set_global_variable = hd_smy_s3_done
+			debug_log = "HD_SMY LADDER_SYNC S3 yizhao"
+		}
+		# 一览「都督雍凉」：军功线三级（都督）
+		if = {
+			limit = {
+				NOT = { exists = global_var:hd_smy_s4_done }
+				scope:hd_smy_y = { hdl_stage_at_least_trigger = { TRACK = jg LEVEL = 3 } }
+			}
+			set_global_variable = hd_smy_s4_done
+			debug_log = "HD_SMY LADDER_SYNC S4 jg3"
+		}
+		# 一览「曹爽专权」：梯子专权块里称病，或已进发难链
+		if = {
+			limit = {
+				NOT = { exists = global_var:hd_smy_s6b_done }
+				scope:hd_smy_y = {
+					OR = {
+						hdl_zq_chengbing_trigger = yes
+						has_variable = hdl_zq_chain
+					}
+				}
+			}
+			set_global_variable = hd_smy_s6b_done
+			debug_log = "HD_SMY LADDER_SYNC S6B zq"
+		}
+	}
+	# 高平陵：梯子发难事成、立司马懿为权臣，且对方是辅政的曹氏一方（桥块「曹爽辅政」那人、曹爽本人或曹氏宗室），
+	# 或「曹爽辅政」那人已死、已不是首辅（发难时对方已换人）——补设 hd_smy_s7_done，桥块据此清「曹爽辅政」、记「司马氏掌权」。
+	# 只读专权出口变量，不分玩家电脑（专权块只给电脑，玩家司马懿不会出现这些变量）
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_smy_s7_done }
+			title:h_china.var:hdl_zq_regent ?= scope:hd_smy_y
+			exists = title:h_china.var:hdl_zq_coup_date
+			OR = {
+				title:h_china.var:hdl_zq_coup_rival ?= {
+					OR = {
+						global_var:hdn_sq_caoshuang_regent ?= this
+						global_var:hd_zs_p_cao_shuang ?= this
+						dynasty ?= character:cao_cao.dynasty
+					}
+				}
+				global_var:hdn_sq_caoshuang_regent ?= {
+					OR = {
+						is_alive = no
+						NOT = { title:h_china.holder.diarch ?= this }
+					}
+				}
+			}
+		}
+		set_global_variable = hd_smy_s7_done
+		debug_log = "HD_SMY LADDER_SYNC S7 zq_coup"
+	}
+	# 电脑辞让九锡的计时：首次见到梯子立司马懿为权臣（不论对方是谁）起 12 个月（计数器，不用带时限的全局变量）
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_smy_zq_regent_seen }
+			title:h_china.var:hdl_zq_regent ?= scope:hd_smy_y
+		}
+		set_global_variable = hd_smy_zq_regent_seen
+		hd_sg218_wait_set_effect = { NAME = hd_smy_jiuxi_wait MONTHS = 12 }
+		debug_log = "HD_SMY LADDER_SYNC ZQ_REGENT_SEEN"
 	}
 }
 
@@ -978,7 +1421,7 @@ hd_smy_jin_gong_effect = {
 				set_variable = { name = wj_rf_stem_capital value = title:d_taiyuan }
 				set_variable = { name = wj_rf_name_code value = 13 }
 				set_capital_county = scope:wj_rf_capital_county
-				set_coa = title:d_taiyuan set_color_from_title = title:d_taiyuan
+				set_coa = title:d_taiyuan hd_keep_realm_color_effect = { WHO = scope:wj_rf_beneficiary FALLBACK = title:d_taiyuan }
 			}
 			set_global_variable = { name = hd_smy_jin_fief value = scope:wj_rf_new_fief }
 			create_title_and_vassal_change = { type = granted save_scope_as = wj_rf_change add_claim_on_loss = no }

@@ -1,0 +1,172 @@
+﻿# 家族四机制深化 · D2 家族同盟的政治行为：触发器（docs/家族四机制深化/设计草案.md §6.4）
+# 同盟数据一律经 D1 接口读取（hd_fb_triggers.txt），本文件不直接读写同盟变量。
+# 名字统一用 hd_fb_act_ 前缀（D1 已占用 hd_fb_action_result_effect）。
+
+############################################################
+# 官职与标记
+############################################################
+
+# 人物作用域：持有本期能可靠罢免的官职——议会席位（不含配偶席，郡国制公卿亦是议会席位）或宫廷职位
+hd_fb_act_removable_office_trigger = {
+	OR = {
+		AND = {
+			is_councillor = yes
+			NOT = { has_council_position = councillor_spouse }
+		}
+		has_any_court_position = yes
+	}
+}
+
+# 头衔作用域：最高官职（三公：丞相府长官 e_minister_chancellor、太尉 e_minister_of_war、御史大夫 e_minister_censor；
+# 丞相 e_WJ_minister_cheng_xiang；大将军 e_minister_grand_marshal）。尚书令等其余部级头衔不算
+hd_fb_act_top_office_title_trigger = {
+	OR = {
+		this = title:e_minister_chancellor
+		this = title:e_minister_of_war
+		this = title:e_minister_censor
+		this = title:e_WJ_minister_cheng_xiang
+		this = title:e_minister_grand_marshal
+	}
+}
+
+# 人物作用域：持有上述最高官职之一
+hd_fb_act_holds_top_office_trigger = {
+	OR = {
+		has_title = title:e_minister_chancellor
+		has_title = title:e_minister_of_war
+		has_title = title:e_minister_censor
+		has_title = title:e_WJ_minister_cheng_xiang
+		has_title = title:e_minister_grand_marshal
+	}
+}
+
+# 人物作用域：身负「众矢之的」（家族修正，挂在家族上，覆盖之后出生、成年的族人）
+hd_fb_act_ostracized_trigger = {
+	house ?= { has_house_modifier = hd_fb_ostracized_modifier }
+}
+
+# 人物作用域：可受共庇——正被弹劾计谋针对；或身负「清议所非」「众矢之的」；或直属领主、最高领主对其握有收回头衔或监禁的理由
+hd_fb_act_shelter_need_trigger = {
+	save_temporary_scope_as = hd_fb_sn_who
+	OR = {
+		any_targeting_scheme = { scheme_type = hd_dc_ten_impeach }
+		has_character_modifier = hd_fb_denounced_modifier
+		hd_fb_act_ostracized_trigger = yes
+		liege ?= {
+			OR = {
+				has_revoke_title_reason = scope:hd_fb_sn_who
+				has_imprisonment_reason = scope:hd_fb_sn_who
+			}
+		}
+		top_liege ?= {
+			NOT = { this = scope:hd_fb_sn_who }
+			OR = {
+				has_revoke_title_reason = scope:hd_fb_sn_who
+				has_imprisonment_reason = scope:hd_fb_sn_who
+			}
+		}
+	}
+}
+
+############################################################
+# 目标资格（ACTOR = 盟主，TARGET = 目标人物）
+############################################################
+
+# 联名抨击：同朝成年人，不是盟主本人、不是君主（盟主的最高领主）、不是本盟成员家族的人
+hd_fb_act_pingji_target_trigger = {
+	exists = $ACTOR$
+	exists = $TARGET$
+	$ACTOR$ ?= { save_temporary_scope_as = hd_fb_pt_a }
+	$TARGET$ ?= { save_temporary_scope_as = hd_fb_pt_t }
+	scope:hd_fb_pt_t = {
+		is_alive = yes
+		is_adult = yes
+		NOT = { this = scope:hd_fb_pt_a }
+	}
+	hd_fb_same_court_trigger = { A = scope:hd_fb_pt_a B = scope:hd_fb_pt_t }
+	NOT = { scope:hd_fb_pt_a.top_liege = scope:hd_fb_pt_t }
+	NOT = { hd_fb_same_bloc_trigger = { A = scope:hd_fb_pt_a B = scope:hd_fb_pt_t } }
+}
+
+# 合力打压：同朝一个非本盟家族的族长（自拟：君主本家不可打压）
+hd_fb_act_daya_target_trigger = {
+	exists = $ACTOR$
+	exists = $TARGET$
+	$ACTOR$ ?= { save_temporary_scope_as = hd_fb_dt_a }
+	$TARGET$ ?= { save_temporary_scope_as = hd_fb_dt_t }
+	scope:hd_fb_dt_t = {
+		is_alive = yes
+		is_house_head = yes
+		NOT = { this = scope:hd_fb_dt_a }
+	}
+	exists = scope:hd_fb_dt_t.house
+	exists = scope:hd_fb_dt_a.house
+	NOT = { scope:hd_fb_dt_t.house = scope:hd_fb_dt_a.house }
+	hd_fb_same_court_trigger = { A = scope:hd_fb_dt_a B = scope:hd_fb_dt_t }
+	NOT = { scope:hd_fb_dt_a.top_liege = scope:hd_fb_dt_t }
+	NOT = { scope:hd_fb_dt_a.top_liege.house ?= scope:hd_fb_dt_t.house }
+	NOT = { hd_fb_same_bloc_trigger = { A = scope:hd_fb_dt_a B = scope:hd_fb_dt_t } }
+}
+
+# 联名保举 / 共庇：本盟成员家族的一人（含盟主本家族族人，不含盟主本人）
+hd_fb_act_ally_target_trigger = {
+	exists = $ACTOR$
+	exists = $TARGET$
+	$ACTOR$ ?= { save_temporary_scope_as = hd_fb_at_a }
+	$TARGET$ ?= { save_temporary_scope_as = hd_fb_at_t }
+	scope:hd_fb_at_t = {
+		is_alive = yes
+		NOT = { this = scope:hd_fb_at_a }
+	}
+	hd_fb_same_bloc_trigger = { A = scope:hd_fb_at_a B = scope:hd_fb_at_t }
+}
+
+############################################################
+# AI 挑人（需 scope:hd_fb_ai_l = 盟主）
+############################################################
+
+# 攻击性行为的候选目标（族长）
+hd_fb_act_ai_hostile_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	hd_fb_act_pingji_target_trigger = { ACTOR = scope:hd_fb_ai_l TARGET = this }
+	# hd_fb_ally 盟好合并 开始：盟好集团的人不作攻击目标（打压候选也出自此名单）
+	NOT = { hd_fb_allied_blocs_trigger = { A = scope:hd_fb_ai_l B = this } }
+	# hd_fb_ally 盟好合并 结束
+}
+
+# 保举候选：同朝、成年、无官无地、能力不错（任一项技能 ≥12，自拟）、尚未受保举、身上没有清议所非与众矢之的
+hd_fb_act_ai_baoju_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { this = scope:hd_fb_ai_l }
+	is_landed = no
+	hd_fb_act_removable_office_trigger = no
+	NOT = { has_character_modifier = hd_fb_acclaimed_modifier }
+	NOT = { has_character_modifier = hd_fb_denounced_modifier }
+	hd_fb_act_ostracized_trigger = no
+	hd_fb_same_court_trigger = { A = scope:hd_fb_ai_l B = this }
+	OR = {
+		diplomacy >= 12
+		martial >= 12
+		stewardship >= 12
+		intrigue >= 12
+		learning >= 12
+	}
+}
+
+# 共庇候选：成年、尚未受庇护、满足共庇条件，且是族长、有地者或现任官员（AI 只护要紧的人，自拟）
+hd_fb_act_ai_shelter_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	NOT = { this = scope:hd_fb_ai_l }
+	NOT = { has_character_modifier = hd_fb_sheltered_modifier }
+	OR = {
+		is_house_head = yes
+		is_landed = yes
+		hd_fb_act_removable_office_trigger = yes
+	}
+	hd_fb_act_shelter_need_trigger = yes
+}

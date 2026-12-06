@@ -1,0 +1,175 @@
+﻿# 家族四机制深化 · 君主对家族集团的扶植与查禁：触发器（docs/家族四机制深化/设计草案.md §6.8，2026-12-05 追加）
+#
+# 状态存在同盟（house_confederation）作用域变量上：
+#   hd_fb_ruler_policy        flag:fuzhi（扶植）/ flag:chajin（查禁），带 5 年期限——状态的精确开关
+#   hd_fb_ruler_policy_ruler  发起的君主（无期限，兼作收尾账本：账本在而 policy 已无 = 期满待收尾）
+#   hd_fb_ruler_change_cd     状态变更冷却 1 年（设立、改换、解除都写）
+#   hd_fb_ruler_renew_block   4 年（设立或续期时写）；没有它才允许续期（= 剩余不足 1 年）
+#   hd_fb_ruler_lock_mark     查禁设下的立场锁定标记（只有它在时，状态结束才解锁）
+#   hd_fb_ruler_mod_holders   变量列表：本状态发出的成员修正持有人
+# 君主身上：hd_fb_ruler_blocs 变量列表：自己设有状态的同盟（死亡、期满检查用）
+#
+# 状态「有效」= 有 policy、发起君主在世、盟主的最高领主仍是该君主、盟主不是君主本人。
+# 对外只用具名接口：hd_fb_ruler_policy_is_trigger、hd_fb_ruler_policy_active_trigger。
+
+############################################################
+# 内部：同盟作用域
+############################################################
+
+# 同盟作用域：处于有效的 POLICY 状态（fuzhi / chajin）
+hd_fb_ruler_bloc_policy_is_trigger = {
+	has_variable = hd_fb_ruler_policy
+	var:hd_fb_ruler_policy = flag:$POLICY$
+	hd_fb_ruler_bloc_policy_valid_trigger = yes
+}
+
+# 同盟作用域：有状态（任一种）且仍有效
+hd_fb_ruler_bloc_policy_valid_trigger = {
+	has_variable = hd_fb_ruler_policy
+	exists = var:hd_fb_ruler_policy_ruler
+	var:hd_fb_ruler_policy_ruler = { is_alive = yes }
+	exists = leading_house.house_head
+	leading_house.house_head = {
+		exists = top_liege
+		NOT = { top_liege = this }
+	}
+	leading_house.house_head.top_liege = var:hd_fb_ruler_policy_ruler
+}
+
+# 同盟作用域：有效状态由 $RULER$ 设下
+hd_fb_ruler_bloc_policy_by_trigger = {
+	hd_fb_ruler_bloc_policy_valid_trigger = yes
+	var:hd_fb_ruler_policy_ruler = $RULER$
+}
+
+############################################################
+# 对外接口
+############################################################
+
+# 此人家族所在集团处于有效的 POLICY 状态（fuzhi / chajin）；无家族、不在集团一律为假
+hd_fb_ruler_policy_is_trigger = {
+	exists = $WHO$
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_ruler_pi_who }
+	exists = scope:hd_fb_ruler_pi_who.house.house_confederation
+	scope:hd_fb_ruler_pi_who.house.house_confederation = { hd_fb_ruler_bloc_policy_is_trigger = { POLICY = $POLICY$ } }
+}
+
+# 状态对 WHO 本人生效（任命打分用）：WHO 所在集团处于 POLICY 状态，且 WHO 与发起君主同朝（最高领主是他）、不是君主本人
+hd_fb_ruler_policy_active_trigger = {
+	hd_fb_ruler_policy_is_trigger = { WHO = $WHO$ POLICY = $POLICY$ }
+	$WHO$ ?= { save_temporary_scope_as = hd_fb_ruler_pa_who }
+	exists = scope:hd_fb_ruler_pa_who.top_liege
+	scope:hd_fb_ruler_pa_who.top_liege = scope:hd_fb_ruler_pa_who.house.house_confederation.var:hd_fb_ruler_policy_ruler
+	NOT = { scope:hd_fb_ruler_pa_who = scope:hd_fb_ruler_pa_who.house.house_confederation.var:hd_fb_ruler_policy_ruler }
+}
+
+############################################################
+# 互动条件（人物参数：RULER = 君主，LEADER = 盟主）
+############################################################
+
+# RULER 可对 LEADER 的集团使用扶植 / 查禁（显示条件）：LEADER 是盟主、最高领主是 RULER、RULER 的家族不在该集团
+hd_fb_ruler_can_target_trigger = {
+	exists = $RULER$
+	exists = $LEADER$
+	$RULER$ ?= { save_temporary_scope_as = hd_fb_ruler_ct_ruler }
+	$LEADER$ ?= { save_temporary_scope_as = hd_fb_ruler_ct_leader }
+	NOT = { scope:hd_fb_ruler_ct_ruler = scope:hd_fb_ruler_ct_leader }
+	scope:hd_fb_ruler_ct_leader = {
+		hd_fb_is_leader_trigger = yes
+		exists = top_liege
+		top_liege = scope:hd_fb_ruler_ct_ruler
+	}
+	NOT = { scope:hd_fb_ruler_ct_ruler.house.house_confederation ?= scope:hd_fb_ruler_ct_leader.house.house_confederation }
+}
+
+# 变更冷却：LEADER 的集团已处于有效的 POLICY 状态（= 续期）不受冷却限制；否则须无 1 年冷却
+hd_fb_ruler_change_cd_ok_trigger = {
+	$LEADER$ ?= { save_temporary_scope_as = hd_fb_ruler_cc_leader }
+	exists = scope:hd_fb_ruler_cc_leader.house.house_confederation
+	scope:hd_fb_ruler_cc_leader.house.house_confederation = {
+		trigger_if = {
+			limit = { hd_fb_ruler_bloc_policy_is_trigger = { POLICY = $POLICY$ } }
+			always = yes
+		}
+		trigger_else = {
+			NOT = { has_variable = hd_fb_ruler_change_cd }
+		}
+	}
+}
+
+# 续期：LEADER 的集团已处于有效的 POLICY 状态时，剩余须不足 1 年（无 hd_fb_ruler_renew_block）
+hd_fb_ruler_renew_ok_trigger = {
+	$LEADER$ ?= { save_temporary_scope_as = hd_fb_ruler_ro_leader }
+	exists = scope:hd_fb_ruler_ro_leader.house.house_confederation
+	scope:hd_fb_ruler_ro_leader.house.house_confederation = {
+		trigger_if = {
+			limit = { hd_fb_ruler_bloc_policy_is_trigger = { POLICY = $POLICY$ } }
+			NOT = { has_variable = hd_fb_ruler_renew_block }
+		}
+		trigger_else = {
+			always = yes
+		}
+	}
+}
+
+# 君主作用域：付得起 AMOUNT（有影响力的政体看影响力，否则 1:1 看威望）
+hd_fb_ruler_can_pay_trigger = {
+	trigger_if = {
+		limit = { government_has_flag = government_has_influence }
+		influence >= $AMOUNT$
+	}
+	trigger_else = {
+		prestige >= $AMOUNT$
+	}
+}
+
+############################################################
+# 政治行为禁令（hd_fb_action_* 与宣布政敌调用）
+############################################################
+
+# 人物作用域：本人家族所在集团未被查禁
+hd_fb_ruler_not_banned_trigger = {
+	NOT = { hd_fb_ruler_policy_is_trigger = { WHO = this POLICY = chajin } }
+}
+
+############################################################
+# AI（年度流程用，同盟作用域；需 scope:hd_fb_ruler_ai_ruler = 君主）
+############################################################
+
+# 同盟作用域：盟主以该君主为最高领主、君主家族不在本集团
+hd_fb_ruler_ai_in_court_trigger = {
+	exists = leading_house.house_head
+	leading_house.house_head = {
+		is_alive = yes
+		exists = top_liege
+		NOT = { top_liege = this }
+		top_liege = scope:hd_fb_ruler_ai_ruler
+	}
+	NOT = { scope:hd_fb_ruler_ai_ruler.house.house_confederation ?= this }
+}
+
+# 同盟作用域：本朝势力居前——本朝强于本集团的集团不超过 1 个。
+# 强度读 var:hd_fb_ruler_str（AI 年度流程开头给每个同盟写入 hd_fb_ruler_bloc_strength_value）
+hd_fb_ruler_ai_top_strength_trigger = {
+	exists = var:hd_fb_ruler_str
+	save_temporary_scope_as = hd_fb_ruler_ts_bloc
+	NOT = {
+		any_confederation = {
+			count >= 2
+			NOT = { this = scope:hd_fb_ruler_ts_bloc }
+			leading_house.house_head.top_liege ?= scope:hd_fb_ruler_ai_ruler
+			exists = var:hd_fb_ruler_str
+			var:hd_fb_ruler_str > scope:hd_fb_ruler_ts_bloc.var:hd_fb_ruler_str
+		}
+	}
+}
+
+# 君主作用域：本人已有一个有效的扶植
+hd_fb_ruler_has_fuzhi_trigger = {
+	save_temporary_scope_as = hd_fb_ruler_hf_ruler
+	any_in_list = {
+		variable = hd_fb_ruler_blocs
+		hd_fb_ruler_bloc_policy_is_trigger = { POLICY = fuzhi }
+		var:hd_fb_ruler_policy_ruler ?= scope:hd_fb_ruler_hf_ruler
+	}
+}

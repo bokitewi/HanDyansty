@@ -32,7 +32,8 @@ STATES = [
     ('k_jiangzhou', 3106, 11, ['d_jinanjun', 'd_taibei', 'd_nanhai_jiangzhou', 'd_jianan', 'd_linhai_jiangzhou', 'd_linchuan', 'd_nankang', 'd_luling', 'd_poyang', 'd_xindou_jiangzhou', 'd_yuzhang', 'd_jianan_yangzhou', 'd_ancheng'], []),
     ('k_xiangzhou', 3107, 8, ['d_xiangdong', 'd_guiyang', 'd_yingyang', 'd_hengyang', 'd_lingling', 'd_shaoling', 'd_changsha', 'd_jiangxia', 'd_hengyang_jingzhou'], []),
     ('k_suozhou', 3108, 10, ['d_shangjun', 'd_tiefu', 'd_hexi', 'd_shuofang', 'd_tuoba', 'd_yunzhong', 'd_xuegan', 'd_beidi_bingzhou', 'd_zhaoxing', 'd_beidi', 'd_hexixianbei_liangzhou', 'd_wuhai'], []),
-    ('k_uuii_jiaozhou', 3109, 5, ['d_jiuzhen', 'd_dianbian', 'd_jiaozhi', 'd_hepu_jiaozhou', 'd_wuping', 'd_hepu'], []),
+    # 2026-12-03 加新日南郡 d_rinan（tools/hd_rinan），用户定计入门槛：七郡至少六郡
+    ('k_uuii_jiaozhou', 3109, 6, ['d_jiuzhen', 'd_dianbian', 'd_jiaozhi', 'd_hepu_jiaozhou', 'd_wuping', 'd_hepu', 'd_rinan'], []),
     ('k_yingzhou', 3110, 7, ['d_anlu', 'd_jingling', 'd_qichun', 'd_xinye', 'd_nanyang', 'd_yiyang', 'd_anfeng', 'd_nanjun'], []),
     ('k_pingzhou', 3111, 7, ['d_daifangjun', 'd_liaodong', 'd_yuwen', 'd_xuantu', 'd_changli', 'd_dongwuhuan', 'd_lelang', 'd_daifang'], []),
     # 2026-11-28 新增：k_uuii_guangzhou 无法理郡，取交州法理下除交州决议六郡外的其余十一郡

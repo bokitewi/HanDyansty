@@ -1,0 +1,1049 @@
+﻿# 仕途阶梯·专权（第五级，hdl_zq_）。2026-12-05 二批填实零批空壳。设计见 docs/仕途阶梯设计_2026-12-05/专权.md，
+# 交接见同目录 交接笔记/专权_交接.md。地基接口见 交接笔记/梯子地基_交接.md。
+# 梯子只给电脑：发难者不收任何选择事件，三拍由脚本逐拍结算；对方或天子是玩家时给玩家应对事件（events/zz_hdl_zq_events.txt）。
+# 计时一律用排期事件和人物、头衔变量（不带天数），不用带时限的全局变量。不建任何头衔。
+#
+# 入口 hdl_zq_try_effect 由地基 hdl_try_candidate_effect 在年度检查里调用：this = 候选人，root = 朝廷之主（不是候选人）。
+# 已存的 scope：hdl_sovereign、hdl_lord、hdl_lord_is_player、hdl_sovereign_is_player、hdl_lord_is_regent；hdl_promoted 存在时不会调到这里。
+# 排期事件里的 root 才是发难者本人；进事件后先 save_scope_as = hdl_zq_cand，下面的效果一律读 scope:hdl_zq_cand。
+#
+# 人物变量（发难者）：hdl_zq_chain（进链日期）、hdl_zq_emperor（进链时的天子）、hdl_zq_rival（进链时的对方，没有对方时不设）、
+#   hdl_zq_miss（失误次数）、hdl_zq_waiting（flag:rival/flag:emperor，等玩家回话）、hdl_zq_rival_choice（玩家对方所选 flag:yield/resist/flee）、
+#   hdl_zq_chengbing（称病起始日期）、hdl_zq_installed（经梯子立为权臣的日期，发难者与接班人都设）。
+# 玩家身上：hdl_zq_coup_by（指向发难者，玩家应对事件读，回话后清）。
+# 头衔变量（title:h_china）：hdl_zq_chain_by／hdl_zq_chain_year（朝廷锁）、出口 hdl_zq_regent／hdl_zq_coup_date／hdl_zq_coup_rival、
+#   身后接班用 hdl_zq_dead／hdl_zq_dead_heir／hdl_zq_pending_heir。
+
+# ===========================================================================
+# 入口
+# ===========================================================================
+hdl_zq_try_effect = {
+	save_scope_as = hdl_zq_cand
+	hdl_zq_upkeep_effect = yes
+	if = {
+		limit = {
+			is_alive = yes
+			is_ai = yes
+			is_imprisoned = no
+			exists = scope:hdl_sovereign
+			scope:hdl_sovereign = { hdl_court_has_top_levels_trigger = yes }
+			exists = title:h_china.holder
+			NOT = { has_title = title:h_china }
+			NOT = { hd_court_is_regent_trigger = yes }
+			NOT = { has_variable = hdl_zq_chain }
+			hdl_stage_below_trigger = { TRACK = zq LEVEL = 5 }
+			hdl_zq_level4_trigger = yes
+		}
+		hdl_zq_find_rival_effect = yes
+		hdl_zq_chengbing_update_effect = yes
+		hdl_zq_try_start_effect = yes
+	}
+}
+
+# 维护：已不是权臣的第五级退回 0（不给保护期）；不再满足第四级、或已当上权臣的人出称病。作用域：人物
+hdl_zq_upkeep_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			hdl_stage_at_least_trigger = { TRACK = zq LEVEL = 5 }
+			NOT = { hd_court_is_regent_trigger = yes }
+		}
+		debug_log = "HDL ZQ DEMOTE NOT_REGENT"
+		hdl_set_stage_effect = { TRACK = zq LEVEL = 0 }
+		if = {
+			limit = { has_variable = hdl_zq_installed }
+			remove_variable = hdl_zq_installed
+		}
+	}
+	if = {
+		limit = {
+			is_alive = yes
+			hdl_zq_chengbing_trigger = yes
+			OR = {
+				hdl_zq_level4_trigger = no
+				hd_court_is_regent_trigger = yes
+			}
+		}
+		hdl_zq_chengbing_leave_effect = { WHY = NOT_LEVEL4 }
+	}
+}
+
+# 找对方，存 scope:hdl_zq_rival（没有对方时不存）。挟天子权臣优先，其次首辅；不是候选人本人、不是天子。作用域：候选人（需 scope:hdl_zq_cand）
+hdl_zq_find_rival_effect = {
+	clear_saved_scope = hdl_zq_rival
+	if = {
+		limit = {
+			hd_court_has_regent_trigger = yes
+			NOT = { title:h_china.var:hd_court_regent ?= scope:hdl_zq_cand }
+		}
+		title:h_china.var:hd_court_regent = { save_scope_as = hdl_zq_rival }
+	}
+	else_if = {
+		limit = {
+			title:h_china.holder ?= {
+				has_diarchy_type = grand_secretariat
+				has_active_diarchy = yes
+				diarch ?= {
+					NOT = { this = scope:hdl_zq_cand }
+					NOT = { this = title:h_china.holder }
+				}
+			}
+		}
+		title:h_china.holder.diarch = { save_scope_as = hdl_zq_rival }
+	}
+}
+
+# 京城县存 scope:hdl_zq_capital（照挟天子系统 hd_court_save_capital_effect）
+hdl_zq_save_capital_effect = {
+	hd_court_save_capital_effect = yes
+	scope:hd_court_capital ?= { save_scope_as = hdl_zq_capital }
+}
+
+# ===========================================================================
+# 称病（忍）：电脑的状态，不是决议
+# ===========================================================================
+# 有对方压着才称病；史实档样板按样板年份进入，其余按性格（hdl_zq_willing_chengbing_trigger）。没有对方时出称病。作用域：候选人
+hdl_zq_chengbing_update_effect = {
+	if = {
+		limit = { exists = scope:hdl_zq_rival }
+		if = {
+			limit = {
+				NOT = { hdl_zq_chengbing_trigger = yes }
+				trigger_if = {
+					limit = { hdl_sample_priority_trigger = yes }
+					hdl_zq_sample_chengbing_year_trigger = yes
+				}
+				trigger_else = {
+					hdl_zq_willing_chengbing_trigger = yes
+				}
+			}
+			set_variable = { name = hdl_zq_chengbing value = current_date }
+			add_character_modifier = { modifier = hdl_zq_chengbing_modifier }
+			debug_log = "HDL ZQ CHENGBING ENTER"
+			debug_log_scopes = yes
+		}
+	}
+	else_if = {
+		limit = { hdl_zq_chengbing_trigger = yes }
+		hdl_zq_chengbing_leave_effect = { WHY = NO_RIVAL }
+	}
+}
+# 出称病。参数 WHY（日志用）。作用域：人物
+hdl_zq_chengbing_leave_effect = {
+	if = {
+		limit = { is_alive = yes hdl_zq_chengbing_trigger = yes }
+		remove_variable = hdl_zq_chengbing
+		if = {
+			limit = { has_character_modifier = hdl_zq_chengbing_modifier }
+			remove_character_modifier = hdl_zq_chengbing_modifier
+		}
+		debug_log = "HDL ZQ CHENGBING LEAVE $WHY$"
+	}
+}
+
+# ===========================================================================
+# 时机与进链
+# ===========================================================================
+# 作用域：候选人（需 scope:hdl_zq_cand；scope:hdl_zq_rival 可无）
+hdl_zq_try_start_effect = {
+	# 史实档样板：发难年份（地基 hdl_sy_<人>_zq_5，司马懿 249）未到不发难
+	if = {
+		limit = {
+			hdl_sample_priority_trigger = yes
+			NOT = { hdl_sample_year_reached_trigger = { TRACK = zq LEVEL = 5 } }
+		}
+		debug_log = "HDL ZQ WAIT SAMPLE_YEAR"
+	}
+	# 天子须年幼或暗弱（不成立时不打日志：每年对每个第四级的人都会判一次）
+	else_if = {
+		limit = { hdl_zq_emperor_weak_trigger = yes }
+		hdl_zq_save_capital_effect = yes
+		# 有对方：须出破绽；没有对方：直接视为时机成立
+		if = {
+			limit = {
+				OR = {
+					NOT = { exists = scope:hdl_zq_rival }
+					scope:hdl_zq_rival = { hdl_zq_rival_flaw_trigger = yes }
+				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hdl_zq_rival } }
+				debug_log = "HDL ZQ FLAW NO_RIVAL"
+			}
+			else = {
+				scope:hdl_zq_rival = {
+					if = {
+						limit = { hdl_zq_flaw_away_trigger = yes }
+						debug_log = "HDL ZQ FLAW AWAY"
+					}
+					if = {
+						limit = { hdl_zq_flaw_unsettled_trigger = yes }
+						debug_log = "HDL ZQ FLAW UNSETTLED"
+					}
+					if = {
+						limit = { hdl_zq_flaw_fallen_trigger = yes }
+						debug_log = "HDL ZQ FLAW FALLEN"
+					}
+				}
+			}
+			debug_log_scopes = yes
+			# 朝廷里同一时间只许一场发难
+			if = {
+				limit = { hdl_zq_court_locked_trigger = yes }
+				debug_log = "HDL ZQ SKIP COURT_LOCKED"
+			}
+			# 事成之后能不能立为权臣：先查，够格才进链。梯子不授地，无地者不发难
+			else_if = {
+				limit = { is_landed = no }
+				debug_log = "HDL ZQ SKIP LANDLESS"
+			}
+			else_if = {
+				limit = { hdl_zq_install_ready_trigger = no }
+				debug_log = "HDL ZQ SKIP NOT_INSTALLABLE"
+			}
+			else = {
+				hdl_zq_start_effect = yes
+			}
+		}
+	}
+}
+
+# 进链：占当年名额、上朝廷锁、记链上变量、出称病，排第一拍。作用域：候选人
+hdl_zq_start_effect = {
+	save_scope_value_as = { name = hdl_promoted value = 1 }
+	hdl_zq_clear_chain_vars_effect = yes
+	set_variable = { name = hdl_zq_chain value = current_date }
+	set_variable = { name = hdl_zq_emperor value = title:h_china.holder }
+	if = {
+		limit = { exists = scope:hdl_zq_rival }
+		set_variable = { name = hdl_zq_rival value = scope:hdl_zq_rival }
+	}
+	set_variable = { name = hdl_zq_miss value = 0 }
+	title:h_china = {
+		set_variable = { name = hdl_zq_chain_by value = scope:hdl_zq_cand }
+		set_variable = { name = hdl_zq_chain_year value = current_year }
+	}
+	hdl_zq_chengbing_leave_effect = { WHY = RISE }
+	debug_log = "HDL ZQ START"
+	debug_log_scopes = yes
+	trigger_event = { id = hdl_zq.0101 days = { 3 7 } }
+}
+
+# ===========================================================================
+# 三拍
+# ===========================================================================
+# 一拍判定。参数 N = 1~3；GRIP = jiubu / mingfen / chaozhong。作用域：发难者
+#   史实档样板这样底气过线：直接成功，不掷骰；否则按 hdl_zq_chance_N_value 掷一次，失败记一次失误
+hdl_zq_beat_effect = {
+	if = {
+		limit = { hdl_zq_strict_pass_trigger = { GRIP = $GRIP$ } }
+		debug_log = "HDL ZQ BEAT $N$ PASS STRICT"
+	}
+	else = {
+		random = {
+			chance = { value = hdl_zq_chance_$N$_value }
+			set_variable = { name = hdl_zq_beat_ok value = 1 }
+		}
+		if = {
+			limit = { has_variable = hdl_zq_beat_ok }
+			remove_variable = hdl_zq_beat_ok
+			debug_log = "HDL ZQ BEAT $N$ PASS"
+		}
+		else = {
+			hdl_zq_miss_effect = { N = $N$ }
+		}
+	}
+}
+hdl_zq_miss_effect = {
+	change_variable = { name = hdl_zq_miss add = 1 }
+	debug_log = "HDL ZQ BEAT $N$ FAIL"
+}
+# 下一拍：已失误两次即事败，否则十五到三十天后发 hdl_zq.$NEXT$。作用域：发难者
+hdl_zq_next_effect = {
+	if = {
+		limit = { hdl_zq_miss_value >= 2 }
+		hdl_zq_failure_effect = yes
+	}
+	else = {
+		trigger_event = { id = hdl_zq.$NEXT$ days = { 15 30 } }
+	}
+}
+# 第三拍之后
+hdl_zq_finish_effect = {
+	if = {
+		limit = { hdl_zq_miss_value >= 2 }
+		hdl_zq_failure_effect = yes
+	}
+	else = {
+		hdl_zq_success_effect = yes
+	}
+}
+
+# 第一拍 闭城（旧部）。对方是玩家：先给他应对事件（交权／抵抗／出逃），等他回话；三十天不回按「抵抗」
+hdl_zq_beat1_effect = {
+	debug_log = "HDL ZQ BEAT 1 BEGIN"
+	if = {
+		limit = {
+			exists = var:hdl_zq_rival
+			var:hdl_zq_rival = { is_ai = no }
+			NOT = { has_variable = hdl_zq_rival_choice }
+		}
+		set_variable = { name = hdl_zq_waiting value = flag:rival }
+		var:hdl_zq_rival = {
+			set_variable = { name = hdl_zq_coup_by value = scope:hdl_zq_cand }
+			trigger_event = hdl_zq.0201
+		}
+		trigger_event = { id = hdl_zq.0108 days = 30 }	# 只管对方回话
+		debug_log = "HDL ZQ ASK RIVAL_PLAYER"
+	}
+	else = {
+		hdl_zq_beat_effect = { N = 1 GRIP = jiubu }
+		hdl_zq_next_effect = { NEXT = 0102 }
+	}
+}
+# 第二拍 请命（名分）。天子是玩家：给他事件（准／不准／下诏讨之）；三十天不回按「不准」
+hdl_zq_beat2_effect = {
+	debug_log = "HDL ZQ BEAT 2 BEGIN"
+	if = {
+		limit = { title:h_china.holder = { is_ai = no } }
+		set_variable = { name = hdl_zq_waiting value = flag:emperor }
+		title:h_china.holder = {
+			set_variable = { name = hdl_zq_coup_by value = scope:hdl_zq_cand }
+			trigger_event = hdl_zq.0202
+		}
+		trigger_event = { id = hdl_zq.0109 days = 30 }
+		debug_log = "HDL ZQ ASK EMPEROR_PLAYER"
+	}
+	else = {
+		hdl_zq_beat_effect = { N = 2 GRIP = mingfen }
+		hdl_zq_next_effect = { NEXT = 0103 }
+	}
+}
+# 第三拍 招降（朝中有人）。没有对方时无人可降，这一拍直接过
+hdl_zq_beat3_effect = {
+	debug_log = "HDL ZQ BEAT 3 BEGIN"
+	if = {
+		limit = { NOT = { exists = var:hdl_zq_rival } }
+		debug_log = "HDL ZQ BEAT 3 PASS NO_RIVAL"
+	}
+	else = {
+		hdl_zq_beat_effect = { N = 3 GRIP = chaozhong }
+	}
+	hdl_zq_finish_effect = yes
+}
+
+# ===========================================================================
+# 玩家回话（玩家事件选项调用；读 scope:hdl_zq_cand）。回话前先核：仍在等这个人回话；链仍成立，否则作废
+# ===========================================================================
+# 对方交权归第：发难直接成功，他保命保地（罢官归第的修正在确认回话后由 hdl_zq_cost_rival_yield_effect 挂）
+hdl_zq_rival_yield_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:rival }
+			remove_variable = hdl_zq_waiting
+			if = {
+				limit = { hdl_zq_chain_valid_trigger = yes }
+				set_variable = { name = hdl_zq_rival_choice value = flag:yield }
+				debug_log = "HDL ZQ RIVAL_PLAYER YIELD"
+				var:hdl_zq_rival = { hdl_zq_cost_rival_yield_effect = yes }
+				hdl_zq_success_effect = yes
+			}
+			else = { hdl_zq_abort_effect = yes }
+		}
+	}
+}
+# 对方抵抗：进入对抗判定（他的能力参与三拍的成功率），接着结算第一拍
+hdl_zq_rival_resist_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:rival }
+			remove_variable = hdl_zq_waiting
+			if = {
+				limit = { hdl_zq_chain_valid_trigger = yes }
+				set_variable = { name = hdl_zq_rival_choice value = flag:resist }
+				debug_log = "HDL ZQ RIVAL_PLAYER RESIST"
+				hdl_zq_beat_effect = { N = 1 GRIP = jiubu }
+				hdl_zq_next_effect = { NEXT = 0102 }
+			}
+			else = { hdl_zq_abort_effect = yes }
+		}
+	}
+}
+# 对方出逃起兵：他离京，京城落入发难者之手（发难成功），他以「要求独立」之战举兵（处置一步里开战）
+hdl_zq_rival_flee_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:rival }
+			remove_variable = hdl_zq_waiting
+			if = {
+				limit = { hdl_zq_chain_valid_trigger = yes }
+				set_variable = { name = hdl_zq_rival_choice value = flag:flee }
+				debug_log = "HDL ZQ RIVAL_PLAYER FLEE"
+				var:hdl_zq_rival = { hdl_zq_cost_rival_flee_effect = yes }
+				hdl_zq_success_effect = yes
+			}
+			else = { hdl_zq_abort_effect = yes }
+		}
+	}
+}
+# 天子准：第二拍过
+hdl_zq_emperor_approve_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:emperor }
+			remove_variable = hdl_zq_waiting
+			if = {
+				limit = { hdl_zq_chain_valid_trigger = yes }
+				debug_log = "HDL ZQ BEAT 2 PASS EMPEROR_PLAYER"
+				title:h_china.holder = { hdl_zq_cost_emperor_approve_effect = yes }
+				hdl_zq_next_effect = { NEXT = 0103 }
+			}
+			else = { hdl_zq_abort_effect = yes }
+		}
+	}
+}
+# 天子不准：这一拍判失败，发难者仍可走第三拍（失误满两次则事败）。参数 PAID = yes（玩家亲选，付代价）/ no（三十天未回）
+hdl_zq_emperor_deny_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:emperor }
+			remove_variable = hdl_zq_waiting
+			if = {
+				limit = { hdl_zq_chain_valid_trigger = yes }
+				debug_log = "HDL ZQ EMPEROR_PLAYER DENY"
+				if = {
+					limit = { always = $PAID$ }
+					title:h_china.holder = { hdl_zq_cost_emperor_deny_effect = yes }
+				}
+				hdl_zq_miss_effect = { N = 2 }
+				hdl_zq_next_effect = { NEXT = 0103 }
+			}
+			else = { hdl_zq_abort_effect = yes }
+		}
+	}
+}
+# 天子下诏讨之：发难者事败
+hdl_zq_emperor_condemn_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:emperor }
+			remove_variable = hdl_zq_waiting
+			if = {
+				limit = { hdl_zq_chain_valid_trigger = yes }
+				debug_log = "HDL ZQ EMPEROR_PLAYER CONDEMN"
+				title:h_china.holder = { hdl_zq_cost_emperor_condemn_effect = yes }
+				hdl_zq_failure_effect = yes
+			}
+			else = { hdl_zq_abort_effect = yes }
+		}
+	}
+}
+# 玩家三十天不回话：对方按「抵抗」（hdl_zq.0108），天子按「不准」、不付代价（hdl_zq.0109）。作用域：发难者
+hdl_zq_timeout_rival_effect = {
+	if = {
+		limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:rival }
+		debug_log = "HDL ZQ PLAYER_TIMEOUT RIVAL"
+		hdl_zq_rival_resist_effect = yes
+	}
+}
+hdl_zq_timeout_emperor_effect = {
+	if = {
+		limit = { has_variable = hdl_zq_waiting var:hdl_zq_waiting = flag:emperor }
+		debug_log = "HDL ZQ PLAYER_TIMEOUT EMPEROR"
+		hdl_zq_emperor_deny_effect = { PAID = no }
+	}
+}
+
+# 玩家选项的代价：只在确认「仍在等他回话、链仍成立」之后才付（选项里用 show_as_tooltip 显示同一组效果）。
+# 作用域：付代价的玩家；需 scope:hdl_zq_cand。数值暂拟，见交接笔记待定
+hdl_zq_cost_rival_yield_effect = {
+	add_prestige = major_prestige_loss
+	add_character_modifier = { modifier = hdl_zq_guidi_modifier years = 10 }
+}
+hdl_zq_cost_rival_flee_effect = {
+	add_prestige = medium_prestige_loss
+}
+hdl_zq_cost_emperor_approve_effect = {
+	add_prestige = minor_prestige_loss
+	scope:hdl_zq_cand = { add_opinion = { target = prev modifier = grateful_opinion opinion = 20 } }
+}
+hdl_zq_cost_emperor_deny_effect = {
+	add_stress = minor_stress_impact_gain
+	scope:hdl_zq_cand = { add_opinion = { target = prev modifier = suspicion_opinion opinion = -30 } }
+}
+hdl_zq_cost_emperor_condemn_effect = {
+	add_stress = medium_stress_impact_gain
+	add_prestige = medium_prestige_loss
+}
+
+# ===========================================================================
+# 事成
+# ===========================================================================
+# 次序（照 hdn_sd_wei_purge_success_effect，先清权臣记录再处置，免得处死旧权臣时触发挟天子系统、桥接块和本块的接班钩子）：
+#   1. 再查一次能否立为权臣，不够格就作罢（什么都不动）；
+#   2. 剥对方官职、解除挟持（这一步之后撤不回）；
+#   3. 授丞相、立权臣，逐项核对（hdl_zq_install_effect）；失败只写日志，权臣之位空着交还挟天子系统；
+#   4. 记第五级、设出口变量；
+#   5. 处置对方；6. 通报；7. 清链。
+# 作用域：发难者（scope:hdl_zq_cand）
+hdl_zq_success_effect = {
+	clear_saved_scope = hdl_zq_rival_s
+	if = {
+		limit = { exists = var:hdl_zq_rival }
+		var:hdl_zq_rival = { save_scope_as = hdl_zq_rival_s }
+	}
+	if = {
+		limit = { hdl_zq_install_ready_trigger = yes }
+		debug_log = "HDL ZQ SUCCESS"
+		debug_log_scopes = yes
+		# 2. 剥对方
+		scope:hdl_zq_rival_s ?= {
+			if = {
+				limit = { is_alive = yes }
+				hd_court_strip_office_effect = yes
+			}
+			# 清君侧的终身辅政锁指着他时一并清掉，否则辅政一变动就会把他补回去
+			if = {
+				limit = { title:h_china.var:hd_dc_ten_qjc_regent ?= this }
+				title:h_china = { remove_variable = hd_dc_ten_qjc_regent }
+				debug_log = "HDL ZQ RIVAL QJC_LOCK_CLEARED"
+			}
+		}
+		if = {
+			limit = {
+				exists = title:h_china.var:hd_court_regent
+				NOT = { title:h_china.var:hd_court_regent = scope:hdl_zq_cand }
+			}
+			hd_court_release_effect = yes
+		}
+		# 3. 立
+		hdl_zq_install_effect = yes
+		# 4. 记级、出口
+		if = {
+			limit = { has_variable = hdl_zq_install_ok }
+			remove_variable = hdl_zq_install_ok
+			hdl_set_stage_effect = { TRACK = zq LEVEL = 5 }
+			title:h_china = {
+				set_variable = { name = hdl_zq_coup_date value = current_date }
+				if = {
+					limit = { exists = scope:hdl_zq_rival_s }
+					set_variable = { name = hdl_zq_coup_rival value = scope:hdl_zq_rival_s }
+				}
+				else_if = {
+					limit = { has_variable = hdl_zq_coup_rival }
+					remove_variable = hdl_zq_coup_rival
+				}
+			}
+		}
+		# 5. 处置对方
+		hdl_zq_dispose_rival_effect = yes
+		# 6. 通报
+		save_scope_as = hd_news_a
+		if = {
+			limit = { exists = scope:hdl_zq_rival_s }
+			scope:hdl_zq_rival_s = { save_scope_as = hd_news_b }
+		}
+		else = {
+			title:h_china.holder = { save_scope_as = hd_news_b }
+		}
+		hd_world_news_send_effect = { EVENT = hdl_zq.0900 }
+	}
+	else = {
+		debug_log = "HDL ZQ SUCCESS_ABORT NOT_INSTALLABLE"
+		debug_log_scopes = yes
+	}
+	hdl_zq_clear_chain_effect = yes
+}
+
+# 立为挟天子权臣（照司马懿链 hd_smy_regency_effect：授丞相 → 录尚书事 → 挟天子），每步事后核对。
+# 不加清君侧的终身辅政锁 hd_dc_ten_qjc_regent、不加 hd_court_regent_tenure（梯子不给保护期，见交接笔记待定）。
+# 成功时设 hdl_zq_install_ok（调用方读后即删）、hdl_zq_installed、title:h_china.var:hdl_zq_regent。作用域：要立的人（已过 hdl_zq_install_ready_trigger）
+hdl_zq_install_effect = {
+	save_scope_as = hdl_zq_inst
+	if = {
+		limit = { has_variable = hdl_zq_install_ok }
+		remove_variable = hdl_zq_install_ok
+	}
+	# 1. 直属领主是电脑而不是天子：改投天子（照高平陵 hd_smy_gaopingling_effect）
+	if = {
+		limit = { NOT = { liege ?= title:h_china.holder } }
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hdl_zq_fealty add_claim_on_loss = no }
+		change_liege = { liege = title:h_china.holder change = scope:hdl_zq_fealty }
+		resolve_title_and_vassal_change = scope:hdl_zq_fealty
+		if = {
+			limit = { liege ?= title:h_china.holder }
+			debug_log = "HDL ZQ INSTALL LIEGE_OK"
+		}
+		else = { debug_log = "HDL ZQ INSTALL BAD LIEGE" }
+	}
+	if = {
+		limit = { liege ?= title:h_china.holder }
+		# 2. 丞相
+		hd218_grant_chengxiang_effect = yes
+		if = {
+			limit = { has_title = title:e_WJ_minister_cheng_xiang }
+			# 3. 录尚书事（丞相法、首辅）
+			WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
+			if = {
+				limit = { hdl_wg_is_shoufu_trigger = no }
+				debug_log = "HDL ZQ INSTALL WARN NOT_DIARCH"
+			}
+			# 4. 挟天子
+			hd_court_install_regency_effect = yes
+			if = {
+				limit = { title:h_china.var:hd_court_regent ?= scope:hdl_zq_inst }
+				set_variable = { name = hdl_zq_install_ok value = 1 }
+				set_variable = { name = hdl_zq_installed value = current_date }
+				title:h_china = { set_variable = { name = hdl_zq_regent value = scope:hdl_zq_inst } }
+				debug_log = "HDL ZQ INSTALL OK"
+			}
+			else = { debug_log = "HDL ZQ INSTALL BAD REGENCY" }
+		}
+		else = { debug_log = "HDL ZQ INSTALL BAD CHENGXIANG" }
+	}
+	if = {
+		limit = { NOT = { has_variable = hdl_zq_install_ok } }
+		debug_log_scopes = yes
+		# 没立成：出口变量指着他的话撤掉
+		if = {
+			limit = { title:h_china.var:hdl_zq_regent ?= scope:hdl_zq_inst }
+			title:h_china = { remove_variable = hdl_zq_regent }
+		}
+	}
+}
+
+# 处置对方（已剥官、解除挟持之后）。作用域：发难者；需 scope:hdl_zq_rival_s（可无）
+#   对方是玩家：按他在应对事件里的选择——交权（已挂罢官归第，不再处置）／出逃（开战）／抵抗或未回话（下狱）。
+#   对方是电脑：史实档样板司马懿一律处死（高平陵诛曹爽）；其余按发难者性格：宽则罢官归第，严则处死，否则下狱（暂拟）。
+#   处死是剧情内由发难者决定的处置，不是按日期病逝。
+hdl_zq_dispose_rival_effect = {
+	scope:hdl_zq_rival_s ?= {
+		if = {
+			limit = { is_alive = yes }
+			if = {
+				limit = { is_ai = no }
+				if = {
+					limit = { scope:hdl_zq_cand = { has_variable = hdl_zq_rival_choice var:hdl_zq_rival_choice = flag:yield } }
+					debug_log = "HDL ZQ DISPOSE RIVAL GUIDI PLAYER"
+				}
+				else_if = {
+					limit = { scope:hdl_zq_cand = { has_variable = hdl_zq_rival_choice var:hdl_zq_rival_choice = flag:flee } }
+					hdl_zq_rival_flee_war_effect = yes
+				}
+				else = {
+					hdl_zq_imprison_effect = { TARGET = scope:hdl_zq_rival_s JAILER = scope:hdl_zq_cand }
+					debug_log = "HDL ZQ DISPOSE RIVAL PRISON PLAYER"
+				}
+			}
+			else_if = {
+				limit = {
+					scope:hdl_zq_cand = {
+						hdl_sample_priority_trigger = yes
+						hdl_is_person_trigger = { ID = si_ma_yi }
+					}
+				}
+				debug_log = "HDL ZQ DISPOSE RIVAL EXECUTE HISTORICAL"
+				death = { death_reason = death_execution killer = scope:hdl_zq_cand }
+			}
+			else_if = {
+				limit = { scope:hdl_zq_cand = { hdl_zq_lenient_trigger = yes } }
+				add_character_modifier = { modifier = hdl_zq_guidi_modifier years = 10 }
+				debug_log = "HDL ZQ DISPOSE RIVAL GUIDI"
+			}
+			else_if = {
+				limit = { scope:hdl_zq_cand = { hdl_zq_harsh_trigger = yes } }
+				debug_log = "HDL ZQ DISPOSE RIVAL EXECUTE"
+				death = { death_reason = death_execution killer = scope:hdl_zq_cand }
+			}
+			else = {
+				hdl_zq_imprison_effect = { TARGET = scope:hdl_zq_rival_s JAILER = scope:hdl_zq_cand }
+				debug_log = "HDL ZQ DISPOSE RIVAL PRISON"
+			}
+		}
+	}
+}
+
+# 玩家对方出逃起兵：以郡国制「要求独立」之战攻其直属领主，挂议和专用标记（照魏延举兵 hd_zgl_weiyan_rebel_effect）。
+# 战争理由要求进攻方有地、其直属领主即防守方。作用域：对方
+hdl_zq_rival_flee_war_effect = {
+	save_scope_as = hdl_zq_rebel
+	if = {
+		limit = {
+			is_landed = yes
+			exists = liege
+			liege = { is_alive = yes }
+		}
+		liege = { save_scope_as = hdl_zq_rebel_target }
+		start_war = {
+			cb = hd_dc_demand_independence_war
+			target = scope:hdl_zq_rebel_target
+		}
+		random_character_war = {
+			limit = { using_cb = hd_dc_demand_independence_war primary_attacker = scope:hdl_zq_rebel }
+			set_variable = { name = hd_peace_scripted_war value = 1 }
+		}
+		if = {
+			limit = { is_at_war_with = scope:hdl_zq_rebel_target }
+			debug_log = "HDL ZQ DISPOSE RIVAL FLEE WAR_OK"
+		}
+		else = { debug_log = "HDL ZQ DISPOSE RIVAL FLEE WAR_FAILED" }
+	}
+	else = { debug_log = "HDL ZQ DISPOSE RIVAL FLEE NO_WAR" }
+}
+
+# 下狱（照 imprison_character_effect）。参数 TARGET、JAILER。目标已在押或狱主不是统治者时只写日志
+hdl_zq_imprison_effect = {
+	if = {
+		limit = {
+			$TARGET$ = { is_alive = yes is_imprisoned = no }
+			$JAILER$ = { is_alive = yes is_ruler = yes }
+		}
+		imprison_character_effect = { TARGET = $TARGET$ IMPRISONER = $JAILER$ }
+	}
+	else = { debug_log = "HDL ZQ IMPRISON SKIPPED" }
+}
+
+# ===========================================================================
+# 事败：发难者下狱，由对方处置（用户 12-05 定）
+# ===========================================================================
+# 处置人：对方（在世、未下狱、是统治者）；没有对方或对方不能下狱时由天子处置。
+# 处置人是电脑：按性格——严则处死、宽则夺官释放、否则囚之（暂拟）；是玩家：给他 hdl_zq.0301 自择。作用域：发难者
+hdl_zq_failure_effect = {
+	debug_log = "HDL ZQ FAILURE"
+	debug_log_scopes = yes
+	clear_saved_scope = hdl_zq_decider
+	if = {
+		limit = {
+			exists = var:hdl_zq_rival
+			var:hdl_zq_rival = { is_alive = yes is_imprisoned = no is_ruler = yes }
+		}
+		var:hdl_zq_rival = { save_scope_as = hdl_zq_decider }
+	}
+	else_if = {
+		limit = { exists = title:h_china.holder }
+		title:h_china.holder = { save_scope_as = hdl_zq_decider }
+	}
+	hdl_zq_clear_chain_effect = yes
+	# 通报
+	save_scope_as = hd_news_a
+	if = {
+		limit = { exists = scope:hdl_zq_decider }
+		scope:hdl_zq_decider = { save_scope_as = hd_news_b }
+	}
+	else = { save_scope_as = hd_news_b }
+	hd_world_news_send_effect = { EVENT = hdl_zq.0901 }
+	if = {
+		limit = { exists = scope:hdl_zq_decider }
+		hdl_zq_imprison_effect = { TARGET = scope:hdl_zq_cand JAILER = scope:hdl_zq_decider }
+		if = {
+			limit = { scope:hdl_zq_decider = { is_ai = no } }
+			scope:hdl_zq_decider = {
+				set_variable = { name = hdl_zq_coup_by value = scope:hdl_zq_cand }
+				trigger_event = hdl_zq.0301
+			}
+			debug_log = "HDL ZQ FAILURE DECIDER_PLAYER"
+		}
+		else_if = {
+			limit = { scope:hdl_zq_decider = { hdl_zq_harsh_trigger = yes } }
+			hdl_zq_fail_dispose_effect = { KIND = execute }
+		}
+		else_if = {
+			limit = { scope:hdl_zq_decider = { hdl_zq_lenient_trigger = yes } }
+			hdl_zq_fail_dispose_effect = { KIND = strip }
+		}
+		else = {
+			hdl_zq_fail_dispose_effect = { KIND = prison }
+		}
+	}
+	else = { debug_log = "HDL ZQ FAILURE NO_DECIDER" }
+	hdl_zq_demote_after_effect = yes
+}
+
+# 事败后的处置。参数 KIND = execute（处死）/ prison（囚之）/ strip（夺官释放）。需 scope:hdl_zq_cand、scope:hdl_zq_decider
+hdl_zq_fail_dispose_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { is_alive = yes }
+			hdl_zq_fail_dispose_$KIND$_effect = yes
+		}
+	}
+}
+hdl_zq_fail_dispose_execute_effect = {
+	debug_log = "HDL ZQ FAILURE DISPOSE EXECUTE"
+	# 先剥官再处死（照诛权臣次序；持丞相的首辅被处死时免走「撤职↔废除」递归）
+	hd_court_strip_office_effect = yes
+	death = { death_reason = death_execution killer = scope:hdl_zq_decider }
+}
+hdl_zq_fail_dispose_prison_effect = {
+	debug_log = "HDL ZQ FAILURE DISPOSE PRISON"
+}
+hdl_zq_fail_dispose_strip_effect = {
+	debug_log = "HDL ZQ FAILURE DISPOSE STRIP"
+	hd_court_strip_office_effect = yes
+	if = {
+		limit = { is_imprisoned = yes }
+		release_from_prison = yes
+	}
+}
+
+# 事败后按身份降回：调两条线的降级接口（重复跑无害）。作用域：发难者
+hdl_zq_demote_after_effect = {
+	scope:hdl_zq_cand ?= {
+		if = {
+			limit = { is_alive = yes }
+			hdl_jg_demote_check_effect = yes
+			hdl_wg_upkeep_effect = yes
+		}
+	}
+}
+
+# ===========================================================================
+# 作废与清链
+# ===========================================================================
+# 链作废（对方、天子换了人，发难者下狱，或玩家回话时链已不成立）。作用域：发难者
+hdl_zq_abort_effect = {
+	if = {
+		limit = { is_imprisoned = yes }
+		debug_log = "HDL ZQ ABORT IMPRISONED"
+	}
+	else_if = {
+		limit = {
+			OR = {
+				NOT = { exists = title:h_china.holder }
+				NOT = { has_variable = hdl_zq_emperor }
+				NOT = { title:h_china.holder = var:hdl_zq_emperor }
+			}
+		}
+		debug_log = "HDL ZQ ABORT EMPEROR_CHANGED"
+	}
+	else_if = {
+		limit = { hdl_zq_rival_unchanged_trigger = no }
+		debug_log = "HDL ZQ ABORT RIVAL_CHANGED"
+	}
+	else = { debug_log = "HDL ZQ ABORT" }
+	debug_log_scopes = yes
+	hdl_zq_clear_chain_effect = yes
+}
+
+# 清链：人物变量、玩家身上的回话指针、朝廷锁。作用域：发难者
+hdl_zq_clear_chain_effect = {
+	save_scope_as = hdl_zq_clearing
+	if = {
+		limit = { exists = var:hdl_zq_rival }
+		var:hdl_zq_rival = {
+			if = {
+				limit = { is_alive = yes var:hdl_zq_coup_by ?= scope:hdl_zq_clearing }
+				remove_variable = hdl_zq_coup_by
+			}
+		}
+	}
+	title:h_china.holder ?= {
+		if = {
+			limit = { var:hdl_zq_coup_by ?= scope:hdl_zq_clearing }
+			remove_variable = hdl_zq_coup_by
+		}
+	}
+	if = {
+		limit = { title:h_china.var:hdl_zq_chain_by ?= scope:hdl_zq_clearing }
+		title:h_china = {
+			remove_variable = hdl_zq_chain_by
+			if = {
+				limit = { has_variable = hdl_zq_chain_year }
+				remove_variable = hdl_zq_chain_year
+			}
+		}
+	}
+	if = {
+		limit = { is_alive = yes }
+		hdl_zq_clear_chain_vars_effect = yes
+	}
+}
+hdl_zq_clear_chain_vars_effect = {
+	if = { limit = { has_variable = hdl_zq_chain } remove_variable = hdl_zq_chain }
+	if = { limit = { has_variable = hdl_zq_emperor } remove_variable = hdl_zq_emperor }
+	if = { limit = { has_variable = hdl_zq_rival } remove_variable = hdl_zq_rival }
+	if = { limit = { has_variable = hdl_zq_miss } remove_variable = hdl_zq_miss }
+	if = { limit = { has_variable = hdl_zq_waiting } remove_variable = hdl_zq_waiting }
+	if = { limit = { has_variable = hdl_zq_rival_choice } remove_variable = hdl_zq_rival_choice }
+	if = { limit = { has_variable = hdl_zq_beat_ok } remove_variable = hdl_zq_beat_ok }
+}
+
+# ===========================================================================
+# 身后接班：经梯子立的权臣去世 → 第 3 天由接班人接任（挟天子系统第 2 天清记录，桥接块也排第 3 天）
+# 次序（已定）：指定人（样板表：司马懿→司马师，司马师→司马昭）→ 死者的同族继承人 → 本支子孙最年长的成年男丁；
+# 都没有则权臣空缺，交还挟天子系统。桥接块、253、263 接手的不处理（hdl_zq_succession_elsewhere_trigger）。
+# ===========================================================================
+# on_death 时。作用域：死者（hdl_zq_on_death）
+hdl_zq_death_effect = {
+	save_scope_as = hdl_zq_dying
+	title:h_china = {
+		set_variable = { name = hdl_zq_dead value = scope:hdl_zq_dying }
+		if = {
+			limit = { has_variable = hdl_zq_dead_heir }
+			remove_variable = hdl_zq_dead_heir
+		}
+	}
+	primary_heir ?= {
+		if = {
+			limit = {
+				exists = dynasty
+				scope:hdl_zq_dying = { exists = dynasty }
+				dynasty = scope:hdl_zq_dying.dynasty
+			}
+			title:h_china = { set_variable = { name = hdl_zq_dead_heir value = prev } }
+		}
+	}
+	debug_log = "HDL ZQ REGENT_DIED"
+	debug_log_scopes = yes
+	title:h_china.holder = { trigger_event = { id = hdl_zq.0500 days = 3 } }
+}
+
+# 死后第 3 天。作用域：天子（hdl_zq.0500）
+hdl_zq_succession_route_effect = {
+	if = {
+		limit = { title:h_china = { has_variable = hdl_zq_dead } }
+		title:h_china.var:hdl_zq_dead = { save_scope_as = hdl_zq_dead_s }
+		if = {
+			limit = { title:h_china.var:hd_court_regent ?= { is_alive = yes } }
+			debug_log = "HDL ZQ SUCC SKIPPED REGENT_SET"
+		}
+		else = {
+			hdl_zq_pick_heir_effect = yes
+			if = {
+				limit = { NOT = { exists = scope:hdl_zq_heir } }
+				debug_log = "HDL ZQ SUCC NONE"
+				if = {
+					limit = { title:h_china.var:hdl_zq_regent ?= scope:hdl_zq_dead_s }
+					title:h_china = { remove_variable = hdl_zq_regent }
+				}
+			}
+			else = {
+				title:h_china = { set_variable = { name = hdl_zq_pending_heir value = scope:hdl_zq_heir } }
+				if = {
+					limit = { title:h_china.holder = { is_ai = no } }
+					debug_log = "HDL ZQ SUCC ASK EMPEROR_PLAYER"
+					title:h_china.holder = { trigger_event = hdl_zq.0510 }
+				}
+				else_if = {
+					limit = { scope:hdl_zq_heir = { is_ai = no } }
+					debug_log = "HDL ZQ SUCC ASK HEIR_PLAYER"
+					scope:hdl_zq_heir = { trigger_event = hdl_zq.0511 }
+				}
+				else = {
+					hdl_zq_heir_install_effect = yes
+				}
+			}
+		}
+		title:h_china = {
+			remove_variable = hdl_zq_dead
+			if = {
+				limit = { has_variable = hdl_zq_dead_heir }
+				remove_variable = hdl_zq_dead_heir
+			}
+		}
+	}
+}
+
+# 选接班人，存 scope:hdl_zq_heir。需 scope:hdl_zq_dead_s
+hdl_zq_pick_heir_effect = {
+	clear_saved_scope = hdl_zq_heir
+	# ① 指定人（样板表）
+	if = {
+		limit = { scope:hdl_zq_dead_s = { hdl_is_person_trigger = { ID = si_ma_yi } } }
+		hdl_zq_pick_designated_effect = { ID = si_ma_shi }
+	}
+	else_if = {
+		limit = { scope:hdl_zq_dead_s = { hdl_is_person_trigger = { ID = si_ma_shi } } }
+		hdl_zq_pick_designated_effect = { ID = si_ma_zhao }
+	}
+	if = {
+		limit = { exists = scope:hdl_zq_heir }
+		debug_log = "HDL ZQ SUCC PICK DESIGNATED"
+	}
+	# ② 死者死时的同族继承人
+	else_if = {
+		limit = { title:h_china.var:hdl_zq_dead_heir ?= { hdl_zq_heir_ok_trigger = yes } }
+		title:h_china.var:hdl_zq_dead_heir = { save_scope_as = hdl_zq_heir }
+		debug_log = "HDL ZQ SUCC PICK CLAN_HEIR"
+	}
+	# ③ 本支子孙里最年长的成年男丁
+	else = {
+		scope:hdl_zq_dead_s.dynasty ?= {
+			ordered_dynasty_member = {
+				limit = {
+					is_male = yes
+					hdl_zq_heir_ok_trigger = yes
+					any_ancestor = {
+						even_if_dead = yes
+						this = scope:hdl_zq_dead_s
+					}
+				}
+				order_by = age
+				save_scope_as = hdl_zq_heir
+			}
+		}
+		if = {
+			limit = { exists = scope:hdl_zq_heir }
+			debug_log = "HDL ZQ SUCC PICK ELDEST"
+		}
+	}
+}
+# 指定人：开局原生 character:<ID> 或出场系统指针 global_var:hd_hb_p_<ID>，须合格
+hdl_zq_pick_designated_effect = {
+	if = {
+		limit = { character:$ID$ ?= { hdl_zq_heir_ok_trigger = yes } }
+		character:$ID$ = { save_scope_as = hdl_zq_heir }
+	}
+	else_if = {
+		limit = { global_var:hd_hb_p_$ID$ ?= { hdl_zq_heir_ok_trigger = yes } }
+		global_var:hd_hb_p_$ID$ = { save_scope_as = hdl_zq_heir }
+	}
+}
+
+# 接班人接任（读 title:h_china.var:hdl_zq_pending_heir，用后即清）。作用域：任意
+hdl_zq_heir_install_effect = {
+	if = {
+		limit = { title:h_china = { has_variable = hdl_zq_pending_heir } }
+		title:h_china.var:hdl_zq_pending_heir = { save_scope_as = hdl_zq_heir_s }
+		title:h_china = { remove_variable = hdl_zq_pending_heir }
+		scope:hdl_zq_heir_s = {
+			if = {
+				limit = {
+					hdl_zq_heir_ok_trigger = yes
+					NOT = { title:h_china.var:hd_court_regent ?= { is_alive = yes } }
+				}
+				hdl_zq_install_effect = yes
+				if = {
+					limit = { has_variable = hdl_zq_install_ok }
+					remove_variable = hdl_zq_install_ok
+					hdl_set_stage_effect = { TRACK = zq LEVEL = 5 }
+					debug_log = "HDL ZQ SUCC OK"
+					save_scope_as = hd_news_a
+					save_scope_as = hd_news_b
+					hd_world_news_send_effect = { EVENT = hdl_zq.0902 }
+				}
+				else = { debug_log = "HDL ZQ SUCC BAD" }
+			}
+			else = {
+				debug_log = "HDL ZQ SUCC HEIR_INVALID"
+				if = {
+					limit = { title:h_china.var:hdl_zq_regent ?= { is_alive = no } }
+					title:h_china = { remove_variable = hdl_zq_regent }
+				}
+			}
+			debug_log_scopes = yes
+		}
+	}
+}
+# 接班作罢（玩家天子不准、玩家接班人辞之）
+hdl_zq_heir_decline_effect = {
+	if = {
+		limit = { title:h_china = { has_variable = hdl_zq_pending_heir } }
+		title:h_china = { remove_variable = hdl_zq_pending_heir }
+	}
+	if = {
+		limit = { title:h_china.var:hdl_zq_regent ?= { is_alive = no } }
+		title:h_china = { remove_variable = hdl_zq_regent }
+	}
+	debug_log = "HDL ZQ SUCC DECLINED"
+}

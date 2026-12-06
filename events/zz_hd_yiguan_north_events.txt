@@ -5,7 +5,8 @@
 # 2201–2203 胡汉对峙·胡  2211–2213 胡汉对峙·汉
 # 收事件者：·胡 = 胡人政权；·汉 = 有地的沦陷区汉人；无地的沦陷区汉人（世族）只收不依赖封地的 2011、2211、2213
 # 义军事件任何阶段都会发生；"沦陷区汉人起义"催化剂由战争侧的义军起兵效果在战争确实开始时投，本文件不重复投
-# 事件义军开战后，胡人宗主 4 年内不再收事件义军（变量 hd_yiguan_evt_uprising_cd），给举兵起义、起兵北还留出空档
+# 事件义军开战后，胡人宗主 4 年内不再收事件义军（存开战之年 hd_yiguan_evt_uprising_cd_year，读 hd_yiguan_evt_uprising_cd_left_value），给举兵起义、起兵北还留出空档
+# 2026-12-05：凡「宗主」均指实际宗主（权臣体系内为权臣，见 hd_yiguan_save_overlord_effect）；好感改加在实际压在头上的胡人身上
 
 # 胡人政权，领内有都城以外的沦陷县
 scripted_trigger hd_yiguan_evn_hu_with_occ_trigger = {
@@ -26,25 +27,33 @@ scripted_trigger hd_yiguan_evn_occupied_member_trigger = {
 	exists = liege
 }
 
-# 宗主治下另有可起事的沦陷县（不在你领内），且宗主眼下没有在应对义军、不在事件义军冷却中
-scripted_trigger hd_yiguan_evn_uprising_site_trigger = {
-	top_liege = {
-		hd_yiguan_no_active_uprising_trigger = yes
-		NOT = { has_variable = hd_yiguan_evt_uprising_cd }
-	}
-	top_liege = {
-		any_realm_county = {
-			has_variable = hd_yiguan_occ
-			holder ?= {
-				NOT = { this = root }
-				NOT = { target_is_liege_or_above = root }
-			}
+# Scope：实际宗主。其治下另有不在 root 领内的沦陷县
+scripted_trigger hd_yiguan_evn_site_counties_trigger = {
+	any_realm_county = {
+		has_variable = hd_yiguan_occ
+		holder ?= {
+			NOT = { this = root }
+			NOT = { target_is_liege_or_above = root }
 		}
+	}
+}
+
+# 实际宗主治下另有可起事的沦陷县（不在你领内），且实际宗主眼下没有在应对义军、不在事件义军冷却中
+# 与 hd_yiguan_pick_neighbor_uprising_county_effect（event_effects）同口径
+scripted_trigger hd_yiguan_evn_uprising_site_trigger = {
+	hd_yiguan_uprising_overlord_ok_value > 0
+	trigger_if = {
+		limit = { hd_yiguan_overlord_in_regent_realm_trigger = yes }
+		title:h_china.var:hd_court_regent = { hd_yiguan_evn_site_counties_trigger = yes }
+	}
+	trigger_else = {
+		top_liege = { hd_yiguan_evn_site_counties_trigger = yes }
 	}
 }
 
 scripted_trigger hd_yiguan_evn_has_kin_to_send_trigger = {
 	any_courtier = {
+		is_adult = yes	# 同 hd_yiguan_send_kin_south_effect，只送成年族人
 		is_close_or_extended_family_of = root
 		NOT = { root.player_heir ?= this }
 		is_ruler = no
@@ -60,6 +69,38 @@ scripted_trigger hd_yiguan_evn_guifu_lord_available_trigger = {
 		hd_yiguan_war_landed_tier_value > root.hd_yiguan_war_landed_tier_value
 		highest_held_title_tier > root.highest_held_title_tier
 		NOT = { is_at_war_with = root }
+	}
+}
+
+# 取「实际压在头上的胡人」存为 scope:hd_yiguan_evn_hu_lord（2026-12-05）。Scope：沦陷区汉人
+# 有地者：实际宗主（hd_yiguan_save_overlord_effect）；无地者（世族，liege 多是晋帝）：居所所在县持有人的实际宗主；
+# 都取不到才退回 liege。好感、告发等选项都对此人操作
+scripted_effect hd_yiguan_evn_save_hu_lord_effect = {
+	clear_saved_scope = hd_yiguan_evn_hu_lord
+	clear_saved_scope = hd_yiguan_overlord
+	if = {
+		limit = { is_landed = yes }
+		hd_yiguan_save_overlord_effect = yes
+	}
+	else = {
+		domicile ?= {
+			domicile_location ?= {
+				county ?= {
+					holder ?= { hd_yiguan_save_overlord_effect = yes }
+				}
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_yiguan_overlord
+			NOT = { scope:hd_yiguan_overlord = root }
+		}
+		scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_evn_hu_lord }
+	}
+	else_if = {
+		limit = { exists = liege }
+		liege = { save_scope_as = hd_yiguan_evn_hu_lord }
 	}
 }
 
@@ -283,6 +324,7 @@ hd_yiguan.2003 = {	# 边县空虚
 
 scripted_effect hd_yiguan_evn_flee_han_setup_effect = {
 	hd_yiguan_ev_cd_effect = yes
+	hd_yiguan_evn_save_hu_lord_effect = yes
 	hd_yiguan_pick_near_south_lord_effect = yes
 	clear_saved_scope = hd_yiguan_wubao_county
 	random_held_county = {
@@ -348,7 +390,7 @@ hd_yiguan.2011 = {	# 族人议南渡
 	}
 	option = {	# 劝民归附
 		name = hd_yiguan.2011.c
-		liege = {
+		scope:hd_yiguan_evn_hu_lord ?= {
 			add_opinion = {
 				target = root
 				modifier = hd_yiguan_persuade_opinion
@@ -413,7 +455,7 @@ hd_yiguan.2012 = {	# 乡里父老请命
 	}
 	option = {	# 劝民归附
 		name = hd_yiguan.2012.c
-		liege = {
+		scope:hd_yiguan_evn_hu_lord ?= {
 			add_opinion = {
 				target = root
 				modifier = hd_yiguan_persuade_opinion
@@ -478,7 +520,7 @@ hd_yiguan.2013 = {	# 南朝密使相招
 	}
 	option = {	# 劝民归附
 		name = hd_yiguan.2013.c
-		liege = {
+		scope:hd_yiguan_evn_hu_lord ?= {
 			add_opinion = {
 				target = root
 				modifier = hd_yiguan_persuade_opinion
@@ -499,18 +541,14 @@ hd_yiguan.2013 = {	# 南朝密使相招
 # 事件义军开战后记冷却：胡人宗主 4 年内不再收事件义军。须在战争侧起兵效果之后调用（scope:hd_yiguan_up_defender 由该效果重存）
 scripted_effect hd_yiguan_evn_uprising_cd_effect = {
 	if = {
-		limit = {
-			exists = scope:hd_yiguan_up_war
-			exists = scope:hd_yiguan_up_defender
-		}
-		scope:hd_yiguan_up_defender = {
-			set_variable = { name = hd_yiguan_evt_uprising_cd value = yes years = 4 }
-		}
+		limit = { exists = scope:hd_yiguan_up_war }
+		hd_yiguan_evt_uprising_cd_set_effect = yes	# 存开战之年（event_effects；2026-12-05 起不用带 years 的变量）
 	}
 }
 
-# 事件结束（after）时清理没有起事的义军首领（赎买遣散、起兵失败），免得留下孤立的角色和新王朝；
-# 已招安得县（有地）或战争已开者不动。写法同原版 07_dlc_ep3_scripted_effects.txt 的 death_vanished
+# 事件结束（after）时清理没有起事的义军首领（赎买遣散、起兵失败），免得留下孤立的角色、营地和新王朝；
+# 已招安得县（有地）或战争已开者不动。2026-12-05 起交战争侧共用善后 hd_yiguan_war_cleanup_leader_effect
+# （销毁营地、投奔汉人政权，实在无处才离开游戏；只认 hd_yiguan_gen_leader 标记，生成首领由 hd_yiguan_create_rebel_leader_effect 打）
 scripted_effect hd_yiguan_evn_cleanup_leader_effect = {
 	if = {
 		limit = {
@@ -521,9 +559,7 @@ scripted_effect hd_yiguan_evn_cleanup_leader_effect = {
 				is_landed = no
 			}
 		}
-		scope:hd_yiguan_new_leader = {
-			death = { death_reason = death_vanished }
-		}
+		scope:hd_yiguan_new_leader = { hd_yiguan_war_cleanup_leader_effect = yes }
 	}
 }
 
@@ -554,7 +590,7 @@ hd_yiguan.2101 = {	# 坞堡起兵
 	trigger = {
 		hd_yiguan_evn_hu_with_occ_trigger = yes
 		hd_yiguan_no_active_uprising_trigger = yes
-		NOT = { has_variable = hd_yiguan_evt_uprising_cd }
+		hd_yiguan_evt_uprising_cd_left_value <= 0	# 不在事件义军冷却中
 	}
 	weight_multiplier = {
 		base = 1
@@ -631,7 +667,7 @@ hd_yiguan.2102 = {	# 乞活军
 	trigger = {
 		hd_yiguan_evn_hu_with_occ_trigger = yes
 		hd_yiguan_no_active_uprising_trigger = yes
-		NOT = { has_variable = hd_yiguan_evt_uprising_cd }
+		hd_yiguan_evt_uprising_cd_left_value <= 0	# 不在事件义军冷却中
 	}
 	weight_multiplier = {
 		base = 1
@@ -708,7 +744,7 @@ hd_yiguan.2103 = {	# 豪杰举义（冉闵型）
 	trigger = {
 		hd_yiguan_evn_hu_with_occ_trigger = yes
 		hd_yiguan_no_active_uprising_trigger = yes
-		NOT = { has_variable = hd_yiguan_evt_uprising_cd }
+		hd_yiguan_evt_uprising_cd_left_value <= 0	# 不在事件义军冷却中
 	}
 	weight_multiplier = {
 		base = 1
@@ -774,6 +810,7 @@ hd_yiguan.2103 = {	# 豪杰举义（冉闵型）
 
 scripted_effect hd_yiguan_evn_uprising_han_setup_effect = {
 	hd_yiguan_ev_cd_effect = yes
+	hd_yiguan_evn_save_hu_lord_effect = yes
 	hd_yiguan_pick_neighbor_uprising_county_effect = yes
 	if = {
 		limit = { exists = scope:hd_yiguan_up_county }
@@ -796,7 +833,7 @@ scripted_effect hd_yiguan_evn_join_uprising_effect = {
 }
 
 scripted_effect hd_yiguan_evn_report_uprising_effect = {
-	liege = {
+	scope:hd_yiguan_evn_hu_lord ?= {
 		add_opinion = {
 			target = root
 			modifier = hd_yiguan_report_opinion
@@ -813,7 +850,15 @@ scripted_effect hd_yiguan_evn_fund_uprising_effect = {
 hd_yiguan.2111 = {	# 邻县举义
 	type = character_event
 	title = hd_yiguan.2111.t
-	desc = hd_yiguan.2111.desc
+	desc = {
+		first_valid = {
+			triggered_desc = {	# 宣战未成：不说"已起兵"（2026-12-05）
+				trigger = { NOT = { exists = scope:hd_yiguan_up_war } }
+				desc = hd_yiguan.evn_uprising_failed.desc
+			}
+			desc = hd_yiguan.2111.desc
+		}
+	}
 	theme = war
 	override_background = { reference = battlefield }
 	left_portrait = {
@@ -885,7 +930,15 @@ hd_yiguan.2111 = {	# 邻县举义
 hd_yiguan.2112 = {	# 义军来使
 	type = character_event
 	title = hd_yiguan.2112.t
-	desc = hd_yiguan.2112.desc
+	desc = {
+		first_valid = {
+			triggered_desc = {	# 宣战未成：不说"已起兵"（2026-12-05）
+				trigger = { NOT = { exists = scope:hd_yiguan_up_war } }
+				desc = hd_yiguan.evn_uprising_failed.desc
+			}
+			desc = hd_yiguan.2112.desc
+		}
+	}
 	theme = intrigue
 	override_background = { reference = tgp_chinese_corridor_night }
 	left_portrait = {
@@ -957,7 +1010,15 @@ hd_yiguan.2112 = {	# 义军来使
 hd_yiguan.2113 = {	# 故旧相邀
 	type = character_event
 	title = hd_yiguan.2113.t
-	desc = hd_yiguan.2113.desc
+	desc = {
+		first_valid = {
+			triggered_desc = {	# 宣战未成：不说"已起兵"（2026-12-05）
+				trigger = { NOT = { exists = scope:hd_yiguan_up_war } }
+				desc = hd_yiguan.evn_uprising_failed.desc
+			}
+			desc = hd_yiguan.2113.desc
+		}
+	}
 	theme = friendly
 	override_background = { reference = tgp_tavern_asia }
 	left_portrait = {
@@ -1278,7 +1339,7 @@ hd_yiguan.2203 = {	# 汉士进言
 
 scripted_effect hd_yiguan_evn_huhan_han_a_effect = {
 	add_stress = 15
-	liege = {
+	scope:hd_yiguan_evn_hu_lord ?= {
 		add_opinion = {
 			target = root
 			modifier = hd_yiguan_forbear_opinion
@@ -1287,7 +1348,7 @@ scripted_effect hd_yiguan_evn_huhan_han_a_effect = {
 }
 
 scripted_effect hd_yiguan_evn_huhan_han_b_effect = {
-	liege = {
+	scope:hd_yiguan_evn_hu_lord ?= {
 		add_opinion = {
 			target = root
 			modifier = hd_yiguan_protest_opinion
@@ -1318,6 +1379,7 @@ hd_yiguan.2211 = {	# 胡吏凌辱
 	}
 	immediate = {
 		hd_yiguan_ev_cd_effect = yes
+		hd_yiguan_evn_save_hu_lord_effect = yes
 	}
 	option = {	# 隐忍事胡
 		name = hd_yiguan.2211.a
@@ -1370,6 +1432,7 @@ hd_yiguan.2212 = {	# 宗主征发
 	}
 	immediate = {
 		hd_yiguan_ev_cd_effect = yes
+		hd_yiguan_evn_save_hu_lord_effect = yes
 	}
 	option = {	# 隐忍事胡
 		name = hd_yiguan.2212.a
@@ -1422,6 +1485,7 @@ hd_yiguan.2213 = {	# 南音北传
 	}
 	immediate = {
 		hd_yiguan_ev_cd_effect = yes
+		hd_yiguan_evn_save_hu_lord_effect = yes
 	}
 	option = {	# 隐忍事胡
 		name = hd_yiguan.2213.a

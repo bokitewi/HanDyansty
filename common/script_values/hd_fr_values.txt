@@ -1,0 +1,181 @@
+﻿# 家族四机制深化 · A3 友好家族的利益：计分值（docs/家族四机制深化/设计草案.md §2、§3.5）
+# 档位数值（已定）：和睦/友好/亲善 = +15/+30/+60，不睦/敌对/世仇 = -15/-30/-60，中立或无关系 0。
+# 任一方无家族、两人同族、两家没有关系时一律返回 0，不报错。
+# 档位判断用 mod 已有的 tgp_has_house_relation_level_trigger（common/scripted_triggers/10_tgp_japan_triggers.txt）。
+
+############################################################
+# 对外接口（留给廷议等外部系统；本次没有调用方）
+############################################################
+# hd_fr_pair_score_value
+# 用法：先把两个人物存成临时作用域，再加这个值。
+#   scope:某人A = { save_temporary_scope_as = hd_fr_a }
+#   scope:某人B = { save_temporary_scope_as = hd_fr_b }
+#   add = hd_fr_pair_score_value
+# 返回 A 的家族与 B 的家族之间的关系分：-60/-30/-15/0/+15/+30/+60（不带 desc，适合直接参与其他计分）。
+# 家族关系是对称的，A、B 互换结果相同。
+hd_fr_pair_score_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:hd_fr_a
+			exists = scope:hd_fr_b
+			exists = scope:hd_fr_a.house
+			exists = scope:hd_fr_b.house
+			NOT = { scope:hd_fr_a.house = scope:hd_fr_b.house }
+			scope:hd_fr_a.house = { has_house_relation_with = scope:hd_fr_b.house }
+		}
+		if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = feud } }
+			add = -60
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = rivalry } }
+			add = -30
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = quarrel } }
+			add = -15
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = cordial } }
+			add = 15
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = friendly } }
+			add = 30
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = amity } }
+			add = 60
+		}
+	}
+}
+
+############################################################
+# 任命打分（带 desc，界面候选分明细里显示）
+############################################################
+# 内核：读 scope:hd_fr_a（任命者）与 scope:hd_fr_b（候选人）。调用前须已存好两个临时作用域。
+hd_fr_appoint_core_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:hd_fr_a
+			exists = scope:hd_fr_b
+			exists = scope:hd_fr_a.house
+			exists = scope:hd_fr_b.house
+			NOT = { scope:hd_fr_a.house = scope:hd_fr_b.house }
+			scope:hd_fr_a.house = { has_house_relation_with = scope:hd_fr_b.house }
+		}
+		if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = feud } }
+			add = { value = -60 desc = hd_fr_appoint_feud_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = rivalry } }
+			add = { value = -30 desc = hd_fr_appoint_rivalry_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = quarrel } }
+			add = { value = -15 desc = hd_fr_appoint_quarrel_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = cordial } }
+			add = { value = 15 desc = hd_fr_appoint_cordial_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = friendly } }
+			add = { value = 30 desc = hd_fr_appoint_friendly_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:hd_fr_a HOUSE_2_MEMBER = scope:hd_fr_b LEVEL = amity } }
+			add = { value = 60 desc = hd_fr_appoint_amity_desc }
+		}
+	}
+}
+
+# 官职任命（succession_appointment 的 candidate_score、appointment_score_final_factors）
+# 作用域：root/this = 候选人，scope:title = 所任头衔（界面预估时可能不存在）。
+# 任命者 = 该头衔现任者的最高领主（天子/君主）；取不到时退回候选人自己的最高领主。
+hd_fr_appoint_score_value = {
+	value = 0
+	save_temporary_scope_as = hd_fr_b
+	if = {
+		limit = {
+			exists = scope:title
+			scope:title ?= { exists = holder.top_liege }
+		}
+		scope:title.holder.top_liege = { save_temporary_scope_as = hd_fr_a }
+		add = hd_fr_appoint_core_value
+	}
+	else_if = {
+		limit = { exists = top_liege }
+		top_liege = { save_temporary_scope_as = hd_fr_a }
+		add = hd_fr_appoint_core_value
+	}
+}
+
+# 继承式任命（appointment_score_final_factors；mod 里目前只有 hd_warlord.txt 军阀欢呼继承调用）
+# 这类任命是「现任持有者的政权选继任」，任命者取头衔现任持有者本人；取不到时退回候选人的最高领主。
+hd_fr_appoint_holder_score_value = {
+	value = 0
+	save_temporary_scope_as = hd_fr_b
+	if = {
+		limit = {
+			exists = scope:title
+			scope:title ?= { exists = holder }
+		}
+		scope:title.holder = { save_temporary_scope_as = hd_fr_a }
+		add = hd_fr_appoint_core_value
+	}
+	else_if = {
+		limit = { exists = top_liege }
+		top_liege = { save_temporary_scope_as = hd_fr_a }
+		add = hd_fr_appoint_core_value
+	}
+}
+
+# 宫廷职位候选分（court_position_candidate_score_base_value）
+# 作用域：scope:liege = 雇主（任命者），scope:employee = 候选人。
+hd_fr_court_position_score_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:liege
+			exists = scope:employee
+		}
+		scope:liege = { save_temporary_scope_as = hd_fr_a }
+		scope:employee = { save_temporary_scope_as = hd_fr_b }
+		add = hd_fr_appoint_core_value
+	}
+}
+
+############################################################
+# 敌对计谋成功率的界面预测（00_scheme_values.txt 的 hostile_scheme_base_odds_prediction_guts_value 调用）
+# 与 hd_fr_modifiers.txt 的 hd_fr_hostile_scheme_success_modifiers 数值保持一致：和睦 -5、友好 -10、亲善 -20。
+# 作用域：scope:owner = 计谋发起者，scope:temp_target = 目标人物（目标为头衔时是其持有者）。
+############################################################
+hd_fr_scheme_odds_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:owner
+			exists = scope:temp_target
+			exists = scope:owner.house
+			exists = scope:temp_target.house
+			NOT = { scope:owner.house = scope:temp_target.house }
+			scope:owner.house = { has_house_relation_with = scope:temp_target.house }
+		}
+		if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:owner HOUSE_2_MEMBER = scope:temp_target LEVEL = cordial } }
+			add = { value = -5 desc = hd_fr_scheme_odds_cordial_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:owner HOUSE_2_MEMBER = scope:temp_target LEVEL = friendly } }
+			add = { value = -10 desc = hd_fr_scheme_odds_friendly_desc }
+		}
+		else_if = {
+			limit = { tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:owner HOUSE_2_MEMBER = scope:temp_target LEVEL = amity } }
+			add = { value = -20 desc = hd_fr_scheme_odds_amity_desc }
+		}
+	}
+}

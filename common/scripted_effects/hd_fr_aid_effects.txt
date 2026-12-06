@@ -1,0 +1,1456 @@
+﻿# 家族四机制深化 A2：友好家族互动事件 —— 效果
+# 规格书 docs/家族四机制深化/设计草案.md 第 3.2（拒绝 -0.1、赖账 -0.3）、3.5（借贷/馈赠/赈济金额）、3.6（22 个事件）。
+#
+# 作用域约定（全部是 saved scope，随 trigger_event 传递）：
+#   scope:hd_fra_a      发起方族长（年度抽取的主角；借贷链里是借款人）
+#   scope:hd_fra_b      世交家族族长（借贷链里是债主或债主家族的现任族长）
+#   scope:hd_fra_lv     档位数值：和睦 1 / 友好 2 / 亲善 3
+#   scope:hd_fra_type   事件类型 1~22（回音事件按它选文案）
+#   scope:hd_fra_amt    金额或兵数
+#   scope:hd_fra_p / hd_fra_q   当事人（族人、子弟、孩童、新人）
+#   scope:hd_fra_c      第三方（狱主、主君、主谋、第三家族长）
+#   scope:hd_fra_h3     第三家族（调停）
+#   scope:hd_fra_title / hd_fra_war / hd_fra_art / hd_fra_scheme
+#
+# 关系变化一律调用 A1 接口 hd_fr_change_effect / hd_fr_change_mutual_effect（作用域：行为方家族）。
+# 双方都是 AI 时不弹事件，直接走 hd_fra_t<N>_ai_effect 按同一组权重结算。
+
+############################################################
+# 公共
+############################################################
+
+# 双向关系变化。$ACTOR$ 行为方（施惠者），$OTHER$ 对方。
+hd_fra_rel_mutual_effect = {
+	$ACTOR$.house ?= {
+		hd_fr_change_mutual_effect = {
+			HOUSE = $OTHER$.house
+			VALUE = $VALUE$
+			REASON = $REASON$
+			CHAR = $ACTOR$
+			TARGET_CHAR = $OTHER$
+		}
+	}
+}
+
+# 拒绝友好家族的请求 -0.1（规格书 3.2）：世交（B）家族为行为方，请求方（A）家族为承受方。
+hd_fra_rel_refuse_effect = {
+	scope:hd_fra_b.house ?= {
+		hd_fr_change_effect = {
+			HOUSE = scope:hd_fra_a.house
+			VALUE = -0.1
+			REASON = hd_fr_aid_refused
+			CHAR = scope:hd_fra_b
+			TARGET_CHAR = scope:hd_fra_a
+		}
+	}
+}
+
+# 给玩家发起方发回音事件（AI 发起方不发）。
+hd_fra_notify_a_effect = {
+	hidden_effect = {
+		scope:hd_fra_a = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = { id = $EVENT$ days = 1 }
+			}
+		}
+	}
+}
+
+# 开局：存类型；双方都是 AI 走隐藏结算，否则给发起方发事件。
+hd_fra_launch_effect = {
+	save_scope_value_as = { name = hd_fra_type value = $N$ }
+	if = {
+		limit = {
+			scope:hd_fra_a = { is_ai = yes }
+			scope:hd_fra_b = { is_ai = yes }
+		}
+		hd_fra_t$N$_ai_effect = yes
+	}
+	else = {
+		scope:hd_fra_a = { trigger_event = $EV$ }
+	}
+}
+
+# AI 应答通用：请求类。$KIND$ = help / money / risk。
+hd_fra_ai_answer_effect = {
+	clear_saved_scope = hd_fra_yes
+	scope:hd_fra_b = {
+		random = {
+			chance = hd_fra_ai_yes_$KIND$_value
+			save_scope_value_as = { name = hd_fra_yes value = 1 }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_yes }
+		hd_fra_t$N$_yes_effect = yes
+	}
+	else = {
+		hd_fra_t$N$_no_effect = yes
+	}
+}
+
+# AI 发起方是否主动示好（示好类）。存 scope:hd_fra_go。
+hd_fra_ai_offer_roll_effect = {
+	clear_saved_scope = hd_fra_go
+	scope:hd_fra_a = {
+		random = {
+			chance = hd_fra_ai_offer_value
+			save_scope_value_as = { name = hd_fra_go value = 1 }
+		}
+	}
+}
+
+# AI 收礼方是否回礼。存 scope:hd_fra_yes。
+hd_fra_ai_reciprocate_roll_effect = {
+	clear_saved_scope = hd_fra_yes
+	scope:hd_fra_b = {
+		random = {
+			chance = hd_fra_ai_reciprocate_value
+			save_scope_value_as = { name = hd_fra_yes value = 1 }
+		}
+	}
+}
+
+############################################################
+# 年度抽取（作用域：族长本人）
+############################################################
+hd_fra_yearly_effect = {
+	save_scope_as = hd_fra_a
+	house = {
+		random_house_relation = {
+			limit = {
+				OR = {
+					has_house_relation_level = cordial
+					has_house_relation_level = friendly
+					has_house_relation_level = amity
+				}
+				any_relation_house = {
+					NOT = { this = scope:hd_fra_a.house }
+					house_head ?= { hd_fra_friend_head_valid_trigger = yes }
+				}
+			}
+			weight = {
+				base = 1
+				modifier = {
+					add = 1
+					has_house_relation_level = friendly
+				}
+				modifier = {
+					add = 2
+					has_house_relation_level = amity
+				}
+			}
+			if = {
+				limit = { has_house_relation_level = amity }
+				save_scope_value_as = { name = hd_fra_lv value = 3 }
+			}
+			else_if = {
+				limit = { has_house_relation_level = friendly }
+				save_scope_value_as = { name = hd_fra_lv value = 2 }
+			}
+			else = {
+				save_scope_value_as = { name = hd_fra_lv value = 1 }
+			}
+			random_relation_house = {
+				limit = { NOT = { this = scope:hd_fra_a.house } }
+				house_head = { save_scope_as = hd_fra_b }
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fra_b
+			exists = scope:hd_fra_lv
+		}
+		random_list = {
+			# 和睦起
+			10 = { trigger = { hd_fra_t1_trigger = yes } hd_fra_t1_setup_effect = yes }
+			15 = { trigger = { hd_fra_t3_trigger = yes } hd_fra_t3_setup_effect = yes }
+			15 = { trigger = { hd_fra_t4_trigger = yes } hd_fra_t4_setup_effect = yes }
+			15 = { trigger = { hd_fra_t5_trigger = yes } hd_fra_t5_setup_effect = yes }
+			20 = { trigger = { hd_fra_t6_trigger = yes } hd_fra_t6_setup_effect = yes }
+			10 = { trigger = { hd_fra_t7_trigger = yes } hd_fra_t7_setup_effect = yes }
+			10 = { trigger = { hd_fra_t8_trigger = yes } hd_fra_t8_setup_effect = yes }
+			# 友好起
+			15 = { trigger = { hd_fra_t9_trigger = yes } hd_fra_t9_setup_effect = yes }
+			15 = { trigger = { hd_fra_t10_trigger = yes } hd_fra_t10_setup_effect = yes }
+			15 = { trigger = { hd_fra_t11_trigger = yes } hd_fra_t11_setup_effect = yes }
+			10 = { trigger = { hd_fra_t12_trigger = yes } hd_fra_t12_setup_effect = yes }
+			10 = { trigger = { hd_fra_t13_trigger = yes } hd_fra_t13_setup_effect = yes }
+			15 = { trigger = { hd_fra_t14_trigger = yes } hd_fra_t14_setup_effect = yes }
+			10 = { trigger = { hd_fra_t15_trigger = yes } hd_fra_t15_setup_effect = yes }
+			10 = { trigger = { hd_fra_t16_trigger = yes } hd_fra_t16_setup_effect = yes }
+			10 = { trigger = { hd_fra_t17_trigger = yes } hd_fra_t17_setup_effect = yes }
+			10 = { trigger = { hd_fra_t18_trigger = yes } hd_fra_t18_setup_effect = yes }
+			10 = { trigger = { hd_fra_t19_trigger = yes } hd_fra_t19_setup_effect = yes }
+			# 亲善起
+			15 = { trigger = { hd_fra_t20_trigger = yes } hd_fra_t20_setup_effect = yes }
+			15 = { trigger = { hd_fra_t21_trigger = yes } hd_fra_t21_setup_effect = yes }
+			15 = { trigger = { hd_fra_t22_trigger = yes } hd_fra_t22_setup_effect = yes }
+			# 无事
+			5 = { }
+		}
+	}
+}
+
+############################################################
+# 1 借贷请求 / 2 还贷或赖账
+############################################################
+hd_fra_t1_setup_effect = {
+	scope:hd_fra_b = {
+		save_scope_value_as = { name = hd_fra_amt value = hd_fra_income12_value }
+	}
+	hd_fra_launch_effect = { N = 1 EV = hd_fr_aid.1010 }
+}
+
+hd_fra_t1_yes_effect = {
+	scope:hd_fra_b = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_a
+			gold = scope:hd_fra_amt
+		}
+	}
+	custom_tooltip = hd_fra_t1_debt_tt
+	hidden_effect = {
+		scope:hd_fra_a = {
+			set_variable = { name = hd_fra_debt_creditor value = scope:hd_fra_b }
+			set_variable = { name = hd_fra_debt_amount value = scope:hd_fra_amt }
+			set_variable = { name = hd_fra_debt_date value = current_date }
+			trigger_event = { id = hd_fr_aid.1020 years = 5 }
+		}
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.2 REASON = hd_fr_aid_loan }
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t1_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t1_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 1 KIND = money }
+}
+
+# 清除欠债记录（作用域：借款人）。
+hd_fra_debt_clear_effect = {
+	remove_variable ?= hd_fra_debt_creditor
+	remove_variable ?= hd_fra_debt_amount
+	remove_variable ?= hd_fra_debt_date
+}
+
+# 到期分派（作用域：借款人；由 hd_fr_aid.1020 调用）。
+# 债主在世找债主；债主已故找债主家族现任族长；都找不到则债务了结。借款人死亡则事件不触发、债务随之了结。
+hd_fra_debt_due_effect = {
+	# 延迟 5 年的 trigger_event 会把借款当时的已存作用域一并带来，先清掉，再从变量重新推出债主。
+	clear_saved_scope = hd_fra_b
+	clear_saved_scope = hd_fra_yes
+	clear_saved_scope = hd_fra_go
+	clear_saved_scope = hd_fra_repaid
+	clear_saved_scope = hd_fra_ok
+	save_scope_as = hd_fra_a
+	save_scope_value_as = { name = hd_fra_type value = 2 }
+	save_scope_value_as = { name = hd_fra_amt value = var:hd_fra_debt_amount }
+	var:hd_fra_debt_creditor ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hd_fra_b
+		}
+		else = {
+			house ?= {
+				house_head ?= {
+					if = {
+						limit = { is_alive = yes }
+						save_scope_as = hd_fra_b
+					}
+				}
+			}
+		}
+	}
+	if = {
+		limit = {
+			OR = {
+				NOT = { exists = scope:hd_fra_b }
+				scope:hd_fra_b = scope:hd_fra_a
+				scope:hd_fra_b.house ?= scope:hd_fra_a.house
+			}
+		}
+		hd_fra_debt_clear_effect = yes
+	}
+	else = {
+		if = {
+			limit = { hd_fr_is_amity_trigger = { A = scope:hd_fra_a B = scope:hd_fra_b } }
+			save_scope_value_as = { name = hd_fra_lv value = 3 }
+		}
+		else_if = {
+			limit = { hd_fr_at_least_friendly_trigger = { A = scope:hd_fra_a B = scope:hd_fra_b } }
+			save_scope_value_as = { name = hd_fra_lv value = 2 }
+		}
+		else = {
+			save_scope_value_as = { name = hd_fra_lv value = 1 }
+		}
+		if = {
+			limit = {
+				scope:hd_fra_a = { is_ai = yes }
+				scope:hd_fra_b = { is_ai = yes }
+			}
+			hd_fra_t2_ai_effect = yes
+		}
+		else = {
+			trigger_event = hd_fr_aid.1021
+		}
+	}
+}
+
+hd_fra_t2_repay_effect = {
+	scope:hd_fra_a = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_b
+			gold = scope:hd_fra_amt
+		}
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.1 REASON = hd_fr_aid_repaid }
+	hidden_effect = {
+		scope:hd_fra_a = { hd_fra_debt_clear_effect = yes }
+		save_scope_value_as = { name = hd_fra_repaid value = 1 }
+	}
+}
+hd_fra_t2_default_effect = {
+	scope:hd_fra_a.house ?= {
+		hd_fr_change_effect = {
+			HOUSE = scope:hd_fra_b.house
+			VALUE = -0.3
+			REASON = hd_fr_aid_defaulted
+			CHAR = scope:hd_fra_a
+			TARGET_CHAR = scope:hd_fra_b
+		}
+	}
+	hidden_effect = {
+		scope:hd_fra_a = { hd_fra_debt_clear_effect = yes }
+		save_scope_value_as = { name = hd_fra_repaid value = 0 }
+	}
+}
+hd_fra_t2_ai_effect = {
+	clear_saved_scope = hd_fra_yes
+	scope:hd_fra_a = {
+		if = {
+			limit = { gold >= scope:hd_fra_amt }
+			random = {
+				chance = hd_fra_ai_repay_value
+				save_scope_value_as = { name = hd_fra_yes value = 1 }
+			}
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_yes }
+		hd_fra_t2_repay_effect = yes
+	}
+	else = {
+		hd_fra_t2_default_effect = yes
+		scope:hd_fra_b = {
+			random = {
+				chance = hd_fra_ai_grudge_value
+				add_opinion = { target = scope:hd_fra_a modifier = hd_fra_defaulted_opinion }
+			}
+		}
+	}
+}
+
+############################################################
+# 3 婚嫁贺礼 / 4 丧事吊唁 / 5 升迁贺礼（共用馈赠）
+############################################################
+hd_fra_t3_setup_effect = {
+	scope:hd_fra_a = {
+		save_scope_value_as = { name = hd_fra_amt value = hd_fra_income6_value }
+	}
+	scope:hd_fra_b.var:hd_fra_wed_char = { save_scope_as = hd_fra_p }
+	hd_fra_launch_effect = { N = 3 EV = hd_fr_aid.1030 }
+}
+hd_fra_t4_setup_effect = {
+	scope:hd_fra_a = {
+		save_scope_value_as = { name = hd_fra_amt value = hd_fra_income6_value }
+	}
+	scope:hd_fra_b.var:hd_fra_mourn_char = { save_scope_as = hd_fra_p }
+	hd_fra_launch_effect = { N = 4 EV = hd_fr_aid.1040 }
+}
+hd_fra_t5_setup_effect = {
+	scope:hd_fra_a = {
+		save_scope_value_as = { name = hd_fra_amt value = hd_fra_income6_value }
+	}
+	scope:hd_fra_b.var:hd_fra_promo_char = { save_scope_as = hd_fra_p }
+	scope:hd_fra_b.var:hd_fra_promo_title = { save_scope_as = hd_fra_title }
+	hd_fra_launch_effect = { N = 5 EV = hd_fr_aid.1050 }
+}
+
+# 厚礼：全额馈赠。
+hd_fra_gift_rich_effect = {
+	scope:hd_fra_a = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_b
+			gold = scope:hd_fra_amt
+		}
+	}
+	save_scope_value_as = { name = hd_fra_gift_lv value = 2 }
+}
+# 薄礼：馈赠之半。
+hd_fra_gift_thin_effect = {
+	scope:hd_fra_a = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_b
+			gold = hd_fra_amt_half_value
+		}
+	}
+	save_scope_value_as = { name = hd_fra_gift_lv value = 1 }
+}
+
+# 拜受：厚礼 +0.2，薄礼 +0.1。
+hd_fra_gift_accept_effect = {
+	if = {
+		limit = { scope:hd_fra_gift_lv >= 2 }
+		hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.2 REASON = $REASON$ }
+	}
+	else = {
+		hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.1 REASON = $REASON$ }
+	}
+	scope:hd_fra_b = {
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+# 回礼：回赠所收之半，关系再 +0.1（厚礼 +0.3，薄礼 +0.2）。
+hd_fra_gift_return_effect = {
+	scope:hd_fra_b = {
+		if = {
+			limit = { scope:hd_fra_gift_lv >= 2 }
+			pay_short_term_gold = {
+				target = scope:hd_fra_a
+				gold = hd_fra_amt_half_value
+			}
+		}
+		else = {
+			pay_short_term_gold = {
+				target = scope:hd_fra_a
+				gold = {
+					value = hd_fra_amt_half_value
+					multiply = 0.5
+					round = yes
+				}
+			}
+		}
+	}
+	if = {
+		limit = { scope:hd_fra_gift_lv >= 2 }
+		hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.3 REASON = $REASON$ }
+	}
+	else = {
+		hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.2 REASON = $REASON$ }
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	scope:hd_fra_b = {
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+
+# AI 对 AI：示好方掷骰；有钱送厚礼，否则薄礼；收礼方掷骰回礼。
+hd_fra_gift_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		if = {
+			limit = {
+				scope:hd_fra_a = {
+					gold >= scope:hd_fra_amt
+					OR = {
+						has_trait = generous
+						scope:hd_fra_lv >= 2
+					}
+				}
+			}
+			hd_fra_gift_rich_effect = yes
+		}
+		else = {
+			hd_fra_gift_thin_effect = yes
+		}
+		hd_fra_ai_reciprocate_roll_effect = yes
+		if = {
+			limit = {
+				exists = scope:hd_fra_yes
+				scope:hd_fra_b = { gold >= hd_fra_amt_half_value }
+			}
+			hd_fra_gift_return_effect = { REASON = $REASON$ }
+		}
+		else = {
+			hd_fra_gift_accept_effect = { REASON = $REASON$ }
+		}
+	}
+}
+hd_fra_t3_ai_effect = { hd_fra_gift_ai_effect = { REASON = hd_fr_aid_wedding_gift } }
+hd_fra_t4_ai_effect = { hd_fra_gift_ai_effect = { REASON = hd_fr_aid_condolence } }
+hd_fra_t5_ai_effect = { hd_fra_gift_ai_effect = { REASON = hd_fr_aid_promotion_gift } }
+
+############################################################
+# 6 赈济灾荒
+############################################################
+hd_fra_t6_setup_effect = {
+	scope:hd_fra_a = {
+		save_scope_value_as = { name = hd_fra_amt value = hd_fra_income6_value }
+	}
+	hd_fra_launch_effect = { N = 6 EV = hd_fr_aid.1060 }
+}
+# 发起方解囊（钱先送到）。
+hd_fra_t6_send_effect = {
+	scope:hd_fra_a = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_b
+			gold = scope:hd_fra_amt
+		}
+	}
+}
+# 受灾方拜受：照 hd_famine.0001「开仓赈济」，自领饥荒县移除饥荒修正、改挂两年「赈济余波」；
+# 自领无饥荒县（水旱地震或饥荒只在封臣领内）则给治所一个两年的小修正。
+hd_fra_t6_yes_effect = {
+	scope:hd_fra_b = {
+		if = {
+			limit = {
+				any_realm_county = {
+					holder = scope:hd_fra_b
+					has_county_modifier = hd_famine_county_modifier
+				}
+			}
+			every_realm_county = {
+				limit = {
+					holder = scope:hd_fra_b
+					has_county_modifier = hd_famine_county_modifier
+				}
+				remove_county_modifier = hd_famine_county_modifier
+				add_county_modifier = {
+					modifier = hd_famine_relieved_county_modifier
+					years = 2
+				}
+			}
+		}
+		else_if = {
+			limit = { exists = capital_county }
+			capital_county = {
+				add_county_modifier = {
+					modifier = hd_fra_relief_county_modifier
+					years = 2
+				}
+			}
+		}
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_great_kindness_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.2 REASON = hd_fr_aid_relief }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+# 受灾方心领，原数奉还。
+hd_fra_t6_no_effect = {
+	scope:hd_fra_b = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_a
+			gold = scope:hd_fra_amt
+		}
+		add_prestige = minor_prestige_gain
+	}
+	scope:hd_fra_a = { add_prestige = minor_prestige_gain }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9003 }
+}
+hd_fra_t6_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_t6_send_effect = yes
+		clear_saved_scope = hd_fra_yes
+		scope:hd_fra_b = {
+			random = {
+				chance = 85
+				modifier = { add = -40 has_trait = arrogant }
+				save_scope_value_as = { name = hd_fra_yes value = 1 }
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_fra_yes }
+			hd_fra_t6_yes_effect = yes
+		}
+		else = {
+			hd_fra_t6_no_effect = yes
+		}
+	}
+}
+
+############################################################
+# 7 同游文会
+############################################################
+hd_fra_t7_setup_effect = {
+	hd_fra_launch_effect = { N = 7 EV = hd_fr_aid.1070 }
+}
+hd_fra_t7_yes_effect = {
+	scope:hd_fra_a = {
+		add_stress = minor_stress_loss
+		add_learning_lifestyle_xp = minor_lifestyle_xp
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_wenhui_opinion }
+	}
+	scope:hd_fra_b = {
+		add_stress = minor_stress_loss
+		add_learning_lifestyle_xp = minor_lifestyle_xp
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_wenhui_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.1 REASON = hd_fr_aid_gathering }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t7_no_effect = {
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_snub_opinion }
+	}
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9003 }
+}
+hd_fra_t7_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_ai_answer_effect = { N = 7 KIND = help }
+	}
+}
+
+############################################################
+# 8 世交子弟结友
+############################################################
+hd_fra_t8_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_youth_trigger = yes }
+			save_scope_as = hd_fra_p
+		}
+	}
+	scope:hd_fra_b.house = {
+		random_house_member = {
+			limit = {
+				hd_fra_youth_trigger = yes
+				NOT = { has_relation_friend = scope:hd_fra_p }
+				NOT = { has_relation_rival = scope:hd_fra_p }
+			}
+			save_scope_as = hd_fra_q
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fra_p
+			exists = scope:hd_fra_q
+		}
+		hd_fra_launch_effect = { N = 8 EV = hd_fr_aid.1080 }
+	}
+}
+# 结为朋友。家族关系 +0.2 由 A1 的「成为朋友」钩子结算（规格书 3.2），此处不重复加。
+hd_fra_t8_yes_effect = {
+	scope:hd_fra_p = {
+		set_relation_friend = {
+			target = scope:hd_fra_q
+			reason = hd_fra_friend_reason
+		}
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t8_no_effect = {
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9003 }
+}
+hd_fra_t8_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_ai_answer_effect = { N = 8 KIND = help }
+	}
+}
+
+############################################################
+# 9 说情赦免
+############################################################
+hd_fra_t9_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t9_prisoner_trigger = yes }
+			save_scope_as = hd_fra_p
+			imprisoner = { save_scope_as = hd_fra_c }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_c }
+		hd_fra_launch_effect = { N = 9 EV = hd_fr_aid.1090 }
+	}
+}
+# 狱主是世交的封臣：一言而释；狱主是世交的主君：五成可成。
+hd_fra_t9_yes_effect = {
+	hidden_effect = { clear_saved_scope = hd_fra_ok }
+	if = {
+		limit = { scope:hd_fra_c.liege ?= scope:hd_fra_b }
+		scope:hd_fra_p = { release_from_prison = yes }
+		hidden_effect = { save_scope_value_as = { name = hd_fra_ok value = 1 } }
+	}
+	else = {
+		random = {
+			chance = 50
+			scope:hd_fra_p = { release_from_prison = yes }
+			hidden_effect = { save_scope_value_as = { name = hd_fra_ok value = 1 } }
+		}
+	}
+	scope:hd_fra_c = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_interceded_opinion }
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	if = {
+		limit = { exists = scope:hd_fra_ok }
+		hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.2 REASON = hd_fr_aid_plea }
+	}
+	else = {
+		hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.1 REASON = hd_fr_aid_plea }
+	}
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t9_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t9_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 9 KIND = help }
+}
+
+############################################################
+# 10 代付赎金
+############################################################
+hd_fra_t10_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t10_prisoner_trigger = yes }
+			save_scope_as = hd_fra_p
+			save_scope_value_as = { name = hd_fra_amt value = hd_fra_ransom_value }
+			imprisoner = { save_scope_as = hd_fra_c }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_c }
+		hd_fra_launch_effect = { N = 10 EV = hd_fr_aid.1100 }
+	}
+}
+hd_fra_t10_yes_effect = {
+	scope:hd_fra_b = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_c
+			gold = scope:hd_fra_amt
+		}
+	}
+	scope:hd_fra_p = { release_from_prison = yes }
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_great_kindness_opinion }
+	}
+	scope:hd_fra_p = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_great_kindness_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.3 REASON = hd_fr_aid_ransom }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t10_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t10_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 10 KIND = money }
+}
+
+############################################################
+# 11 收留落难族人
+############################################################
+hd_fra_t11_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t11_kin_trigger = yes }
+			save_scope_as = hd_fra_p
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_p }
+		hd_fra_launch_effect = { N = 11 EV = hd_fr_aid.1110 }
+	}
+}
+hd_fra_t11_yes_effect = {
+	scope:hd_fra_b = { add_courtier = scope:hd_fra_p }
+	scope:hd_fra_p = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.2 REASON = hd_fr_aid_shelter_kin }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t11_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t11_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 11 KIND = help }
+}
+
+############################################################
+# 12 举荐子弟
+############################################################
+hd_fra_t12_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t12_youth_trigger = yes }
+			save_scope_as = hd_fra_p
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_p }
+		hd_fra_launch_effect = { N = 12 EV = hd_fr_aid.1120 }
+	}
+}
+# 天朝政体、尚无入仕途径：走 mod 现成的辟召途径（WJ_grant_road_bizhao_effect）；
+# 否则给 5 年「受世交举荐」修正。外层必须先判政体，免得进入该效果的 else 分支清空汉晋人物状态。
+hd_fra_t12_yes_effect = {
+	scope:hd_fra_p = {
+		if = {
+			limit = {
+				government_has_flag = government_is_celestial
+				WJ_has_entry_road_trigger = no
+			}
+			WJ_grant_road_bizhao_effect = yes
+		}
+		else = {
+			add_character_modifier = {
+				modifier = hd_fra_jianju_modifier
+				years = 5
+			}
+		}
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.2 REASON = hd_fr_aid_recommend }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t12_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t12_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 12 KIND = help }
+}
+
+############################################################
+# 13 托孤教养
+############################################################
+hd_fra_t13_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t13_child_trigger = yes }
+			save_scope_as = hd_fra_p
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_p }
+		hd_fra_launch_effect = { N = 13 EV = hd_fr_aid.1130 }
+	}
+}
+# 照原版 childhood_on_actions 设监护人并迁往监护人宫廷。
+hd_fra_t13_yes_effect = {
+	scope:hd_fra_p = {
+		if = {
+			limit = {
+				scope:hd_fra_b = { is_playable_character = yes }
+				NOT = { host ?= scope:hd_fra_b }
+			}
+			visit_court_of = scope:hd_fra_b
+		}
+		else_if = {
+			limit = {
+				exists = scope:hd_fra_b.host
+				NOT = { host ?= scope:hd_fra_b.host }
+			}
+			visit_court_of = scope:hd_fra_b.host
+		}
+		set_relation_guardian = scope:hd_fra_b
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_great_kindness_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.2 REASON = hd_fr_aid_guardian }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t13_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t13_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 13 KIND = help }
+}
+
+############################################################
+# 14 战时援兵（事件兵，不建头衔）
+############################################################
+hd_fra_t14_setup_effect = {
+	scope:hd_fra_a = {
+		random_character_war = {
+			save_scope_as = hd_fra_war
+		}
+	}
+	scope:hd_fra_b = {
+		save_scope_value_as = { name = hd_fra_amt value = hd_fra_troops_value }
+	}
+	if = {
+		limit = { exists = scope:hd_fra_war }
+		hd_fra_launch_effect = { N = 14 EV = hd_fr_aid.1140 }
+	}
+}
+# 照原版 bookmark_events 的写法：兵归求援方，随该场战争结束而解散。
+hd_fra_t14_yes_effect = {
+	custom_tooltip = hd_fra_t14_army_tt
+	hidden_effect = {
+		scope:hd_fra_a = {
+			if = {
+				limit = {
+					exists = capital_province
+					exists = scope:hd_fra_war
+					is_participant_in_war = scope:hd_fra_war
+				}
+				spawn_army = {
+					name = hd_fra_aid_army_name
+					levies = scope:hd_fra_amt
+					location = capital_province
+					war = scope:hd_fra_war
+				}
+			}
+		}
+	}
+	scope:hd_fra_b = {
+		add_character_modifier = {
+			modifier = hd_fra_troops_sent_modifier
+			years = 2
+		}
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_great_kindness_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.3 REASON = hd_fr_aid_troops }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t14_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t14_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 14 KIND = help }
+}
+
+############################################################
+# 15 调停纠纷
+############################################################
+hd_fra_t15_setup_effect = {
+	scope:hd_fra_b.house = {
+		random_house_relation = {
+			limit = {
+				OR = {
+					has_house_relation_level = quarrel
+					has_house_relation_level = rivalry
+				}
+				any_relation_house = {
+					NOT = { this = scope:hd_fra_b.house }
+					NOT = { this = scope:hd_fra_a.house }
+					house_head ?= {
+						is_alive = yes
+						save_temporary_scope_as = hd_fra_tmp_h3h
+						NOT = { hd_fr_at_most_quarrel_trigger = { A = scope:hd_fra_a B = scope:hd_fra_tmp_h3h } }
+					}
+				}
+			}
+			random_relation_house = {
+				limit = {
+					NOT = { this = scope:hd_fra_b.house }
+					NOT = { this = scope:hd_fra_a.house }
+				}
+				save_scope_as = hd_fra_h3
+				house_head = { save_scope_as = hd_fra_c }
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fra_h3
+			exists = scope:hd_fra_c
+		}
+		hd_fra_launch_effect = { N = 15 EV = hd_fr_aid.1150 }
+	}
+}
+hd_fra_t15_yes_effect = {
+	scope:hd_fra_b.house ?= {
+		hd_fr_change_mutual_effect = {
+			HOUSE = scope:hd_fra_h3
+			VALUE = 0.2
+			REASON = hd_fr_aid_mediated
+			CHAR = scope:hd_fra_a
+			TARGET_CHAR = scope:hd_fra_c
+		}
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.1 REASON = hd_fr_aid_mediation }
+	scope:hd_fra_a = { add_prestige = minor_prestige_gain }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t15_no_effect = {
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9003 }
+}
+hd_fra_t15_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_ai_answer_effect = { N = 15 KIND = help }
+	}
+}
+
+############################################################
+# 16 共议婚事
+############################################################
+hd_fra_t16_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = {
+				hd_fra_t16_single_trigger = yes
+				is_close_family_of = scope:hd_fra_a
+				save_temporary_scope_as = hd_fra_tmp_x
+				scope:hd_fra_b.house = {
+					any_house_member = {
+						hd_fra_t16_single_trigger = yes
+						is_close_family_of = scope:hd_fra_b
+						sex_opposite_of = scope:hd_fra_tmp_x
+						save_temporary_scope_as = hd_fra_tmp_y
+						scope:hd_fra_tmp_x = { can_marry_character_trigger = { CHARACTER = scope:hd_fra_tmp_y } }
+					}
+				}
+			}
+			save_scope_as = hd_fra_p
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_p }
+		scope:hd_fra_b.house = {
+			random_house_member = {
+				limit = {
+					hd_fra_t16_single_trigger = yes
+					is_close_family_of = scope:hd_fra_b
+					sex_opposite_of = scope:hd_fra_p
+					save_temporary_scope_as = hd_fra_tmp_y
+					scope:hd_fra_p = { can_marry_character_trigger = { CHARACTER = scope:hd_fra_tmp_y } }
+				}
+				save_scope_as = hd_fra_q
+			}
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_q }
+		hd_fra_launch_effect = { N = 16 EV = hd_fr_aid.1160 }
+	}
+}
+hd_fra_t16_yes_effect = {
+	scope:hd_fra_p = { marry = scope:hd_fra_q }
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.2 REASON = hd_fr_aid_marriage_pact }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t16_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t16_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 16 KIND = help }
+}
+
+############################################################
+# 17 互赠典籍或宝物
+############################################################
+hd_fra_t17_setup_effect = {
+	scope:hd_fra_a = {
+		random_character_artifact = {
+			limit = {
+				OR = {
+					artifact_type = book
+					artifact_type = journal
+				}
+				artifact_durability > 0
+			}
+			save_scope_as = hd_fra_art
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_art }
+		hd_fra_launch_effect = { N = 17 EV = hd_fr_aid.1170 }
+	}
+}
+# 发起方赠书。
+hd_fra_t17_send_effect = {
+	scope:hd_fra_art = {
+		set_owner = {
+			target = scope:hd_fra_b
+			history = {
+				type = given
+				actor = scope:hd_fra_a
+				recipient = scope:hd_fra_b
+			}
+		}
+	}
+}
+# 拜受 +0.2。
+hd_fra_t17_yes_effect = {
+	scope:hd_fra_b = {
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.2 REASON = hd_fr_aid_book_gift }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+# 以馈赠之数回赠 +0.3。
+hd_fra_t17_return_effect = {
+	scope:hd_fra_b = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_a
+			gold = hd_fra_income6_value
+		}
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_grateful_opinion }
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.3 REASON = hd_fr_aid_book_gift }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t17_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_t17_send_effect = yes
+		hd_fra_ai_reciprocate_roll_effect = yes
+		if = {
+			limit = {
+				exists = scope:hd_fra_yes
+				scope:hd_fra_b = { gold >= hd_fra_income6_value }
+			}
+			hd_fra_t17_return_effect = yes
+		}
+		else = {
+			hd_fra_t17_yes_effect = yes
+		}
+	}
+}
+
+############################################################
+# 18 引荐名士
+############################################################
+hd_fra_t18_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t18_youth_trigger = yes }
+			save_scope_as = hd_fra_p
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_p }
+		hd_fra_launch_effect = { N = 18 EV = hd_fr_aid.1180 }
+	}
+}
+hd_fra_t18_yes_effect = {
+	scope:hd_fra_p = {
+		add_character_modifier = {
+			modifier = hd_fra_mingshi_modifier
+			years = 5
+		}
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_grateful_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.1 REASON = hd_fr_aid_introduce }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t18_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t18_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 18 KIND = help }
+}
+
+############################################################
+# 19 合资营造
+############################################################
+hd_fra_t19_setup_effect = {
+	hd_fra_launch_effect = { N = 19 EV = hd_fr_aid.1190 }
+}
+# 两家各出自己的馈赠额（6 个月收入），各自治所得 10 年营造修正。
+hd_fra_t19_yes_effect = {
+	scope:hd_fra_a = {
+		remove_short_term_gold = hd_fra_income6_value
+		capital_county ?= {
+			add_county_modifier = {
+				modifier = hd_fra_yingzao_county_modifier
+				years = 10
+			}
+		}
+	}
+	scope:hd_fra_b = {
+		remove_short_term_gold = hd_fra_income6_value
+		capital_county ?= {
+			add_county_modifier = {
+				modifier = hd_fra_yingzao_county_modifier
+				years = 10
+			}
+		}
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.2 REASON = hd_fr_aid_joint_build }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t19_no_effect = {
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9003 }
+}
+hd_fra_t19_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_ai_answer_effect = { N = 19 KIND = money }
+	}
+}
+
+############################################################
+# 20 战场相救
+############################################################
+hd_fra_t20_setup_effect = {
+	hd_fra_launch_effect = { N = 20 EV = hd_fr_aid.1200 }
+}
+# 发起方驰援。
+hd_fra_t20_rescue_effect = {
+	scope:hd_fra_a = {
+		add_prestige = medium_prestige_gain
+		add_stress = minor_stress_gain
+	}
+	scope:hd_fra_b = {
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_saved_life_opinion }
+	}
+}
+# 发起方按兵不动：视同拒绝求援 -0.1。
+hd_fra_t20_abandon_effect = {
+	scope:hd_fra_a.house ?= {
+		hd_fr_change_effect = {
+			HOUSE = scope:hd_fra_b.house
+			VALUE = -0.1
+			REASON = hd_fr_aid_abandoned
+			CHAR = scope:hd_fra_a
+			TARGET_CHAR = scope:hd_fra_b
+		}
+	}
+}
+# 获救方铭感 +0.3。
+hd_fra_t20_yes_effect = {
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.3 REASON = hd_fr_aid_rescue }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+# 获救方另以馈赠之数厚谢。
+hd_fra_t20_return_effect = {
+	scope:hd_fra_b = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_a
+			gold = hd_fra_income6_value
+		}
+	}
+	hd_fra_t20_yes_effect = yes
+}
+hd_fra_t20_ai_effect = {
+	clear_saved_scope = hd_fra_go
+	scope:hd_fra_a = {
+		random = {
+			chance = hd_fra_ai_yes_risk_value
+			save_scope_value_as = { name = hd_fra_go value = 1 }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_t20_rescue_effect = yes
+		hd_fra_ai_reciprocate_roll_effect = yes
+		if = {
+			limit = {
+				exists = scope:hd_fra_yes
+				scope:hd_fra_b = { gold >= hd_fra_income6_value }
+			}
+			hd_fra_t20_return_effect = yes
+		}
+		else = {
+			hd_fra_t20_yes_effect = yes
+		}
+	}
+	else = {
+		hd_fra_t20_abandon_effect = yes
+		scope:hd_fra_b = {
+			random = {
+				chance = hd_fra_ai_grudge_value
+				add_opinion = { target = scope:hd_fra_a modifier = hd_fra_rebuffed_opinion }
+			}
+		}
+	}
+}
+
+############################################################
+# 21 庇护罪人
+############################################################
+hd_fra_t21_setup_effect = {
+	scope:hd_fra_a.house = {
+		random_house_member = {
+			limit = { hd_fra_t21_criminal_trigger = yes }
+			save_scope_as = hd_fra_p
+			liege = { save_scope_as = hd_fra_c }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_c }
+		hd_fra_launch_effect = { N = 21 EV = hd_fr_aid.1210 }
+	}
+}
+hd_fra_t21_yes_effect = {
+	scope:hd_fra_b = { add_courtier = scope:hd_fra_p }
+	scope:hd_fra_c = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_harbored_opinion }
+	}
+	scope:hd_fra_p = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_great_kindness_opinion }
+	}
+	scope:hd_fra_a = {
+		add_opinion = { target = scope:hd_fra_b modifier = hd_fra_great_kindness_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_b OTHER = scope:hd_fra_a VALUE = 0.3 REASON = hd_fr_aid_harbor }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t21_no_effect = {
+	hd_fra_rel_refuse_effect = yes
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9002 }
+}
+hd_fra_t21_ai_effect = {
+	hd_fra_ai_answer_effect = { N = 21 KIND = risk }
+}
+
+############################################################
+# 22 通风报信
+############################################################
+hd_fra_t22_setup_effect = {
+	scope:hd_fra_b = {
+		random_targeting_scheme = {
+			limit = { hd_fra_t22_scheme_trigger = yes }
+			save_scope_as = hd_fra_scheme
+			scheme_owner = { save_scope_as = hd_fra_c }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_fra_scheme }
+		hd_fra_launch_effect = { N = 22 EV = hd_fr_aid.1220 }
+	}
+}
+# 发起方密信相告：计谋败露。
+hd_fra_t22_warn_effect = {
+	scope:hd_fra_scheme ?= { expose_scheme = yes }
+}
+hd_fra_t22_yes_effect = {
+	scope:hd_fra_b = {
+		add_opinion = { target = scope:hd_fra_a modifier = hd_fra_great_kindness_opinion }
+	}
+	hd_fra_rel_mutual_effect = { ACTOR = scope:hd_fra_a OTHER = scope:hd_fra_b VALUE = 0.3 REASON = hd_fr_aid_warning }
+	hd_fra_notify_a_effect = { EVENT = hd_fr_aid.9001 }
+}
+hd_fra_t22_return_effect = {
+	scope:hd_fra_b = {
+		pay_short_term_gold = {
+			target = scope:hd_fra_a
+			gold = hd_fra_income6_value
+		}
+	}
+	hd_fra_t22_yes_effect = yes
+}
+hd_fra_t22_ai_effect = {
+	hd_fra_ai_offer_roll_effect = yes
+	if = {
+		limit = { exists = scope:hd_fra_go }
+		hd_fra_t22_warn_effect = yes
+		hd_fra_ai_reciprocate_roll_effect = yes
+		if = {
+			limit = {
+				exists = scope:hd_fra_yes
+				scope:hd_fra_b = { gold >= hd_fra_income6_value }
+			}
+			hd_fra_t22_return_effect = yes
+		}
+		else = {
+			hd_fra_t22_yes_effect = yes
+		}
+	}
+}
+
+############################################################
+# 近期喜丧与升迁标记（on_marriage / on_death / on_title_gain 调用）
+############################################################
+
+# 作用域：新婚者。其家族族长是本人或其近亲时，给族长挂一年「家有喜事」。
+hd_fra_mark_wed_effect = {
+	save_scope_as = hd_fra_mark_tmp
+	house ?= {
+		house_head ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					OR = {
+						this = scope:hd_fra_mark_tmp
+						is_close_family_of = scope:hd_fra_mark_tmp
+					}
+				}
+				add_character_flag = { flag = hd_fra_recent_wed years = 1 }
+				set_variable = { name = hd_fra_wed_char value = scope:hd_fra_mark_tmp }
+			}
+		}
+	}
+}
+
+# 作用域：死者（不对死者本人增删 flag）。族长在世、且死者是族长的近亲或配偶时，给族长挂一年「家有丧事」。
+hd_fra_mark_mourning_effect = {
+	save_scope_as = hd_fra_mark_tmp
+	house ?= {
+		house_head ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					NOT = { this = scope:hd_fra_mark_tmp }
+					OR = {
+						is_close_family_of = scope:hd_fra_mark_tmp
+						is_spouse_of = scope:hd_fra_mark_tmp
+					}
+				}
+				add_character_flag = { flag = hd_fra_mourning years = 1 }
+				set_variable = { name = hd_fra_mourn_char value = scope:hd_fra_mark_tmp }
+			}
+		}
+	}
+}
+
+# 作用域：新得头衔者；scope:title 为所得头衔。族长是本人或其近亲时，给族长挂一年「家有升迁」。
+hd_fra_mark_promotion_effect = {
+	save_scope_as = hd_fra_mark_tmp
+	house ?= {
+		house_head ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					OR = {
+						this = scope:hd_fra_mark_tmp
+						is_close_family_of = scope:hd_fra_mark_tmp
+					}
+				}
+				add_character_flag = { flag = hd_fra_promoted years = 1 }
+				set_variable = { name = hd_fra_promo_char value = scope:hd_fra_mark_tmp }
+				set_variable = { name = hd_fra_promo_title value = scope:title }
+			}
+		}
+	}
+}

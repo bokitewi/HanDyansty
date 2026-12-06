@@ -1,0 +1,614 @@
+﻿# 仕途阶梯·文官线入口（hdl_wg_）。2026-12-05 零批建空壳，同日一批文官线填实。
+# 设计见 docs/仕途阶梯设计_2026-12-05/文官线.md；交接见同目录 交接笔记/文官线_交接.md。
+# 作用域：候选人（已解锁的电脑人物，hdl_unlocked_trigger 成立）。
+# 由年度检查 hdl_ruler_pass_effect → hdl_try_candidate_effect 调用；调用时以下 scope 已存好：
+#   scope:hdl_sovereign       朝廷之主（独立的州级以上郡国制君主）。议政会席位都在他身上
+#   scope:hdl_lord            放行者：天子有挟天子权臣时为权臣，否则同 hdl_sovereign
+#   scope:hdl_lord_is_player  1 = 放行者是玩家，0 = 电脑
+#   scope:hdl_lord_is_regent  1 = 放行者是挟天子权臣
+#   scope:hdl_promoted        本轮已推过一人一级时存在。调用前已判不存在
+# 推级一律经 hdl_set_stage_effect。门槛读 zz_hdl_values.txt / zz_hdl_wg_values.txt，不另写数字。
+#
+# 做法：年度检查里按「身份、门槛、时机」逐级推，一次只推一级：
+#   一 举荐入仕：有入仕途径与资望特质即认定；没有则发孝廉或茂才、补资望特质。
+#   二 属官：只认定，不授官（地方：县到郡级头衔、上次考课 3 等以上；朝中：有朝职、仕历 25）。
+#   三 公卿：认定已持席位者；否则在朝廷之主的空缺席位里授一席（天子朝廷先交头衔再拜官；其他朝廷 assign_councillor_type）。
+#   四 首辅：只在天子朝廷。认定现任首辅；否则把人任到国法定为首的那个官上（须空缺），再同步首辅。
+# 放行者或朝廷之主是玩家时：一级照发入仕途径（用户 12-05 定「入仕照发，其余不替玩家做」）；
+#   二到四级只「认定」——玩家自己任命后梯子照常记级。授公卿、任首辅涉及天子本人权力：放行者（hdl_lord_is_player）
+#   或天子（hdl_sovereign_is_player）任一是玩家就不自动做，打 SKIP PLAYER_LORD 日志。
+# 加权只用年检直接授（做法 a，用户 12-05 定），不改廷议人事候选分。
+# 大功与降级（hdl_wg_upkeep_effect）由地基年度检查的维护循环对候选池和治下所有梯上的电脑每年各调一次，
+#   不受当年名额限制；入口不再调。
+# 日志关键字：HDL WG RECOG / GRANT / FAIL / SKIP / SEAT / RELEASE / FEAT / DEMOTE_REASON
+
+hdl_wg_try_promote_effect = {
+	# 大功与降级（hdl_wg_upkeep_effect）由地基维护循环每年对梯上的人各调一次（12-05 二次修订），入口不再调
+	# 带「公卿出镇」交叉标记的人整个跳过（总控 12-05 定）：他此刻是外镇的军制封臣或都督，回朝须经军功线「召还」；
+	# 召还后军功线清掉标记，再照常处理
+	if = {
+		limit = {
+			is_alive = yes
+			NOT = { exists = scope:hdl_promoted }
+			hdl_crossed_to_jg_trigger = yes
+		}
+		debug_log = "HDL WG SKIP CROSSED"
+		debug_log_scopes = yes
+	}
+	else_if = {
+		limit = {
+			is_alive = yes
+			NOT = { exists = scope:hdl_promoted }
+			hdl_wg_is_my_line_trigger = yes
+			# 今年刚写过文官线（多半是维护循环刚降级）的不再推，退回后等下一年
+			OR = {
+				hdl_stage_is_trigger = { TRACK = wg LEVEL = 0 }
+				hdl_years_at_stage_trigger = { TRACK = wg YEARS = 1 }
+			}
+		}
+		if = {
+			limit = { hdl_stage_is_trigger = { TRACK = wg LEVEL = 0 } }
+			hdl_wg_try_l1_effect = yes
+		}
+		else_if = {
+			limit = { hdl_stage_is_trigger = { TRACK = wg LEVEL = 1 } }
+			hdl_wg_try_l2_effect = yes
+		}
+		else_if = {
+			limit = { hdl_stage_is_trigger = { TRACK = wg LEVEL = 2 } }
+			hdl_wg_try_l3_effect = yes
+		}
+		else_if = {
+			limit = { hdl_stage_is_trigger = { TRACK = wg LEVEL = 3 } }
+			hdl_wg_try_l4_effect = yes
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 一级 举荐入仕
+# ---------------------------------------------------------------------------
+hdl_wg_try_l1_effect = {
+	if = {
+		limit = { hdl_wg_l1_identity_trigger = yes }
+		debug_log = "HDL WG RECOG 1"
+		hdl_set_stage_effect = { TRACK = wg LEVEL = 1 }
+	}
+	else_if = {
+		# 入仕途径与资望特质算臣子自己的事：放行者或天子是玩家时也照发（用户 12-05 定）。
+		# 入仕途径效果在本人政体不是郡国制时会走 else 分支清空汉晋人物状态，必须先判本人政体
+		limit = { NOT = { government_has_flag = government_is_celestial } }
+		debug_log = "HDL WG SKIP 1 NO_GOV"
+		debug_log_scopes = yes
+	}
+	else = {
+		if = {
+			limit = { hdl_has_entry_road_trigger = no }
+			if = {
+				limit = {
+					OR = {
+						hdl_is_sample_trigger = yes
+						learning >= hdl_wg_maocai_skill_req
+						stewardship >= hdl_wg_maocai_skill_req
+					}
+				}
+				WJ_grant_road_maocai_effect = yes
+				debug_log = "HDL WG GRANT ROAD MAOCAI"
+			}
+			else = {
+				WJ_grant_road_xiaolian_effect = yes
+				debug_log = "HDL WG GRANT ROAD XIAOLIAN"
+			}
+		}
+		# WJ_mingshi_on_formal_office 只给有官职的人补特质，无官职的候选人在这里补
+		if = {
+			limit = { NOT = { has_trait = WJ_mingshi_trait } }
+			add_trait = WJ_mingshi_trait
+		}
+		if = {
+			limit = { hdl_wg_l1_identity_trigger = yes }
+			debug_log = "HDL WG GRANT 1"
+			hdl_set_stage_effect = { TRACK = wg LEVEL = 1 }
+		}
+		else = {
+			debug_log = "HDL WG FAIL 1"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 二级 属官：只认定，不授官（是否由梯子授一个朝中属官见待定）
+# ---------------------------------------------------------------------------
+hdl_wg_try_l2_effect = {
+	if = {
+		limit = { hdl_wg_l2_identity_trigger = yes }
+		debug_log = "HDL WG RECOG 2"
+		hdl_set_stage_effect = { TRACK = wg LEVEL = 2 }
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 三级 公卿
+# ---------------------------------------------------------------------------
+hdl_wg_try_l3_effect = {
+	if = {
+		limit = {
+			hdl_wg_is_minister_trigger = yes
+			hdl_wg_l3_ready_trigger = yes
+		}
+		debug_log = "HDL WG RECOG 3"
+		hdl_set_stage_effect = { TRACK = wg LEVEL = 3 }
+	}
+	else_if = {
+		limit = {
+			hdl_wg_is_minister_trigger = no
+			hdl_wg_l3_ready_trigger = yes
+		}
+		if = {
+			limit = { hdl_wg_may_grant_trigger = no }
+			debug_log = "HDL WG SKIP 3 PLAYER_LORD"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = { hdl_wg_personal_block_trigger = yes }
+			hdl_wg_log_personal_block_effect = { LEVEL = 3 }
+		}
+		else_if = {
+			limit = { hdl_wg_direct_trigger = no }
+			debug_log = "HDL WG SKIP 3 NOT_DIRECT"
+			debug_log_scopes = yes
+		}
+		else = {
+			save_scope_as = hdl_wg_appointee
+			if = {
+				limit = { scope:hdl_sovereign = { tgp_has_access_to_ministry_trigger = yes } }
+				# 天子朝廷：九席都带帝国级官署头衔。文官线只授文职七席里非「国法为首」的那几席，不授大将军、太尉、丞相
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_of_personnel POSITION = minister_personnel }
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_of_revenue POSITION = councillor_steward }
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_of_justice POSITION = minister_justice }
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_of_rites POSITION = councillor_court_chaplain }
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_of_works POSITION = minister_works }
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_censor POSITION = councillor_spymaster }
+				hdl_wg_try_ministry_seat_effect = { TITLE = e_minister_chancellor POSITION = councillor_chancellor }
+			}
+			else = {
+				# 其他朝廷（蜀、吴、州级）：原版席位，没有头衔，直接任命。不授军职席（councillor_marshal）
+				hdl_wg_try_plain_seat_effect = { POSITION = councillor_steward CAN = steward }
+				hdl_wg_try_plain_seat_effect = { POSITION = councillor_chancellor CAN = chancellor }
+				hdl_wg_try_plain_seat_effect = { POSITION = councillor_court_chaplain CAN = court_chaplain }
+				hdl_wg_try_plain_seat_effect = { POSITION = councillor_spymaster CAN = spymaster }
+			}
+			if = {
+				limit = { hdl_wg_is_minister_trigger = yes }
+				debug_log = "HDL WG GRANT 3"
+				hdl_set_stage_effect = { TRACK = wg LEVEL = 3 }
+			}
+			else = {
+				debug_log = "HDL WG SKIP 3 NO_SEAT"
+				debug_log_scopes = yes
+			}
+		}
+	}
+}
+
+# 天子朝廷试授一席。作用域：候选人（scope:hdl_wg_appointee 已存）。参数 TITLE、POSITION
+hdl_wg_try_ministry_seat_effect = {
+	if = {
+		limit = {
+			hdl_wg_is_minister_trigger = no
+			scope:hdl_sovereign = {
+				hdl_wg_ministry_seat_vacant_trigger = { TITLE = $TITLE$ POSITION = $POSITION$ }
+				NOT = { hdl_wg_is_head_office_trigger = { TITLE = $TITLE$ } }
+			}
+			hdl_wg_ministry_seat_eligible_trigger = { TITLE = $TITLE$ POSITION = $POSITION$ }
+		}
+		hdl_wg_grant_ministry_seat_effect = { TITLE = $TITLE$ POSITION = $POSITION$ }
+	}
+}
+
+# 其他朝廷试授一席。作用域：候选人（scope:hdl_wg_appointee 已存）。参数 POSITION、CAN
+hdl_wg_try_plain_seat_effect = {
+	if = {
+		limit = {
+			hdl_wg_is_minister_trigger = no
+			scope:hdl_sovereign = { hdl_wg_plain_seat_vacant_trigger = { POSITION = $POSITION$ } }
+			hdl_wg_plain_seat_eligible_trigger = { POSITION = $POSITION$ CAN = $CAN$ }
+		}
+		scope:hdl_sovereign = {
+			assign_councillor_type = {
+				type = $POSITION$
+				target = scope:hdl_wg_appointee
+			}
+		}
+		if = {
+			limit = { has_council_position = $POSITION$ }
+			debug_log = "HDL WG SEAT $POSITION$ OK"
+		}
+		else = {
+			debug_log = "HDL WG SEAT $POSITION$ FAIL"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# 天子朝廷授官署席位：先以 granted 直接交头衔（免普通任命 appointment 让受任者辞掉领地），再走 WJ 拜官
+# （照司马懿链 hd_smy_shangshu_effect）。不加 hd_cp_merit_exempt。作用域：候选人。参数 TITLE、POSITION
+hdl_wg_grant_ministry_seat_effect = {
+	save_scope_as = hdl_wg_appointee
+	if = {
+		limit = { NOT = { has_title = title:$TITLE$ } }
+		create_title_and_vassal_change = {
+			type = granted
+			save_scope_as = hdl_wg_seat_change
+			add_claim_on_loss = no
+		}
+		title:$TITLE$ = {
+			change_title_holder = {
+				holder = scope:hdl_wg_appointee
+				change = scope:hdl_wg_seat_change
+			}
+		}
+		resolve_title_and_vassal_change = scope:hdl_wg_seat_change
+	}
+	scope:hdl_sovereign = { save_scope_as = councillor_liege }
+	clear_saved_scope = swapped_position
+	got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ }
+	clear_saved_scope = councillor_liege
+	if = {
+		limit = {
+			has_title = title:$TITLE$
+			has_council_position = $POSITION$
+		}
+		debug_log = "HDL WG SEAT $TITLE$ OK"
+	}
+	else = {
+		debug_log = "HDL WG SEAT $TITLE$ FAIL"
+		debug_log_scopes = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 四级 首辅（只在天子朝廷）
+# ---------------------------------------------------------------------------
+hdl_wg_try_l4_effect = {
+	if = {
+		limit = { scope:hdl_sovereign = { hdl_court_has_top_levels_trigger = yes } }
+		if = {
+			limit = {
+				hdl_wg_is_shoufu_trigger = yes
+				hdl_wg_l4_ready_trigger = yes
+			}
+			debug_log = "HDL WG RECOG 4"
+			hdl_set_stage_effect = { TRACK = wg LEVEL = 4 }
+			set_variable = { name = hdl_wg_served_emperor value = title:h_china.holder }
+		}
+		else_if = {
+			limit = {
+				hdl_wg_is_shoufu_trigger = no
+				hdl_wg_is_minister_trigger = yes
+				hdl_wg_l4_ready_trigger = yes
+			}
+			if = {
+				limit = { hdl_wg_may_grant_trigger = no }
+				debug_log = "HDL WG SKIP 4 PLAYER_LORD"
+				debug_log_scopes = yes
+			}
+			else_if = {
+				limit = { hdl_wg_personal_block_trigger = yes }
+				hdl_wg_log_personal_block_effect = { LEVEL = 4 }
+			}
+			else_if = {
+				limit = { hdl_wg_direct_trigger = no }
+				debug_log = "HDL WG SKIP 4 NOT_DIRECT"
+				debug_log_scopes = yes
+			}
+			else_if = {
+				limit = { scope:hdl_sovereign = { hdl_wg_is_head_office_trigger = { TITLE = e_WJ_minister_cheng_xiang } } }
+				# 丞相法：法定为首的就是丞相。丞相留给第五级，这里只认定不推。挟天子权臣在任时多是这种情形
+				debug_log = "HDL WG SKIP 4 HEAD_IS_CHENGXIANG"
+				debug_log_scopes = yes
+			}
+			else_if = {
+				limit = { scope:hdl_sovereign = { hdl_wg_is_head_office_trigger = { TITLE = e_minister_chancellor } } }
+				hdl_wg_try_head_seat_effect = { TITLE = e_minister_chancellor POSITION = councillor_chancellor }
+			}
+			else_if = {
+				limit = { scope:hdl_sovereign = { hdl_wg_is_head_office_trigger = { TITLE = e_minister_censor } } }
+				hdl_wg_try_head_seat_effect = { TITLE = e_minister_censor POSITION = councillor_spymaster }
+			}
+			else_if = {
+				limit = { scope:hdl_sovereign = { hdl_wg_is_head_office_trigger = { TITLE = e_minister_of_war } } }
+				hdl_wg_try_head_seat_effect = { TITLE = e_minister_of_war POSITION = councillor_marshal }
+			}
+			else_if = {
+				limit = { scope:hdl_sovereign = { hdl_wg_is_head_office_trigger = { TITLE = e_minister_grand_marshal } } }
+				hdl_wg_try_head_seat_effect = { TITLE = e_minister_grand_marshal POSITION = minister_grand_marshal }
+			}
+		}
+	}
+}
+
+# 把候选人任到国法为首的那个官上，再同步首辅。该官有人在任时不替换。作用域：候选人。参数 TITLE、POSITION
+hdl_wg_try_head_seat_effect = {
+	if = {
+		limit = { scope:hdl_sovereign = { NOT = { hdl_wg_ministry_seat_vacant_trigger = { TITLE = $TITLE$ POSITION = $POSITION$ } } } }
+		debug_log = "HDL WG SKIP 4 HEAD_OCCUPIED $TITLE$"
+		debug_log_scopes = yes
+	}
+	else_if = {
+		limit = { NOT = { hdl_wg_ministry_seat_eligible_trigger = { TITLE = $TITLE$ POSITION = $POSITION$ } } }
+		debug_log = "HDL WG SKIP 4 INELIGIBLE $TITLE$"
+		debug_log_scopes = yes
+	}
+	else_if = {
+		limit = { NOT = { hdl_wg_all_old_seats_releasable_trigger = { TARGET = $TITLE$ } } }
+		# 不做兼任：旧席须有人接手才换席
+		debug_log = "HDL WG SKIP 4 OLD_SEAT_NO_HEIR"
+		debug_log_scopes = yes
+	}
+	else = {
+		save_scope_as = hdl_wg_appointee
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_chancellor POSITION = councillor_chancellor TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_censor POSITION = councillor_spymaster TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_grand_marshal POSITION = minister_grand_marshal TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_of_personnel POSITION = minister_personnel TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_of_revenue POSITION = councillor_steward TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_of_rites POSITION = councillor_court_chaplain TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_of_war POSITION = councillor_marshal TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_of_justice POSITION = minister_justice TARGET = $TITLE$ }
+		hdl_wg_release_old_seat_effect = { TITLE = e_minister_of_works POSITION = minister_works TARGET = $TITLE$ }
+		scope:hdl_wg_appointee = {
+			hdl_wg_grant_ministry_seat_effect = { TITLE = $TITLE$ POSITION = $POSITION$ }
+		}
+		scope:hdl_sovereign = { WJ_sync_grand_secretariat_effect = yes }
+		scope:hdl_wg_appointee = {
+			if = {
+				limit = { hdl_wg_is_shoufu_trigger = yes }
+				debug_log = "HDL WG GRANT 4"
+				hdl_set_stage_effect = { TRACK = wg LEVEL = 4 }
+				set_variable = { name = hdl_wg_served_emperor value = title:h_china.holder }
+			}
+			else = {
+				debug_log = "HDL WG FAIL 4 NOT_DIARCH"
+				debug_log_scopes = yes
+			}
+		}
+	}
+}
+
+# 换席前把手上别的官署头衔交给该头衔的继承人（照 fired_minister_position_effect 的顺补：继承人走 got_minister_position_effect）。
+# 作用域：候选人（scope:hdl_wg_appointee）。参数 TITLE、POSITION、TARGET
+hdl_wg_release_old_seat_effect = {
+	if = {
+		limit = {
+			has_title = title:$TITLE$
+			NOT = { title:$TITLE$ = title:$TARGET$ }
+			exists = title:$TITLE$.current_heir
+		}
+		title:$TITLE$.current_heir = { save_scope_as = hdl_wg_heir }
+		scope:hdl_sovereign = { save_scope_as = councillor_liege }
+		clear_saved_scope = swapped_position
+		scope:hdl_wg_heir = {
+			got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ }
+		}
+		clear_saved_scope = councillor_liege
+		debug_log = "HDL WG RELEASE $TITLE$"
+		debug_log_scopes = yes
+	}
+}
+
+# 个人原因跳过（拒绝任命旗标、隐士、党锢）各打一行。参数 LEVEL
+hdl_wg_log_personal_block_effect = {
+	if = {
+		limit = { has_character_flag = wj_refuses_ministry_appointments }
+		debug_log = "HDL WG SKIP $LEVEL$ REFUSES"
+		debug_log_scopes = yes
+	}
+	if = {
+		limit = { has_trait = WJ_yangwang_trait }
+		debug_log = "HDL WG SKIP $LEVEL$ HERMIT"
+		debug_log_scopes = yes
+	}
+	if = {
+		limit = { has_character_flag = hd_dc_ten_office_banned }
+		debug_log = "HDL WG SKIP $LEVEL$ DANGGU"
+		debug_log_scopes = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 大功与降级。由地基 hdl_ruler_pass_effect 的维护循环每人每年调一次（不论此人当前属哪条线、本轮是否已推过人）。
+# 去重全靠人物变量：重复调用不会重复记大功；降级只在身份与级数不符时写，再跑一次已相符，不会重复降。
+# 不读任何年度检查 scope。作用域：人物
+# ---------------------------------------------------------------------------
+hdl_wg_upkeep_effect = {
+	if = {
+		limit = { is_alive = yes }
+		hdl_wg_feat_kaoke_effect = yes
+		hdl_wg_feat_term_effect = yes
+		hdl_wg_feat_yizhao_effect = yes
+		hdl_wg_demote_effect = yes
+	}
+}
+
+# 大功一：考课 4 等以上 → 治绩一档。每次考课只给一次（记住给过的那次考课日期）；只认两年内的考课，不补发旧账
+hdl_wg_feat_kaoke_effect = {
+	if = {
+		limit = {
+			hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 1 }
+			has_trait = WJ_mingshi_trait
+			has_variable = wj_kaoke_last_grade
+			has_variable = wj_kaoke_last_date
+		}
+		if = {
+			limit = {
+				var:wj_kaoke_last_grade >= 4
+				var:wj_kaoke_last_date >= { value = current_date subtract = 730 }
+				OR = {
+					NOT = { has_variable = hdl_wg_kaoke_seen }
+					NOT = { var:hdl_wg_kaoke_seen = var:wj_kaoke_last_date }
+				}
+			}
+			set_variable = { name = hdl_wg_kaoke_seen value = var:wj_kaoke_last_date }
+			add_trait_xp = { trait = WJ_mingshi_trait track = zhengji value = hdl_wg_feat_step_value }
+			debug_log = "HDL WG FEAT KAOKE"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# 大功二：任公卿（或首辅）满一届（五年）未被罢 → 仕历一档。每到一次这一级只给一次（记到达年份）
+hdl_wg_feat_term_effect = {
+	if = {
+		limit = {
+			hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 3 }
+			has_trait = WJ_mingshi_trait
+			OR = {
+				hdl_wg_is_minister_trigger = yes
+				hdl_wg_is_shoufu_trigger = yes
+			}
+			hdl_years_at_stage_trigger = { TRACK = wg YEARS = 5 }
+		}
+		if = {
+			limit = {
+				OR = {
+					NOT = { has_variable = hdl_wg_term_paid }
+					NOT = { var:hdl_wg_term_paid = hdl_wg_arrival_year_value }
+				}
+			}
+			set_variable = { name = hdl_wg_term_paid value = hdl_wg_arrival_year_value }
+			add_trait_xp = { trait = WJ_mingshi_trait track = zili value = hdl_wg_feat_step_value }
+			debug_log = "HDL WG FEAT TERM"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# 大功三：受遗诏辅政 → 仕历两档、贤望大涨。两种认定：
+#   (1) 梯子自己的：上次年检时他是首辅（记下当时的天子），这次那位天子已死，而他仍是首辅或仍在公卿位上；
+#   (2) 现成的遗诏、托孤修正（hd_smy_yizhao_modifier、hd_sg218_tuogu_modifier）。修正一般 10 年，10 年内只给一次。
+#   认定后记 hdl_wg_yizhao（终身，名分接口 hdl_wg_has_yizhao_trigger 读它）。
+hdl_wg_feat_yizhao_effect = {
+	# (1) 认定
+	if = {
+		limit = { has_variable = hdl_wg_served_emperor }
+		if = {
+			limit = {
+				OR = {
+					NOT = { exists = var:hdl_wg_served_emperor }
+					var:hdl_wg_served_emperor = { is_alive = no }
+				}
+				OR = {
+					hdl_wg_is_shoufu_trigger = yes
+					hdl_wg_is_minister_trigger = yes
+				}
+			}
+			set_variable = { name = hdl_wg_yizhao value = 1 }
+			hdl_wg_pay_yizhao_effect = yes
+		}
+	}
+	# 更新记下的天子：仍是首辅就记当今天子，不是首辅就清掉（免得卸任多年后天子去世被误认）
+	if = {
+		limit = { hdl_wg_is_shoufu_trigger = yes }
+		set_variable = { name = hdl_wg_served_emperor value = title:h_china.holder }
+	}
+	else = {
+		remove_variable ?= hdl_wg_served_emperor
+	}
+	# (2) 现成修正
+	if = {
+		limit = {
+			OR = {
+				has_character_modifier = hd_smy_yizhao_modifier
+				has_character_modifier = hd_sg218_tuogu_modifier
+			}
+		}
+		if = {
+			limit = {
+				OR = {
+					NOT = { has_variable = hdl_wg_yizhao_paid_year }
+					current_year >= { value = var:hdl_wg_yizhao_paid_year add = 10 }
+				}
+			}
+			set_variable = { name = hdl_wg_yizhao value = 1 }
+			hdl_wg_pay_yizhao_effect = yes
+		}
+	}
+}
+hdl_wg_pay_yizhao_effect = {
+	if = {
+		limit = {
+			OR = {
+				NOT = { has_variable = hdl_wg_yizhao_paid_year }
+				NOT = { var:hdl_wg_yizhao_paid_year = current_year }
+			}
+		}
+		set_variable = { name = hdl_wg_yizhao_paid_year value = current_year }
+		if = {
+			limit = { NOT = { has_trait = WJ_mingshi_trait } }
+			add_trait = WJ_mingshi_trait
+		}
+		add_trait_xp = { trait = WJ_mingshi_trait track = zili value = hdl_wg_yizhao_zili_value }
+		change_merit = hdl_wg_yizhao_merit_value
+		debug_log = "HDL WG FEAT YIZHAO"
+		debug_log_scopes = yes
+	}
+}
+
+# 降级：身份不再成立时退回与身份相符的一级，不给保护期（用户已定）。
+# 已专权（第五级）的不动；带「公卿出镇」交叉标记（地基 hdl_crossed_to_jg_trigger，军功线设、清）的不动，
+# 免得出镇交出部长头衔后被当成罢免。降级经 hdl_set_stage_effect 往低写，不改 hdl_line、不占名额。
+hdl_wg_demote_effect = {
+	if = {
+		limit = {
+			hdl_stage_below_trigger = { TRACK = zq LEVEL = 5 }
+			hdl_crossed_to_jg_trigger = no
+		}
+		if = {
+			limit = {
+				hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 4 }
+				hdl_wg_is_shoufu_trigger = no
+			}
+			debug_log = "HDL WG DEMOTE_REASON NOT_SHOUFU"
+			hdl_wg_demote_to_fit_effect = yes
+		}
+		else_if = {
+			limit = {
+				hdl_stage_is_trigger = { TRACK = wg LEVEL = 3 }
+				hdl_wg_is_minister_trigger = no
+				hdl_wg_is_shoufu_trigger = no
+			}
+			debug_log = "HDL WG DEMOTE_REASON NOT_MINISTER"
+			hdl_wg_demote_to_fit_effect = yes
+		}
+		else_if = {
+			limit = {
+				hdl_stage_is_trigger = { TRACK = wg LEVEL = 2 }
+				hdl_wg_l2_office_trigger = no
+			}
+			debug_log = "HDL WG DEMOTE_REASON NO_OFFICE"
+			hdl_wg_demote_to_fit_effect = yes
+		}
+	}
+}
+# 退回与身份相符的一级（只看身份，不看门槛）
+hdl_wg_demote_to_fit_effect = {
+	if = {
+		limit = {
+			hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 4 }
+			hdl_wg_is_minister_trigger = yes
+		}
+		hdl_set_stage_effect = { TRACK = wg LEVEL = 3 }
+	}
+	else_if = {
+		limit = {
+			hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 3 }
+			hdl_wg_l2_office_trigger = yes
+		}
+		hdl_set_stage_effect = { TRACK = wg LEVEL = 2 }
+	}
+	else = {
+		hdl_set_stage_effect = { TRACK = wg LEVEL = 1 }
+	}
+}

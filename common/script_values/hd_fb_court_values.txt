@@ -1,0 +1,205 @@
+﻿# 家族四机制深化 · D3 要求效忠与盟内论辩：数值（docs/家族四机制深化/设计草案.md §6.6）
+# 由朋党「要求效忠」（原 hd_party.0020 / hd_party_loyalty_*）与「立场辩论」迁移而来。
+
+############################################################
+# 要求效忠：成本与期限（数值照搬原 hd_party_loyalty_* 常量）
+############################################################
+hd_fb_court_loyalty_influence_cost = 300	# 原 hd_party_loyalty_influence_cost
+hd_fb_court_loyalty_legitimacy_cost = 50	# 原 hd_party_loyalty_legitimacy_cost
+hd_fb_court_loyalty_prestige_cost = 1000	# 原 hd_party_loyalty_prestige_cost（有影响力的政体）
+hd_fb_court_loyalty_prestige_alt_cost = 300	# 原 hd_party_loyalty_prestige_alt_cost（无影响力的政体以威望代影响力）
+hd_fb_court_loyalty_ai_legitimacy_floor = 100	# 原 AI：正统 ≥100 才肯花正统
+
+############################################################
+# 要求效忠：成功率（%）
+# 作用域：君主。调用前须存好 scope:hd_fb_court_ruler（君主）、scope:hd_fb_court_target（盟主）；
+#   动用牵制时另需 scope:hd_fb_court_hook_avail（2 强牵制 / 1 弱牵制 / 0 无，事件 immediate 里预先存好，使选项提示也能算对）。
+# 结构沿用原 hd_party_loyalty_chance_<组>_value（五组完全相同）：
+#   基础 30、正统等级 ×10、盟主畏惧 +20、盟主顺从 +20、盟主好感 ×0.2、牵制 +60/+40（以上照旧）；
+#   原「朋党满意度 ×0.3」→ 同盟抗君 -15；原「朋党势力占比 ×(-0.5)」→ 同盟凝聚力 ×(-0.5)；限 5~95。
+############################################################
+
+# 不含牵制、不限幅的部分
+hd_fb_court_loyalty_core_value = {
+	value = 0
+	add = { value = 30 desc = hd_fb_court_lc_base_desc }
+	add = {
+		value = legitimacy_level
+		multiply = 10
+		desc = hd_fb_court_lc_legitimacy_desc
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_court_target
+			exists = scope:hd_fb_court_ruler
+		}
+		if = {
+			limit = { scope:hd_fb_court_target = { has_dread_level_towards = { target = scope:hd_fb_court_ruler level >= 1 } } }
+			add = { value = 20 desc = hd_fb_court_lc_dread_desc }
+		}
+		if = {
+			limit = { scope:hd_fb_court_target = { is_obedient_to = scope:hd_fb_court_ruler } }
+			add = { value = 20 desc = hd_fb_court_lc_obedient_desc }
+		}
+		add = {
+			value = "scope:hd_fb_court_target.opinion(scope:hd_fb_court_ruler)"
+			multiply = 0.2
+			desc = hd_fb_court_lc_opinion_desc
+		}
+		if = {
+			limit = { exists = scope:hd_fb_court_target.house.house_confederation }
+			add = {
+				value = scope:hd_fb_court_target.house.house_confederation.cohesion
+				multiply = -0.5
+				desc = hd_fb_court_lc_cohesion_desc
+			}
+		}
+		if = {
+			limit = { hd_fb_stance_is_trigger = { WHO = scope:hd_fb_court_target STANCE = kangjun } }
+			add = { value = -15 desc = hd_fb_court_lc_kangjun_desc }
+		}
+	}
+}
+
+# 不动用牵制的成功率
+hd_fb_court_loyalty_chance_value = {
+	value = hd_fb_court_loyalty_core_value
+	min = 5
+	max = 95
+}
+
+# 动用牵制的成功率
+hd_fb_court_loyalty_chance_hook_value = {
+	value = hd_fb_court_loyalty_core_value
+	if = {
+		limit = { scope:hd_fb_court_hook_avail ?= 2 }
+		add = { value = 60 desc = hd_fb_court_lc_strong_hook_desc }
+	}
+	else_if = {
+		limit = { scope:hd_fb_court_hook_avail ?= 1 }
+		add = { value = 40 desc = hd_fb_court_lc_weak_hook_desc }
+	}
+	min = 5
+	max = 95
+}
+
+# 失败分支权重 = 100 - 成功率
+hd_fb_court_loyalty_fail_chance_value = {
+	value = 100
+	subtract = hd_fb_court_loyalty_chance_value
+}
+hd_fb_court_loyalty_fail_chance_hook_value = {
+	value = 100
+	subtract = hd_fb_court_loyalty_chance_hook_value
+}
+
+############################################################
+# 盟内论辩
+############################################################
+
+# 站队分数线（沿用联署通过线 25）：≥25 站发起者（拥护）；<0 站盟主（反对）；其余中立（自拟）
+hd_fb_court_debate_support_line = 25
+hd_fb_court_debate_oppose_line = 0
+
+# 作用域：辩论活动。论辩结算时的人数修正 = (拥护人数 - 反对人数) ÷ 双方合计 × 30
+#   （替代原按朋党势力 movement_power 计的 hd_party_debate_power_mod_value；拂袖而去时反对人数减半，同原规则）
+hd_fb_court_debate_support_count_value = {
+	value = 0
+	every_guest_subset = {
+		name = hd_debate_support
+		add = 1
+	}
+}
+hd_fb_court_debate_oppose_count_value = {
+	value = 0
+	every_guest_subset = {
+		name = hd_debate_oppose
+		add = 1
+	}
+	if = {
+		limit = { has_variable = hd_debate_oppose_left }
+		multiply = 0.5
+	}
+}
+hd_fb_court_debate_count_mod_value = {
+	value = hd_fb_court_debate_support_count_value
+	subtract = hd_fb_court_debate_oppose_count_value
+	multiply = 30
+	divide = {
+		value = hd_fb_court_debate_support_count_value
+		add = hd_fb_court_debate_oppose_count_value
+		min = 1
+	}
+}
+
+############################################################
+# AI 偏好方向（照抄 D1 hd_fb_ai_choose_effect 的权重条件；作用域：AI 族长本人）
+# 去掉了 D1 的「君主施政合乎/不合本盟要求 +30」一项（它读 D1 内部变量 hd_fb_offensive_war，不在接口清单内）
+############################################################
+hd_fb_court_pref_yongjun_value = {
+	value = 10
+	if = {
+		limit = {
+			exists = top_liege
+			NOT = { top_liege = this }
+			opinion = { target = top_liege value >= 40 }
+		}
+		add = 40
+	}
+	if = {
+		limit = {
+			OR = {
+				has_trait = loyal
+				has_trait = just
+				has_trait = content
+			}
+		}
+		add = 25
+	}
+}
+hd_fb_court_pref_zhongli_value = 30
+hd_fb_court_pref_kangjun_value = {
+	value = 10
+	if = {
+		limit = {
+			exists = top_liege
+			NOT = { top_liege = this }
+			opinion = { target = top_liege value <= -20 }
+		}
+		add = 40
+	}
+	if = {
+		limit = {
+			OR = {
+				has_trait = ambitious
+				has_trait = arrogant
+			}
+		}
+		add = 25
+	}
+}
+hd_fb_court_pref_kaituo_value = {
+	value = 20
+	if = { limit = { has_trait = wrathful } add = 25 }
+	if = { limit = { has_trait = brave } add = 25 }
+}
+hd_fb_court_pref_jinqu_value = {
+	value = 20
+	if = { limit = { has_trait = diligent } add = 25 }
+	if = { limit = { has_trait = ambitious } add = 25 }
+}
+hd_fb_court_pref_shoujiu_value = {
+	value = 20
+	if = { limit = { has_trait = content } add = 25 }
+	if = { limit = { has_trait = zealous } add = 25 }
+}
+
+# 作用域：反对席上的嘉宾。挑选反对方领头人（事件里的对手）：盟主优先，其次威望最高者
+# （原按朋党势力 hd_party_debate_sort_value 取；该值仍被侧栏控件与紧张期事件使用，保留未改）
+hd_fb_court_debate_rival_value = {
+	value = prestige
+	if = {
+		limit = { hd_fb_is_leader_trigger = yes }
+		add = 1000000
+	}
+}

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# 2026-12-04 起已停用：产物已手工改动并经朋党拆分重做，重跑会覆盖手改。勿再运行。
 # 生成朋党系统事件：hd_party.*（结算、要求效忠、184 开局）与 hd_party_chain.*（青睐事件链）
 import os
 MOD = r"E:\documents\Paradox Interactive\Crusader Kings III\mod\HanDyansty"

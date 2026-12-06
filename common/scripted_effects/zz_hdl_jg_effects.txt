@@ -1,0 +1,1027 @@
+﻿# 仕途阶梯·军功线（hdl_jg_，2026-12-05 一批军功线子会话填实；零批空壳已删）。设计见 docs/仕途阶梯设计_2026-12-05/军功线.md，
+# 交接见同目录 交接笔记/军功线_交接.md。触发器在 zz_hdl_jg_triggers.txt，数值在 zz_hdl_jg_values.txt。
+# 作用域：候选人（已解锁的电脑人物，hdl_unlocked_trigger 成立）。
+# 由年度检查 hdl_ruler_pass_effect → hdl_try_candidate_effect 调用；调用时以下 scope 已存好：
+#   scope:hdl_sovereign       朝廷之主（独立的州级以上郡国制君主）
+#   scope:hdl_lord            放行者：天子有挟天子权臣时为权臣，否则同 hdl_sovereign
+#   scope:hdl_lord_is_player  1 = 放行者是玩家，0 = 电脑。玩家时只做不需替他决定的事
+#   scope:hdl_sovereign_is_player 1 = 朝廷之主（天子）是玩家。涉及天子本人权力的动作（召还入朝授重位、公卿出镇、入朝后再出镇）
+#                             要它与 hdl_lord_is_player 都是 0 才自动做（hdl_jg_court_deciders_ai_trigger）
+#   scope:hdl_lord_is_regent  1 = 放行者是挟天子权臣
+#   scope:hdl_promoted        本轮已推过一人一级时存在。调用前已判不存在
+# 注意：年度检查里 root 是朝廷之主，不是候选人；本文件凡要回指候选人都用 scope:hdl_jg_cand。
+# 推级一律经 hdl_set_stage_effect（实为任命的往低写经 hdl_set_stage_counted_effect）；一次调用最多推一级。
+# 降级检查、样板大功年份由地基年度检查的维护循环对梯上的人每年各调一次（12-05 二次修订），入口不再调。日志关键字 HDL JG ...（推级本身由地基打 HDL PROMOTE jg N）。
+
+# ===========================================================================
+# 入口
+# ===========================================================================
+hdl_jg_try_promote_effect = {
+	save_scope_as = hdl_jg_cand
+	# 降级检查（hdl_jg_demote_check_effect）、样板大功年份（hdl_jg_sample_feats_effect）已由地基维护循环在本轮先跑过，这里不再调
+	# 晋号：不是推级，不占名额
+	hdl_jg_rank_up_effect = yes
+	# 边境战事每个朝廷每年只算一次
+	if = {
+		limit = {
+			NOT = { exists = scope:hdl_jg_war_cache }
+			OR = {
+				hdl_stage_jg = 2
+				hdl_stage_wg >= 3
+			}
+		}
+		hdl_jg_cache_court_war_effect = yes
+	}
+
+	# 今年刚写过军功线（维护循环刚降级、或今年已推过）的人，当年不再推任何一级（含认定、交叉），等下一年（总控 12-05 定，照文官线）。
+	# 读地基 hdl_years_at_stage_trigger（按 hdl_jg_year 算年份差）；没上过军功线的人（级数 0，无年份记录）不受影响。
+	# 降级、大功由地基维护循环调，不经这里，不受影响；晋号在上面，也不受影响。
+	if = {
+		limit = {
+			hdl_stage_jg >= 1
+			NOT = { hdl_years_at_stage_trigger = { TRACK = jg YEARS = 1 } }
+		}
+		debug_log = "HDL JG SKIP WRITTEN_THIS_YEAR"
+		debug_log_scopes = yes
+	}
+	# 交叉一：公卿出镇（文官三级、现为公卿）。hdl_wg_is_minister_trigger 由文官线定义
+	else_if = {
+		limit = {
+			hdl_stage_jg < 2
+			hdl_stage_wg >= 3
+			hdl_wg_is_minister_trigger = yes
+		}
+		hdl_jg_try_cross_from_wg_effect = yes
+	}
+	# 一级 入仕
+	else_if = {
+		limit = {
+			hdl_stage_jg = 0
+			hdl_stage_wg = 0
+			hdl_jg_is_my_line_trigger = yes
+		}
+		hdl_jg_try_level_1_effect = yes
+	}
+	# 二级 出镇
+	else_if = {
+		limit = { hdl_stage_jg = 1 }
+		hdl_jg_try_level_2_effect = yes
+	}
+	# 三级 都督
+	else_if = {
+		limit = { hdl_stage_jg = 2 }
+		hdl_jg_try_level_3_effect = yes
+	}
+	# 四级 入朝（只在天子朝廷）
+	else_if = {
+		limit = {
+			hdl_stage_jg = 3
+			scope:hdl_sovereign = { hdl_court_has_top_levels_trigger = yes }
+		}
+		hdl_jg_try_level_4_effect = yes
+	}
+	# 交叉三：入朝后再出镇
+	else_if = {
+		limit = { hdl_stage_jg = 4 }
+		hdl_jg_try_reexit_effect = yes
+	}
+	clear_saved_scope = hdl_jg_cand
+}
+
+# 战事缓存：scope:hdl_jg_war_cache = 1 朝廷边境有外敌之战，0 没有。作用域：任意；读 scope:hdl_sovereign
+hdl_jg_cache_court_war_effect = {
+	if = {
+		limit = { hdl_jg_court_at_war_trigger = yes }
+		save_scope_value_as = { name = hdl_jg_war_cache value = 1 }
+	}
+	else = {
+		save_scope_value_as = { name = hdl_jg_war_cache value = 0 }
+	}
+}
+
+# ===========================================================================
+# 降级检查（公共接口）：级数高于身份时退回与身份相符的一级。作用域：人物；不读任何年度检查 scope
+#   由地基 hdl_ruler_pass_effect 的维护循环对候选池和治下所有梯上的电脑每年调一次，不受当年名额限制。
+#   去重：只在级数高于身份时写，写完即相符，同一年再调一次什么都不做。
+#   顺带清「公卿出镇」交叉标记（hdl_crossed_to_jg）：军功身份彻底不成立（退到一级以下）或已回到文官线任首辅、任公卿（不算军功四级身份的三公、大司马）时清。
+#   维护循环里本效果先于 hdl_wg_upkeep_effect 跑，文官线同一年就能读到清掉后的标记。
+# ===========================================================================
+hdl_jg_demote_check_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			hdl_stage_jg >= 2
+			hdl_stage_jg > hdl_jg_identity_level
+		}
+		if = {
+			limit = { hdl_jg_identity_level = 3 }
+			hdl_set_stage_effect = { TRACK = jg LEVEL = 3 }
+		}
+		else_if = {
+			limit = { hdl_jg_identity_level = 2 }
+			hdl_set_stage_effect = { TRACK = jg LEVEL = 2 }
+		}
+		else = {
+			hdl_set_stage_effect = { TRACK = jg LEVEL = 1 }
+		}
+	}
+	if = {
+		limit = {
+			is_alive = yes
+			hdl_crossed_to_jg_trigger = yes
+			OR = {
+				hdl_stage_jg < 2
+				hdl_wg_is_shoufu_trigger = yes
+				# 回任公卿：三公席位同时是军功四级的身份（召还所授），坐在那里算军功线，不清
+				AND = {
+					hdl_wg_is_minister_trigger = yes
+					hdl_jg_identity_4_trigger = no
+				}
+			}
+		}
+		hdl_clear_crossed_to_jg_effect = yes
+	}
+}
+
+# ===========================================================================
+# 一级 入仕：发入仕途径（茂才给样板或能力特别高者，其余辟召）并补资望特质
+#   已有途径与特质的人只记级（照样占当年名额）。放行者、主君是玩家时也照发（用户 12-05 定）。
+# ===========================================================================
+hdl_jg_try_level_1_effect = {
+	# 用户 12-05 定「入仕照发，其余不替玩家做」：入仕途径与资望特质算臣子自己的事，放行者、主君是玩家也照发
+	if = {
+		limit = { is_alive = yes }
+		if = {
+			limit = { NOT = { hdl_has_entry_road_trigger = yes } }
+			# 发放效果在非郡国制政体时会走清空状态的分支，先判政体
+			if = {
+				limit = { government_has_flag = government_is_celestial }
+				if = {
+					limit = {
+						OR = {
+							hdl_is_sample_trigger = yes
+							hdl_skills_over_20_count >= hdl_jg_maocai_skill_count_req
+						}
+					}
+					WJ_grant_road_maocai_effect = yes
+					debug_log = "HDL JG L1 ROAD maocai"
+				}
+				else = {
+					WJ_grant_road_bizhao_effect = yes
+					debug_log = "HDL JG L1 ROAD bizhao"
+				}
+			}
+			else = {
+				debug_log = "HDL JG SKIP L1 NOT_CELESTIAL"
+				debug_log_scopes = yes
+			}
+		}
+		if = {
+			limit = {
+				hdl_has_entry_road_trigger = yes
+				NOT = { has_trait = WJ_mingshi_trait }
+			}
+			add_trait = WJ_mingshi_trait
+		}
+		if = {
+			limit = {
+				hdl_has_entry_road_trigger = yes
+				has_trait = WJ_mingshi_trait
+			}
+			hdl_set_stage_effect = { TRACK = jg LEVEL = 1 }
+		}
+	}
+}
+
+# ===========================================================================
+# 二级 出镇：契约改军戍档、授武官号（郡第 3 档、州第 4 档）
+#   门槛：武勋 25、贤望 3 级。身份：持郡或州为主头衔的封臣（无地者不授地）。时机：军戍名额未满。
+# ===========================================================================
+hdl_jg_try_level_2_effect = {
+	if = {
+		limit = {
+			hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 2 }
+			hdl_merit_level_ok_trigger = { TRACK = jg LEVEL = 2 }
+		}
+		# 认定：已是军制类契约的郡州长官（主君自己放上去的，玩家朝廷也认），只记级、不改契约不授号
+		if = {
+			limit = { hdl_jg_identity_2_trigger = yes }
+			debug_log = "HDL JG RECOGNIZE 2"
+			hdl_set_stage_effect = { TRACK = jg LEVEL = 2 }
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_can_garrison_trigger = yes } }
+			debug_log = "HDL JG SKIP L2 NO_OFFICE"
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_deciders_ai_trigger = yes } }
+			debug_log = "HDL JG SKIP L2 PLAYER"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = {
+				NOT = { vassal_contract_has_flag = celestial_military_appointment }
+				NOT = { hdl_jg_military_quota_ok_trigger = yes }
+			}
+			debug_log = "HDL JG SKIP L2 QUOTA"
+			debug_log_scopes = yes
+		}
+		else = {
+			hdl_jg_garrison_effect = yes
+			if = {
+				limit = { hdl_jg_identity_2_trigger = yes }
+				hdl_set_stage_effect = { TRACK = jg LEVEL = 2 }
+			}
+			else = {
+				debug_log = "HDL JG FAIL L2 CONTRACT"
+				debug_log_scopes = yes
+			}
+		}
+	}
+}
+
+# 改军戍档并按主头衔授号。已是军制类契约的不改档。作用域：人物
+hdl_jg_garrison_effect = {
+	if = {
+		limit = { NOT = { vassal_contract_has_flag = celestial_military_appointment } }
+		vassal_contract_set_obligation_level = { type = celestial_provinces level = 3 }
+	}
+	if = {
+		limit = { hdl_jg_identity_2_trigger = yes }
+		if = {
+			limit = { primary_title = { tier = tier_kingdom } }
+			hdl_jg_grant_rank_effect = { BAND = 4 }
+		}
+		else = {
+			hdl_jg_grant_rank_effect = { BAND = 3 }
+		}
+	}
+}
+
+# ===========================================================================
+# 武官号（公共接口）：授第 BAND 档里一个空着的号；现档不低于 BAND、或正在走申请流程时不动。作用域：人物
+#   写法照 hd_court_stance_effects.txt 的电脑分支，但不设 WJ_mr_realm（非天子朝廷回落到 top_liege 判占用）。
+#   档内号用完时不越档，打 HDL JG RANK_NONE。军号资格要求军制类契约，须先改档再授号。
+# ===========================================================================
+hdl_jg_grant_rank_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			WJ_mr_current_rank < $BAND$
+			NOT = { has_variable = WJ_mr_asker }
+		}
+		if = { limit = { has_variable = WJ_mr_choice } remove_variable = WJ_mr_choice }
+		set_variable = { name = WJ_mr_start_band value = $BAND$ }
+		WJ_mr_random_selection = yes
+		remove_variable = WJ_mr_start_band
+		if = {
+			limit = { WJ_mr_choice_valid = yes }
+			WJ_mr_apply_selected_rank = yes
+			debug_log = "HDL JG RANK $BAND$"
+		}
+		else = {
+			debug_log = "HDL JG RANK_NONE $BAND$"
+		}
+		if = { limit = { has_variable = WJ_mr_choice } remove_variable = WJ_mr_choice }
+	}
+}
+
+# 晋号（不是推级）：出镇的州官武勋到 50 补到第 4 档；都督武勋到 75 补到第 5 档。放行者与直属主君须是电脑。作用域：人物
+hdl_jg_rank_up_effect = {
+	if = {
+		limit = { hdl_jg_deciders_ai_trigger = yes }
+		if = {
+			limit = {
+				hdl_stage_jg = 2
+				hdl_jg_identity_2_trigger = yes
+				primary_title = { tier = tier_kingdom }
+				WJ_mr_current_rank < 4
+				hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 3 }
+			}
+			hdl_jg_grant_rank_effect = { BAND = 4 }
+		}
+		else_if = {
+			limit = {
+				hdl_stage_jg = 3
+				hdl_jg_identity_3_trigger = yes
+				WJ_mr_current_rank < 5
+				hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 4 }
+			}
+			hdl_jg_grant_rank_effect = { BAND = 5 }
+		}
+	}
+}
+
+# ===========================================================================
+# 三级 都督：建使持节都督区（三节第 3 档），事后检查是否建成，没建成不记级
+#   门槛：武勋 50、武官档 4。身份：主头衔州级、不持部长头衔。时机：边境有外敌之战，或同方向都督有缺。
+# ===========================================================================
+hdl_jg_try_level_3_effect = {
+	if = {
+		limit = {
+			hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 3 }
+			hdl_rank_ok_trigger = { LEVEL = 3 }
+		}
+		# 认定：已是在任都督（主君自己授的，玩家朝廷也认），只记级
+		if = {
+			limit = { hdl_jg_identity_3_trigger = yes }
+			debug_log = "HDL JG RECOGNIZE 3"
+			hdl_set_stage_effect = { TRACK = jg LEVEL = 3 }
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_dudu_ready_trigger = yes } }
+			debug_log = "HDL JG SKIP L3 NO_PROVINCE"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_deciders_ai_trigger = yes } }
+			debug_log = "HDL JG SKIP L3 PLAYER"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = {
+				scope:hdl_jg_war_cache = 0
+				NOT = { hdl_jg_direction_vacant_trigger = yes }
+			}
+			debug_log = "HDL JG SKIP L3 NO_OCCASION"
+			debug_log_scopes = yes
+		}
+		else = {
+			hdl_jg_build_district_effect = yes
+			if = {
+				limit = { hdl_jg_identity_3_trigger = yes }
+				if = {
+					limit = { scope:hdl_jg_war_cache = 1 }
+					debug_log = "HDL JG DUDU WAR"
+				}
+				else = {
+					debug_log = "HDL JG DUDU VACANT"
+				}
+				hdl_set_stage_effect = { TRACK = jg LEVEL = 3 }
+			}
+			else = {
+				debug_log = "HDL JG FAIL L3 DISTRICT"
+				debug_log_scopes = yes
+			}
+		}
+	}
+}
+
+# 选建区者（公共接口）：放行者、朝廷之主里第一个是电脑且满足 WJ_zw_central_authority 的（称王者用地基绕法暂去称王标记再判）。
+# 选中存 scope:hdl_jg_dd_actor；都不满足则不存。不绕过条件、不手写变量。作用域：都督（受任者）；读 scope:hdl_lord、scope:hdl_sovereign
+hdl_jg_pick_dd_actor_effect = {
+	if = { limit = { exists = scope:hdl_jg_dd_actor } clear_saved_scope = hdl_jg_dd_actor }
+	save_scope_as = recipient
+	if = {
+		limit = { scope:hdl_lord = { is_ai = yes } }
+		scope:hdl_lord = { save_scope_as = actor }
+		hdl_dd_lift_king_effect = yes
+		if = {
+			limit = { scope:actor = { WJ_zw_central_authority = yes } }
+			scope:actor = { save_scope_as = hdl_jg_dd_actor }
+		}
+		hdl_dd_restore_king_effect = yes
+		clear_saved_scope = actor
+	}
+	if = {
+		limit = {
+			NOT = { exists = scope:hdl_jg_dd_actor }
+			NOT = { scope:hdl_sovereign = scope:hdl_lord }
+			scope:hdl_sovereign = { is_ai = yes }
+		}
+		scope:hdl_sovereign = { save_scope_as = actor }
+		hdl_dd_lift_king_effect = yes
+		if = {
+			limit = { scope:actor = { WJ_zw_central_authority = yes } }
+			scope:actor = { save_scope_as = hdl_jg_dd_actor }
+		}
+		hdl_dd_restore_king_effect = yes
+		clear_saved_scope = actor
+	}
+	clear_saved_scope = recipient
+}
+
+# 建都督区（三节第 3 档 = 使持节）。作用域：受任者
+hdl_jg_build_district_effect = {
+	hdl_jg_pick_dd_actor_effect = yes
+	if = {
+		limit = { exists = scope:hdl_jg_dd_actor }
+		scope:hdl_jg_dd_actor = { save_scope_as = actor }
+		save_scope_as = recipient
+		hdl_dd_lift_king_effect = yes
+		WJ_dd_create_effect = { JIE = 3 }
+		hdl_dd_restore_king_effect = yes
+		clear_saved_scope = actor
+		clear_saved_scope = recipient
+		clear_saved_scope = hdl_jg_dd_actor
+	}
+	else = {
+		debug_log = "HDL JG SKIP DISTRICT NO_AUTHORITY"
+		debug_log_scopes = yes
+	}
+}
+
+# ===========================================================================
+# 四级 入朝（只在天子朝廷，入口已判 hdl_court_has_top_levels_trigger）：召还
+#   门槛：武勋 75、贤望 7 级、入朝前武官档 5、有侯爵。时机：放行者（天子或权臣）召还，朝中重位有缺。
+#   放行者是玩家时不召还（梯子只给电脑、不替玩家决定），只打日志；已坐重位者按身份认定（用户 12-05 定）。
+# ===========================================================================
+hdl_jg_try_level_4_effect = {
+	# 认定：已坐大司马或三公席位（主君自己授的，玩家朝廷也认），只记级。入朝后军号已被系统清掉，认定不看武官档
+	if = {
+		limit = {
+			hdl_jg_identity_4_trigger = yes
+			hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 4 }
+			hdl_merit_level_ok_trigger = { TRACK = jg LEVEL = 4 }
+			hdl_jg_has_marquis_trigger = yes
+		}
+		debug_log = "HDL JG RECOGNIZE 4"
+		hdl_set_stage_effect = { TRACK = jg LEVEL = 4 }
+	}
+	else_if = {
+		limit = {
+			hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 4 }
+			hdl_merit_level_ok_trigger = { TRACK = jg LEVEL = 4 }
+			hdl_rank_ok_trigger = { LEVEL = 4 }
+			hdl_jg_has_marquis_trigger = yes
+			hdl_jg_identity_3_trigger = yes
+		}
+		if = {
+			limit = { NOT = { hdl_jg_court_deciders_ai_trigger = yes } }
+			debug_log = "HDL JG SKIP L4 PLAYER"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_court_seat_open_trigger = yes } }
+			debug_log = "HDL JG SKIP L4 NO_SEAT"
+			debug_log_scopes = yes
+		}
+		else = {
+			hdl_jg_recall_effect = yes
+			if = {
+				limit = { hdl_jg_identity_4_trigger = yes }
+				hdl_set_stage_effect = { TRACK = jg LEVEL = 4 }
+			}
+		}
+	}
+}
+
+# ===========================================================================
+# 召还（公共接口）：作用域：在任都督；需 scope:hdl_sovereign（朝廷之主）、scope:hdl_lord（放行者）
+#   次序：核重位有缺、核建区者权限 → 记旧部 → 解散都督区（WJ_dd_dissolve_effect，核权限）→ 契约降回民政（军号随之被系统清掉，用户已定）
+#   → 授朝中重位（大司马有缺先授大司马，否则太尉、司徒、司空里空着的一个）。州头衔留。
+#   重位没授上时不回滚解散（打 HDL JG FAIL RECALL_SEAT），下一年降级检查按身份退级。
+# ===========================================================================
+hdl_jg_recall_effect = {
+	save_scope_as = hdl_jg_recalled
+	if = {
+		limit = {
+			hdl_jg_identity_3_trigger = yes
+			hdl_jg_court_seat_open_trigger = yes
+		}
+		hdl_jg_pick_dd_actor_effect = yes
+		if = {
+			limit = { exists = scope:hdl_jg_dd_actor }
+			hdl_jg_record_old_guard_effect = yes
+			# 解散都督区
+			scope:hdl_jg_dd_actor = { save_scope_as = actor }
+			save_scope_as = recipient
+			hdl_dd_lift_king_effect = yes
+			WJ_dd_dissolve_effect = yes
+			hdl_dd_restore_king_effect = yes
+			clear_saved_scope = actor
+			clear_saved_scope = recipient
+			clear_saved_scope = hdl_jg_dd_actor
+			if = {
+				limit = { hdl_jg_identity_3_trigger = yes }
+				debug_log = "HDL JG FAIL RECALL_DISSOLVE"
+				debug_log_scopes = yes
+			}
+			else = {
+				# 契约降回民政（第 0 档 celestial_province_standard）
+				if = {
+					limit = { vassal_contract_has_flag = celestial_military_appointment }
+					vassal_contract_set_obligation_level = { type = celestial_provinces level = 0 }
+				}
+				hdl_jg_grant_court_seat_effect = yes
+				if = {
+					limit = { hdl_jg_identity_4_trigger = yes }
+					debug_log = "HDL JG RECALL"
+					debug_log_scopes = yes
+				}
+				else = {
+					debug_log = "HDL JG FAIL RECALL_SEAT"
+					debug_log_scopes = yes
+				}
+			}
+		}
+		else = {
+			debug_log = "HDL JG SKIP RECALL NO_AUTHORITY"
+			debug_log_scopes = yes
+		}
+	}
+	else = {
+		debug_log = "HDL JG SKIP RECALL NOT_READY"
+		debug_log_scopes = yes
+	}
+	clear_saved_scope = hdl_jg_recalled
+}
+
+# 授朝中重位。作用域：被召还者（scope:hdl_jg_recalled）；读 scope:hdl_sovereign
+#   三公的官署头衔是帝国级：授后主头衔若变成官署头衔，改回所持的州（引擎会把主头衔为帝国级的非独立者手里的州派给别人）；
+#   改不回就开除出议政会作罢。
+hdl_jg_grant_court_seat_effect = {
+	if = {
+		limit = { hdl_jg_dasima_open_trigger = yes }
+		save_scope_as = candidate
+		scope:hdl_sovereign = { WJ_dasima_appoint_effect = yes }
+		clear_saved_scope = candidate
+	}
+	if = {
+		limit = {
+			NOT = { hdl_jg_identity_4_trigger = yes }
+			hdl_jg_sangong_open_trigger = yes
+		}
+		if = {
+			limit = { scope:hdl_sovereign = { NOT = { exists = cp:councillor_marshal } } }
+			scope:hdl_sovereign = { assign_councillor_type = { type = councillor_marshal target = scope:hdl_jg_recalled } }
+		}
+		else_if = {
+			limit = { scope:hdl_sovereign = { NOT = { exists = cp:councillor_chancellor } } }
+			scope:hdl_sovereign = { assign_councillor_type = { type = councillor_chancellor target = scope:hdl_jg_recalled } }
+		}
+		else = {
+			scope:hdl_sovereign = { assign_councillor_type = { type = councillor_spymaster target = scope:hdl_jg_recalled } }
+		}
+		hdl_jg_primary_to_local_effect = yes
+		if = {
+			limit = {
+				hdl_jg_identity_4_trigger = yes
+				NOT = { primary_title = { tier = tier_kingdom is_noble_family_title = no } }
+			}
+			debug_log = "HDL JG FAIL SEAT PRIMARY"
+			debug_log_scopes = yes
+			hdl_jg_leave_court_seat_effect = yes
+		}
+	}
+}
+
+# 主头衔改回所持地方头衔（州优先，其次郡）。已是郡州地方头衔则不动。作用域：人物
+hdl_jg_primary_to_local_effect = {
+	if = {
+		limit = {
+			NOT = {
+				primary_title = {
+					tier >= tier_duchy
+					tier <= tier_kingdom
+					WJ_contract_local_title_trigger = yes
+				}
+			}
+		}
+		if = {
+			limit = { any_held_title = { tier = tier_kingdom WJ_contract_local_title_trigger = yes } }
+			random_held_title = {
+				limit = { tier = tier_kingdom WJ_contract_local_title_trigger = yes }
+				save_scope_as = hdl_jg_new_primary
+			}
+		}
+		else_if = {
+			limit = { any_held_title = { tier = tier_duchy WJ_contract_local_title_trigger = yes } }
+			random_held_title = {
+				limit = { tier = tier_duchy WJ_contract_local_title_trigger = yes }
+				save_scope_as = hdl_jg_new_primary
+			}
+		}
+		if = {
+			limit = { exists = scope:hdl_jg_new_primary }
+			set_primary_title_to = scope:hdl_jg_new_primary
+			clear_saved_scope = hdl_jg_new_primary
+		}
+	}
+}
+
+# 记旧部（解散前快照）：都督区各成员州的持有者（他本人除外），及这些州下属的郡级封臣（含他自己的郡守）。
+# 记在本人的人物变量列表 hdl_jg_old_guard（再次召还时并入，不重复），另存 hdl_jg_old_guard_date。作用域：在任都督（scope:hdl_jg_recalled）
+hdl_jg_record_old_guard_effect = {
+	if = {
+		limit = { primary_title = { has_variable_list = wj_dd_members } }
+		primary_title = {
+			every_in_list = {
+				variable = wj_dd_members
+				holder ?= {
+					if = {
+						limit = { is_alive = yes NOT = { this = scope:hdl_jg_recalled } }
+						hdl_jg_add_old_guard_effect = yes
+					}
+					every_vassal = {
+						limit = {
+							NOT = { this = scope:hdl_jg_recalled }
+							exists = primary_title
+							primary_title = { tier = tier_duchy }
+						}
+						hdl_jg_add_old_guard_effect = yes
+					}
+				}
+			}
+		}
+		set_variable = { name = hdl_jg_old_guard_date value = current_date }
+		debug_log = "HDL JG OLD_GUARD"
+	}
+}
+hdl_jg_add_old_guard_effect = {
+	save_scope_as = hdl_jg_og
+	scope:hdl_jg_recalled = {
+		if = {
+			limit = { NOT = { is_target_in_variable_list = { name = hdl_jg_old_guard target = scope:hdl_jg_og } } }
+			add_to_variable_list = { name = hdl_jg_old_guard target = scope:hdl_jg_og }
+		}
+	}
+	clear_saved_scope = hdl_jg_og
+}
+
+# 交出朝中位子（大司马职位、部长头衔）。部长头衔走现成的离任写法：开除出议政会后由 WJ_ty_appointment_finish_ministry 收尾
+# （这一步只在议政会席位已解除时才把仍挂着的官署头衔交回，与廷议罢免同一条路）。作用域：人物；读 scope:hdl_sovereign
+hdl_jg_leave_court_seat_effect = {
+	save_scope_as = hdl_jg_leaving
+	if = {
+		limit = { has_court_position = WJ_dasima_court_position }
+		scope:hdl_sovereign = { revoke_court_position = { recipient = scope:hdl_jg_leaving court_position = WJ_dasima_court_position } }
+	}
+	if = {
+		limit = { tgp_has_minister_title = yes }
+		scope:hdl_sovereign = { save_scope_as = wj_ty_emperor }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_of_war POSITION = councillor_marshal }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_chancellor POSITION = councillor_chancellor }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_censor POSITION = councillor_spymaster }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_of_revenue POSITION = councillor_steward }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_of_rites POSITION = councillor_court_chaplain }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_grand_marshal POSITION = minister_grand_marshal }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_of_personnel POSITION = minister_personnel }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_of_justice POSITION = minister_justice }
+		hdl_jg_release_ministry_effect = { TITLE = e_minister_of_works POSITION = minister_works }
+		clear_saved_scope = wj_ty_emperor
+	}
+	clear_saved_scope = hdl_jg_leaving
+}
+hdl_jg_release_ministry_effect = {
+	if = {
+		limit = { has_title = title:$TITLE$ }
+		if = {
+			limit = { is_councillor_of = scope:hdl_sovereign }
+			scope:hdl_sovereign = { always_fire_councillor = scope:hdl_jg_leaving }
+		}
+		WJ_ty_appointment_finish_ministry = { TITLE = $TITLE$ POSITION = $POSITION$ }
+	}
+}
+
+# ===========================================================================
+# 交叉一：公卿出镇。文官三级、现为公卿的人，边境有外敌之战且军戍名额有缺时由放行者「特简」出镇（记军功二级）。
+#   门槛：武勋 25；不足时改看贤望 5 级（特简）。须先交出部长头衔（都督、军号都要求不持部长头衔）。
+#   身份：手里有郡或州的地方头衔（不替他授地）。
+# ===========================================================================
+hdl_jg_try_cross_from_wg_effect = {
+	if = {
+		limit = {
+			OR = {
+				hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 2 }
+				merit_level >= hdl_jg_cross_merit_level_req
+			}
+			scope:hdl_jg_war_cache = 1
+		}
+		if = {
+			limit = { NOT = { hdl_jg_holds_local_office_trigger = yes } }
+			debug_log = "HDL JG SKIP CROSS NO_OFFICE"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_court_deciders_ai_trigger = yes } }
+			debug_log = "HDL JG SKIP CROSS PLAYER"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = {
+				NOT = { vassal_contract_has_flag = celestial_military_appointment }
+				NOT = { hdl_jg_military_quota_ok_trigger = yes }
+			}
+			debug_log = "HDL JG SKIP CROSS QUOTA"
+			debug_log_scopes = yes
+		}
+		else = {
+			hdl_jg_leave_court_seat_effect = yes
+			if = {
+				limit = { tgp_has_minister_title = yes }
+				debug_log = "HDL JG FAIL CROSS MINISTRY"
+				debug_log_scopes = yes
+			}
+			else = {
+				hdl_jg_primary_to_local_effect = yes
+				hdl_jg_garrison_effect = yes
+				if = {
+					limit = { hdl_jg_identity_2_trigger = yes }
+					if = {
+						limit = { hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 2 } }
+						debug_log = "HDL JG CROSS WG_TO_JG2"
+					}
+					else = {
+						debug_log = "HDL JG CROSS WG_TO_JG2 TEJIAN"
+					}
+					hdl_set_stage_effect = { TRACK = jg LEVEL = 2 }
+					# 交叉标记：文官线降级时见此标记就不把交出部长头衔当罢免（地基接口）
+					hdl_set_crossed_to_jg_effect = yes
+				}
+				else = {
+					debug_log = "HDL JG FAIL CROSS CONTRACT"
+					debug_log_scopes = yes
+				}
+			}
+		}
+	}
+}
+
+# ===========================================================================
+# 交叉三：入朝后再出镇。已入朝（军功四级）者，朝廷正被外敌进攻且战分落后、朝中又没有在任都督时，
+#   交出朝中位子，重新授军戍档、武官号与都督区，阶段记回军功三级（区没建成则记二级）。
+#   这一步是往低写阶段，但实为一次任命：经地基 hdl_set_stage_counted_effect 写，计入当年名额（打 HDL PROMOTE_COUNTED）。
+# ===========================================================================
+hdl_jg_try_reexit_effect = {
+	if = {
+		limit = {
+			hdl_main_track_ok_trigger = { TRACK = jg LEVEL = 3 }
+			hdl_jg_court_in_crisis_trigger = yes
+		}
+		if = {
+			limit = { NOT = { hdl_jg_no_active_dudu_trigger = yes } }
+			debug_log = "HDL JG SKIP REEXIT HAS_DUDU"
+		}
+		else_if = {
+			limit = { NOT = { hdl_jg_court_deciders_ai_trigger = yes } }
+			debug_log = "HDL JG SKIP REEXIT PLAYER"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = { NOT = { any_held_title = { tier = tier_kingdom WJ_contract_local_title_trigger = yes } } }
+			debug_log = "HDL JG SKIP REEXIT NO_PROVINCE"
+			debug_log_scopes = yes
+		}
+		else_if = {
+			limit = {
+				NOT = { vassal_contract_has_flag = celestial_military_appointment }
+				NOT = { hdl_jg_military_quota_ok_trigger = yes }
+			}
+			debug_log = "HDL JG SKIP REEXIT QUOTA"
+			debug_log_scopes = yes
+		}
+		else = {
+			hdl_jg_leave_court_seat_effect = yes
+			if = {
+				limit = { hdl_jg_identity_4_trigger = yes }
+				debug_log = "HDL JG FAIL REEXIT SEAT"
+				debug_log_scopes = yes
+			}
+			else = {
+				hdl_jg_primary_to_local_effect = yes
+				hdl_jg_garrison_effect = yes
+				if = {
+					limit = { hdl_jg_identity_2_trigger = yes primary_title = { tier = tier_kingdom } }
+					hdl_jg_grant_rank_effect = { BAND = 5 }
+				}
+				if = {
+					limit = { hdl_jg_dudu_ready_trigger = yes }
+					hdl_jg_build_district_effect = yes
+				}
+				if = {
+					limit = { hdl_jg_identity_3_trigger = yes }
+					debug_log = "HDL JG REEXIT 3"
+					debug_log_scopes = yes
+					hdl_set_stage_counted_effect = { TRACK = jg LEVEL = 3 }
+				}
+				else_if = {
+					limit = { hdl_jg_identity_2_trigger = yes }
+					debug_log = "HDL JG REEXIT 2"
+					debug_log_scopes = yes
+					hdl_set_stage_counted_effect = { TRACK = jg LEVEL = 2 }
+				}
+				else = {
+					debug_log = "HDL JG FAIL REEXIT CONTRACT"
+					debug_log_scopes = yes
+					hdl_jg_demote_check_effect = yes
+				}
+			}
+		}
+	}
+}
+
+# ===========================================================================
+# 大功
+#   给武勋：直接 add_trait_xp（不经会减半限幅的 WJ_ziwang_wuxun_xp_effect），一档 hdl_jg_feat_points_1、两档 hdl_jg_feat_points_2。
+#   参数：TIERS = 1 / 2；KIND = 日志用的名目。作用域：受领者
+# ===========================================================================
+hdl_jg_feat_award_effect = {
+	if = {
+		limit = { is_alive = yes }
+		if = {
+			limit = { NOT = { has_trait = WJ_mingshi_trait } }
+			add_trait = WJ_mingshi_trait
+		}
+		add_trait_xp = { trait = WJ_mingshi_trait track = jungong value = hdl_jg_feat_points_$TIERS$ }
+		if = {
+			limit = { has_variable = hdl_jg_feat_count }
+			change_variable = { name = hdl_jg_feat_count add = 1 }
+		}
+		else = {
+			set_variable = { name = hdl_jg_feat_count value = 1 }
+		}
+		set_variable = { name = hdl_jg_feat_last_year value = current_year }
+		debug_log = "HDL JG FEAT $KIND$ $TIERS$"
+		debug_log_scopes = yes
+	}
+}
+
+# 样板的大功年份（只走史实档）：陆逊 244 拜丞相，记一次两档（吴没有第四级，用户定）。一人一项只记一次。作用域：候选人
+hdl_jg_sample_feats_effect = {
+	if = {
+		limit = {
+			hdl_sample_priority_trigger = yes
+			NOT = { has_variable = hdl_jg_feat_lu_xun_chengxiang }
+			hdl_sample_feat_year_reached_trigger = { WHO = lu_xun FEAT = chengxiang }
+		}
+		set_variable = { name = hdl_jg_feat_lu_xun_chengxiang value = 1 }
+		hdl_jg_feat_award_effect = { TIERS = 2 KIND = sample_lu_xun_chengxiang }
+	}
+}
+
+# 给一方的主将记功：主战方本人（主攻或主守者即主将），加上他直属封臣、廷臣中战争结束时正在领兵的人（is_commanding_army）。
+# 同一场战争每人只记一次（列表 hdl_jg_awarded）。作用域：主战方。参数 TIERS、KIND；SELF = yes 时连主战方本人也算
+hdl_jg_award_side_effect = {
+	if = {
+		limit = {
+			always = $SELF$
+			hdl_jg_feat_eligible_trigger = yes
+			NOT = { is_in_list = hdl_jg_awarded }
+		}
+		add_to_list = hdl_jg_awarded
+		hdl_jg_feat_award_effect = { TIERS = $TIERS$ KIND = $KIND$ }
+	}
+	every_vassal = {
+		limit = {
+			is_commanding_army = yes
+			hdl_jg_feat_eligible_trigger = yes
+			NOT = { is_in_list = hdl_jg_awarded }
+		}
+		add_to_list = hdl_jg_awarded
+		hdl_jg_feat_award_effect = { TIERS = $TIERS$ KIND = $KIND$ }
+	}
+	every_courtier = {
+		limit = {
+			is_commanding_army = yes
+			hdl_jg_feat_eligible_trigger = yes
+			NOT = { is_in_list = hdl_jg_awarded }
+		}
+		add_to_list = hdl_jg_awarded
+		hdl_jg_feat_award_effect = { TIERS = $TIERS$ KIND = $KIND$ }
+	}
+}
+
+# 战争结束·守住了（守方胜或白和；由 zz_hdl_jg_on_actions.txt 调用）。读 scope:war
+#   一、平叛（两档）：进攻方是守方自己的封臣（叛乱方在战争期间仍是封臣；同朝廷封臣间依擅兴律的私战不算），或农民、民变战争；记给守方主将及其麾下领兵者。
+#     白和也走这里，白和收场的叛乱同样记功（见交接笔记待定）。
+#   二、都督挡住大举进攻（一档）：进攻方是外敌、且至少州级；守方朝廷的在任都督里，本人是守方、参战守方或辖境与敌接壤的记功。
+hdl_jg_war_end_held_effect = {
+	scope:war = {
+		primary_attacker = { save_scope_as = hdl_jg_w_att }
+		primary_defender = { save_scope_as = hdl_jg_w_def }
+	}
+	if = {
+		limit = {
+			exists = scope:hdl_jg_w_att
+			exists = scope:hdl_jg_w_def
+		}
+		# 一、平叛
+		if = {
+			limit = {
+				OR = {
+					scope:hdl_jg_w_att = { is_vassal_or_below_of = scope:hdl_jg_w_def }
+					scope:war = { using_cb = peasant_war }
+					scope:war = { using_cb = populist_war }
+				}
+			}
+			scope:hdl_jg_w_def = { hdl_jg_award_side_effect = { TIERS = 2 KIND = pingpan SELF = yes } }
+		}
+		# 二、都督挡住大举进攻
+		else_if = {
+			limit = {
+				scope:hdl_jg_w_att = {
+					NOT = { top_liege = scope:hdl_jg_w_def.top_liege }
+					highest_held_title_tier >= tier_kingdom
+				}
+			}
+			scope:hdl_jg_w_def.top_liege = {
+				primary_title = {
+					every_in_list = {
+						variable = wj_dd_realm_cores
+						limit = { exists = holder }
+						holder = {
+							if = {
+								limit = {
+									hdl_jg_feat_eligible_trigger = yes
+									WJ_dd_head_trigger = yes
+									NOT = { is_in_list = hdl_jg_awarded }
+									OR = {
+										this = scope:hdl_jg_w_def
+										scope:war = { is_defender = prev }
+										hdl_jg_borders_attacker_trigger = yes
+									}
+								}
+								add_to_list = hdl_jg_awarded
+								hdl_jg_feat_award_effect = { TIERS = 1 KIND = held }
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# 战争结束·进攻方胜。读 scope:war
+#   败方是外国（最高领主不同）且至少州级：可能「灭一国」，5 天后由事件 hdl_jg.0001 复核败方是否已亡（死、无地、降到州以下、并入胜方朝廷），
+#     亡则两档；不亡则胜方麾下领兵者按「赢下君主的进攻战争」记一档。
+#   其余：胜方本人不记，胜方麾下领兵者记一档（赢下君主的进攻战争）。
+hdl_jg_war_end_attacker_won_effect = {
+	scope:war = {
+		primary_attacker = { save_scope_as = hdl_jg_w_att }
+		primary_defender = { save_scope_as = hdl_jg_w_def }
+	}
+	if = {
+		limit = {
+			exists = scope:hdl_jg_w_att
+			exists = scope:hdl_jg_w_def
+		}
+		if = {
+			limit = {
+				scope:hdl_jg_w_def = {
+					highest_held_title_tier >= tier_kingdom
+					NOT = { top_liege = scope:hdl_jg_w_att.top_liege }
+				}
+			}
+			scope:hdl_jg_w_att = { hdl_jg_queue_conquest_check_effect = yes }
+		}
+		else = {
+			scope:hdl_jg_w_att = { hdl_jg_award_side_effect = { TIERS = 1 KIND = jingong SELF = no } }
+		}
+	}
+}
+
+# 排期复核「灭一国」：胜方本人及其直属封臣、廷臣中正在领兵的人，5 天后各跑一次 hdl_jg.0001。作用域：胜方（主攻方）
+hdl_jg_queue_conquest_check_effect = {
+	save_scope_as = hdl_jg_feat_lord
+	scope:hdl_jg_w_def = { save_scope_as = hdl_jg_feat_loser }
+	if = {
+		limit = { hdl_jg_feat_eligible_trigger = yes }
+		trigger_event = { id = hdl_jg.0001 days = 5 }
+	}
+	every_vassal = {
+		limit = {
+			is_commanding_army = yes
+			hdl_jg_feat_eligible_trigger = yes
+		}
+		trigger_event = { id = hdl_jg.0001 days = 5 }
+	}
+	every_courtier = {
+		limit = {
+			is_commanding_army = yes
+			hdl_jg_feat_eligible_trigger = yes
+		}
+		trigger_event = { id = hdl_jg.0001 days = 5 }
+	}
+}
+
+# hdl_jg.0001 的主体。作用域：受领候选；读 scope:hdl_jg_feat_lord（胜方）、scope:hdl_jg_feat_loser（败方）
+hdl_jg_conquest_feat_resolve_effect = {
+	if = {
+		limit = {
+			exists = scope:hdl_jg_feat_loser
+			scope:hdl_jg_feat_loser = {
+				OR = {
+					is_alive = no
+					is_landed = no
+					highest_held_title_tier < tier_kingdom
+					AND = {
+						exists = scope:hdl_jg_feat_lord
+						scope:hdl_jg_feat_lord = { is_alive = yes }
+						top_liege = scope:hdl_jg_feat_lord.top_liege
+					}
+				}
+			}
+		}
+		hdl_jg_feat_award_effect = { TIERS = 2 KIND = miewang }
+	}
+	else_if = {
+		limit = {
+			exists = scope:hdl_jg_feat_lord
+			NOT = { this = scope:hdl_jg_feat_lord }
+			is_vassal_or_below_of = scope:hdl_jg_feat_lord
+		}
+		hdl_jg_feat_award_effect = { TIERS = 1 KIND = jingong }
+	}
+}

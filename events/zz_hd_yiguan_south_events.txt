@@ -17,10 +17,18 @@ scripted_trigger hd_yiguan_ev_receiver_trigger = {
 # 难民（逃亡期 ×3，停滞期 ×0.5）
 ############################
 
-hd_yiguan.1001 = {	# 洛阳士女
+hd_yiguan.1001 = {	# 洛阳士女（北方汉人收到时换不提南来的说法）
 	type = character_event
 	title = hd_yiguan.1001.t
-	desc = hd_yiguan.1001.desc
+	desc = {
+		first_valid = {
+			triggered_desc = {
+				trigger = { hd_yiguan_in_group_trigger = { GROUP = hd_yiguan_grp_north_han } }
+				desc = hd_yiguan.1001.desc_north
+			}
+			desc = hd_yiguan.1001.desc
+		}
+	}
 	theme = realm
 	override_background = { reference = tgp_crossroad_inn_asia }
 	left_portrait = {
@@ -302,12 +310,13 @@ scripted_trigger hd_yiguan_ev_has_spare_county_trigger = {
 	}
 }
 
-# 有可起事的沦陷县：其胡人宗主眼下没有在应付义军 / 举兵起义 / 起兵北还（与 hd_yiguan_shuai_north_effect 的选县条件同步）
+# 有可起事的沦陷县：其实际宗主（权臣体系内为权臣）眼下没有在应付义军 / 举兵起义 / 起兵北还，也不在事件义军冷却中
+# （与 hd_yiguan_shuai_north_effect 的选县条件同步；判定写在脚本值 hd_yiguan_uprising_overlord_ok_value）
 scripted_trigger hd_yiguan_ev_any_occupied_trigger = {
 	any_county_in_region = {
 		region = hd_yiguan_north_region
 		has_variable = hd_yiguan_occ
-		holder ?= { top_liege = { hd_yiguan_no_active_uprising_trigger = yes } }
+		holder ?= { hd_yiguan_uprising_overlord_ok_value > 0 }
 	}
 }
 
@@ -536,44 +545,90 @@ hd_yiguan.1103 = {	# 苏峻型：骄悍难制
 }
 
 # 拒纳作乱（隐藏判定）：苏峻型一半、其余一成半起兵（守方是拒纳者本人，不算沦陷区起义）
+# 2026-12-05：拒纳名单改为变量列表 hd_yiguan_spurned_shuai_list（单值变量二次拒纳会覆盖前一位）；
+#   本事件带着拒纳时存的 scope:hd_yiguan_shuai 到来，只处理这一位；旧档的单值变量 hd_yiguan_spurned_shuai 照旧读取
+# 起事县限拒纳者直辖（原先取 realm 县会选到封臣的县）；
+# 没有起兵（或起兵未成）的流民帅改投别的汉人政权，无处可去者交战争侧善后效果（hd_yiguan_shuai_resettle_effect）
 hd_yiguan.1110 = {
 	type = character_event
 	hidden = yes
 	trigger = {
-		is_landed = yes
-		has_variable = hd_yiguan_spurned_shuai
-		var:hd_yiguan_spurned_shuai = {
-			is_alive = yes
-			is_landed = no
-			is_imprisoned = no
+		OR = {
+			has_variable = hd_yiguan_spurned_shuai
+			has_variable_list = hd_yiguan_spurned_shuai_list
 		}
 	}
 	immediate = {
-		var:hd_yiguan_spurned_shuai = { save_scope_as = hd_yiguan_shuai }
-		remove_variable = hd_yiguan_spurned_shuai
-		random = {
-			chance = 15
-			modifier = {
-				add = 35
-				scope:hd_yiguan_shuai = { has_trait = arrogant }
+		clear_saved_scope = hd_yiguan_up_war
+		if = {
+			limit = { has_variable = hd_yiguan_spurned_shuai }	# 旧档
+			var:hd_yiguan_spurned_shuai = { save_scope_as = hd_yiguan_shuai }
+			remove_variable = hd_yiguan_spurned_shuai
+			save_scope_value_as = { name = hd_yiguan_spurned_ok value = 1 }
+		}
+		else_if = {
+			limit = {
+				exists = scope:hd_yiguan_shuai
+				is_target_in_variable_list = { name = hd_yiguan_spurned_shuai_list target = scope:hd_yiguan_shuai }
 			}
-			clear_saved_scope = hd_yiguan_revolt_county
-			random_realm_county = {
-				limit = { NOT = { this = root.capital_county } }
-				save_scope_as = hd_yiguan_revolt_county
+			remove_list_variable = { name = hd_yiguan_spurned_shuai_list target = scope:hd_yiguan_shuai }
+			save_scope_value_as = { name = hd_yiguan_spurned_ok value = 1 }
+		}
+		# 名单里已死的顺手清掉
+		if = {
+			limit = { has_variable_list = hd_yiguan_spurned_shuai_list }
+			every_in_list = {
+				variable = hd_yiguan_spurned_shuai_list
+				limit = { is_alive = no }
+				add_to_temporary_list = hd_yiguan_spurned_dead
+			}
+			every_in_list = {
+				list = hd_yiguan_spurned_dead
+				root = { remove_list_variable = { name = hd_yiguan_spurned_shuai_list target = prev } }
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_yiguan_spurned_ok
+				scope:hd_yiguan_shuai = { is_alive = yes }
 			}
 			if = {
-				limit = { exists = scope:hd_yiguan_revolt_county }
-				hd_yiguan_spawn_uprising_effect = {
-					LEADER = scope:hd_yiguan_shuai
-					COUNTY = scope:hd_yiguan_revolt_county
-					MEN = 1500
-					BIG = no
+				limit = {
+					is_landed = yes
+					scope:hd_yiguan_shuai = {
+						is_landed = no
+						is_imprisoned = no
+					}
 				}
-				if = {
-					limit = { exists = scope:hd_yiguan_up_war }
-					trigger_event = hd_yiguan.1111
+				random = {
+					chance = 15
+					modifier = {
+						add = 35
+						scope:hd_yiguan_shuai = { has_trait = arrogant }
+					}
+					clear_saved_scope = hd_yiguan_revolt_county
+					random_held_county = {
+						limit = { NOT = { this = root.capital_county } }
+						save_scope_as = hd_yiguan_revolt_county
+					}
+					if = {
+						limit = { exists = scope:hd_yiguan_revolt_county }
+						hd_yiguan_spawn_uprising_effect = {
+							LEADER = scope:hd_yiguan_shuai
+							COUNTY = scope:hd_yiguan_revolt_county
+							MEN = 1500
+							BIG = no
+						}
+						if = {
+							limit = { exists = scope:hd_yiguan_up_war }
+							trigger_event = hd_yiguan.1111
+						}
+					}
 				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_yiguan_up_war } }
+				hd_yiguan_shuai_resettle_effect = yes
 			}
 		}
 	}
@@ -827,7 +882,7 @@ hd_yiguan.1210 = {
 			hd_yiguan_in_group_trigger = { GROUP = hd_yiguan_grp_south }
 			AND = {
 				NOT = { hd_yiguan_active_trigger = yes }
-				exists = global_var:hd_yiguan_tuduan_window
+				hd_yiguan_tuduan_window_open_trigger = yes	# 存起始年份比较（2026-12-05）
 			}
 		}
 	}
@@ -1023,7 +1078,7 @@ hd_yiguan.1303 = {	# 北府拥兵
 			limit = { has_character_modifier = hd_yiguan_beifu_commander_modifier }
 			remove_character_modifier = hd_yiguan_beifu_commander_modifier
 		}
-		if = {	# 只有无地名将会据气吞万里（起兵效果给首领另建冒险者营地，有地封臣不适用）
+		if = {	# 只有无地名将会据京口或广陵作乱（起兵效果给首领另建冒险者营地，有地封臣不适用）
 			limit = { scope:hd_yiguan_beifu_general = { is_landed = no } }
 			random = {
 				chance = 50

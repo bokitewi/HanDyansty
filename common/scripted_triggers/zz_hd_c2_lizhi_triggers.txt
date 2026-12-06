@@ -1,0 +1,266 @@
+﻿# CK2 事件转写·第六批「立志」（hd_c2_lizhi，2026-12-05）。设计稿 docs/CK2事件转写设计_2026-12-05.md §3.1。
+# 人物变量：
+#   hd_c2_lizhi_goal      当前志向 flag:qiuguan / qiufeng / qiuzi / juci / xiude / xiwu / licai / zhixue / weizi / yusi
+#   hd_c2_lizhi_target    达成门槛（能力、钱、虔诚、领地规模）
+#   hd_c2_lizhi_tier      立志时的最高头衔级（求封用）
+#   hd_c2_lizhi_ward      育嗣所教之子
+#   hd_c2_lizhi_granted   求官、为子求封已获上级应允
+#   hd_c2_lizhi_set_date  立志日期（改志冷却，存日期，不用带 days 的变量）
+
+# ===== 资格 =====
+# 已有或曾有本纪志向卡的史实人物不参与（hd_asp_aspiration 持卡中；hd_asp_pending_card 待发卡；hd_asp_holders 发过卡）
+hd_c2_lizhi_no_asp_card_trigger = {
+	NOT = { has_variable = hd_asp_aspiration }
+	NOT = { has_variable = hd_asp_pending_card }
+	NOT = { has_variable = hd_asp_card }
+	NOT = { is_target_in_global_variable_list = { name = hd_asp_holders target = this } }
+}
+
+# 立志主角：成年、可用、无志向卡
+hd_c2_lizhi_actor_trigger = {
+	hd_c2_basic_available_trigger = yes
+	is_adult = yes
+	hd_c2_lizhi_no_asp_card_trigger = yes
+}
+
+# AI 一步出结果的主角（统治者或近亲）
+hd_c2_lizhi_ai_actor_trigger = {
+	hd_c2_lizhi_actor_trigger = yes
+	NOT = { has_variable = hd_c2_lizhi_goal }
+	NOT = { has_trait = WJ_yangwang_trait }
+}
+
+# 改志冷却已过
+hd_c2_lizhi_cooldown_ready_trigger = {
+	trigger_if = {
+		limit = { has_variable = hd_c2_lizhi_set_date }
+		var:hd_c2_lizhi_set_date <= {
+			value = current_date
+			subtract = hd_c2_lizhi_cooldown_days
+		}
+	}
+}
+
+# ===== 各志向可选条件（作用域：立志者） =====
+hd_c2_lizhi_has_liege_trigger = {
+	is_landed = yes
+	is_independent_ruler = no
+	exists = liege
+	liege = { is_alive = yes }
+}
+
+hd_c2_lizhi_can_qiuguan_trigger = {
+	hd_c2_lizhi_has_liege_trigger = yes
+	is_councillor = no
+}
+
+hd_c2_lizhi_can_qiufeng_trigger = {
+	is_landed = yes
+}
+
+# 为子求封可选之子：成年、无地、非继承人、在本朝、可用。PARENT = 其父（人物作用域）
+hd_c2_lizhi_son_candidate_trigger = {
+	is_alive = yes
+	is_male = yes
+	is_adult = yes
+	is_landed = no
+	is_imprisoned = no
+	NOT = { has_trait = incapable }
+	NOT = { has_trait = eunuch }
+	NOT = { has_trait = WJ_yangwang_trait }
+	NOT = { $PARENT$.player_heir ?= this }
+	is_courtier_of = $PARENT$
+}
+
+hd_c2_lizhi_can_weizi_trigger = {
+	hd_c2_lizhi_has_liege_trigger = yes
+	save_temporary_scope_as = hd_c2_lizhi_parent_tmp
+	any_child = { hd_c2_lizhi_son_candidate_trigger = { PARENT = scope:hd_c2_lizhi_parent_tmp } }
+}
+
+hd_c2_lizhi_can_qiuzi_trigger = {
+	is_married = yes
+	NOT = { has_trait = celibate }
+	NOT = { has_trait = eunuch }
+	trigger_if = {
+		limit = { is_female = yes }
+		age < 45
+	}
+	trigger_else = { age < 65 }
+	NOT = {
+		any_child = {
+			is_alive = yes
+			is_male = yes
+		}
+	}
+}
+
+hd_c2_lizhi_ward_candidate_trigger = {
+	is_alive = yes
+	age < 16
+}
+
+hd_c2_lizhi_can_yusi_trigger = {
+	any_child = { hd_c2_lizhi_ward_candidate_trigger = yes }
+}
+
+hd_c2_lizhi_can_juci_trigger = {
+	NOT = { has_trait = generous }
+}
+
+# ===== 达成判定（作用域：立志者） =====
+hd_c2_lizhi_goal_is_trigger = {
+	has_variable = hd_c2_lizhi_goal
+	var:hd_c2_lizhi_goal = flag:$GOAL$
+}
+
+hd_c2_lizhi_success_trigger = {
+	has_variable = hd_c2_lizhi_goal
+	OR = {
+		AND = {
+			var:hd_c2_lizhi_goal = flag:qiuguan
+			OR = {
+				is_councillor = yes
+				has_variable = hd_c2_lizhi_granted
+			}
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:weizi
+			has_variable = hd_c2_lizhi_granted
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:qiufeng
+			has_variable = hd_c2_lizhi_target
+			has_variable = hd_c2_lizhi_tier
+			OR = {
+				domain_size >= var:hd_c2_lizhi_target
+				highest_held_title_tier > var:hd_c2_lizhi_tier
+			}
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:qiuzi
+			any_child = {
+				is_alive = yes
+				is_male = yes
+			}
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:yusi
+			has_variable = hd_c2_lizhi_ward
+			var:hd_c2_lizhi_ward = {
+				is_alive = yes
+				OR = {
+					has_education_rank_3_trigger = yes
+					has_education_rank_4_trigger = yes
+					has_education_rank_5_trigger = yes
+				}
+			}
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:juci
+			has_variable = hd_c2_lizhi_target
+			gold >= var:hd_c2_lizhi_target
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:xiude
+			has_variable = hd_c2_lizhi_target
+			piety >= var:hd_c2_lizhi_target
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:xiwu
+			has_variable = hd_c2_lizhi_target
+			martial >= var:hd_c2_lizhi_target
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:licai
+			has_variable = hd_c2_lizhi_target
+			stewardship >= var:hd_c2_lizhi_target
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:zhixue
+			has_variable = hd_c2_lizhi_target
+			learning >= var:hd_c2_lizhi_target
+		}
+	}
+}
+
+# 志向已无从实现（季度检查时清掉）
+hd_c2_lizhi_abort_trigger = {
+	has_variable = hd_c2_lizhi_goal
+	OR = {
+		AND = {
+			var:hd_c2_lizhi_goal = flag:qiuguan
+			NOT = { has_variable = hd_c2_lizhi_granted }
+			NOT = { hd_c2_lizhi_has_liege_trigger = yes }
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:weizi
+			NOT = { has_variable = hd_c2_lizhi_granted }
+			NOT = { hd_c2_lizhi_can_weizi_trigger = yes }
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:qiufeng
+			is_landed = no
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:qiuzi
+			OR = {
+				has_trait = celibate
+				has_trait = eunuch
+				AND = {
+					is_female = yes
+					age >= 45
+				}
+				age >= 65
+			}
+		}
+		AND = {
+			var:hd_c2_lizhi_goal = flag:yusi
+			OR = {
+				NOT = { has_variable = hd_c2_lizhi_ward }
+				var:hd_c2_lizhi_ward = { is_alive = no }
+				var:hd_c2_lizhi_ward = {
+					is_adult = yes
+					NOT = { has_education_rank_3_trigger = yes }
+					NOT = { has_education_rank_4_trigger = yes }
+					NOT = { has_education_rank_5_trigger = yes }
+				}
+			}
+		}
+	}
+}
+
+# ===== 求官、为子求封：上级可受理 =====
+hd_c2_lizhi_liege_available_trigger = {
+	is_alive = yes
+	is_imprisoned = no
+	NOT = { has_trait = incapable }
+}
+
+# 上级是天子（百官由廷议任命）
+hd_c2_lizhi_liege_is_baiguan_trigger = {
+	WJ_ty_managed_appointment_employer = yes
+}
+
+# 上级领内可授之县：其直辖、非治所县（作用域：头衔）
+hd_c2_lizhi_grantable_county_trigger = {
+	tier = tier_county
+	exists = holder
+	NOT = { this = holder.capital_county }
+}
+
+# ===== 三条小链：开链时的条件（作用域：主角） =====
+hd_c2_lizhi_chain_actor_trigger = {
+	hd_c2_participant_trigger = yes
+	hd_c2_basic_available_trigger = yes
+	is_adult = yes
+	is_at_war = no
+	NOT = { has_character_flag = hd_c2_lizhi_chain_busy }
+}
+
+# 隐者：已在隐居故事里的真人（WJ_yangwang_trait），供治学「隐者」一节取人
+hd_c2_lizhi_hermit_candidate_trigger = {
+	WJ_yinshi_able_trigger = yes
+	is_ai = yes
+	is_adult = yes
+}

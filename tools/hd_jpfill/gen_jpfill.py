@@ -44,7 +44,16 @@ NAME_LISTS = {  # 文化 -> (文件, 名单)
     'wa': ('00_japanese.txt', 'name_list_yamato'),
     'emishi': ('00_japanese.txt', 'name_list_emishi'),
     'ainu': ('00_ainu.txt', 'name_list_ainu'),
+    # 2026-12-03 日南新地块（tools/hd_rinan）：九真越首领用本 mod 名单里的 hdvm_ 越式名（同 hd_304_gov_dianbian）
+    'jiuzhenyue': ('common/culture/name_lists/zz_dm_bce_name_list_han.txt', 'name_list_wj_preserved_regional'),
+    # 2026-12-04 西藏导入（tools/hd_tibet）：IR 九区与茶马古道走廊十二郡的首领，用原版藏系/羌/莎车名单
+    'zhangzhung': ('00_tibetan.txt', 'name_list_zhangzhung'),
+    'sumpa': ('00_tibetan.txt', 'name_list_sumpa'),
+    'tsangpa': ('00_tibetan.txt', 'name_list_tsangpa'),
+    'qiang': ('00_qiangic.txt', 'name_list_qiang'),
+    'shache': ('00_iranian.txt', 'name_list_sogdian'),
 }
+NAME_PREFIX = {'jiuzhenyue': 'hdvm_'}
 
 
 def read(path):
@@ -157,7 +166,7 @@ def block(text, key):
 
 
 def male_names(fname, lst):
-    t = strip_comments(read(GAME + fname))
+    t = strip_comments(read(fname if os.path.exists(fname) else GAME + fname))
     mn = block(block(t, lst), 'male_names')
     out = []
     for tok in re.findall(r'"([^"]+)"|([A-Za-z0-9_\-]+)', mn):
@@ -168,6 +177,8 @@ def male_names(fname, lst):
 
 
 NAMES = {c: male_names(*v) for c, v in NAME_LISTS.items()}
+for c, pre in NAME_PREFIX.items():
+    NAMES[c] = [n for n in NAMES[c] if n.startswith(pre)]
 
 # ---------- 中文名（只用于注释）
 loc = {}

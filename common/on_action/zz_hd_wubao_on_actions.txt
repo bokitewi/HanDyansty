@@ -1,0 +1,176 @@
+﻿# HD 2026-12-03 坞堡（世家大族土地兼并）on_action
+# 只用 on_actions = { } 追加自有子 on_action，不给原版/主 mod 的 on_action 写 trigger/effect
+# HD 2026-12-04 第二版：刷新时机补全（年脉冲、全局年脉冲、得失/销毁世族头衔、政体变化、庄园建筑建成、破城、焚毁）
+
+yearly_playable_pulse = {
+	on_actions = { hd_wubao_yearly }
+}
+
+yearly_global_pulse = {
+	on_actions = { hd_wubao_yearly_global }
+}
+
+on_holding_razed = {
+	on_actions = { hd_wubao_on_holding_razed }
+}
+
+on_siege_completion = {
+	on_actions = { hd_wubao_on_siege_completion }
+}
+
+on_title_gain = {
+	on_actions = { hd_wubao_on_title_gain }
+}
+
+on_title_lost = {
+	on_actions = { hd_wubao_on_title_lost }
+}
+
+on_title_destroyed = {
+	on_actions = { hd_wubao_on_title_destroyed }
+}
+
+on_government_change = {
+	on_actions = { hd_wubao_on_government_change }
+}
+
+on_domicile_building_completed = {
+	on_actions = { hd_wubao_on_domicile_building_completed }
+}
+
+# 每年结算：郡国制庄园主常挂容额修正（角色界面上限显示），持坞堡者结算岁入与私兵；身上还挂着坞堡修正或持有坞堡的人也跑一次（清理/失格拆除）
+# 豪族身份变化、庄园主建筑降级等没有钩子的变化都靠这里兜底
+hd_wubao_yearly = {
+	trigger = {
+		OR = {
+			hd_wubao_is_estate_lord_trigger = yes
+			has_character_modifier = hd_wubao_limit_modifier
+			has_character_modifier = hd_wubao_limit_base_modifier
+			has_character_modifier = hd_wubao_private_troops_modifier
+			any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+		}
+	}
+	effect = {
+		hd_wubao_yearly_settlement_effect = yes
+	}
+}
+
+# 全局年脉冲：清孤儿变量、拆失主/失格坞堡、衣冠南渡加固县修正
+hd_wubao_yearly_global = {
+	effect = {
+		hd_wubao_global_sweep_effect = yes
+	}
+}
+
+# 延后一天刷新（hd_wubao_refresh_later_effect 排期）
+hd_wubao_refresh_delayed = {
+	effect = {
+		hd_wubao_refresh_effect = yes
+	}
+}
+
+# 焚毁地产：原版 province_on_actions.txt（W 副本）已让坞堡区不走原版消息与拆除，这里补拆并发坞堡措辞的消息
+# root = 焚毁者，scope:province = 被焚毁的省份
+hd_wubao_on_holding_razed = {
+	trigger = {
+		exists = scope:province
+		scope:province = {
+			trade_post_district ?= { district_type = district_type:hd_wubao_district }
+		}
+	}
+	effect = {
+		scope:province = {
+			hd_wubao_destroy_with_message_effect = { REASON = razed }
+		}
+	}
+}
+
+# 破城（非屠城）：被攻下的男爵领所在省有坞堡，20% 毁坞
+# root = 占领者，scope:barony = 被占的男爵领（原版 army_on_actions.txt 说明）；屠城在主 mod hd_scorched_earth_loot_gold_effect 里另算（W 同键覆盖）
+hd_wubao_on_siege_completion = {
+	trigger = {
+		exists = scope:barony
+		scope:barony.title_province ?= {
+			trade_post_district ?= { district_type = district_type:hd_wubao_district }
+		}
+	}
+	effect = {
+		scope:barony.title_province = {
+			random = {
+				chance = 20 # 破城毁坞几率（%）
+				hd_wubao_destroy_with_message_effect = { REASON = siege }
+			}
+		}
+	}
+}
+
+# 得到头衔（含继承、新得世族头衔）：坞堡随世族头衔由引擎交给继承人，延后一天给新主刷新
+# root = 新持有者，scope:title = 头衔
+hd_wubao_on_title_gain = {
+	trigger = {
+		is_alive = yes
+		OR = {
+			scope:title = { is_noble_family_title = yes }
+			any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+		}
+	}
+	effect = {
+		hd_wubao_refresh_later_effect = yes
+	}
+}
+
+# 失去世族头衔：延后一天给原主刷新（上限降低、可能停用超出部分）
+# root = 原持有者，scope:title = 头衔
+hd_wubao_on_title_lost = {
+	trigger = {
+		is_alive = yes
+		scope:title = { is_noble_family_title = yes }
+	}
+	effect = {
+		hd_wubao_refresh_later_effect = yes
+	}
+}
+
+# 世族头衔被销毁：拆除原主全部坞堡并通知；原主已死、取不到区划时由全局年脉冲兜底
+# root = 销毁前的持有者，scope:landed_title = 被销毁的头衔
+hd_wubao_on_title_destroyed = {
+	trigger = {
+		exists = scope:landed_title
+		scope:landed_title = { is_noble_family_title = yes }
+		any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+	}
+	effect = {
+		hd_wubao_demolish_all_effect = { REASON = nf_destroyed }
+		hd_wubao_refresh_later_effect = yes
+	}
+}
+
+# 政体变化：不再是郡国制就拆除全部坞堡（刷新里判失格）；变成郡国制则挂上容额修正
+# root = 换政体的角色
+hd_wubao_on_government_change = {
+	trigger = {
+		is_alive = yes
+		OR = {
+			government_has_flag = government_is_celestial
+			any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+			has_character_modifier = hd_wubao_limit_modifier
+			has_character_modifier = hd_wubao_limit_base_modifier
+		}
+	}
+	effect = {
+		hd_wubao_refresh_effect = yes
+	}
+}
+
+# 庄园建筑建成（主宅升级会抬高坞堡上限）：root = 庄园，scope:owner = 庄园主（原版 domicile_on_actions.txt 说明）
+hd_wubao_on_domicile_building_completed = {
+	trigger = {
+		exists = scope:owner
+		scope:owner = { hd_wubao_is_estate_lord_trigger = yes }
+	}
+	effect = {
+		scope:owner = {
+			hd_wubao_refresh_effect = yes
+		}
+	}
+}

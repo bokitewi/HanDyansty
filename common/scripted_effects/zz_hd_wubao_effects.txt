@@ -1,0 +1,442 @@
+﻿# HD 2026-12-03 坞堡（世家大族土地兼并）效果
+# HD 2026-12-04 第二版：统一刷新 hd_wubao_refresh_effect（取代旧 hd_wubao_refresh_modifiers_effect）、超限停用、失格拆除、年结算、平毁后果
+
+############################################################
+# 刷新（角色作用域）
+############################################################
+# 所有时机都调这一个：开工/建成/取消、年结算、平毁/自拆/被毁之后、得失世族头衔、庄园主建筑建成、政体变化
+#   1 重挂坞堡容额修正，使引擎 trade_post_limit 恰好等于 hd_wubao_limit_value
+#   2 按上限给超出的已建成坞堡打停用变量 hd_wubao_suspended（建成越早越优先保留）
+#   3 重算私兵层数
+#   不再是郡国制庄园主却还持有坞堡：全部拆除并通知
+# 对已死角色不做任何事（死者改不了变量/修正）
+hd_wubao_refresh_effect = {
+	if = {
+		limit = { is_alive = yes }
+		save_scope_as = hd_wubao_rf_owner
+		if = {
+			limit = { has_character_modifier = hd_wubao_limit_modifier }
+			remove_character_modifier = hd_wubao_limit_modifier
+		}
+		if = {
+			limit = { has_character_modifier = hd_wubao_limit_base_modifier }
+			remove_character_modifier = hd_wubao_limit_base_modifier
+		}
+		if = {
+			limit = { has_character_modifier = hd_wubao_private_troops_modifier }
+			remove_character_modifier = hd_wubao_private_troops_modifier
+		}
+		if = {
+			limit = { hd_wubao_is_estate_lord_trigger = yes }
+			# 1 上限
+			save_scope_value_as = {
+				name = hd_wubao_lim
+				value = hd_wubao_limit_value
+			}
+			save_scope_value_as = {
+				name = hd_wubao_lim_delta
+				value = hd_wubao_tp_limit_delta_value
+			}
+			if = {
+				limit = { scope:hd_wubao_lim_delta >= 1 }
+				save_scope_value_as = {
+					name = hd_wubao_lim_pos
+					value = scope:hd_wubao_lim_delta
+				}
+				add_character_modifier = {
+					modifier = hd_wubao_limit_modifier
+				}
+			}
+			else_if = {
+				limit = { scope:hd_wubao_lim_delta <= -1 }
+				save_scope_value_as = {
+					name = hd_wubao_lim_neg
+					value = {
+						value = scope:hd_wubao_lim_delta
+						multiply = -1
+					}
+				}
+				add_character_modifier = {
+					modifier = hd_wubao_limit_base_modifier
+				}
+			}
+			# 2 停用
+			hd_wubao_update_suspension_effect = yes
+			# 3 私兵（停用标记更新后再算，只计实体坞堡）
+			save_scope_value_as = {
+				name = hd_wubao_troop_layers
+				value = hd_wubao_troop_layers_value
+			}
+			if = {
+				limit = { scope:hd_wubao_troop_layers >= 1 }
+				add_character_modifier = {
+					modifier = hd_wubao_private_troops_modifier
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+			}
+			hd_wubao_demolish_all_effect = { REASON = ineligible }
+		}
+	}
+}
+
+# 角色作用域（活人，由 hd_wubao_refresh_effect 调用）：需 scope:hd_wubao_rf_owner、scope:hd_wubao_lim
+# 先清掉自己全部坞堡的停用标记；已建成的按建成日期排序，前 hd_wubao_lim 座保留，其余打 hd_wubao_suspended
+# 用人物变量列表（不用临时列表：同一次效果里多人刷新时临时列表会串）；排序取前 N 个仿原版 gdp_merchant_decisions.txt 的 ordered_in_list + max + check_range_bounds = no
+hd_wubao_update_suspension_effect = {
+	if = {
+		limit = { has_variable_list = hd_wubao_tmp_built }
+		clear_variable_list = hd_wubao_tmp_built
+	}
+	if = {
+		limit = { has_variable_list = hd_wubao_tmp_kept }
+		clear_variable_list = hd_wubao_tmp_kept
+	}
+	every_owned_trade_post_district = {
+		limit = { district_type = district_type:hd_wubao_district }
+		district_province = {
+			if = {
+				limit = { has_variable = hd_wubao_suspended }
+				remove_variable = hd_wubao_suspended
+			}
+			# 补登记进全局坞堡省份列表（调试放置、被转来的、第一版遗留的坞堡没经过 on_start）
+			if = {
+				limit = {
+					NOT = { is_target_in_global_variable_list = { name = hd_wubao_provinces target = this } }
+				}
+				add_to_global_variable_list = {
+					name = hd_wubao_provinces
+					target = this
+				}
+			}
+			if = {
+				limit = { hd_wubao_province_built_trigger = yes }
+				save_temporary_scope_as = hd_wubao_rf_p
+				scope:hd_wubao_rf_owner = {
+					add_to_variable_list = {
+						name = hd_wubao_tmp_built
+						target = scope:hd_wubao_rf_p
+					}
+				}
+			}
+		}
+	}
+	if = {
+		limit = { has_variable_list = hd_wubao_tmp_built }
+		ordered_in_list = {
+			variable = hd_wubao_tmp_built
+			order_by = hd_wubao_age_order_value
+			max = scope:hd_wubao_lim
+			check_range_bounds = no
+			save_temporary_scope_as = hd_wubao_rf_p
+			scope:hd_wubao_rf_owner = {
+				add_to_variable_list = {
+					name = hd_wubao_tmp_kept
+					target = scope:hd_wubao_rf_p
+				}
+			}
+		}
+		every_in_list = {
+			variable = hd_wubao_tmp_built
+			save_temporary_scope_as = hd_wubao_rf_p
+			if = {
+				limit = {
+					scope:hd_wubao_rf_owner = {
+						NOT = {
+							is_target_in_variable_list = {
+								name = hd_wubao_tmp_kept
+								target = scope:hd_wubao_rf_p
+							}
+						}
+					}
+				}
+				set_variable = {
+					name = hd_wubao_suspended
+					value = 1
+				}
+			}
+		}
+		clear_variable_list = hd_wubao_tmp_built
+	}
+	if = {
+		limit = { has_variable_list = hd_wubao_tmp_kept }
+		clear_variable_list = hd_wubao_tmp_kept
+	}
+}
+
+# 角色作用域：延后一天刷新（得头衔时引擎可能还没转移区划；平毁等之后贸易站计数也等下一刻再读）
+hd_wubao_refresh_later_effect = {
+	if = {
+		limit = { is_alive = yes }
+		trigger_event = {
+			on_action = hd_wubao_refresh_delayed
+			days = 1
+		}
+	}
+}
+
+############################################################
+# 拆除
+############################################################
+
+# 省份作用域：清掉坞堡相关省份变量并移出全局坞堡省份列表（不退款）
+hd_wubao_clear_province_vars_effect = {
+	if = {
+		limit = { has_variable = hd_wubao_payer }
+		remove_variable = hd_wubao_payer
+	}
+	if = {
+		limit = { has_variable = hd_wubao_paid_amount }
+		remove_variable = hd_wubao_paid_amount
+	}
+	if = {
+		limit = { has_variable = hd_wubao_suspended }
+		remove_variable = hd_wubao_suspended
+	}
+	if = {
+		limit = { has_variable = hd_wubao_built_date }
+		remove_variable = hd_wubao_built_date
+	}
+	if = {
+		limit = {
+			is_target_in_global_variable_list = { name = hd_wubao_provinces target = this }
+		}
+		remove_list_global_variable = {
+			name = hd_wubao_provinces
+			target = this
+		}
+	}
+}
+
+# 省份作用域：拆掉本省坞堡区（静默）
+hd_wubao_remove_province_effect = {
+	if = {
+		limit = {
+			trade_post_district ?= { district_type = district_type:hd_wubao_district }
+		}
+		hd_wubao_clear_province_vars_effect = yes
+		remove_district_type = hd_wubao_district
+	}
+}
+
+# 省份作用域：拆掉本省坞堡区，通知坞堡主（玩家）并延后刷新；$REASON$ 取 siege / scorch / razed / orphan
+# 本地化：hd_wubao_lost_msg_title、hd_wubao_lost_$REASON$_desc（读 scope:hd_wubao_msg_county）
+hd_wubao_destroy_with_message_effect = {
+	clear_saved_scope = hd_wubao_msg_owner
+	clear_saved_scope = hd_wubao_msg_county
+	county ?= { save_scope_as = hd_wubao_msg_county }
+	trade_post_owner ?= { save_scope_as = hd_wubao_msg_owner }
+	hd_wubao_remove_province_effect = yes
+	scope:hd_wubao_msg_owner ?= {
+		if = {
+			limit = { is_alive = yes }
+			if = {
+				limit = {
+					is_ai = no
+					exists = scope:hd_wubao_msg_county
+				}
+				send_interface_message = {
+					type = event_generic_bad
+					title = hd_wubao_lost_msg_title
+					desc = hd_wubao_lost_$REASON$_desc
+					left_icon = scope:hd_wubao_msg_county
+				}
+			}
+			hd_wubao_refresh_later_effect = yes
+		}
+	}
+}
+
+# 角色作用域：拆除此人全部坞堡并通知（世族头衔被销毁 nf_destroyed / 不再是郡国制庄园主 ineligible）
+# 用临时列表收集（此人可能已死，死者不能改变量）；同一次效果里重复调用至多重拆空省份，无害
+hd_wubao_demolish_all_effect = {
+	every_owned_trade_post_district = {
+		limit = { district_type = district_type:hd_wubao_district }
+		district_province = { add_to_temporary_list = hd_wubao_tmp_demolish }
+	}
+	if = {
+		limit = {
+			any_in_list = {
+				list = hd_wubao_tmp_demolish
+				trade_post_district ?= { district_type = district_type:hd_wubao_district }
+			}
+		}
+		every_in_list = {
+			list = hd_wubao_tmp_demolish
+			hd_wubao_remove_province_effect = yes
+		}
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = no
+			}
+			send_interface_message = {
+				type = event_generic_bad
+				title = hd_wubao_lost_all_msg_title
+				desc = hd_wubao_lost_all_$REASON$_desc
+				left_icon = this
+			}
+		}
+	}
+}
+
+############################################################
+# 年结算
+############################################################
+
+# 角色作用域：每年结算（先刷新再按实体坞堡发钱）
+hd_wubao_yearly_settlement_effect = {
+	hd_wubao_refresh_effect = yes
+	if = {
+		limit = {
+			is_alive = yes
+			hd_wubao_is_estate_lord_trigger = yes
+			any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+		}
+		save_scope_value_as = {
+			name = hd_wubao_income
+			value = hd_wubao_total_yield_value
+		}
+		if = {
+			limit = { scope:hd_wubao_income > 0 }
+			if = {
+				limit = { is_ai = no }
+				send_interface_toast = {
+					type = event_toast_effect_good
+					title = hd_wubao_yearly_toast_title
+					left_icon = root
+					add_gold = scope:hd_wubao_income
+				}
+			}
+			else = {
+				add_gold = scope:hd_wubao_income
+			}
+		}
+	}
+}
+
+# 全局年脉冲：扫全局坞堡省份列表
+#   列表里已没有坞堡区、也没有在建贸易站：清变量（含孤儿扣款记录）并移出列表
+#   有坞堡区但坞堡主不在或已不是郡国制庄园主：拆除（头衔销毁时取不到区划的兜底）
+#   衣冠南渡加固县修正：先全摘，再给「有实体坞堡且挂着 hd_yiguan_wubao_county_modifier」的县续挂 400 天
+hd_wubao_global_sweep_effect = {
+	if = {
+		limit = { has_global_variable_list = hd_wubao_provinces }
+		hd_wubao_global_sweep_inner_effect = yes
+	}
+}
+
+# 全局年脉冲的正文（列表存在时才跑）
+hd_wubao_global_sweep_inner_effect = {
+	every_in_global_list = {
+		variable = hd_wubao_provinces
+		add_to_temporary_list = hd_wubao_sweep_list
+	}
+	every_in_list = {
+		list = hd_wubao_sweep_list
+		if = {
+			limit = {
+				NOT = { trade_post_district ?= { district_type = district_type:hd_wubao_district } }
+				has_ongoing_trade_post_construction = no
+			}
+			hd_wubao_clear_province_vars_effect = yes
+		}
+		else_if = {
+			limit = {
+				trade_post_district ?= { district_type = district_type:hd_wubao_district }
+				NOT = { trade_post_owner ?= { hd_wubao_is_estate_lord_trigger = yes } }
+			}
+			hd_wubao_destroy_with_message_effect = { REASON = orphan }
+		}
+	}
+	every_in_list = {
+		list = hd_wubao_sweep_list
+		county ?= {
+			if = {
+				limit = { has_county_modifier = hd_wubao_yiguan_fortified_modifier }
+				remove_county_modifier = hd_wubao_yiguan_fortified_modifier
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_wubao_sweep_list
+		limit = { hd_wubao_province_active_trigger = yes }
+		county ?= {
+			if = {
+				limit = {
+					has_county_modifier = hd_yiguan_wubao_county_modifier
+					NOT = { has_county_modifier = hd_wubao_yiguan_fortified_modifier }
+				}
+				add_county_modifier = {
+					modifier = hd_wubao_yiguan_fortified_modifier
+					days = 400
+				}
+			}
+		}
+	}
+}
+
+############################################################
+# 县主平毁坞堡的后果（互动 hd_wubao_raze_interaction 的 on_accept 调用）
+############################################################
+# 需 scope:actor（县主/上级）、scope:recipient（坞堡主）
+#   两家关系大降（双向 -0.5，量级同家族同盟「合力打压」）；坞堡主所在家族同盟的其他成员家族 → 县主家族单向 -0.1
+#   县主最高领主的朋党朝廷：世族满意度 -5（主 mod 接口 hd_party_add_var_effect，事件满意度变量每年衰减 20%）
+#   冷却：县主对坞堡主家族 5 年（人物变量列表带 years，仿原版 inspection.txt recently_visited_inspection）
+hd_wubao_raze_consequences_effect = {
+	if = {
+		limit = {
+			exists = scope:actor.house
+			exists = scope:recipient.house
+			NOT = { scope:actor.house = scope:recipient.house }
+		}
+		scope:recipient.house = {
+			hd_fr_change_mutual_effect = {
+				HOUSE = scope:actor.house
+				VALUE = -0.5
+				REASON = hd_wubao_razed
+				CHAR = scope:actor
+				TARGET_CHAR = scope:recipient
+			}
+		}
+		scope:recipient.house.house_confederation ?= {
+			every_confederation_member_house = {
+				limit = {
+					NOT = { this = scope:recipient.house }
+					NOT = { this = scope:actor.house }
+					exists = house_head
+				}
+				hd_fr_change_effect = {
+					HOUSE = scope:actor.house
+					VALUE = -0.1
+					REASON = hd_wubao_razed_bloc
+					CHAR = house_head
+					TARGET_CHAR = scope:actor
+				}
+			}
+		}
+	}
+	# HD 2026-12-05 「严禁兼并」期间平毁（互动 on_accept 存的 scope:hd_wubao_raze_under_ban）不扣世族满意度
+	scope:actor.top_liege ?= {
+		if = {
+			limit = {
+				hd_party_court_initialized_trigger = yes
+				NOT = { exists = scope:hd_wubao_raze_under_ban }
+			}
+			hd_party_add_var_effect = { NAME = hd_party_shizu_sat_mod VALUE = -5 }
+		}
+	}
+	if = {
+		limit = { exists = scope:recipient.house }
+		scope:actor = {
+			add_to_variable_list = {
+				name = hd_wubao_raze_cd_houses
+				target = scope:recipient.house
+				years = 5
+			}
+		}
+	}
+}

@@ -11,14 +11,30 @@
 #   hd_yiguan_started、hd_hev_wuhu_yiguan          开局标记（一局一次；停滞期开局不设后者）
 #   hd_yiguan_luoyang_fallen / hd_yiguan_changan_fallen  两京当前是否在胡人手中（"失陷"每次陷落只计一次）
 #   hd_yiguan_outcome = flag:guangfu / heliu / lunsang；hd_yiguan_ender（宣布者，兜底时无）
-#   hd_yiguan_restore_window / hd_yiguan_restorer  光复后 20 年（还都旧京决议读取）
-#   hd_yiguan_tuduan_window                          结局后 10 年土断窗口（hd_yiguan.1210 读取）
+#   hd_yiguan_restore_window / hd_yiguan_restorer  光复那年 / 宣布者，均无时限；20 年窗口读 hd_yiguan_restore_window_open_trigger
+#   hd_yiguan_tuduan_window                          结局那年（无时限）；10 年土断窗口读 hd_yiguan_tuduan_window_open_trigger
+#   hd_yiguan_north_detached                        衣冠沦丧已把三帝国改挂「北国」（无时限；恢复北方决议清除）
 # 县变量：hd_yiguan_occ（沦陷，配县修正 hd_yiguan_occupied_county_modifier）；
-#         hd_yiguan_han_capital（汉人政权都城，值为该政权君主，45 天过期，每月重打）
+#         hd_yiguan_han_capital（汉人政权都城，值为该政权君主；无时限，每月按全局列表 hd_yiguan_han_capital_list 清旧再重打）
 # 角色变量：hd_yiguan_slain_counted（汉人君主被胡人所俘已计"君主被杀或俘"，获释时移除，处决时不再重计）
-# 全局变量：hd_yiguan_fading_window（沦丧结局后 31 年，年度善后据此去掉已不沦陷之县的余殃修正）
+# 全局变量：hd_yiguan_fading_window（沦丧结局那年，无时限；31 年内年度善后去掉已不沦陷之县的余殃修正）
 # 宣布者：结局决议先 save_scope_as = hd_yiguan_declarer 再调 hd_yiguan_end_effect；兜底时不存此 scope。
 # 本文件的通用效果不读 root（年度、兜底效果在局势作用域或全局脉冲里执行）。
+
+############################################################
+# 实际宗主（2026-12-05 复查修复，共用约定 §3）
+# 角色作用域。把此人的「实际宗主」存为 scope:hd_yiguan_overlord：
+#   在权臣体系内（本人就是权臣或在权臣之下）→ 权臣；否则 → top_liege（独立者即本人）
+############################################################
+hd_yiguan_save_overlord_effect = {
+	if = {
+		limit = { hd_yiguan_overlord_in_regent_realm_trigger = yes }
+		title:h_china.var:hd_court_regent = { save_scope_as = hd_yiguan_overlord }
+	}
+	else = {
+		top_liege = { save_scope_as = hd_yiguan_overlord }
+	}
+}
 
 ############################################################
 # 催化剂发射（§5.2）
@@ -153,7 +169,8 @@ hd_yiguan_reset_catalyst_counters_effect = {
 
 ############################################################
 # 开局判定（§1 第 9 轮、§6 第 8 条）：每月检查（无天朝循环时每年兜底），一局一次
-# 洛阳、长安都已落入胡人；北方沦陷县 ≥180；胡人强权（独立、王国级以上、北方 ≥150 县）≥2 个，或其中有帝国级
+# 洛阳、长安都已落入胡人；北方沦陷县 ≥180；胡人强权（独立或权臣、王国级以上、北方 ≥150 县）≥2 个，或其中有帝国级
+# 挟天子的权臣不在 any_independent_ruler 之列，另判：权臣本人是胡人强权时，再有一个独立胡人强权即够 2 个（2026-12-05）
 ############################################################
 hd_yiguan_try_start_effect = {
 	if = {
@@ -174,6 +191,19 @@ hd_yiguan_try_start_effect = {
 				any_independent_ruler = {
 					count >= 2
 					hd_yiguan_hu_power_trigger = yes
+				}
+				AND = {
+					hd_court_has_regent_trigger = yes
+					title:h_china.var:hd_court_regent = {
+						hd_yiguan_hu_power_trigger = yes
+						OR = {
+							any_held_title = {	# 权臣本人有帝国级实领
+								tier >= tier_empire
+								is_landless_type_title = no
+							}
+							any_independent_ruler = { hd_yiguan_hu_power_trigger = yes }
+						}
+					}
 				}
 			}
 			any_county_in_region = {
@@ -496,17 +526,15 @@ hd_yiguan_check_capitals_effect = {
 hd_yiguan_check_one_capital_effect = {
 	if = {
 		limit = {
-			title:$COUNTY$.holder ?= {
-				top_liege = {
-					hd_yiguan_is_hu_trigger = yes
-					NOT = { hd_yiguan_is_sinicized_trigger = yes }
-				}
-			}
+			title:$COUNTY$.holder ?= { hd_yiguan_overlord_is_hu_trigger = yes }	# 实际宗主（含胡人权臣）
 		}
 		if = {
 			limit = { NOT = { exists = global_var:$FLAG$ } }
 			set_global_variable = { name = $FLAG$ value = 1 }
-			title:$COUNTY$.holder.top_liege = { save_scope_as = hd_yiguan_cap_taker }
+			title:$COUNTY$.holder = {
+				hd_yiguan_save_overlord_effect = yes
+				scope:hd_yiguan_overlord = { save_scope_as = hd_yiguan_cap_taker }
+			}
 			hd_yiguan_fire_catalyst_effect = { CATALYST = catalyst_hd_yiguan_capital_lost CHAR = scope:hd_yiguan_cap_taker }
 		}
 	}
@@ -524,12 +552,7 @@ hd_yiguan_init_capital_flags_effect = {
 hd_yiguan_init_one_capital_flag_effect = {
 	if = {
 		limit = {
-			title:$COUNTY$.holder ?= {
-				top_liege = {
-					hd_yiguan_is_hu_trigger = yes
-					NOT = { hd_yiguan_is_sinicized_trigger = yes }
-				}
-			}
+			title:$COUNTY$.holder ?= { hd_yiguan_overlord_is_hu_trigger = yes }
 		}
 		set_global_variable = { name = $FLAG$ value = 1 }
 	}
@@ -540,17 +563,46 @@ hd_yiguan_init_one_capital_flag_effect = {
 }
 
 # 任意作用域。给每个汉人政权（南方政权、北方汉人）的都城县打标记，供"胡人攻占汉人政权都城"判断
-# 45 天过期，开局与每月重打（迁都、易手后的旧标记最多留 45 天；得县钩子另核对前持有人的宗主就是记下的君主）
+# 开局与每月重打：先按全局列表 hd_yiguan_han_capital_list 清掉上月的全部旧标记，再重打（标记无时限，不靠自行到期）；
+# 迁都、易手后的旧标记最多留一个月，得县钩子另核对前持有人的实际宗主就是记下的君主
+# 挟天子的权臣在引擎里不是独立君主，every_independent_ruler 遍历不到，另补一次（2026-12-05）
+# 旧档兼容：旧版带 days = 45 的标记不在列表里，任其自然到期
 hd_yiguan_mark_han_capitals_effect = {
+	if = {
+		limit = { has_global_variable_list = hd_yiguan_han_capital_list }
+		every_in_global_list = {
+			variable = hd_yiguan_han_capital_list
+			if = {
+				limit = { has_variable = hd_yiguan_han_capital }
+				remove_variable = hd_yiguan_han_capital
+			}
+		}
+		clear_global_variable_list = hd_yiguan_han_capital_list
+	}
 	every_independent_ruler = {
 		limit = {
 			highest_held_title_tier >= tier_duchy	# 先筛掉大量伯爵，再判政权
 			hd_yiguan_is_han_regime_trigger = yes
 		}
-		save_temporary_scope_as = hd_yiguan_mark_ruler
-		capital_county ?= {
-			set_variable = { name = hd_yiguan_han_capital value = scope:hd_yiguan_mark_ruler days = 45 }
+		hd_yiguan_mark_one_han_capital_effect = yes
+	}
+	if = {
+		limit = { hd_court_has_regent_trigger = yes }
+		title:h_china.var:hd_court_regent = {
+			if = {
+				limit = { hd_yiguan_is_han_regime_trigger = yes }
+				hd_yiguan_mark_one_han_capital_effect = yes
+			}
 		}
+	}
+}
+
+# 角色作用域（汉人政权君主）。给其都城县打标记并登记到全局列表
+hd_yiguan_mark_one_han_capital_effect = {
+	save_temporary_scope_as = hd_yiguan_mark_ruler
+	capital_county ?= {
+		set_variable = { name = hd_yiguan_han_capital value = scope:hd_yiguan_mark_ruler }
+		add_to_global_variable_list = { name = hd_yiguan_han_capital_list target = this }
 	}
 }
 
@@ -665,17 +717,15 @@ hd_yiguan_hook_title_gain_effect = {
 				scope:transfer_type ?= flag:conquest_claim
 				scope:transfer_type ?= flag:conquest_populist
 			}
-			top_liege = { hd_yiguan_is_hu_regime_trigger = yes }
-			# 标记须仍属失地一方：前持有人的独立宗主就是记下的君主；
-			# 记下的君主已死（继位后标记未及重打）时，前持有人的独立宗主仍须是汉人政权
+			hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_hu_regime_trigger }
+			# 标记须仍属失地一方：前持有人的实际宗主就是记下的君主；
+			# 记下的君主已死（继位后标记未及重打）时，前持有人的实际宗主仍须是汉人政权
 			scope:previous_holder ?= {
-				top_liege = {
-					OR = {
-						this = scope:title.var:hd_yiguan_han_capital
-						AND = {
-							NOT = { scope:title.var:hd_yiguan_han_capital ?= { is_alive = yes } }
-							hd_yiguan_is_han_regime_trigger = yes
-						}
+				OR = {
+					hd_yiguan_overlord_is_trigger = { LORD = scope:title.var:hd_yiguan_han_capital }
+					AND = {
+						NOT = { scope:title.var:hd_yiguan_han_capital ?= { is_alive = yes } }
+						hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_han_regime_trigger }
 					}
 				}
 			}
@@ -691,7 +741,7 @@ hd_yiguan_hook_title_gain_effect = {
 	}
 }
 
-# 死亡（root = 将死者，仍在世）：汉人政权君主为胡人所杀（凶手或其独立宗主为胡人政权）
+# 死亡（root = 将死者，仍在世）：汉人政权君主为胡人所杀（凶手的实际宗主为胡人政权；凶手本人是胡人政权时实际宗主即本人）
 # 被俘时已计过一次的（hd_yiguan_slain_counted，处决、狱中被杀），不再重计：§3.2 "杀死或俘虏"按一件事计一次
 hd_yiguan_hook_death_effect = {
 	if = {
@@ -699,7 +749,7 @@ hd_yiguan_hook_death_effect = {
 			NOT = { has_variable = hd_yiguan_slain_counted }
 			hd_yiguan_is_han_regime_trigger = yes
 			scope:killer ?= {
-				top_liege = { hd_yiguan_is_hu_regime_trigger = yes }
+				hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_hu_regime_trigger }
 			}
 		}
 		hd_yiguan_fire_catalyst_effect = { CATALYST = catalyst_hd_yiguan_han_ruler_slain CHAR = scope:killer }
@@ -713,7 +763,7 @@ hd_yiguan_hook_imprison_effect = {
 			NOT = { has_variable = hd_yiguan_slain_counted }
 			hd_yiguan_is_han_regime_trigger = yes
 			scope:imprisoner ?= {
-				top_liege = { hd_yiguan_is_hu_regime_trigger = yes }
+				hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_hu_regime_trigger }
 			}
 		}
 		set_variable = { name = hd_yiguan_slain_counted value = 1 }
@@ -722,8 +772,9 @@ hd_yiguan_hook_imprison_effect = {
 }
 
 # 成婚（root 与 scope:spouse，均为统治者；on_action 已筛过）：胡人统治者与汉人统治者联姻
-#   胡方：胡人（非汉化）、有地，且本人是胡人政权或其独立宗主是胡人政权
-#   汉方：汉人，且其独立宗主是汉人政权（含本人），或本人属沦陷区汉人组（含北方无地士族）
+#   胡方：胡人（非汉化）、有地，且其实际宗主是胡人政权（含本人）
+#   汉方：汉人，且其实际宗主是汉人政权（含本人），或本人属沦陷区汉人组（含北方无地士族）
+#   「实际宗主」：权臣体系内看权臣，否则看 top_liege（2026-12-05）
 hd_yiguan_hook_marriage_effect = {
 	if = {
 		limit = {
@@ -732,11 +783,11 @@ hd_yiguan_hook_marriage_effect = {
 					is_landed = yes
 					hd_yiguan_is_hu_trigger = yes
 					NOT = { hd_yiguan_is_sinicized_trigger = yes }
-					top_liege = { hd_yiguan_is_hu_regime_trigger = yes }
+					hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_hu_regime_trigger }
 					scope:spouse = {
 						hd_yiguan_is_han_trigger = yes
 						OR = {
-							top_liege = { hd_yiguan_is_han_regime_trigger = yes }
+							hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_han_regime_trigger }
 							hd_yiguan_in_group_trigger = { GROUP = hd_yiguan_grp_occupied }
 						}
 					}
@@ -744,14 +795,14 @@ hd_yiguan_hook_marriage_effect = {
 				AND = {
 					hd_yiguan_is_han_trigger = yes
 					OR = {
-						top_liege = { hd_yiguan_is_han_regime_trigger = yes }
+						hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_han_regime_trigger }
 						hd_yiguan_in_group_trigger = { GROUP = hd_yiguan_grp_occupied }
 					}
 					scope:spouse = {
 						is_landed = yes
 						hd_yiguan_is_hu_trigger = yes
 						NOT = { hd_yiguan_is_sinicized_trigger = yes }
-						top_liege = { hd_yiguan_is_hu_regime_trigger = yes }
+						hd_yiguan_overlord_meets_trigger = { TRIGGER = hd_yiguan_is_hu_regime_trigger }
 					}
 				}
 			}
@@ -798,7 +849,7 @@ hd_yiguan_notify_effect = {
 				has_variable = hd_yiguan_notice_full
 			}
 		}
-		set_variable = { name = hd_yiguan_notice value = $NOTICE$ days = 3 }
+		set_variable = { name = hd_yiguan_notice value = $NOTICE$ }	# 无时限：hd_yiguan.0009 结尾移除（2026-12-05）
 		trigger_event = {
 			id = hd_yiguan.0009
 			days = 1
@@ -823,7 +874,7 @@ hd_yiguan_end_effect = {
 		scope:hd_yiguan_end_sit = {
 			every_situation_participant = {
 				limit = { is_ai = no }
-				set_variable = { name = hd_yiguan_notice_full value = 1 days = 3 }
+				set_variable = { name = hd_yiguan_notice_full value = 1 }	# 无时限：hd_yiguan.0009 结尾移除
 			}
 		}
 		hd_yiguan_outcome_$OUTCOME$_effect = yes
@@ -841,8 +892,8 @@ hd_yiguan_end_effect = {
 			}
 			clear_global_variable_list = hd_yiguan_beifu_commanders
 		}
-		# 侨州头衔、侨郡修正保留；土断事件结束后 10 年内仍可发生
-		set_global_variable = { name = hd_yiguan_tuduan_window value = 1 years = 10 }
+		# 侨州头衔、侨郡修正保留；土断事件结束后 10 年内仍可发生（存起始年份，读 hd_yiguan_tuduan_window_open_trigger）
+		set_global_variable = { name = hd_yiguan_tuduan_window value = current_year }
 		scope:hd_yiguan_end_sit = { end_situation = yes }
 	}
 }
@@ -881,11 +932,11 @@ hd_yiguan_outcome_guangfu_effect = {
 			}
 		}
 	}
-	# 解锁还都旧京（20 年内）
-	set_global_variable = { name = hd_yiguan_restore_window value = 1 years = 20 }
+	# 解锁还都旧京（20 年内；存起始年份，读 hd_yiguan_restore_window_open_trigger）。光复宣布者无时限
+	set_global_variable = { name = hd_yiguan_restore_window value = current_year }
 	if = {
 		limit = { exists = scope:hd_yiguan_declarer }
-		set_global_variable = { name = hd_yiguan_restorer value = scope:hd_yiguan_declarer years = 20 }
+		set_global_variable = { name = hd_yiguan_restorer value = scope:hd_yiguan_declarer }
 	}
 	hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_yiguan_restored }
 	if = {
@@ -988,10 +1039,10 @@ hd_yiguan_outcome_lunsang_effect = {
 		}
 	}
 	# 沦陷减益转为 30 年限时修正：由 hd_yiguan_clear_county_marks_effect 按 hd_yiguan_outcome 处理；
-	# 此后 31 年内年度善后去掉已不沦陷之县的余殃（hd_yiguan_aftermath_yearly_effect）
-	set_global_variable = { name = hd_yiguan_fading_window value = 1 years = 31 }
-	hd_yiguan_lunsang_detach_effect = yes
+	# 此后 31 年内年度善后去掉已不沦陷之县的余殃（hd_yiguan_aftermath_yearly_effect；存起始年份）
+	set_global_variable = { name = hd_yiguan_fading_window value = current_year }
 	hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_yiguan_lost }
+	# 先发通告、再剥离法理：通告分发按 hd_dc_in_china_trigger 筛玩家，剥离后北方玩家可能不再算在中国之内（2026-12-05）
 	if = {
 		limit = { exists = scope:hd_yiguan_declarer }
 		hd_yiguan_notify_effect = { NOTICE = 13 }
@@ -999,18 +1050,29 @@ hd_yiguan_outcome_lunsang_effect = {
 	else = {
 		hd_yiguan_notify_effect = { NOTICE = 14 }
 	}
+	hd_yiguan_lunsang_detach_effect = yes
 }
 
 # 汉霸权失去北方法理（§1 第 9 轮、§6 第 7 条）：e_zhongyuan（豫兖青徐）、e_youyan（幽冀）、e_bingzhou（并）
 # 整体改挂占位霸权"北国" h_hd_yiguan_beifang（核心框架定义）；司隶仍在 e_han
 # 写法先例：原版 00_major_decisions_scripted_effects.txt:697（set_de_jure_liege_title 到霸权）
+# 剥离时设无时限全局变量 hd_yiguan_north_detached；「恢复北方」决议（zz_hd_yiguan_restore_decisions.txt）据此显示、挂回后清除
 hd_yiguan_lunsang_detach_effect = {
 	if = {
 		limit = { exists = title:h_hd_yiguan_beifang }
 		title:e_zhongyuan ?= { set_de_jure_liege_title = title:h_hd_yiguan_beifang }
 		title:e_youyan ?= { set_de_jure_liege_title = title:h_hd_yiguan_beifang }
 		title:e_bingzhou ?= { set_de_jure_liege_title = title:h_hd_yiguan_beifang }
+		set_global_variable = { name = hd_yiguan_north_detached value = 1 }
 	}
+}
+
+# 「恢复北方」：三帝国挂回 h_china，清除 hd_yiguan_north_detached（决议效果调用）
+hd_yiguan_restore_north_effect = {
+	title:e_zhongyuan ?= { set_de_jure_liege_title = title:h_china }
+	title:e_youyan ?= { set_de_jure_liege_title = title:h_china }
+	title:e_bingzhou ?= { set_de_jure_liege_title = title:h_china }
+	remove_global_variable = hd_yiguan_north_detached
 }
 
 ############################################################
@@ -1062,7 +1124,7 @@ hd_yiguan_fallback_effect = {
 hd_yiguan_aftermath_yearly_effect = {
 	if = {
 		limit = {
-			exists = global_var:hd_yiguan_fading_window
+			hd_yiguan_fading_window_open_trigger = yes
 			NOT = { exists = situation:hd_yiguan_nandu }
 		}
 		every_county_in_region = {
@@ -1074,7 +1136,7 @@ hd_yiguan_aftermath_yearly_effect = {
 	if = {
 		limit = {
 			exists = global_var:hd_yiguan_outcome
-			exists = global_var:hd_yiguan_tuduan_window
+			hd_yiguan_tuduan_window_open_trigger = yes
 			NOT = { exists = situation:hd_yiguan_nandu }
 			has_global_variable_list = hd_yiguan_qiaojun_list
 		}
@@ -1082,7 +1144,8 @@ hd_yiguan_aftermath_yearly_effect = {
 			variable = hd_yiguan_qiaojun_list
 			limit = { has_county_modifier = hd_yiguan_qiaojun_county_modifier }
 			holder ?= {
-				top_liege = {
+				hd_yiguan_save_overlord_effect = yes	# 实际宗主（权臣体系内为权臣）
+				scope:hd_yiguan_overlord = {
 					if = {
 						limit = { NOT = { is_in_list = hd_yiguan_tuduan_lords } }
 						add_to_list = hd_yiguan_tuduan_lords

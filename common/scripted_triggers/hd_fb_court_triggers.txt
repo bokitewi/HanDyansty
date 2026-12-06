@@ -1,0 +1,161 @@
+﻿# 家族四机制深化 · D3 要求效忠与盟内论辩：触发器（docs/家族四机制深化/设计草案.md §6.6）
+# 同盟数据一律经 D1 接口（hd_fb_triggers.txt）读取；本文件自有的变量一律 hd_fb_court_ 前缀：
+#   君主身上 hd_fb_court_loyalty_cd     变量列表：已被本君主要求过效忠的同盟（5 年）
+#   同盟上   hd_fb_court_debating       该同盟正在进行盟内论辩（1 年兜底，结束时清除）
+#   人物身上 hd_fb_court_debate_wish    AI 打算发起论辩（60 天）；hd_fb_court_debate_topic = 选中的议题旗标（60 天）
+# 人物参数可传 scope:x、root、this。无家族、不在同盟、无领主时一律为假，不报错。
+
+############################################################
+# 要求效忠
+############################################################
+
+# RULER 是盟主 LEADER 的最高领主（盟主独立时为假）
+hd_fb_court_is_ruler_of_leader_trigger = {
+	exists = $RULER$
+	exists = $LEADER$
+	$RULER$ ?= { save_temporary_scope_as = hd_fb_court_rl_ruler }
+	$LEADER$ ?= { save_temporary_scope_as = hd_fb_court_rl_leader }
+	scope:hd_fb_court_rl_leader = {
+		hd_fb_is_leader_trigger = yes
+		exists = top_liege
+		NOT = { top_liege = this }
+		top_liege = scope:hd_fb_court_rl_ruler
+	}
+}
+
+# RULER 近 5 年内已对 LEADER 所在同盟要求过效忠
+hd_fb_court_loyalty_on_cd_trigger = {
+	exists = $RULER$
+	exists = $LEADER$
+	$RULER$ ?= { save_temporary_scope_as = hd_fb_court_cd_ruler }
+	$LEADER$ ?= { save_temporary_scope_as = hd_fb_court_cd_leader }
+	exists = scope:hd_fb_court_cd_leader.house.house_confederation
+	scope:hd_fb_court_cd_ruler = {
+		is_target_in_variable_list = { name = hd_fb_court_loyalty_cd target = scope:hd_fb_court_cd_leader.house.house_confederation }
+	}
+}
+
+# 事件与结算前的复核：仍是盟主、仍以该君主为最高领主、立场未锁定、尚非拥君
+hd_fb_court_loyalty_still_valid_trigger = {
+	hd_fb_court_is_ruler_of_leader_trigger = { RULER = $RULER$ LEADER = $LEADER$ }
+	NOT = { hd_fb_stance_locked_trigger = { WHO = $LEADER$ } }
+	NOT = { hd_fb_stance_is_trigger = { WHO = $LEADER$ STANCE = yongjun } }
+}
+
+# 君主作用域（AI）：付得起 hd_fb_court_ai_demand_loyalty_effect 里的任一手段
+hd_fb_court_ai_can_pay_loyalty_trigger = {
+	OR = {
+		AND = {
+			government_has_flag = government_has_influence
+			influence >= hd_fb_court_loyalty_influence_cost
+		}
+		legitimacy >= hd_fb_court_loyalty_ai_legitimacy_floor
+		AND = {
+			government_has_flag = government_has_influence
+			prestige >= hd_fb_court_loyalty_prestige_cost
+		}
+		AND = {
+			NOT = { government_has_flag = government_has_influence }
+			prestige >= hd_fb_court_loyalty_prestige_alt_cost
+		}
+	}
+}
+
+############################################################
+# 盟内论辩
+############################################################
+
+# 人物作用域：可在活动列表里看到盟内论辩——同盟成员家族的族长，且不是盟主，同盟有在世盟主
+hd_fb_court_debate_shown_trigger = {
+	hd_fb_in_bloc_trigger = yes
+	is_house_head = yes
+	NOT = { hd_fb_is_leader_trigger = yes }
+	exists = house.house_confederation.leading_house.house_head
+	house.house_confederation.leading_house.house_head = { is_alive = yes }
+}
+
+# 人物作用域：所在同盟正在进行盟内论辩
+hd_fb_court_debate_bloc_busy_trigger = {
+	exists = house.house_confederation
+	house.house_confederation = { has_variable = hd_fb_court_debating }
+}
+
+# 人物作用域：满足发起盟内论辩的全部条件（费用另由活动 cost 把关；AI 年度判断时另判付得起）
+hd_fb_court_can_start_debate_trigger = {
+	hd_fb_court_debate_shown_trigger = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { has_variable = hd_party_debate_cd }
+	NOT = { hd_fb_court_debate_bloc_busy_trigger = yes }
+}
+
+# 人物作用域（AI 族长）：自己偏好的立场 STANCE 是三态里权重最高者（并列时按 拥君 > 抗君 > 中立 取）
+hd_fb_court_prefers_stance_trigger = {
+	trigger_if = {
+		limit = { flag:$STANCE$ = flag:yongjun }
+		hd_fb_court_pref_yongjun_value >= hd_fb_court_pref_kangjun_value
+		hd_fb_court_pref_yongjun_value >= hd_fb_court_pref_zhongli_value
+	}
+	trigger_else_if = {
+		limit = { flag:$STANCE$ = flag:kangjun }
+		hd_fb_court_pref_kangjun_value > hd_fb_court_pref_yongjun_value
+		hd_fb_court_pref_kangjun_value >= hd_fb_court_pref_zhongli_value
+	}
+	trigger_else = {
+		hd_fb_court_pref_zhongli_value > hd_fb_court_pref_yongjun_value
+		hd_fb_court_pref_zhongli_value > hd_fb_court_pref_kangjun_value
+	}
+}
+
+# 人物作用域（AI 族长）：自己偏好的立场或要求与同盟现状不同（立场在锁定期时只看要求）
+hd_fb_court_ai_wants_debate_trigger = {
+	OR = {
+		AND = {
+			NOT = { hd_fb_stance_locked_trigger = { WHO = this } }
+			OR = {
+				AND = {
+					hd_fb_court_prefers_stance_trigger = { STANCE = yongjun }
+					NOT = { hd_fb_stance_is_trigger = { WHO = this STANCE = yongjun } }
+				}
+				AND = {
+					hd_fb_court_prefers_stance_trigger = { STANCE = kangjun }
+					NOT = { hd_fb_stance_is_trigger = { WHO = this STANCE = kangjun } }
+				}
+				AND = {
+					hd_fb_court_prefers_stance_trigger = { STANCE = zhongli }
+					NOT = { hd_fb_stance_is_trigger = { WHO = this STANCE = zhongli } }
+				}
+			}
+		}
+		AND = {
+			hd_fb_court_prefers_demand_trigger = { DEMAND = kaituo }
+			NOT = { hd_fb_demand_is_trigger = { WHO = this DEMAND = kaituo } }
+		}
+		AND = {
+			hd_fb_court_prefers_demand_trigger = { DEMAND = jinqu }
+			NOT = { hd_fb_demand_is_trigger = { WHO = this DEMAND = jinqu } }
+		}
+		AND = {
+			hd_fb_court_prefers_demand_trigger = { DEMAND = shoujiu }
+			NOT = { hd_fb_demand_is_trigger = { WHO = this DEMAND = shoujiu } }
+		}
+	}
+}
+
+# 人物作用域（AI 族长）：自己偏好的要求 DEMAND 是三项里权重最高者（并列时按 开拓 > 进取 > 守旧 取；「暂无」不作偏好）
+hd_fb_court_prefers_demand_trigger = {
+	trigger_if = {
+		limit = { flag:$DEMAND$ = flag:kaituo }
+		hd_fb_court_pref_kaituo_value >= hd_fb_court_pref_jinqu_value
+		hd_fb_court_pref_kaituo_value >= hd_fb_court_pref_shoujiu_value
+	}
+	trigger_else_if = {
+		limit = { flag:$DEMAND$ = flag:jinqu }
+		hd_fb_court_pref_jinqu_value > hd_fb_court_pref_kaituo_value
+		hd_fb_court_pref_jinqu_value >= hd_fb_court_pref_shoujiu_value
+	}
+	trigger_else = {
+		hd_fb_court_pref_shoujiu_value > hd_fb_court_pref_kaituo_value
+		hd_fb_court_pref_shoujiu_value > hd_fb_court_pref_jinqu_value
+	}
+}

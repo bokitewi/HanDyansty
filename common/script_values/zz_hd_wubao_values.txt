@@ -1,0 +1,406 @@
+﻿# HD 2026-12-03 坞堡（世家大族土地兼并）数值
+# HD 2026-12-04 第二版：造价全在开工时从私人金钱扣；上限与引擎贸易站上限合一；年值联动税法/饥荒/黄河；私兵层数随军事法律封顶
+
+############################################################
+# 造价
+############################################################
+# 建筑 hd_wubao_01 不写 cost（郡国制 replace_gold_cost_by_treasury = yes 可能让建筑金钱改走国库，无法静态确认），
+# 全部费用在 on_start 从出钱人私人金钱扣：总价 =（基础 300 + 兼并费）×（境外 3，本国 1）
+# 下面几个值都读两个固定名作用域：scope:hd_wubao_builder（建造者）、scope:hd_wubao_prov（目标省）
+#   建造规则里用 save_temporary_scope_as 存，on_start 里用 save_scope_as 存，两处算出同一个数
+
+hd_wubao_base_cost_value = 300
+
+# HD 2026-12-05 县主平毁坞堡的威望花费（互动 cost 里求值，读 scope:recipient = 坞堡主、scope:target = 所选坞堡区）
+#   普通 150、豪族（is_powerful_family）300、主导家族（is_dominant_family）500；所选坞堡所在县县主的最高领主「严禁兼并」期间免费
+#   还没选坞堡时 scope:target 不存在，按全价显示
+hd_wubao_raze_prestige_cost_value = {
+	value = 150
+	if = {
+		limit = { scope:recipient.house ?= { is_dominant_family = yes } }
+		value = 500
+	}
+	else_if = {
+		limit = { scope:recipient.house ?= { is_powerful_family = yes } }
+		value = 300
+	}
+	if = {
+		limit = {
+			scope:target ?= {
+				district_province.county.holder.top_liege ?= { hd_wubao_jianbing_banned_trigger = yes }
+			}
+		}
+		multiply = 0
+	}
+}
+
+# 兼并费：每级定居点规模 60 金
+hd_wubao_annex_fee_per_size_value = 60
+# 同盟减免、团结度减免各自的总价倍率（-30%）
+hd_wubao_kin_discount_mult_value = 0.7
+# 同盟减免要求的家族同盟凝聚力：原版 house bloc（common/confederation_types/10_house_bloc_types.txt）cohesion_level 门槛 25/50/75，
+# 对应界面档名 house_bloc_level_01 容忍 / 02 合作 / 03 齐心（00 分裂），「合作档及以上」= 凝聚力 ≥ 50
+hd_wubao_bloc_coop_cohesion_value = 50
+# 朋党「兼并田产」两个选项的有效期（5 年，按 365 天/年）
+hd_wubao_jianbing_policy_days_value = 1825
+
+# 兼并费 = 定居点规模 × 60；饥荒/田亩绝收县半价；县主的最高领主「听其所为」期间七折（折扣相乘）
+hd_wubao_annex_fee_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_wubao_prov }
+		add = scope:hd_wubao_prov.province_size_level
+		multiply = hd_wubao_annex_fee_per_size_value
+		if = {
+			limit = {
+				scope:hd_wubao_prov.county ?= { hd_wubao_county_famine_trigger = yes }
+			}
+			multiply = 0.5
+		}
+		if = {
+			limit = {
+				scope:hd_wubao_prov.county.holder.top_liege ?= { hd_wubao_jianbing_allowed_trigger = yes }
+			}
+			multiply = 0.7
+		}
+	}
+	floor = yes
+	min = 0
+}
+
+# 总价（私人金钱）：(300 + 兼并费) × 同盟减免 0.7 × 团结度减免 0.7 × 境外 3
+# HD 2026-12-05 两项减免（可同时成立，相乘 0.49），条件见 hd_wubao_bloc_discount_trigger / hd_wubao_unity_discount_trigger
+hd_wubao_total_cost_value = {
+	value = hd_wubao_base_cost_value
+	add = hd_wubao_annex_fee_value
+	if = {
+		limit = {
+			exists = scope:hd_wubao_builder
+			exists = scope:hd_wubao_prov
+			hd_wubao_bloc_discount_trigger = yes
+		}
+		multiply = hd_wubao_kin_discount_mult_value
+	}
+	if = {
+		limit = {
+			exists = scope:hd_wubao_builder
+			exists = scope:hd_wubao_prov
+			hd_wubao_unity_discount_trigger = yes
+		}
+		multiply = hd_wubao_kin_discount_mult_value
+	}
+	if = {
+		limit = {
+			exists = scope:hd_wubao_builder
+			exists = scope:hd_wubao_prov
+			NOT = { hd_wubao_is_domestic_target_trigger = { BUILDER = scope:hd_wubao_builder PROVINCE = scope:hd_wubao_prov } }
+		}
+		multiply = 3
+	}
+	floor = yes
+}
+
+############################################################
+# 境外距离门槛（平方距离，单位与原版 00_distance_values.txt 相同）
+############################################################
+# mod 的 MAXIMUM_DIPLOMATIC_RANGE = 700（受限规则 500），取一半再平方；读法仿原版 00_basic_values.txt 的 define:...
+hd_wubao_foreign_half_range_value = {
+	value = define:NCharacter|MAXIMUM_DIPLOMATIC_RANGE
+	if = {
+		limit = { has_game_rule = restricted_diplomatic_range }
+		value = define:NCharacter|MAXIMUM_DIPLOMATIC_RANGE_RESTRICTED
+	}
+	divide = 2
+}
+hd_wubao_foreign_max_sq_distance_value = {
+	value = hd_wubao_foreign_half_range_value
+	multiply = hd_wubao_foreign_half_range_value
+}
+
+############################################################
+# 上限（与引擎 trade_post_limit 合一）
+############################################################
+
+# 角色：坞堡数量上限 = 1 + 1（持世族头衔）+ 2（豪族/主导家族）+（庄园主建筑等级 - 1）
+hd_wubao_limit_value = {
+	value = 1
+	if = {
+		limit = { hd_wubao_has_nf_title_trigger = yes }
+		add = 1
+	}
+	if = {
+		limit = {
+			house ?= {
+				OR = {
+					is_powerful_family = yes
+					is_dominant_family = yes
+				}
+			}
+		}
+		add = 2
+	}
+	if = {
+		limit = {
+			domicile ?= {
+				is_domicile_type = east_asian_estate
+				has_domicile_building_or_higher = east_asian_estate_main_05
+			}
+		}
+		add = 4
+	}
+	else_if = {
+		limit = {
+			domicile ?= {
+				is_domicile_type = east_asian_estate
+				has_domicile_building_or_higher = east_asian_estate_main_04
+			}
+		}
+		add = 3
+	}
+	else_if = {
+		limit = {
+			domicile ?= {
+				is_domicile_type = east_asian_estate
+				has_domicile_building_or_higher = east_asian_estate_main_03
+			}
+		}
+		add = 2
+	}
+	else_if = {
+		limit = {
+			domicile ?= {
+				is_domicile_type = east_asian_estate
+				has_domicile_building_or_higher = east_asian_estate_main_02
+			}
+		}
+		add = 1
+	}
+}
+
+# 角色：原版里郡国制角色也可能拿到的其它 trade_post_limit_add 来源（要抵掉，才能让引擎上限恰好等于坞堡上限）
+#   王朝传承 gdp_republic_legacy_3（09_gdp_dynasty_perks.txt，+1）、吉伯林胜方 ghibelline_victor_modifier（+1）
+#   其余来源（共和国法律/家族志向/管理生活方式技能）都限共和国，郡国制拿不到
+hd_wubao_other_tp_limit_value = {
+	value = 0
+	if = {
+		limit = {
+			dynasty ?= { has_dynasty_perk = gdp_republic_legacy_3 }
+		}
+		add = 1
+	}
+	if = {
+		limit = { has_character_modifier = ghibelline_victor_modifier }
+		add = 1
+	}
+}
+
+# 角色：坞堡修正要给引擎上限加减的量 = 坞堡上限 - 底数 2（define BASE_TRADE_POST_LIMIT）- 其它来源
+hd_wubao_tp_limit_delta_value = {
+	value = hd_wubao_limit_value
+	subtract = define:NTrade|BASE_TRADE_POST_LIMIT
+	subtract = hd_wubao_other_tp_limit_value
+}
+
+# 修正倍率：读调用方存的 scope 值（仿原版 gdp_republic_trade_post_modifier_scale_value，最少 1）
+hd_wubao_limit_pos_scale_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_wubao_lim_pos }
+		add = scope:hd_wubao_lim_pos
+	}
+	min = 1
+}
+hd_wubao_limit_neg_scale_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_wubao_lim_neg }
+		add = scope:hd_wubao_lim_neg
+	}
+	min = 1
+}
+
+# 省份：停用排序——建成越早越优先保留（ordered 取值大者在前）；第一版遗留、没有建成日期的视为最早
+hd_wubao_age_order_value = {
+	value = 0
+	if = {
+		limit = { has_variable = hd_wubao_built_date }
+		subtract = var:hd_wubao_built_date
+	}
+}
+
+############################################################
+# 年值（金钱与私兵共用）
+############################################################
+
+# 省份：基础年值 = 定居点规模 ×2 + 所在县繁荣度 ×0.3
+hd_wubao_base_yield_value = {
+	value = 0
+	add = {
+		value = province_size_level
+		multiply = 2
+	}
+	add = {
+		value = county.prosperity_level
+		multiply = 0.3
+	}
+}
+
+# 省份：年值倍率（相乘）
+#   税法（所在县县主的最高领主）：十税一 hd_tax_law_3、五税一 hd_tax_law_4 ×1.25；全免 hd_tax_law_0 ×0.75
+#   饥荒/田亩绝收 ×1.5（流民投坞）；黄河灾难县 ×0（当年颗粒无收）
+hd_wubao_yield_mult_value = {
+	value = 1
+	if = {
+		limit = {
+			county.holder.top_liege ?= {
+				OR = {
+					has_realm_law = hd_tax_law_3
+					has_realm_law = hd_tax_law_4
+				}
+			}
+		}
+		multiply = 1.25
+	}
+	else_if = {
+		limit = {
+			county.holder.top_liege ?= { has_realm_law = hd_tax_law_0 }
+		}
+		multiply = 0.75
+	}
+	if = {
+		limit = {
+			county = { hd_wubao_county_famine_trigger = yes }
+		}
+		multiply = 1.5
+	}
+	if = {
+		limit = {
+			county = { has_county_modifier = hd_hh_disaster_county_modifier }
+		}
+		multiply = 0
+	}
+}
+
+# 省份：该省坞堡的实际年值（只认实体坞堡：已建成且启用；否则 0）
+hd_wubao_province_yield_value = {
+	value = 0
+	if = {
+		limit = { hd_wubao_province_active_trigger = yes }
+		add = hd_wubao_base_yield_value
+		multiply = hd_wubao_yield_mult_value
+	}
+}
+
+# 区划：单座坞堡年值
+hd_wubao_single_yield_value = {
+	value = 0
+	if = {
+		limit = { district_type = district_type:hd_wubao_district }
+		district_province = {
+			add = hd_wubao_province_yield_value
+		}
+	}
+}
+
+# 角色：全部坞堡年值之和
+hd_wubao_total_yield_value = {
+	value = 0
+	every_owned_trade_post_district = {
+		limit = {
+			district_type = district_type:hd_wubao_district
+		}
+		add = hd_wubao_single_yield_value
+	}
+}
+
+############################################################
+# 私兵（部曲）
+############################################################
+
+# 角色：私兵层数上限，看坞堡主最高领主的擅兴律 province_war_law_0~3 与军府 celestial_army_liege_law_0~3，取较严者
+#   两组都是 index 越大越严（0 = 引擎默认，最宽）：任一组在 3 档 → 0 层；2 档 → 3 层；1 档 → 6 层；都在 0 档 → 10 层
+hd_wubao_troop_cap_value = {
+	value = 10
+	if = {
+		limit = {
+			top_liege = {
+				OR = {
+					has_realm_law = province_war_law_3
+					has_realm_law = celestial_army_liege_law_3
+				}
+			}
+		}
+		value = 0
+	}
+	else_if = {
+		limit = {
+			top_liege = {
+				OR = {
+					has_realm_law = province_war_law_2
+					has_realm_law = celestial_army_liege_law_2
+				}
+			}
+		}
+		value = 3
+	}
+	else_if = {
+		limit = {
+			top_liege = {
+				OR = {
+					has_realm_law = province_war_law_1
+					has_realm_law = celestial_army_liege_law_1
+				}
+			}
+		}
+		value = 6
+	}
+}
+
+# 角色：私兵层数 = 总年值 / 10 取整，封顶为上面的法律上限
+hd_wubao_troop_layers_value = {
+	value = hd_wubao_total_yield_value
+	divide = 10
+	floor = yes
+	max = hd_wubao_troop_cap_value
+	min = 0
+}
+
+# 修正倍率：读调用方存的 scope:hd_wubao_troop_layers
+hd_wubao_troops_modifier_scale_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_wubao_troop_layers }
+		add = scope:hd_wubao_troop_layers
+	}
+	min = 1
+}
+
+############################################################
+# 屠城掠财
+############################################################
+
+# 县：屠城时县内坞堡的掠财 = 各座实体坞堡年值 ×3（须在繁荣度下降前求值）
+hd_wubao_county_scorch_loot_value = {
+	value = 0
+	every_county_province = {
+		limit = { hd_wubao_province_built_trigger = yes }
+		add = hd_wubao_province_yield_value
+	}
+	multiply = 3
+	floor = yes
+}
+
+
+############################################################
+# 家族同盟联动
+############################################################
+
+# 角色（族长）：计入家族同盟强弱的坞堡加成，每座已建成坞堡 +10
+hd_wubao_fb_strength_per_wubao_value = 10
+hd_wubao_fb_strength_bonus_value = {
+	value = 0
+	every_owned_trade_post_district = {
+		limit = { hd_wubao_district_built_trigger = yes }
+		add = hd_wubao_fb_strength_per_wubao_value
+	}
+}

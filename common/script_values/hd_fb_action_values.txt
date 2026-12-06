@@ -1,0 +1,386 @@
+﻿# 家族四机制深化 · D2 家族同盟的政治行为：数值（docs/家族四机制深化/设计草案.md §6.4、§6.5）
+# 成功率各项拆成独立的值，互动说明里逐项显示。互动语境读 scope:actor（盟主）与 scope:recipient（目标）；
+# AI 年度流程执行前同样存好这两个作用域。
+# 联署强度 N：执行时取 D1 联署结果 scope:hd_fb_n；提示里（尚未联署）用无副作用的预估值 hd_fb_act_est_n_value。
+
+############################################################
+# 联署强度预估（无副作用，只供提示）
+############################################################
+
+# 成员族长作用域：联署计分，与 D1 hd_fb_cosign_score_value 同式（与盟主关系分 - 与目标关系分 + 对盟主好感÷2 + 勇敢/野心 10 - 怯懦/知足 10）。
+# 需 scope:hd_fb_est_leader；scope:hd_fb_est_target 可无（无目标时该项为 0）
+hd_fb_act_est_score_value = {
+	save_temporary_scope_as = hd_fr_a
+	scope:hd_fb_est_leader = { save_temporary_scope_as = hd_fr_b }
+	value = hd_fr_pair_score_value
+	if = {
+		limit = { exists = scope:hd_fb_est_target }
+		scope:hd_fb_est_target = { save_temporary_scope_as = hd_fr_b }
+		subtract = hd_fr_pair_score_value
+	}
+	add = {
+		value = "opinion(scope:hd_fb_est_leader)"
+		divide = 2
+	}
+	if = {
+		limit = {
+			OR = {
+				has_trait = brave
+				has_trait = ambitious
+			}
+		}
+		add = 10
+	}
+	if = {
+		limit = {
+			OR = {
+				has_trait = craven
+				has_trait = content
+			}
+		}
+		add = -10
+	}
+	# hd_fu_value 团结度对外 开始（与 hd_fb_cosign_score_value 同步：盟主家族团结度 友善 +3、和睦 +5、竞争 -3、敌对 -8）
+	add = scope:hd_fb_est_leader.hd_fu_value_cosign_value
+	# hd_fu_value 团结度对外 结束
+}
+
+# 盟主作用域：预估联署强度 = 盟主 2 + 计分 ≥25 的 AI 成员族长数（玩家成员自选，不计入，与 D1 一致）。
+# 目标：调用方事先存 scope:hd_fb_est_target（可不存）
+hd_fb_act_est_n_value = {
+	value = 0
+	if = {
+		limit = { hd_fb_is_leader_trigger = yes }
+		add = 2
+		save_temporary_scope_as = hd_fb_est_leader
+		house.house_confederation = {
+			every_confederation_member_house = {
+				limit = {
+					NOT = { this = scope:hd_fb_est_leader.house }
+					exists = house_head
+				}
+				house_head = {
+					if = {
+						limit = {
+							is_alive = yes
+							is_ai = yes
+							is_imprisoned = no
+							trigger_if = {
+								limit = { exists = scope:hd_fb_est_target }
+								NOT = { this = scope:hd_fb_est_target }
+							}
+							hd_fb_act_est_score_value >= 25
+						}
+						add = 1
+					}
+				}
+			}
+		}
+	}
+}
+
+# 联名抨击 / 合力打压（互动语境）：N
+hd_fb_act_hostile_n_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_fb_n }
+		add = scope:hd_fb_n
+	}
+	else_if = {
+		limit = {
+			exists = scope:actor
+			exists = scope:recipient
+		}
+		scope:recipient = { save_temporary_scope_as = hd_fb_est_target }
+		scope:actor = { add = hd_fb_act_est_n_value }
+		# hd_fb_ally 盟好合并 开始：盟好的盟主算一家联署（与结算处一致；只加在抨击 / 打压的预估里，保举、共庇、共推不加）
+		if = {
+			limit = { hd_fb_ally_cosign_bonus_trigger = { LEADER = scope:actor TARGET = scope:recipient } }
+			add = 1
+		}
+		# hd_fb_ally 盟好合并 结束
+	}
+}
+
+# 联名保举 / 共庇（互动语境）：N（不设目标，见效果文件说明）
+hd_fb_act_ally_n_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_fb_n }
+		add = scope:hd_fb_n
+	}
+	else_if = {
+		limit = { exists = scope:actor }
+		scope:actor = { add = hd_fb_act_est_n_value }
+	}
+}
+
+# 共推盟主（盟主作用域，决议语境）：N，目标为最高领主
+hd_fb_act_gongtui_n_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_fb_n }
+		add = scope:hd_fb_n
+	}
+	else = {
+		if = {
+			limit = { exists = top_liege }
+			top_liege = { save_temporary_scope_as = hd_fb_est_target }
+		}
+		add = hd_fb_act_est_n_value
+	}
+}
+
+############################################################
+# 成功率（规格书 6.4 已定公式）
+############################################################
+
+# 联署项：N × 8
+hd_fb_act_n_part_value = {
+	value = hd_fb_act_hostile_n_value
+	multiply = 8
+}
+
+# 目标威望项：- 威望等级 × 5（打压时目标即族长）
+hd_fb_act_prestige_part_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:recipient }
+		add = {
+			value = scope:recipient.prestige_level
+			multiply = -5
+		}
+	}
+}
+
+# 目标同盟凝聚力项（抨击）：- 凝聚力 ÷ 5，不在同盟为 0
+hd_fb_act_pingji_cohesion_part_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:recipient.house.house_confederation }
+		add = {
+			value = scope:recipient.house.house_confederation.cohesion
+			divide = 5
+			multiply = -1
+			round = yes
+		}
+	}
+}
+
+# 目标同盟凝聚力项（打压）：- 凝聚力 ÷ 4
+hd_fb_act_daya_cohesion_part_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:recipient.house.house_confederation }
+		add = {
+			value = scope:recipient.house.house_confederation.cohesion
+			divide = 4
+			multiply = -1
+			round = yes
+		}
+	}
+}
+
+# 政敌项：+20
+hd_fb_act_rival_part_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:actor
+			exists = scope:recipient
+			hd_fb_rival_blocs_trigger = { A = scope:actor B = scope:recipient }
+		}
+		add = 20
+	}
+}
+
+# 联名抨击成功率 = 40% + N×8% - 威望等级×5% - 凝聚力÷5，政敌 +20%，限 10%~90%
+hd_fb_act_pingji_chance_value = {
+	value = 40
+	add = hd_fb_act_n_part_value
+	add = hd_fb_act_prestige_part_value
+	add = hd_fb_act_pingji_cohesion_part_value
+	add = hd_fb_act_rival_part_value
+	min = 10
+	max = 90
+}
+
+# 合力打压成功率 = 30% + N×8% - 族长威望等级×5% - 凝聚力÷4，政敌 +20%，限 10%~85%
+hd_fb_act_daya_chance_value = {
+	value = 30
+	add = hd_fb_act_n_part_value
+	add = hd_fb_act_prestige_part_value
+	add = hd_fb_act_daya_cohesion_part_value
+	add = hd_fb_act_rival_part_value
+	min = 10
+	max = 85
+}
+
+# 抨击成功时当场罢免的概率：10% + 5%×N（执行时 N 已定）
+hd_fb_act_pingji_dismiss_chance_value = {
+	value = hd_fb_act_hostile_n_value
+	multiply = 5
+	add = 10
+}
+
+############################################################
+# 任命打分（规格书 6.4：清议所非 -30、众望所归 +(50+10N)、众矢之的 -40、得势 +20、失势 -30、抗君 -20、
+# 共推盟主 +(80+10N) 只在任命三公、丞相、大将军时计）
+# 作用域：候选人。scope:title 为正在任命的头衔（取不到时不计共推一项）
+############################################################
+hd_fb_appoint_score_value = {
+	value = 0
+	if = {
+		limit = { has_character_modifier = hd_fb_denounced_modifier }
+		add = {
+			value = -30
+			desc = hd_fb_act_appoint_denounced_desc
+		}
+	}
+	if = {
+		limit = { has_character_modifier = hd_fb_acclaimed_modifier }
+		add = {
+			value = 50
+			if = {
+				limit = { has_variable = hd_fb_baoju_n }
+				add = {
+					value = var:hd_fb_baoju_n
+					multiply = 10
+				}
+			}
+			desc = hd_fb_act_appoint_acclaimed_desc
+		}
+	}
+	if = {
+		limit = { hd_fb_act_ostracized_trigger = yes }
+		add = {
+			value = -40
+			desc = hd_fb_act_appoint_ostracized_desc
+		}
+	}
+	if = {
+		limit = { has_character_modifier = hd_fb_ascendant_modifier }
+		add = {
+			value = 20
+			desc = hd_fb_act_appoint_ascendant_desc
+		}
+	}
+	if = {
+		limit = { has_character_modifier = hd_fb_fallen_modifier }
+		add = {
+			value = -30
+			desc = hd_fb_act_appoint_fallen_desc
+		}
+	}
+	if = {
+		limit = { hd_fb_stance_active_trigger = { WHO = this STANCE = kangjun } }
+		add = {
+			value = -20
+			desc = hd_fb_act_appoint_kangjun_desc
+		}
+	}
+	# hd_fb_ruler 扶植查禁 开始（候选人所在集团被君主扶植 +20、查禁 -40；只对与发起君主同朝者生效。宫廷职位分经 hd_fb_act_court_position_score_value 调用本值，同样生效）
+	if = {
+		limit = { hd_fb_ruler_policy_active_trigger = { WHO = this POLICY = fuzhi } }
+		add = {
+			value = 20
+			desc = hd_fb_ruler_appoint_fuzhi_desc
+		}
+	}
+	if = {
+		limit = { hd_fb_ruler_policy_active_trigger = { WHO = this POLICY = chajin } }
+		add = {
+			value = -40
+			desc = hd_fb_ruler_appoint_chajin_desc
+		}
+	}
+	# hd_fb_ruler 扶植查禁 结束
+	if = {
+		limit = {
+			has_character_modifier = hd_fb_champion_modifier
+			scope:title ?= { hd_fb_act_top_office_title_trigger = yes }
+		}
+		add = {
+			value = 80
+			if = {
+				limit = { has_variable = hd_fb_champion_n }
+				add = {
+					value = var:hd_fb_champion_n
+					multiply = 10
+				}
+			}
+			desc = hd_fb_act_appoint_champion_desc
+		}
+	}
+	# hd_fu_value 团结度对外 开始（门风：候选人所在家族团结度 友善 +5、和睦 +10、竞争 -3、敌对 -8。
+	# 五处任命打分都经本值；宫廷职位分 hd_fb_act_court_position_score_value 内部也调本值，故那边不再另加，以免双算）
+	if = {
+		limit = { hd_fu_value_menfeng_value > 0 }
+		add = {
+			value = hd_fu_value_menfeng_value
+			desc = hd_fu_value_menfeng_good_desc
+		}
+	}
+	else_if = {
+		limit = { hd_fu_value_menfeng_value < 0 }
+		add = {
+			value = hd_fu_value_menfeng_value
+			desc = hd_fu_value_menfeng_bad_desc
+		}
+	}
+	# hd_fu_value 团结度对外 结束
+}
+
+# 宫廷职位候选分（court_position_candidate_score_base_value）：候选人为 scope:employee，无头衔可取，共推一项不计
+hd_fb_act_court_position_score_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:employee }
+		scope:employee = { add = hd_fb_appoint_score_value }
+	}
+}
+
+############################################################
+# 被弹劾成功率（计谋路径，hd_dc_kit_ten_impeach_execute_effect 调用；目标 = scope:hd_dc_ten_impeach_target）
+# 清议所非 +20；同盟庇护 -(10+5N)
+############################################################
+hd_fb_act_impeach_adjust_value = {
+	value = 0
+	if = {
+		limit = { exists = scope:hd_dc_ten_impeach_target }
+		scope:hd_dc_ten_impeach_target = {
+			if = {
+				limit = { has_character_modifier = hd_fb_denounced_modifier }
+				add = 20
+			}
+			if = {
+				limit = { has_character_modifier = hd_fb_sheltered_modifier }
+				add = hd_fb_act_shelter_value
+			}
+		}
+	}
+}
+
+# 人物作用域（被庇护者）：-(10+5N)
+hd_fb_act_shelter_value = {
+	value = -10
+	if = {
+		limit = { has_variable = hd_fb_shelter_n }
+		add = {
+			value = var:hd_fb_shelter_n
+			multiply = -5
+		}
+	}
+}
+
+# 收回头衔接受度（00_revoke_title_interaction.txt 的 ai_accept）：被庇护者 -(10+5N)
+hd_fb_act_revoke_shelter_value = {
+	value = 0
+	if = {
+		limit = {
+			exists = scope:recipient
+			scope:recipient = { has_character_modifier = hd_fb_sheltered_modifier }
+		}
+		scope:recipient = { add = hd_fb_act_shelter_value }
+	}
+}

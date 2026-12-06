@@ -1,0 +1,537 @@
+﻿# CK2 事件转写·第三批 抗婚（hd_c2_kanghun，2026-12-05）。设计稿 §3.8。
+# 作用域约定见 zz_hd_c2_kanghun_triggers.txt。效果都不带参数，直接读 scope:hd_c2_kh_*。
+# 不写定时死亡：杀夫只在玩家收到的事件选项里执行 death，或 AI 一步时开原版谋杀计谋。
+
+# 在女儿作用域调用：取丈夫、情人（已有则不覆盖）
+hd_c2_kanghun_prepare_scopes_effect = {
+	save_scope_as = hd_c2_kh_girl
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_c2_kh_spouse }
+			exists = primary_spouse
+		}
+		primary_spouse = { save_scope_as = hd_c2_kh_spouse }
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_c2_kh_lover } }
+		random_relation = {
+			type = lover
+			limit = {
+				is_alive = yes
+				NOT = { scope:hd_c2_kh_spouse ?= this }
+			}
+			save_scope_as = hd_c2_kh_lover
+		}
+	}
+}
+
+# 在女儿作用域调用：取父母（优先玩家，其次在世的父亲、母亲）
+hd_c2_kanghun_find_parent_effect = {
+	if = {
+		limit = {
+			exists = father
+			father = { is_alive = yes is_ai = no }
+		}
+		father = { save_scope_as = hd_c2_kh_parent }
+	}
+	else_if = {
+		limit = {
+			exists = mother
+			mother = { is_alive = yes is_ai = no }
+		}
+		mother = { save_scope_as = hd_c2_kh_parent }
+	}
+	else_if = {
+		limit = {
+			exists = father
+			father = { is_alive = yes }
+		}
+		father = { save_scope_as = hd_c2_kh_parent }
+	}
+	else_if = {
+		limit = {
+			exists = mother
+			mother = { is_alive = yes }
+		}
+		mother = { save_scope_as = hd_c2_kh_parent }
+	}
+}
+
+# 成为抗命女
+hd_c2_kanghun_become_effect = {
+	scope:hd_c2_kh_girl = {
+		add_trait = hd_c2_kanghun_trait
+		set_variable = { name = hd_c2_kanghun_unhappy value = 1 }
+	}
+}
+
+# 告知身为丈夫的玩家：新妇离去（出奔、入山、入道均用）
+hd_c2_kanghun_notify_spouse_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_spouse
+			scope:hd_c2_kh_spouse = { is_alive = yes is_ai = no }
+			scope:hd_c2_kh_girl = { is_married = yes }
+		}
+		scope:hd_c2_kh_spouse = { trigger_event = hd_c2_kanghun.0202 }
+	}
+}
+
+# 与丈夫离绝
+hd_c2_kanghun_divorce_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_spouse
+			scope:hd_c2_kh_girl = {
+				is_married = yes
+				is_spouse_of = scope:hd_c2_kh_spouse
+			}
+		}
+		scope:hd_c2_kh_girl = { divorce = scope:hd_c2_kh_spouse }
+	}
+}
+
+# ---------- 结局一：杀夫（玩家父母的事件选项里执行；不是定时死亡） ----------
+hd_c2_kanghun_kill_spouse_effect = {
+	scope:hd_c2_kh_spouse = {
+		every_close_family_member = {
+			limit = {
+				is_alive = yes
+				NOT = { this = scope:hd_c2_kh_girl }
+			}
+			add_opinion = {
+				target = scope:hd_c2_kh_girl
+				modifier = hate_opinion
+				opinion = -40
+				years = 10
+			}
+		}
+	}
+	scope:hd_c2_kh_girl = { remove_variable = hd_c2_kanghun_unhappy }
+	if = {
+		limit = { hd_c2_kanghun_blade_trigger = yes }
+		scope:hd_c2_kh_spouse = {
+			death = {
+				death_reason = death_murder
+				killer = scope:hd_c2_kh_girl
+			}
+		}
+	}
+	else = {
+		scope:hd_c2_kh_spouse = {
+			death = {
+				death_reason = death_poison
+				killer = scope:hd_c2_kh_girl
+			}
+		}
+	}
+}
+
+# 杀夫（AI 一步）：开原版谋杀计谋，成败由计谋决定
+hd_c2_kanghun_murder_scheme_effect = {
+	scope:hd_c2_kh_girl = {
+		if = {
+			limit = {
+				can_start_scheme = {
+					type = murder
+					target_character = scope:hd_c2_kh_spouse
+				}
+			}
+			start_scheme = {
+				type = murder
+				target_character = scope:hd_c2_kh_spouse
+			}
+			remove_variable = hd_c2_kanghun_unhappy
+		}
+	}
+}
+
+# ---------- 结局二：私奔他乡 ----------
+# 选去处：情人是有地统治者就投情人；否则先找邻近的玩家（走真实步骤），再找邻近 AI 君主。
+hd_c2_kanghun_elope_effect = {
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_lover
+			scope:hd_c2_kh_lover = {
+				is_ruler = yes
+				hd_c2_kanghun_dest_ok_trigger = yes
+			}
+		}
+		scope:hd_c2_kh_lover = { save_scope_as = hd_c2_kh_dest }
+	}
+	# 出发地：她所在宫廷的主人，其次父母
+	if = {
+		limit = { scope:hd_c2_kh_girl = { exists = court_owner } }
+		scope:hd_c2_kh_girl.court_owner = { save_scope_as = hd_c2_kh_home }
+	}
+	else_if = {
+		limit = { exists = scope:hd_c2_kh_parent }
+		scope:hd_c2_kh_parent = { save_scope_as = hd_c2_kh_home }
+	}
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_c2_kh_dest }
+			exists = scope:hd_c2_kh_home
+			scope:hd_c2_kh_home = { is_landed = yes }
+		}
+		scope:hd_c2_kh_home = {
+			random_neighboring_realm_same_rank_owner = {
+				limit = {
+					is_ai = no
+					hd_c2_kanghun_dest_ok_trigger = yes
+				}
+				save_scope_as = hd_c2_kh_dest
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_c2_kh_dest } }
+				random_neighboring_top_liege_realm_owner = {
+					limit = {
+						is_ai = no
+						hd_c2_kanghun_dest_ok_trigger = yes
+					}
+					save_scope_as = hd_c2_kh_dest
+				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_c2_kh_dest } }
+				random_neighboring_realm_same_rank_owner = {
+					limit = { hd_c2_kanghun_dest_ok_trigger = yes }
+					save_scope_as = hd_c2_kh_dest
+				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_c2_kh_dest } }
+				random_neighboring_top_liege_realm_owner = {
+					limit = { hd_c2_kanghun_dest_ok_trigger = yes }
+					save_scope_as = hd_c2_kh_dest
+				}
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_dest
+			scope:hd_c2_kh_dest = { is_ai = no }
+		}
+		# 去处是玩家：由玩家决定收留或遣还（设计稿 §2 例外，走真实步骤）
+		scope:hd_c2_kh_dest = { trigger_event = hd_c2_kanghun.0201 }
+	}
+	else_if = {
+		limit = { exists = scope:hd_c2_kh_dest }
+		hd_c2_kanghun_elope_settle_effect = yes
+	}
+	else = {
+		# 无处可投：离绝后流落他乡
+		hd_c2_kanghun_notify_spouse_effect = yes
+		hd_c2_kanghun_divorce_effect = yes
+		scope:hd_c2_kh_girl = {
+			remove_variable = hd_c2_kanghun_unhappy
+			move_to_pool = yes
+		}
+	}
+}
+
+# 落脚：离绝、入去处宫廷、与情人成婚
+hd_c2_kanghun_elope_settle_effect = {
+	hd_c2_kanghun_notify_spouse_effect = yes
+	hd_c2_kanghun_divorce_effect = yes
+	scope:hd_c2_kh_girl = { remove_variable = hd_c2_kanghun_unhappy }
+	if = {
+		limit = {
+			NOT = { scope:hd_c2_kh_girl = { is_courtier_of = scope:hd_c2_kh_dest } }
+		}
+		scope:hd_c2_kh_dest = { add_courtier = scope:hd_c2_kh_girl }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_lover
+			scope:hd_c2_kh_lover = {
+				is_alive = yes
+				is_ai = yes
+				is_ruler = no
+				is_imprisoned = no
+				NOT = { is_courtier_of = scope:hd_c2_kh_dest }
+			}
+		}
+		scope:hd_c2_kh_dest = { add_courtier = scope:hd_c2_kh_lover }
+	}
+	if = {
+		limit = { hd_c2_kanghun_lover_marriable_trigger = yes }
+		scope:hd_c2_kh_girl = { marry = scope:hd_c2_kh_lover }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_parent
+			scope:hd_c2_kh_parent = { is_alive = yes }
+			NOT = { scope:hd_c2_kh_dest = scope:hd_c2_kh_parent }
+		}
+		scope:hd_c2_kh_parent = {
+			add_opinion = {
+				target = scope:hd_c2_kh_dest
+				modifier = angry_opinion
+				opinion = -30
+			}
+		}
+	}
+}
+
+# ---------- 结局三：入山为盗（不建头衔，不建营地） ----------
+hd_c2_kanghun_bandit_effect = {
+	if = {
+		limit = { scope:hd_c2_kh_girl = { exists = court_owner } }
+		scope:hd_c2_kh_girl.court_owner = { save_scope_as = hd_c2_kh_home }
+	}
+	else_if = {
+		limit = { exists = scope:hd_c2_kh_parent }
+		scope:hd_c2_kh_parent = { save_scope_as = hd_c2_kh_home }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_c2_kh_home
+			scope:hd_c2_kh_home = { is_landed = yes }
+		}
+		scope:hd_c2_kh_home = {
+			random_realm_province = {
+				limit = {
+					OR = {
+						terrain = mountains
+						terrain = hills
+						terrain = forest
+					}
+				}
+				save_scope_as = hd_c2_kh_hill
+			}
+			if = {
+				limit = {
+					NOT = { exists = scope:hd_c2_kh_hill }
+					exists = capital_province
+				}
+				capital_province = { save_scope_as = hd_c2_kh_hill }
+			}
+		}
+	}
+	hd_c2_kanghun_notify_spouse_effect = yes
+	hd_c2_kanghun_divorce_effect = yes
+	scope:hd_c2_kh_girl = {
+		remove_variable = hd_c2_kanghun_unhappy
+		add_character_modifier = {
+			modifier = hd_c2_kanghun_shanzei_modifier
+			years = 10
+		}
+		if = {
+			limit = { exists = scope:hd_c2_kh_hill }
+			move_to_pool_at = scope:hd_c2_kh_hill
+		}
+		else = {
+			move_to_pool = yes
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_c2_kh_hill }
+		scope:hd_c2_kh_hill.county = {
+			add_county_modifier = {
+				modifier = hd_c2_kanghun_daozei_modifier
+				years = 5
+			}
+		}
+	}
+}
+
+# ---------- 结局四：入道 ----------
+hd_c2_kanghun_rudao_effect = {
+	hd_c2_kanghun_notify_spouse_effect = yes
+	hd_c2_kanghun_divorce_effect = yes
+	scope:hd_c2_kh_girl = {
+		remove_variable = hd_c2_kanghun_unhappy
+		add_character_modifier = { modifier = hd_c2_kanghun_rudao_modifier }
+	}
+}
+
+# ---------- 结局五：绝食病弱（替代狱中自尽；不致死） ----------
+hd_c2_kanghun_jueshi_effect = {
+	scope:hd_c2_kh_girl = {
+		add_character_modifier = {
+			modifier = hd_c2_kanghun_jueshi_modifier
+			years = 2
+		}
+		add_stress = major_stress_gain
+	}
+}
+
+# 绝食结束
+hd_c2_kanghun_jueshi_end_effect = {
+	scope:hd_c2_kh_girl = {
+		if = {
+			limit = { has_character_modifier = hd_c2_kanghun_jueshi_modifier }
+			remove_character_modifier = hd_c2_kanghun_jueshi_modifier
+		}
+	}
+}
+
+# ---------- 附：嫁与情人（CK2 ZE.1300 求嫁情人） ----------
+hd_c2_kanghun_marry_lover_effect = {
+	if = {
+		limit = { hd_c2_kanghun_lover_marriable_trigger = yes }
+		scope:hd_c2_kh_girl = {
+			marry = scope:hd_c2_kh_lover
+			remove_variable = hd_c2_kanghun_unhappy
+		}
+	}
+}
+
+# ---------- AI 一步出结果（设计稿 §2）：在女儿作用域调用 ----------
+hd_c2_kanghun_ai_resolve_effect = {
+	random_list = {
+		10 = {	# 杀夫：开谋杀计谋
+			trigger = { hd_c2_kanghun_can_kill_spouse_trigger = yes }
+			modifier = { factor = 2 has_trait = wrathful }
+			modifier = { factor = 2 has_trait = sadistic }
+			modifier = { factor = 2 has_trait = vengeful }
+			modifier = { factor = 0.5 has_trait = honest }
+			hd_c2_kanghun_murder_scheme_effect = yes
+		}
+		8 = {	# 私奔他乡
+			trigger = { hd_c2_kanghun_can_flee_trigger = yes }
+			modifier = { factor = 3 exists = scope:hd_c2_kh_lover }
+			hd_c2_kanghun_elope_effect = yes
+		}
+		4 = {	# 入山为盗
+			trigger = { hd_c2_kanghun_can_flee_trigger = yes }
+			modifier = { factor = 2 martial >= 10 }
+			modifier = { factor = 2 prowess >= 12 }
+			hd_c2_kanghun_bandit_effect = yes
+		}
+		8 = {	# 入道
+			trigger = { NOT = { has_character_modifier = hd_c2_kanghun_rudao_modifier } }
+			modifier = { factor = 2 has_trait = zealous }
+			modifier = { factor = 2 has_trait = chaste }
+			hd_c2_kanghun_rudao_effect = yes
+		}
+		5 = {	# 绝食
+			trigger = { NOT = { has_character_modifier = hd_c2_kanghun_jueshi_modifier } }
+			modifier = { factor = 3 is_imprisoned = yes }
+			modifier = { factor = 2 has_trait = stubborn }
+			hd_c2_kanghun_jueshi_effect = yes
+		}
+		10 = {	# 另结新欢
+			trigger = { hd_c2_kanghun_can_take_lover_trigger = yes }
+			modifier = { factor = 3 has_trait = lustful }
+			modifier = { factor = 1.5 has_trait = gregarious }
+			modifier = { factor = 1.5 has_trait = beauty_good }
+			hd_c2_kanghun_new_lover_effect = yes
+		}
+		10 = {	# 折磨丈夫
+			trigger = { hd_c2_kanghun_can_torment_trigger = yes }
+			modifier = { factor = 0.5 has_trait = humble }
+			modifier = { factor = 2 has_trait = wrathful }
+			modifier = { factor = 2 has_trait = sadistic }
+			modifier = { factor = 2 has_trait = arrogant }
+			hd_c2_kanghun_torment_effect = yes
+		}
+		10 = {	# 嫁与情人（父母为 AI，径自许之）
+			trigger = {
+				is_married = no
+				hd_c2_kanghun_lover_marriable_trigger = yes
+			}
+			hd_c2_kanghun_marry_lover_effect = yes
+		}
+		30 = {	# 隐忍不发，仍记恨在心
+		}
+	}
+}
+
+# ---------- 补做：另结新欢（CK2 ZE.1101「Take new lover」） ----------
+# 从她所在宫廷挑一位 AI 成年人结为情人（原版 set_relation_lover）；丈夫是玩家时发 0203 真实事件，是 AI 时一半机会察觉而生怨。
+hd_c2_kanghun_new_lover_effect = {
+	scope:hd_c2_kh_girl.court_owner = {
+		random_courtier = {
+			limit = { hd_c2_kanghun_newlover_candidate_trigger = yes }
+			weight = {
+				base = 1
+				modifier = { add = 2 has_trait = lustful }
+				modifier = { add = 1 has_trait = beauty_good }
+			}
+			save_scope_as = hd_c2_kh_newlover
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_c2_kh_newlover }
+		scope:hd_c2_kh_girl = {
+			if = {
+				limit = { has_trait = chaste }
+				remove_trait = chaste
+			}
+			set_relation_lover = {
+				target = scope:hd_c2_kh_newlover
+				reason = hd_c2_kanghun_lover_reason
+			}
+			remove_variable = hd_c2_kanghun_unhappy
+		}
+		if = {
+			limit = { scope:hd_c2_kh_spouse = { is_ai = no } }
+			scope:hd_c2_kh_spouse = { trigger_event = hd_c2_kanghun.0203 }
+		}
+		else = {
+			random = {
+				chance = 50
+				scope:hd_c2_kh_spouse = {
+					add_opinion = {
+						target = scope:hd_c2_kh_girl
+						modifier = hurt_opinion
+						opinion = -30
+						years = 5
+					}
+					add_opinion = {
+						target = scope:hd_c2_kh_newlover
+						modifier = angry_opinion
+						opinion = -30
+					}
+				}
+			}
+		}
+	}
+}
+
+# ---------- 补做：折磨丈夫至抑郁（CK2 ZE.1101「Make spouse stressed, depressed or insane」） ----------
+# 丈夫是玩家时发 0204 真实事件、由其选择应对；是 AI 时直接生效。
+hd_c2_kanghun_torment_effect = {
+	if = {
+		limit = { scope:hd_c2_kh_spouse = { is_ai = no } }
+		scope:hd_c2_kh_spouse = { trigger_event = hd_c2_kanghun.0204 }
+	}
+	else = {
+		hd_c2_kanghun_torment_apply_effect = yes
+	}
+}
+
+# 折磨生效：丈夫压力与限时修正，夫妻互减好感
+hd_c2_kanghun_torment_apply_effect = {
+	scope:hd_c2_kh_spouse = {
+		add_stress = major_stress_gain
+		add_character_modifier = {
+			modifier = hd_c2_kanghun_zhemo_modifier
+			years = 2
+		}
+	}
+	hd_c2_kanghun_torment_opinion_effect = yes
+}
+
+# 夫妻互减好感
+hd_c2_kanghun_torment_opinion_effect = {
+	scope:hd_c2_kh_spouse = {
+		add_opinion = {
+			target = scope:hd_c2_kh_girl
+			modifier = hate_opinion
+			opinion = -25
+			years = 5
+		}
+	}
+	scope:hd_c2_kh_girl = {
+		add_opinion = {
+			target = scope:hd_c2_kh_spouse
+			modifier = hate_opinion
+			opinion = -15
+			years = 5
+		}
+	}
+}

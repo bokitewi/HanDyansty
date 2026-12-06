@@ -1,0 +1,585 @@
+﻿# 家族四机制深化 · A3 友好家族的利益：AI 意愿与计谋成功率修正（docs/家族四机制深化/设计草案.md §2、§3.5）
+# 档位数值（已定）：和睦/友好/亲善 = +15/+30/+60，不睦/敌对/世仇 = -15/-30/-60。
+# 任一方无家族、两人同族、两家没有关系时一律不加不减：档位判断用 mod 已有的 tgp_has_house_relation_level_trigger，
+# 它先判两边家族存在且不同，再查关系，不会报错。
+
+############################################################
+# 内核：按两人家族关系档位逐档加减
+# 参数：A、B = 两个人物；CTX = 本地化键中段（desc 键为 hd_fr_<CTX>_<档位>_desc）；
+#       FEUD/RIVALRY/QUARREL/CORDIAL/FRIENDLY/AMITY = 各档加值。
+############################################################
+hd_fr_level_modifiers = {
+	modifier = {
+		add = $FEUD$
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = feud }
+		desc = hd_fr_$CTX$_feud_desc
+	}
+	modifier = {
+		add = $RIVALRY$
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = rivalry }
+		desc = hd_fr_$CTX$_rivalry_desc
+	}
+	modifier = {
+		add = $QUARREL$
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = quarrel }
+		desc = hd_fr_$CTX$_quarrel_desc
+	}
+	modifier = {
+		add = $CORDIAL$
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = cordial }
+		desc = hd_fr_$CTX$_cordial_desc
+	}
+	modifier = {
+		add = $FRIENDLY$
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = friendly }
+		desc = hd_fr_$CTX$_friendly_desc
+	}
+	modifier = {
+		add = $AMITY$
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = amity }
+		desc = hd_fr_$CTX$_amity_desc
+	}
+}
+
+############################################################
+# AI 接受度（ai_accept）：读 scope:actor 与 scope:recipient（规格书 §2 钉死的接口名）
+############################################################
+hd_fr_ai_accept_modifiers = {
+	hd_fr_level_modifiers = {
+		A = scope:actor B = scope:recipient CTX = accept
+		FEUD = -60 RIVALRY = -30 QUARREL = -15 CORDIAL = 15 FRIENDLY = 30 AMITY = 60
+	}
+}
+
+# 同上，但由调用方指定两人（例如结盟互动要用 scope:puppet_or_actor）
+hd_fr_ai_accept_pair_modifiers = {
+	hd_fr_level_modifiers = {
+		A = $A$ B = $B$ CTX = accept
+		FEUD = -60 RIVALRY = -30 QUARREL = -15 CORDIAL = 15 FRIENDLY = 30 AMITY = 60
+	}
+}
+
+############################################################
+# 联姻接受度：读 scope:secondary_actor 与 scope:secondary_recipient（两位新人）
+# 取代原版按关系参数给的 ±25（zgrc_marriage_scripted_modifiers.txt 的 marriage_ai_accept_modifier 调用）
+############################################################
+hd_fr_marriage_accept_modifiers = {
+	hd_fr_level_modifiers = {
+		A = scope:secondary_actor B = scope:secondary_recipient CTX = marriage
+		FEUD = -60 RIVALRY = -30 QUARREL = -15 CORDIAL = 15 FRIENDLY = 30 AMITY = 60
+	}
+}
+
+############################################################
+# 加入派系意愿：root = 加入者，FACTION_TARGET = 派系目标（君主）
+# 和睦 -15、友好 -30、亲善不加入（-1000）；不睦 +15、敌对 +30、世仇 +60
+############################################################
+hd_fr_faction_join_modifiers = {
+	hd_fr_level_modifiers = {
+		A = root B = $FACTION_TARGET$ CTX = faction
+		FEUD = 60 RIVALRY = 30 QUARREL = 15 CORDIAL = -15 FRIENDLY = -30 AMITY = -1000
+	}
+}
+
+############################################################
+# AI 发起敌对行为的意愿（ai_will_do：敌对计谋、弹劾、策反）
+# A = 发起者，B = 目标。友好方向减、敌对方向加：和睦/友好/亲善 -15/-30/-60，不睦/敌对/世仇 +15/+30/+60
+############################################################
+hd_fr_hostile_ai_will_do_modifiers = {
+	hd_fr_level_modifiers = {
+		A = $A$ B = $B$ CTX = hostile
+		FEUD = 60 RIVALRY = 30 QUARREL = 15 CORDIAL = -15 FRIENDLY = -30 AMITY = -60
+	}
+}
+
+############################################################
+# AI 无条件释放囚犯的意愿（release_from_prison_interaction 的 ai_will_do）
+# 只在不附加任何条件（不索改宗、不逼放弃宣称、不流放、不出家、不招揽、不肉刑、不索把柄等）时生效，
+# 免得友好关系反而推高「附加条件再放人」的选项。A = 监禁者，B = 囚犯。
+############################################################
+hd_fr_release_prisoner_modifiers = {
+	modifier = {
+		add = -60
+		NOR = {
+			scope:demand_conversion ?= yes
+			scope:renounce_claims ?= yes
+			scope:banish ?= yes
+			scope:gain_hook ?= yes
+			scope:take_vows ?= yes
+			scope:change_prison ?= yes
+			scope:make_puppet ?= yes
+			scope:become_executioner ?= yes
+			scope:recruit ?= yes
+			scope:disfigure ?= yes
+			scope:blind ?= yes
+			scope:castrate ?= yes
+			scope:demand_admin ?= yes
+			scope:excommunication ?= yes
+		}
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = feud }
+		desc = hd_fr_release_feud_desc
+	}
+	modifier = {
+		add = -30
+		NOR = {
+			scope:demand_conversion ?= yes
+			scope:renounce_claims ?= yes
+			scope:banish ?= yes
+			scope:gain_hook ?= yes
+			scope:take_vows ?= yes
+			scope:change_prison ?= yes
+			scope:make_puppet ?= yes
+			scope:become_executioner ?= yes
+			scope:recruit ?= yes
+			scope:disfigure ?= yes
+			scope:blind ?= yes
+			scope:castrate ?= yes
+			scope:demand_admin ?= yes
+			scope:excommunication ?= yes
+		}
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = rivalry }
+		desc = hd_fr_release_rivalry_desc
+	}
+	modifier = {
+		add = -15
+		NOR = {
+			scope:demand_conversion ?= yes
+			scope:renounce_claims ?= yes
+			scope:banish ?= yes
+			scope:gain_hook ?= yes
+			scope:take_vows ?= yes
+			scope:change_prison ?= yes
+			scope:make_puppet ?= yes
+			scope:become_executioner ?= yes
+			scope:recruit ?= yes
+			scope:disfigure ?= yes
+			scope:blind ?= yes
+			scope:castrate ?= yes
+			scope:demand_admin ?= yes
+			scope:excommunication ?= yes
+		}
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = quarrel }
+		desc = hd_fr_release_quarrel_desc
+	}
+	modifier = {
+		add = 15
+		NOR = {
+			scope:demand_conversion ?= yes
+			scope:renounce_claims ?= yes
+			scope:banish ?= yes
+			scope:gain_hook ?= yes
+			scope:take_vows ?= yes
+			scope:change_prison ?= yes
+			scope:make_puppet ?= yes
+			scope:become_executioner ?= yes
+			scope:recruit ?= yes
+			scope:disfigure ?= yes
+			scope:blind ?= yes
+			scope:castrate ?= yes
+			scope:demand_admin ?= yes
+			scope:excommunication ?= yes
+		}
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = cordial }
+		desc = hd_fr_release_cordial_desc
+	}
+	modifier = {
+		add = 30
+		NOR = {
+			scope:demand_conversion ?= yes
+			scope:renounce_claims ?= yes
+			scope:banish ?= yes
+			scope:gain_hook ?= yes
+			scope:take_vows ?= yes
+			scope:change_prison ?= yes
+			scope:make_puppet ?= yes
+			scope:become_executioner ?= yes
+			scope:recruit ?= yes
+			scope:disfigure ?= yes
+			scope:blind ?= yes
+			scope:castrate ?= yes
+			scope:demand_admin ?= yes
+			scope:excommunication ?= yes
+		}
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = friendly }
+		desc = hd_fr_release_friendly_desc
+	}
+	modifier = {
+		add = 60
+		NOR = {
+			scope:demand_conversion ?= yes
+			scope:renounce_claims ?= yes
+			scope:banish ?= yes
+			scope:gain_hook ?= yes
+			scope:take_vows ?= yes
+			scope:change_prison ?= yes
+			scope:make_puppet ?= yes
+			scope:become_executioner ?= yes
+			scope:recruit ?= yes
+			scope:disfigure ?= yes
+			scope:blind ?= yes
+			scope:castrate ?= yes
+			scope:demand_admin ?= yes
+			scope:excommunication ?= yes
+		}
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = $A$ HOUSE_2_MEMBER = $B$ LEVEL = amity }
+		desc = hd_fr_release_amity_desc
+	}
+}
+
+############################################################
+# 谋害友好家族成员的计谋成功率下降（计谋上下文：scope:owner 发起者，scope:target 目标）
+# 和睦 -5、友好 -10、亲善 -20；敌对三档原版已有 hostile_scheme_bonus（+15），不重复加。
+# 界面预测值同步见 common/script_values/hd_fr_values.txt 的 hd_fr_scheme_odds_value。
+############################################################
+hd_fr_hostile_scheme_success_modifiers = {
+	modifier = {
+		add = -5
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:owner HOUSE_2_MEMBER = scope:target LEVEL = cordial }
+		desc = hd_fr_scheme_cordial_desc
+	}
+	modifier = {
+		add = -10
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:owner HOUSE_2_MEMBER = scope:target LEVEL = friendly }
+		desc = hd_fr_scheme_friendly_desc
+	}
+	modifier = {
+		add = -20
+		tgp_has_house_relation_level_trigger = { HOUSE_1_MEMBER = scope:owner HOUSE_2_MEMBER = scope:target LEVEL = amity }
+		desc = hd_fr_scheme_amity_desc
+	}
+}
+
+############################################################
+# 覆盖原版 hostile_scheme_base_chance_modifier（谋杀、绑架、伪造把柄、罢黜、夺取王国等敌对计谋共用的成功率底座）
+# 来源：game/common/scripted_modifiers/00_scheme_scripted_modifiers.txt（1.21.1）第 3588–3910 行，原样复制，
+# 只在末尾追加 hd_fr、hd_fu 两处引用。本文件按字母序晚于 00_scheme_scripted_modifiers.txt 加载，同名定义以本文件为准。
+# 游戏更新后须对比原版重新合并。
+############################################################
+hostile_scheme_base_chance_modifier = {
+	first_valid = {
+		modifier = {
+			add = -40
+			exists = scope:target.primary_title
+			scope:target.primary_title.tier = tier_hegemony
+			desc = "SCHEME_TARGET_IS_A_HEGEMONY"
+		}
+		modifier = {
+			add = -30
+			exists = scope:target.primary_title
+			scope:target.primary_title.tier = tier_empire
+			desc = "SCHEME_TARGET_IS_AN_EMPEROR"
+		}
+		modifier = {
+			add = -20
+			exists = scope:target.primary_title
+			scope:target.primary_title.tier = tier_kingdom
+			desc = "SCHEME_TARGET_IS_A_KING"
+		}
+	}
+
+	# Scheme restarted
+	modifier = {
+		add = scope:scheme.var:scheme_reset_to_zero_value
+		scope:scheme ?= { has_variable = scheme_reset_to_zero_value }
+		desc = "SCHEME_RESTARTED"
+	}
+
+	modifier = { # Minor Lifestyle Perk protection for Courtiers
+		add = {
+			value = 0
+			subtract = prepared_for_anything_perk_secondary_percentage
+		}
+		scope:target = {
+			is_alive = yes
+			is_ruler = no
+			court_owner ?= {
+				has_perk = prepared_for_anything_perk
+			}
+			court_owner != scope:owner
+			NOT = { has_perk = prepared_for_anything_perk }
+		}
+		desc = "SCHEME_PREPARED_FOR_ANYTHING_LIEGE_PERK_MODIFIER"
+	}
+
+	modifier = { # Bonus for murdering Pool characters, as you can't have agents against them
+		add = 25
+		scope:target = {
+			is_pool_character = yes
+			NOT = { intrigue >= very_high_skill_rating }
+		}
+		desc = "SCHEME_TARGET_TRAVELLING_UNSAFE_ROADS"
+	}
+
+	modifier = { # ...unless they're sneaky as all heck
+		add = -10
+		scope:target = {
+			is_pool_character = yes
+			intrigue >= very_high_skill_rating
+		}
+		desc = "SCHEME_TARGET_TRAVELLING_INCOGNITO"
+	}
+
+	modifier = { # FP3 legacy track bonus for murdering dynasty members
+		add = 10
+		scope:target = {
+			exists = dynasty
+			exists = scope:owner.dynasty
+			dynasty = scope:owner.dynasty
+			dynasty = { has_dynasty_perk = fp3_khvarenah_legacy_2 }
+		}
+		desc = "KHVARENAH_LEGACY_DESC"
+	}
+
+	first_valid = { # Essentially the Base
+		modifier = {
+			add = 75
+			scope:owner = {
+				exists = scope:target.cp:councillor_spymaster
+				scope:target.cp:councillor_spymaster = this
+			}
+			desc = "SCHEME_I_AM_SPYMASTER"
+		}
+		modifier = {
+			add = 75
+			scope:target = {
+				is_landed_or_landless_administrative_or_theocratic = no
+			}
+			scope:owner = {
+				exists = scope:target.holder.liege.cp:councillor_spymaster
+				scope:target.liege.cp:councillor_spymaster = this
+			}
+			desc = "SCHEME_I_AM_SPYMASTER_OF_LIEGE"
+		}
+		modifier = {
+			add = 75
+			scope:target = {
+				is_landed_or_landless_administrative_or_theocratic = no
+			}
+			scope:owner = {
+				exists = scope:target.host.cp:councillor_spymaster
+				scope:target.host.cp:councillor_spymaster = this
+			}
+			desc = "SCHEME_I_AM_SPYMASTER_OF_HOST"
+		}
+		modifier = {
+			add = 75
+			scope:owner = {
+				has_relation_guardian = scope:target
+			}
+			desc = "SCHEME_I_AM_GUARDIAN"
+		}
+		modifier = {
+			add = 50
+			scope:owner = { is_diarch_of_target = scope:target }
+			desc = "SCHEME_I_AM_DIARCH"
+		}
+		modifier = {
+			add = 25
+			scope:target = {
+				is_ruler = no
+			}
+			exists = scope:target.liege
+			scope:target.liege = scope:owner
+			desc = "SCHEME_TARGET_IN_MY_COURT"
+		}
+		modifier = {
+			add = 15
+			scope:owner = {
+				is_councillor_of = scope:target
+			}
+			desc = "SCHEME_I_AM_COUNCILLOR"
+		}
+		modifier = {
+			add = 15
+			scope:owner = {
+				has_relation_lover = scope:target
+			}
+			desc = "SCHEME_TARGET_IS_LOVER"
+		}
+		modifier = {
+			add = 10
+			scope:owner = {
+				is_spouse_of = scope:target
+			}
+			desc = "SCHEME_TARGET_IS_SPOUSE"
+		}
+		modifier = {
+			add = 5
+			scope:owner = {
+				is_consort_of = scope:target
+			}
+			desc = "SCHEME_TARGET_IS_CONCUBINE"
+		}
+		modifier = {
+			add = 5
+			scope:owner = {
+				is_close_family_of = scope:target
+			}
+			desc = "SCHEME_TARGET_IS_CLOSE_FAMILY"
+		}
+	}
+
+	#Characters who has the disloyal trait are predisposed to scheme
+	modifier = {
+		add = 10
+		scope:owner = {
+			has_trait = disloyal
+		}
+		desc = "HAS_DISLOYAL_TRAIT"
+	}
+	modifier = {
+		add = -10
+		scope:owner = {
+			has_trait = loyal
+		}
+		desc = "HAS_LOYAL_TRAIT"
+	}
+
+	modifier = { # Vengeful Bonus
+		add = vengeful_scheme_success_chance_modifier
+		scope:owner = {
+			has_trait = vengeful
+			has_relation_rival = scope:target
+		}
+		desc = "SCHEME_VENGEFUL_RIVAL"
+	}
+
+	modifier = { # Culture Bonus
+		add = 15
+		scope:owner = {
+			culture = {
+				has_cultural_parameter = hostile_action_vs_rival_bonuses
+			}
+			has_relation_rival = scope:target
+		}
+		desc = "SCHEME_EYE_FOR_AN_EYE"
+	}
+
+	modifier = { # Culture Bonus
+		add = -50
+		scope:owner = {
+			culture = {
+				has_cultural_parameter = hostile_scheme_success_chance_vs_spouse_penalty
+			}
+			is_spouse_of = scope:target
+		}
+		desc = "SCHEME_WEDDING_CEREMONIES"
+	}
+
+	modifier = {
+		add = -35
+		always = scope:exposed
+		desc = "SCHEME_IS_EXPOSED"
+	}
+
+	# Difficulty
+	modifier = {
+		add = -25
+		has_game_rule = easy_difficulty
+		scope:owner = {
+			is_ai = yes
+		}
+		scope:target = {
+			is_ai = no
+		}
+		desc = "SCHEME_SUCCESS_DIFFICULTY_EASY"
+	}
+
+	modifier = {
+		add = -75
+		has_game_rule = very_easy_difficulty
+		scope:owner = {
+			is_ai = yes
+		}
+		scope:target = {
+			is_ai = no
+		}
+		desc = "SCHEME_SUCCESS_DIFFICULTY_VERY_EASY"
+	}
+
+	# Struggle
+	modifier = {
+		add = -25
+		scope:owner = {
+			any_character_struggle = {
+				involvement = involved
+				has_struggle_phase_parameter = struggle_agents_less_likely_to_join_schemes
+				is_secondary_character_involvement_involved_trigger = {
+					CHAR = scope:target
+				}
+			}
+		}
+	}
+	## court_events.3060
+	modifier = {
+		add = 25
+		scope:owner = { has_character_modifier = spies_behind_every_corner_modifier }
+		desc = scheme.owner.spies_behind_every_corner_modifier.value_desc
+	}
+	modifier = {
+		add = 25
+		scope:target = { has_character_modifier = spies_behind_every_corner_modifier }
+		desc = scheme.target.spies_behind_every_corner_modifier.value_desc
+	}
+	## tgp_japan_yearly_events.1071
+	modifier = {
+		add = 10 
+		scope:owner = { 
+			is_alive = yes
+			has_variable = tgp_1071_bonus
+			var:tgp_1071_bonus = scope:target
+		}
+		desc = scheme.target.japan_1071.value_desc
+	}
+
+	# house_head_request_interaction
+	modifier = {
+		add = hostile_scheme_variable_list_value
+		scope:owner = {
+			is_alive = yes
+			has_variable_list = supporting_hostile_schemes
+		}
+		desc = HOUSE_HEAD_SCHEME_SUPPORT_DESC
+	}
+	modifier = {
+		add = -10
+		scope:owner = { has_character_modifier = hostile_schemes_distracted_modifier }
+		desc = hostile_schemes_distracted_modifier
+	}
+
+	# House Relations
+	modifier = {
+		add = house_relation_hostile_scheme_bonus_value
+		scope:owner.house ?= {
+			NOT = { scope:target.house ?= this }
+			any_house_relation = {
+				has_house_relation_parameter = hostile_scheme_bonus
+				any_relation_house = {
+					scope:target.house ?= this
+				}
+			}
+		}
+		desc = house_relation_hostile_scheme_bonus_desc
+	}
+	modifier = {
+		add = 15
+		scope:owner.var:spouse_hostile_scheme_bonus ?= scope:target
+		desc = coronation_spouse_despised_modifier
+	}
+	# Tailor
+	modifier = {
+		add = 10
+		scope:owner = {
+			has_character_modifier = tournament_tailor_mixup_scheme_modifier
+			exists = var:tailor_mixup_house
+			exists = scope:target.house
+			var:tailor_mixup_house = scope:target.house
+		}
+		desc = "tournament_tailor_mixup_scheme_modifier_value"
+	}
+	# hd_fr 家族关系 开始（家族四机制深化 A3：谋害友好家族成员成功率下降）
+	hd_fr_hostile_scheme_success_modifiers = yes
+	# hd_fr 家族关系 结束
+	# hd_fu 家族团结度（B1 定义于 hd_fu_modifiers.txt：同族敌对计谋成功率按团结度阶段下降）
+	hd_fu_hostile_scheme_success_modifiers = yes
+}

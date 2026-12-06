@@ -1,0 +1,287 @@
+﻿# 仕途阶梯·军功线触发器（hdl_jg_，2026-12-05 一批军功线）。设计见 docs/仕途阶梯设计_2026-12-05/军功线.md，
+# 交接见同目录 交接笔记/军功线_交接.md。梯子是隐藏的电脑脚本，这里没有玩家可见文本。
+# 年度检查里调用时可读 scope:hdl_sovereign（朝廷之主）、scope:hdl_lord（放行者）；凡读它们的触发器在注释里写明。
+
+# ---------------------------------------------------------------------------
+# 分线（入仕由哪条线发）。作用域：人物
+#   样板按表：司马懿归文官线（军功线从文官三级交叉过来）；邓艾、陆逊归军功线。
+#   非样板：军事 ≥ 管理与学识中较高者 → 军功线；否则文官线。读含加成的有效值（与地基 hdl_skills_over_20_count 一致）。
+#   文官线对称写法：hdl_wg_is_my_line_trigger = { NOT = { hdl_jg_is_my_line_trigger = yes } }，两者不会同时为真。
+# ---------------------------------------------------------------------------
+hdl_jg_is_my_line_trigger = {
+	trigger_if = {
+		limit = { hdl_is_sample_trigger = yes }
+		OR = {
+			hdl_is_person_trigger = { ID = deng_ai }
+			hdl_is_person_trigger = { ID = lu_xun }
+		}
+	}
+	trigger_else = {
+		martial >= stewardship
+		martial >= learning
+	}
+}
+
+# 大功的受领资格：电脑，且已在梯子上或已解锁（用户定「只给梯子上或已解锁的人」）。作用域：人物
+hdl_jg_feat_eligible_trigger = {
+	is_alive = yes
+	is_ai = yes
+	OR = {
+		hdl_on_ladder_trigger = yes
+		hdl_candidate_trigger = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 身份（降级检查与推级共用）。作用域：人物
+# ---------------------------------------------------------------------------
+# 二级「出镇」的身份：军制类契约（军戍、护军、司隶、军阀、州牧都带 celestial_military_appointment），
+# 主头衔是郡或州、不是世族头衔（持部长头衔者主头衔为帝国级官署，自然不成立）
+hdl_jg_identity_2_trigger = {
+	is_alive = yes
+	is_landed = yes
+	is_independent_ruler = no
+	exists = primary_title
+	primary_title = {
+		tier >= tier_duchy
+		tier <= tier_kingdom
+		is_noble_family_title = no
+	}
+	vassal_contract_has_flag = celestial_military_appointment
+}
+# 三级「都督」的身份：仍是一个有效都督区的首领
+hdl_jg_identity_3_trigger = {
+	is_alive = yes
+	WJ_dd_head_trigger = yes
+}
+# 四级「入朝」的身份：持大司马宫廷职位，或三公席位（太尉、司徒、司空）之一
+hdl_jg_identity_4_trigger = {
+	is_alive = yes
+	OR = {
+		has_court_position = WJ_dasima_court_position
+		has_council_position = councillor_marshal
+		has_council_position = councillor_chancellor
+		has_council_position = councillor_spymaster
+	}
+}
+
+# 可出镇：持郡级或州级地方头衔为主头衔、是封臣、不是军阀、不持部长头衔。作用域：人物
+hdl_jg_can_garrison_trigger = {
+	is_landed = yes
+	is_independent_ruler = no
+	exists = liege
+	liege = { government_has_flag = government_is_celestial }
+	exists = primary_title
+	primary_title = {
+		tier >= tier_duchy
+		tier <= tier_kingdom
+		is_noble_family_title = no
+	}
+	tgp_has_minister_title = no
+	NOT = { hd_warlord_trigger = yes }
+}
+
+# 交叉用：手里有郡级或州级的地方头衔（主头衔可以是部长头衔）。作用域：人物
+hdl_jg_holds_local_office_trigger = {
+	is_landed = yes
+	is_independent_ruler = no
+	any_held_title = {
+		WJ_contract_local_title_trigger = yes
+		tier >= tier_duchy
+		tier <= tier_kingdom
+	}
+}
+
+# 军戍名额未满（照抄契约 WJ_ty_route_native_3 的判定，不改它）。作用域：候选人
+#   直属最高领主：领主名下军戍档封臣少于 celestial_province_military_max_value（电脑帝国只数公国级以上、电脑霸权只数王国级以上）；
+#   不直属最高领主：他的领主本身须带军职任命。
+hdl_jg_military_quota_ok_trigger = {
+	exists = liege
+	trigger_if = {
+		limit = { liege = top_liege }
+		liege = {
+			any_vassal = {
+				count < celestial_province_military_max_value
+				vassal_contract_has_flag = celestial_province_military
+				trigger_if = {
+					limit = { liege = { is_ai = yes highest_held_title_tier = tier_hegemony } }
+					highest_held_title_tier >= tier_kingdom
+				}
+				trigger_if = {
+					limit = { liege = { is_ai = yes highest_held_title_tier = tier_empire } }
+					highest_held_title_tier >= tier_duchy
+				}
+			}
+		}
+	}
+	trigger_else = {
+		liege = { vassal_contract_has_flag = celestial_military_appointment }
+	}
+}
+
+# 这一级的事由谁拍板都是电脑：放行者、候选人的直属领主（契约在两人之间）。作用域：候选人；读 scope:hdl_lord_is_player
+hdl_jg_deciders_ai_trigger = {
+	exists = scope:hdl_lord_is_player
+	scope:hdl_lord_is_player = 0
+	exists = liege
+	liege = { is_ai = yes }
+}
+
+# ---------------------------------------------------------------------------
+# 时机
+# ---------------------------------------------------------------------------
+# 外敌之战：交战双方的最高领主不同时是本朝廷之主（内战不算）。作用域：战争；读 scope:hdl_sovereign
+hdl_jg_external_war_trigger = {
+	NAND = {
+		primary_attacker = { top_liege = scope:hdl_sovereign }
+		primary_defender = { top_liege = scope:hdl_sovereign }
+	}
+}
+# 朝廷边境有战事：朝廷之主或其治下任一封臣正在打外敌之战。作用域：任意；读 scope:hdl_sovereign
+#   年度检查里由 hdl_jg_cache_court_war_effect 每个朝廷只算一次，存 scope:hdl_jg_war_cache。
+hdl_jg_court_at_war_trigger = {
+	scope:hdl_sovereign = {
+		OR = {
+			any_character_war = { hdl_jg_external_war_trigger = yes }
+			any_vassal_or_below = {
+				is_at_war = yes
+				any_character_war = { hdl_jg_external_war_trigger = yes }
+			}
+		}
+	}
+}
+# 边境告急：朝廷一方是主守方、对手是外敌、进攻方战分领先。作用域：任意；读 scope:hdl_sovereign
+hdl_jg_court_in_crisis_trigger = {
+	scope:hdl_sovereign = {
+		OR = {
+			any_character_war = { hdl_jg_crisis_war_trigger = yes }
+			any_vassal_or_below = {
+				is_at_war = yes
+				any_character_war = { hdl_jg_crisis_war_trigger = yes }
+			}
+		}
+	}
+}
+hdl_jg_crisis_war_trigger = {
+	primary_defender = { top_liege = scope:hdl_sovereign }
+	NOT = { primary_attacker = { top_liege = scope:hdl_sovereign } }
+	attacker_war_score > 0
+}
+
+# 同方向都督有缺（「前任都督去职」的近似，见交接笔记）：候选人治所所在的方向区（wj_jh_* 四区）里，
+# 本朝廷眼下没有在任的都督区。治所不在四区内的人不算有缺。作用域：候选人；读 scope:hdl_sovereign
+hdl_jg_direction_vacant_trigger = {
+	exists = capital_county
+	OR = {
+		hdl_jg_direction_vacant_in_trigger = { REGION = wj_jh_east_region }
+		hdl_jg_direction_vacant_in_trigger = { REGION = wj_jh_west_region }
+		hdl_jg_direction_vacant_in_trigger = { REGION = wj_jh_south_region }
+		hdl_jg_direction_vacant_in_trigger = { REGION = wj_jh_north_region }
+	}
+}
+hdl_jg_direction_vacant_in_trigger = {
+	capital_county.title_province = { geographical_region = $REGION$ }
+	scope:hdl_sovereign.primary_title = {
+		NOT = {
+			any_in_list = {
+				variable = wj_dd_realm_cores
+				exists = holder
+				holder = {
+					exists = capital_county
+					capital_county.title_province = { geographical_region = $REGION$ }
+				}
+			}
+		}
+	}
+}
+
+# 朝中没有在任的军功三级（都督）可用（「入朝后再出镇」用）。作用域：候选人；读 scope:hdl_sovereign
+hdl_jg_no_active_dudu_trigger = {
+	save_temporary_scope_as = hdl_jg_self
+	scope:hdl_sovereign = {
+		NOT = {
+			any_vassal_or_below = {
+				NOT = { this = scope:hdl_jg_self }
+				hdl_stage_jg = 3
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 其他门槛
+# ---------------------------------------------------------------------------
+# 有侯爵（亭侯及以上：爵位特质 WJ_peerage_trait，wj_peer_rank 1 亭侯、2 县侯、3 郡公、4 王）。作用域：人物
+hdl_jg_has_marquis_trigger = {
+	has_trait = WJ_peerage_trait
+	has_variable = wj_peer_rank
+	var:wj_peer_rank >= 1
+}
+
+# 召还时朝中有可授的重位。作用域：候选人；读 scope:hdl_sovereign
+#   大司马：宫廷职位，只在内朝天子处有效；用职位自身的 valid_character 判资格，不替他换领主
+#   （廷议授大司马会先把有地候选人 change_liege 到天子名下，梯子不这样做，见交接笔记待定）。
+#   三公：太尉、司徒、司空三个议政席位任一空着。
+hdl_jg_dasima_open_trigger = {
+	scope:hdl_sovereign = {
+		WJ_inner_emperor_trigger = yes
+		NOT = { any_court_position_holder = { type = WJ_dasima_court_position } }
+	}
+	is_vassal_or_below_of = scope:hdl_sovereign
+	highest_held_title_tier >= tier_kingdom
+	would_be_valid_for_court_position = { employer = scope:hdl_sovereign court_position = WJ_dasima_court_position }
+}
+hdl_jg_sangong_open_trigger = {
+	top_liege = scope:hdl_sovereign
+	scope:hdl_sovereign = {
+		OR = {
+			NOT = { exists = cp:councillor_marshal }
+			NOT = { exists = cp:councillor_chancellor }
+			NOT = { exists = cp:councillor_spymaster }
+		}
+	}
+}
+hdl_jg_court_seat_open_trigger = {
+	OR = {
+		hdl_jg_dasima_open_trigger = yes
+		hdl_jg_sangong_open_trigger = yes
+	}
+}
+
+# 可建都督区：主头衔是州、不是世族头衔，是有资格开都督区的地方官（军制类契约、不持部长头衔），州上还没有都督区。作用域：人物
+hdl_jg_dudu_ready_trigger = {
+	exists = primary_title
+	primary_title = {
+		tier = tier_kingdom
+		is_noble_family_title = no
+		NOT = { has_variable = wj_dd_core }
+	}
+	WJ_dd_head_candidate_trigger = yes
+}
+
+# 都督辖境与敌方最高领主的疆域接壤（「挡住大举进攻」用）。作用域：都督；读 scope:hdl_jg_w_att（战争主攻方）
+hdl_jg_borders_attacker_trigger = {
+	any_sub_realm_county = {
+		any_neighboring_county = {
+			exists = holder
+			holder = { top_liege = scope:hdl_jg_w_att.top_liege }
+		}
+	}
+}
+
+# 旧部「仍在任」：在世、有地、主头衔郡级以上。作用域：人物（旧部名单里的一个）
+hdl_jg_old_guard_in_office_trigger = {
+	is_alive = yes
+	is_landed = yes
+	exists = primary_title
+	primary_title = { tier >= tier_duchy }
+}
+
+# 涉及天子本人权力的动作（召还入朝授重位、公卿出镇交出公卿位、入朝后再出镇）由谁拍板都是电脑：
+#   放行者、直属领主是电脑（hdl_jg_deciders_ai_trigger），且朝廷之主（天子）也不是玩家——权臣是电脑而天子是玩家时不做。
+#   作用域：候选人；读 scope:hdl_lord_is_player、scope:hdl_sovereign_is_player（地基 12-05 二次修订）
+hdl_jg_court_deciders_ai_trigger = {
+	hdl_jg_deciders_ai_trigger = yes
+	exists = scope:hdl_sovereign_is_player
+	scope:hdl_sovereign_is_player = 0
+}

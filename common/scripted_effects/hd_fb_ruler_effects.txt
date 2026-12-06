@@ -1,0 +1,516 @@
+﻿# 家族四机制深化 · 君主对家族集团的扶植与查禁：效果（docs/家族四机制深化/设计草案.md §6.8，2026-12-05 追加）
+# 变量表见 hd_fb_ruler_triggers.txt 文件头。立场的锁定与解锁只走 D1 接口（hd_fb_lock_stance_effect、hd_fb_unlock_stance_effect）。
+#
+# 对外入口：
+#   君主作用域：hd_fb_ruler_apply_effect = { LEADER = <盟主> POLICY = fuzhi | chajin }（不含代价；玩家互动由 cost 扣，AI 先调 hd_fb_ruler_pay_effect）
+#               hd_fb_ruler_release_effect = { LEADER = <盟主> }
+#               hd_fb_ruler_pay_effect = { AMOUNT = <数> }
+#   同盟作用域：hd_fb_ruler_bloc_check_effect（期满、失效收尾）、hd_fb_ruler_refresh_members_effect（成员修正刷新）
+#   回调：      hd_fb_ruler_on_member_house_left_effect、hd_fb_ruler_strip_members_effect（hd_fb_effects.txt 的退盟、解散回调调用）
+
+############################################################
+# 代价
+############################################################
+
+# 君主作用域：扣 AMOUNT 影响力；政体无影响力时 1:1 扣威望。先用 hd_fb_ruler_can_pay_trigger 把关
+hd_fb_ruler_pay_effect = {
+	save_scope_value_as = {
+		name = hd_fb_ruler_cost
+		value = {
+			value = 0
+			subtract = $AMOUNT$
+		}
+	}
+	if = {
+		limit = { government_has_flag = government_has_influence }
+		change_influence = scope:hd_fb_ruler_cost
+	}
+	else = {
+		add_prestige = scope:hd_fb_ruler_cost
+	}
+}
+
+############################################################
+# 成员修正（发放范围照 hd_fb_refresh_member_effects_effect）
+############################################################
+
+# 同盟作用域：摘掉本状态发出的全部成员修正
+hd_fb_ruler_strip_members_effect = {
+	every_in_list = {
+		variable = hd_fb_ruler_mod_holders
+		limit = { is_alive = yes }
+		remove_character_modifier = hd_fb_ruler_fuzhi_member_modifier
+		remove_character_modifier = hd_fb_ruler_chajin_member_modifier
+	}
+	clear_variable_list = hd_fb_ruler_mod_holders
+}
+
+# 同盟作用域：重发成员修正。范围：各成员家族中与发起君主同朝的族长与有地成员（不含君主本人）；状态无效时只摘不发
+hd_fb_ruler_refresh_members_effect = {
+	hd_fb_ruler_strip_members_effect = yes
+	if = {
+		limit = { hd_fb_ruler_bloc_policy_valid_trigger = yes }
+		save_scope_as = hd_fb_ruler_rm_bloc
+		var:hd_fb_ruler_policy_ruler = { save_scope_as = hd_fb_ruler_rm_ruler }
+		every_confederation_member_house = {
+			every_house_member = {
+				limit = {
+					is_alive = yes
+					top_liege ?= scope:hd_fb_ruler_rm_ruler
+					NOT = { this = scope:hd_fb_ruler_rm_ruler }
+					OR = {
+						is_house_head = yes
+						is_landed = yes
+					}
+				}
+				if = {
+					limit = { scope:hd_fb_ruler_rm_bloc = { hd_fb_ruler_bloc_policy_is_trigger = { POLICY = fuzhi } } }
+					add_character_modifier = { modifier = hd_fb_ruler_fuzhi_member_modifier days = 400 }
+				}
+				else = {
+					add_character_modifier = { modifier = hd_fb_ruler_chajin_member_modifier days = 400 }
+				}
+				scope:hd_fb_ruler_rm_bloc = { add_to_variable_list = { name = hd_fb_ruler_mod_holders target = prev } }
+			}
+		}
+	}
+}
+
+# 同盟作用域（scope:house = 退出的家族）：摘掉该家族成员身上本状态发出的修正
+hd_fb_ruler_on_member_house_left_effect = {
+	save_scope_as = hd_fb_ruler_ml_bloc
+	clear_variable_list = hd_fb_ruler_ml_tmp
+	every_in_list = {
+		variable = hd_fb_ruler_mod_holders
+		limit = { house ?= scope:house }
+		scope:hd_fb_ruler_ml_bloc = { add_to_variable_list = { name = hd_fb_ruler_ml_tmp target = prev } }
+	}
+	every_in_list = {
+		variable = hd_fb_ruler_ml_tmp
+		if = {
+			limit = { is_alive = yes }
+			remove_character_modifier = hd_fb_ruler_fuzhi_member_modifier
+			remove_character_modifier = hd_fb_ruler_chajin_member_modifier
+		}
+		scope:hd_fb_ruler_ml_bloc = { remove_list_variable = { name = hd_fb_ruler_mod_holders target = prev } }
+	}
+	clear_variable_list = hd_fb_ruler_ml_tmp
+}
+
+# 同盟作用域：同盟解散（hd_fb_on_bloc_destroyed_effect 调用）。摘成员修正，从发起君主的名单里移除本同盟，通知玩家盟主。
+# 不调用 D1 解锁（同盟已在解散中，锁定变量随之消失）
+hd_fb_ruler_on_bloc_destroyed_effect = {
+	save_scope_as = hd_fb_ruler_bd_bloc
+	hd_fb_ruler_strip_members_effect = yes
+	if = {
+		limit = { has_variable = hd_fb_ruler_policy_ruler }
+		var:hd_fb_ruler_policy_ruler ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_target_in_variable_list = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_bd_bloc }
+				}
+				remove_list_variable = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_bd_bloc }
+			}
+		}
+	}
+}
+
+############################################################
+# 设立 / 续期 / 改换
+############################################################
+
+# 君主作用域：对 LEADER（盟主）的集团设下 POLICY（fuzhi / chajin），5 年。代价由调用方扣。
+# 同一集团同时只有一种状态，后一次覆盖前一次；同种再用 = 续期。
+hd_fb_ruler_apply_effect = {
+	save_scope_as = hd_fb_ruler_ap_ruler
+	$LEADER$ = { save_scope_as = hd_fb_ruler_ap_leader }
+	clear_saved_scope = hd_fb_ruler_ap_bloc
+	scope:hd_fb_ruler_ap_leader.house.house_confederation ?= { save_scope_as = hd_fb_ruler_ap_bloc }
+	if = {
+		limit = { exists = scope:hd_fb_ruler_ap_bloc }
+		# 立场须在锁定之前读（查禁会把立场改成抗君）
+		if = {
+			limit = { hd_fb_stance_is_trigger = { WHO = scope:hd_fb_ruler_ap_leader STANCE = kangjun } }
+			save_scope_value_as = { name = hd_fb_ruler_was_kangjun value = 1 }
+		}
+		else = {
+			save_scope_value_as = { name = hd_fb_ruler_was_kangjun value = 0 }
+		}
+		scope:hd_fb_ruler_ap_bloc = {
+			# 旧状态不是「本君主的同种有效状态」（改换，或前任君主的残留）：先静默清理
+			if = {
+				limit = {
+					has_variable = hd_fb_ruler_policy_ruler
+					NOT = {
+						AND = {
+							hd_fb_ruler_bloc_policy_is_trigger = { POLICY = $POLICY$ }
+							var:hd_fb_ruler_policy_ruler = scope:hd_fb_ruler_ap_ruler
+						}
+					}
+				}
+				hd_fb_ruler_strip_members_effect = yes
+				if = {
+					limit = {
+						has_variable = hd_fb_ruler_lock_mark
+						flag:$POLICY$ = flag:fuzhi
+					}
+					remove_variable = hd_fb_ruler_lock_mark
+					leading_house.house_head ?= { hd_fb_unlock_stance_effect = yes }
+				}
+				var:hd_fb_ruler_policy_ruler ?= {
+					if = {
+						limit = {
+							is_alive = yes
+							is_target_in_variable_list = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_ap_bloc }
+						}
+						remove_list_variable = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_ap_bloc }
+					}
+				}
+			}
+			set_variable = { name = hd_fb_ruler_policy value = flag:$POLICY$ years = 5 }
+			set_variable = { name = hd_fb_ruler_policy_kind value = flag:$POLICY$ }
+			set_variable = { name = hd_fb_ruler_policy_ruler value = scope:hd_fb_ruler_ap_ruler }
+			set_variable = { name = hd_fb_ruler_change_cd value = 1 years = 1 }
+			set_variable = { name = hd_fb_ruler_renew_block value = 1 years = 4 }
+		}
+		scope:hd_fb_ruler_ap_ruler = {
+			if = {
+				limit = { NOT = { is_target_in_variable_list = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_ap_bloc } } }
+				add_to_variable_list = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_ap_bloc }
+			}
+		}
+		if = {
+			limit = { flag:$POLICY$ = flag:fuzhi }
+			hd_fb_ruler_apply_fuzhi_effect = yes
+		}
+		else = {
+			hd_fb_ruler_apply_chajin_effect = yes
+		}
+		scope:hd_fb_ruler_ap_bloc = { hd_fb_ruler_refresh_members_effect = yes }
+		# 期满检查（5 年后略晚几天）
+		scope:hd_fb_ruler_ap_ruler = {
+			trigger_event = {
+				id = hd_fb_ruler.0010
+				days = hd_fb_ruler_expiry_check_days_value
+			}
+		}
+		hd_fb_ruler_apply_notify_effect = { POLICY = $POLICY$ }
+	}
+}
+
+# 内部：扶植。需 scope:hd_fb_ruler_ap_ruler、scope:hd_fb_ruler_ap_leader
+hd_fb_ruler_apply_fuzhi_effect = {
+	scope:hd_fb_ruler_ap_leader = {
+		add_opinion = {
+			target = scope:hd_fb_ruler_ap_ruler
+			modifier = hd_fb_ruler_fuzhi_opinion
+			years = 5
+		}
+	}
+}
+
+# 内部：查禁。需 scope:hd_fb_ruler_ap_ruler、scope:hd_fb_ruler_ap_leader、scope:hd_fb_ruler_ap_bloc、scope:hd_fb_ruler_was_kangjun
+hd_fb_ruler_apply_chajin_effect = {
+	if = {
+		limit = { scope:hd_fb_ruler_was_kangjun = 0 }
+		scope:hd_fb_ruler_ap_ruler = { add_tyranny = hd_fb_ruler_chajin_tyranny_value }
+	}
+	scope:hd_fb_ruler_ap_leader = { hd_fb_lock_stance_effect = { STANCE = kangjun YEARS = 5 } }
+	scope:hd_fb_ruler_ap_bloc = { set_variable = { name = hd_fb_ruler_lock_mark value = 1 } }
+	scope:hd_fb_ruler_ap_bloc = {
+		every_confederation_member_house = {
+			house_head ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						NOT = { this = scope:hd_fb_ruler_ap_ruler }
+					}
+					add_opinion = {
+						target = scope:hd_fb_ruler_ap_ruler
+						modifier = hd_fb_ruler_chajin_opinion
+						years = 5
+					}
+				}
+			}
+		}
+	}
+}
+
+# 内部：通知。玩家盟主收事件；集团里其余玩家收界面提示；玩家君主（AI 代行时不发）不另提示
+hd_fb_ruler_apply_notify_effect = {
+	scope:hd_fb_ruler_ap_leader = {
+		if = {
+			limit = { is_ai = no }
+			if = {
+				limit = { flag:$POLICY$ = flag:fuzhi }
+				trigger_event = hd_fb_ruler.0001
+			}
+			else = {
+				trigger_event = hd_fb_ruler.0002
+			}
+		}
+	}
+	every_player = {
+		limit = {
+			NOT = { this = scope:hd_fb_ruler_ap_leader }
+			NOT = { this = scope:hd_fb_ruler_ap_ruler }
+			house.house_confederation ?= scope:hd_fb_ruler_ap_bloc
+		}
+		send_interface_toast = {
+			type = event_toast_effect_neutral
+			title = hd_fb_ruler_$POLICY$_member_toast
+			left_icon = scope:hd_fb_ruler_ap_ruler
+			right_icon = scope:hd_fb_ruler_ap_leader
+			custom_tooltip = hd_fb_ruler_$POLICY$_member_toast_tt
+		}
+	}
+}
+
+############################################################
+# 解除与收尾
+############################################################
+
+# 君主作用域：提前解除自己对 LEADER 集团设下的状态（免费；起 1 年变更冷却）
+hd_fb_ruler_release_effect = {
+	$LEADER$.house.house_confederation ?= {
+		if = {
+			limit = { has_variable = hd_fb_ruler_policy_ruler }
+			set_variable = { name = hd_fb_ruler_change_cd value = 1 years = 1 }
+			hd_fb_ruler_bloc_end_effect = { REASON = release }
+		}
+	}
+}
+
+# 同盟作用域：结束状态。REASON = expire（期满）| release（君主解除）| invalid（君主身故或盟主易主）
+# 摘成员修正；查禁设下的锁定随之解除；清账本；通知玩家盟主（及玩家君主）。好感修正不清除
+hd_fb_ruler_bloc_end_effect = {
+	save_scope_as = hd_fb_ruler_end_bloc
+	clear_saved_scope = hd_fb_ruler_end_ruler
+	clear_saved_scope = hd_fb_ruler_end_leader
+	var:hd_fb_ruler_policy_ruler ?= { save_scope_as = hd_fb_ruler_end_ruler }
+	leading_house.house_head ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hd_fb_ruler_end_leader
+		}
+	}
+	if = {
+		limit = { var:hd_fb_ruler_policy_kind ?= flag:chajin }
+		save_scope_value_as = { name = hd_fb_ruler_ev_kind value = flag:chajin }
+	}
+	else = {
+		save_scope_value_as = { name = hd_fb_ruler_ev_kind value = flag:fuzhi }
+	}
+	save_scope_value_as = { name = hd_fb_ruler_ev_reason value = flag:$REASON$ }
+	hd_fb_ruler_strip_members_effect = yes
+	if = {
+		limit = { has_variable = hd_fb_ruler_lock_mark }
+		remove_variable = hd_fb_ruler_lock_mark
+		scope:hd_fb_ruler_end_leader ?= { hd_fb_unlock_stance_effect = yes }
+	}
+	remove_variable = hd_fb_ruler_policy
+	remove_variable = hd_fb_ruler_policy_kind
+	remove_variable = hd_fb_ruler_policy_ruler
+	remove_variable = hd_fb_ruler_renew_block
+	if = {
+		limit = { NOT = { flag:$REASON$ = flag:release } }
+		remove_variable = hd_fb_ruler_change_cd
+	}
+	scope:hd_fb_ruler_end_ruler ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_target_in_variable_list = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_end_bloc }
+			}
+			remove_list_variable = { name = hd_fb_ruler_blocs target = scope:hd_fb_ruler_end_bloc }
+		}
+	}
+	# 通知
+	if = {
+		limit = {
+			exists = scope:hd_fb_ruler_end_leader
+			exists = scope:hd_fb_ruler_end_ruler
+		}
+		scope:hd_fb_ruler_end_leader = {
+			if = {
+				limit = {
+					is_ai = no
+					NOT = { this = scope:hd_fb_ruler_end_ruler }
+				}
+				trigger_event = hd_fb_ruler.0003
+			}
+		}
+		scope:hd_fb_ruler_end_ruler = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = no
+					NOT = { flag:$REASON$ = flag:release }
+				}
+				send_interface_toast = {
+					type = event_toast_effect_neutral
+					title = hd_fb_ruler_end_ruler_toast
+					left_icon = scope:hd_fb_ruler_end_leader
+					custom_tooltip = hd_fb_ruler_end_ruler_toast_tt
+				}
+			}
+		}
+	}
+}
+
+# 同盟作用域：期满、失效检查（年度、期满事件调用）
+hd_fb_ruler_bloc_check_effect = {
+	if = {
+		limit = { has_variable = hd_fb_ruler_policy_ruler }
+		if = {
+			limit = { NOT = { has_variable = hd_fb_ruler_policy } }
+			hd_fb_ruler_bloc_end_effect = { REASON = expire }
+		}
+		else_if = {
+			limit = { NOT = { hd_fb_ruler_bloc_policy_valid_trigger = yes } }
+			hd_fb_ruler_bloc_end_effect = { REASON = invalid }
+		}
+	}
+}
+
+# 君主作用域：检查自己名下各集团（期满事件 hd_fb_ruler.0010 调用）。先抄到临时列表，收尾会改原列表
+hd_fb_ruler_check_own_blocs_effect = {
+	every_in_list = {
+		variable = hd_fb_ruler_blocs
+		add_to_list = hd_fb_ruler_ck_tmp
+	}
+	every_in_list = {
+		list = hd_fb_ruler_ck_tmp
+		limit = { has_leading_house = yes }
+		hd_fb_ruler_bloc_check_effect = yes
+	}
+}
+
+# 君主作用域（root = 将死的君主，尚在世）：其名下状态全部提前解除
+hd_fb_ruler_on_death_effect = {
+	save_scope_as = hd_fb_ruler_dying
+	every_in_list = {
+		variable = hd_fb_ruler_blocs
+		add_to_list = hd_fb_ruler_dt_tmp
+	}
+	every_in_list = {
+		list = hd_fb_ruler_dt_tmp
+		limit = { has_leading_house = yes }
+		if = {
+			limit = { var:hd_fb_ruler_policy_ruler ?= scope:hd_fb_ruler_dying }
+			hd_fb_ruler_bloc_end_effect = { REASON = invalid }
+		}
+	}
+}
+
+############################################################
+# 年度（yearly_global_pulse → hd_fb_ruler_yearly）
+############################################################
+
+hd_fb_ruler_yearly_effect = {
+	# 1. 期满、失效收尾；有效的刷新成员修正
+	every_confederation = {
+		limit = { has_variable = hd_fb_ruler_policy_ruler }
+		hd_fb_ruler_bloc_check_effect = yes
+	}
+	every_confederation = {
+		limit = { has_variable = hd_fb_ruler_policy_ruler }
+		hd_fb_ruler_refresh_members_effect = yes
+	}
+	# 2. AI 君主
+	hd_fb_ruler_ai_yearly_effect = yes
+}
+
+# AI：收集有本朝集团的 AI 君主，每位每年至多做一项（查禁优先，其次扶植）
+hd_fb_ruler_ai_yearly_effect = {
+	every_confederation = {
+		limit = {
+			has_leading_house = yes
+			exists = leading_house.house_head
+		}
+		set_variable = { name = hd_fb_ruler_str value = hd_fb_ruler_bloc_strength_value }
+		leading_house.house_head = {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = top_liege
+					NOT = { top_liege = this }
+					top_liege = {
+						is_alive = yes
+						is_ai = yes
+						is_adult = yes
+						is_imprisoned = no
+					}
+				}
+				top_liege = { add_to_list = hd_fb_ruler_ai_rulers }
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_fb_ruler_ai_rulers
+		hd_fb_ruler_ai_ruler_effect = yes
+	}
+}
+
+# AI 君主作用域
+hd_fb_ruler_ai_ruler_effect = {
+	save_scope_as = hd_fb_ruler_ai_ruler
+	save_scope_value_as = { name = hd_fb_ruler_ai_done value = 0 }
+	# 1. 查禁：抗君、且本朝势力居前（强于它的不超过 1 个）或盟主对君主好感 ≤-50
+	if = {
+		limit = { hd_fb_ruler_can_pay_trigger = { AMOUNT = hd_fb_ruler_chajin_cost_value } }
+		random_confederation = {
+			limit = {
+				has_leading_house = yes
+				hd_fb_ruler_ai_in_court_trigger = yes
+				hd_fb_bloc_stance_is_trigger = { STANCE = kangjun }
+				hd_fb_ruler_change_cd_ok_trigger = { LEADER = leading_house.house_head POLICY = chajin }
+				hd_fb_ruler_renew_ok_trigger = { LEADER = leading_house.house_head POLICY = chajin }
+				OR = {
+					hd_fb_ruler_ai_top_strength_trigger = yes
+					leading_house.house_head = { opinion = { target = scope:hd_fb_ruler_ai_ruler value <= -50 } }
+				}
+			}
+			leading_house.house_head = { save_scope_as = hd_fb_ruler_ai_leader }
+			scope:hd_fb_ruler_ai_ruler = {
+				random = {
+					chance = hd_fb_ruler_ai_chajin_chance_value
+					save_scope_value_as = { name = hd_fb_ruler_ai_done value = 1 }
+					hd_fb_ruler_pay_effect = { AMOUNT = hd_fb_ruler_chajin_cost_value }
+					hd_fb_ruler_apply_effect = { LEADER = scope:hd_fb_ruler_ai_leader POLICY = chajin }
+				}
+			}
+		}
+	}
+	# 2. 扶植：拥君、盟主对君主好感 ≥0；同时最多扶植 1 个（续期同一个不算新增）
+	if = {
+		limit = {
+			scope:hd_fb_ruler_ai_done = 0
+			hd_fb_ruler_can_pay_trigger = { AMOUNT = hd_fb_ruler_fuzhi_cost_value }
+		}
+		random_confederation = {
+			limit = {
+				has_leading_house = yes
+				hd_fb_ruler_ai_in_court_trigger = yes
+				hd_fb_bloc_stance_is_trigger = { STANCE = yongjun }
+				leading_house.house_head = { opinion = { target = scope:hd_fb_ruler_ai_ruler value >= 0 } }
+				hd_fb_ruler_change_cd_ok_trigger = { LEADER = leading_house.house_head POLICY = fuzhi }
+				hd_fb_ruler_renew_ok_trigger = { LEADER = leading_house.house_head POLICY = fuzhi }
+				OR = {
+					hd_fb_ruler_bloc_policy_is_trigger = { POLICY = fuzhi }
+					NOT = { scope:hd_fb_ruler_ai_ruler = { hd_fb_ruler_has_fuzhi_trigger = yes } }
+				}
+			}
+			leading_house.house_head = { save_scope_as = hd_fb_ruler_ai_leader }
+			scope:hd_fb_ruler_ai_ruler = {
+				random = {
+					chance = hd_fb_ruler_ai_fuzhi_chance_value
+					save_scope_value_as = { name = hd_fb_ruler_ai_done value = 1 }
+					hd_fb_ruler_pay_effect = { AMOUNT = hd_fb_ruler_fuzhi_cost_value }
+					hd_fb_ruler_apply_effect = { LEADER = scope:hd_fb_ruler_ai_leader POLICY = fuzhi }
+				}
+			}
+		}
+	}
+}

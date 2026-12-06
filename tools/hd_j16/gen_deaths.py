@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """两晋十六国统一史实线（j16）卒年表核对脚本（05 §4.2、§4.3；08 §1.3，第 2 期 2-D）。
 
-读 docs/两晋十六国_卒年表.tsv 与 history/characters/*.txt，逐行核对，不改任何文件：
+读 tools/hd_j16/两晋十六国_卒年表.tsv 与 history/characters/*.txt，逐行核对，不改任何文件：
   E 级（任何一条不过，gen_deaths_effects.py 拒绝生成）：
     - ID 存在于人物库（S 类经 hd_fo 生成的人除外），不是合并表里已删除的 ID，同一 ID 不出现两次；
     - 类别、死因键、凶手、前置的组合合法（N 不带凶手与死因；K 必须有凶手；die 不带凶手；X/S 必须写效果名）；
@@ -12,12 +12,12 @@
     - 死因键在允许清单内（原版 common/deathreasons，且 hd_j16.0001「大限」能还原的那几种）。
   W 级（只报告）：
     - 表 DATE 与库卒相差超过 31 天（「需 2-B 同步改人物库」，或库值本就晚开局显示用）；
-    - 开局当跳处死：某开局日落在（表 DATE, 库卒）之间、本人生于开局前（开局时库中在世），
-      首跳全段扫会在开局当跳处死他（玩家弹病笃）；按「开局限制」列只查允许的开局（10-27 审查补）；
+    - 开局当跳处死（只查被杀类 K/die；N 类 2026-12-04 起改挂减寿，不杀人）：某开局日落在（表 DATE, 库卒）之间、
+      本人生于开局前（开局时库中在世），首跳全段扫会在开局当跳处死他（玩家弹大限）；按「开局限制」列只查允许的开局（10-27 审查补）；
     - 库中 death_reason / killer 与表不一致；
     - DATE ≥ 421.1.1；PRE 不在已知变量清单（「待节点实施后核对」）；
     - 当事人或凶手生于某开局之后、到 DATE 时不满 16 岁，却不在早出场名单 tools/hd_j16/early_spawn.tsv 里
-      （hbirth 照常要到 16 岁才让他出场，K 行会顺延或因取不到人而作废）。
+      （hbirth 照常要到 16 岁才让他出场，K 行会等待或因取不到人而作废）。
 用法：
   python gen_deaths.py [--mod <mod根>] [--tsv <tsv路径>] [--early <早出场名单>] [--out <报告路径>]
   python gen_deaths.py --show <ID> [<ID> ...]     查人物库（生卒、死因、凶手、名字）
@@ -43,7 +43,7 @@ def opt(name, default=None):
 
 
 MOD = os.path.abspath(opt('--mod') or os.path.join(HERE, '..', '..'))
-TSV = opt('--tsv') or os.path.join(MOD, 'docs', '两晋十六国_卒年表.tsv')
+TSV = opt('--tsv') or os.path.join(MOD, 'tools', 'hd_j16', '两晋十六国_卒年表.tsv')
 OUT = opt('--out')
 EARLY = opt('--early') or os.path.join(MOD, 'tools', 'hd_j16', 'early_spawn.tsv')
 # 四个开局的开局日（zz_hd_j16_core_effects.txt 的 hd_j16_start_year 判定；404 取书签日）
@@ -269,11 +269,11 @@ def check(rows, db, merged, kv, early=frozenset()):
             elif abs(days(ld) - days(d)) > 31:
                 W.append(f'{tag}：表 {dstr(d)} ≠ 库卒 {c["death"]}（{c["file"]}:{c["line"]}）')
             # 开局当跳处死：开局时库中在世（生于开局前、库卒晚于开局日），表 DATE 却早于开局日
-            if b and ld:
+            if b and ld and cls in ('K', 'die'):
                 for s in STARTS:
                     if b < s and d < s < ld and start_ok(r['开局限制'], s[0]):
                         W.append(f'{tag}：{s[0]} 开局时库中在世（库卒 {c["death"]}），表 DATE {dstr(d)} 早于开局日，'
-                                 f'首跳全段扫会在开局当跳处死（玩家弹病笃）；需 2-B 把库卒改到该开局之前')
+                                 f'首跳全段扫会在开局当跳处死（玩家弹大限）；需 2-B 把库卒改到该开局之前')
         # 类别组合
         reason, killer, pre, eff = r['REASON'], r['KILLER'], r['PRE'], r['效果']
         if cls == 'N' and (reason or killer or pre):

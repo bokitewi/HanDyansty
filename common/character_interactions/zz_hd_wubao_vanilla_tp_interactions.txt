@@ -1,0 +1,624 @@
+﻿# HD 2026-12-04 坞堡第二版：按键覆盖原版 common/character_interactions/gdp_republic_interactions.txt 的三个贸易站互动（1.21.1 原文照抄，只加 HD 标注的几行）
+# 主 mod 没有覆盖这几个键（2026-12-04 查）；按键覆盖有主 mod 先例（zz_dm_compat_perk_interactions 等，database_conflicts.log 记为 Overriding entry）
+# 坞堡区（hd_wubao_district）一律不走这三个入口：坞堡主自拆用 hd_wubao_dismantle_interaction，县主平毁用 hd_wubao_raze_interaction
+# 原版更新这三个互动时须对照同步！
+
+# Dismantle Trade Post
+dismantle_trade_post_interaction = {
+	icon = dismantle_trade_post_interaction
+	category = interaction_category_vassal
+	desc = dismantle_trade_post_interaction_desc
+	interface_priority = 90
+	common_interaction = yes
+	filter_tags = { trade_post_interactions }
+
+	target_type = district
+	target_filter = trade_post
+	target_source = actor
+
+	force_notification = yes
+
+	ai_frequency_by_tier = {
+		barony = 0
+		county = 60
+		duchy = 60
+		kingdom = 30
+		empire = 30
+		hegemony = 30
+	}
+
+	is_available = {
+		# Base requirements
+		can_have_trade_posts = yes
+
+		# Additional AI triggers for if it should consider this at all
+		trigger_if = {
+			limit = { is_ai = yes }
+			trade_post_count > trade_post_limit
+		}
+		has_gdp_dlc_trigger = yes
+	}
+
+	is_shown = {
+		scope:recipient = {
+			# Only use it on yourself
+			this = scope:actor
+		}
+		# HD 坞堡：只有坞堡、没有别的贸易站的人不显示（坞堡用 hd_wubao_dismantle_interaction）
+		trigger_if = {
+			limit = {
+				scope:actor = {
+					any_owned_trade_post_district = { district_type = district_type:hd_wubao_district }
+				}
+			}
+			scope:actor = {
+				any_owned_trade_post_district = {
+					NOT = { district_type = district_type:hd_wubao_district }
+				}
+			}
+		}
+	}
+
+	is_valid_showing_failures_only = {
+		scope:actor = {
+			trade_post_count >= 1
+		}
+	}
+
+	# HD 坞堡：不能选坞堡区
+	has_valid_target_showing_failures_only = {
+		scope:target ?= {
+			NOT = { district_type = district_type:hd_wubao_district }
+		}
+	}
+
+	is_highlighted = {
+		scope:actor = {
+			trade_post_count > trade_post_limit
+		}
+	}
+	highlighted_reason = dismantle_trade_post_interaction_highlight_reason
+
+	auto_accept = yes
+
+	on_accept = {
+		scope:actor = {
+			send_interface_toast = {
+				type = event_toast_effect_neutral
+				title = dismantle_trade_post_interaction_notification_title
+				left_icon = scope:target.district_province.county
+
+				# Remove the target trade post
+				scope:target.district_province ?= {
+					remove_district_type = trade_post_location_district
+				}
+			}
+		}
+	}
+
+	ai_targets = {
+		ai_recipients = self
+	}
+
+	# AI logic for picking district
+	ai_set_target = {
+		scope:actor = {
+			ordered_owned_trade_post_district = {
+				limit = { NOT = { district_type = district_type:hd_wubao_district } } # HD 坞堡：AI 不在这里拆坞堡
+				order_by = {
+					value = 0
+
+					# Prioritize trade posts where we don't have any trade routes
+					if = {
+						limit = {
+							district_province.barony.trade_market = {
+								NOT = {
+									any_trade_route_in_market = {
+										trade_route_owner = scope:actor
+									}
+								}
+							}
+						}
+						add = 10
+					}
+
+					# Prioritize any trade posts not in the capital
+					if = {
+						limit = {
+							district_province.county != scope:actor.capital_county
+						}
+						add = 10
+					}
+				}
+				save_scope_as = target
+			}
+		}
+	}
+
+	ai_will_do = {
+		base = 100
+	}
+
+	ai_accept = {
+		base = 100 # Since we do this on ourselves, there's no need to refuse
+	}
+}
+
+# Oust from Trade Post
+oust_trade_post_interaction = {
+	icon = oust_from_trade_post_interaction
+	category = interaction_category_diplomacy
+	desc = oust_trade_post_interaction_desc
+	notification_text = oust_trade_post_interaction_notification
+	interface_priority = 90
+	common_interaction = yes
+	filter_tags = { trade_post_interactions }
+
+	target_type = district
+	target_filter = trade_post
+	target_source = recipient
+
+	force_notification = yes
+
+	is_available = {
+		is_ai = no # Player only, AI uses gdp_oust_from_trade_post_decision instead
+		# Base requirements
+		can_have_trade_posts = no
+		is_landed = yes
+		has_gdp_dlc_trigger = yes
+	}
+
+	is_shown = {
+		scope:recipient = {
+			# Recipient owns a trade post in a county the actor holds
+			any_owned_trade_post_district = {
+				district_province.county.holder = scope:actor
+				NOT = { district_type = district_type:hd_wubao_district } # HD 坞堡：坞堡走 hd_wubao_raze_interaction
+			}
+			# Recipient is not actor
+			this != scope:actor
+		}
+	}
+
+	is_valid_showing_failures_only = {
+		scope:actor = {
+			is_adult = yes
+			is_imprisoned = no
+			NOT = { is_at_war_with = scope:recipient }
+			# If the owning patrician is a vassal, you must be allowed to revoke titles
+			trigger_if = {
+				limit = {
+					is_liege_or_above_of = scope:recipient
+				}
+				trigger_if = {
+					limit = { government_has_flag = government_is_tribal }
+					custom_description = {
+						text = "has_law_allowing_title_revocation_tribal"
+						has_realm_law_flag = title_revocation_allowed
+					}
+				}
+				trigger_else_if = {
+					limit = { realm_law_use_church_authority = yes }
+					custom_description = {
+						text = "has_law_allowing_title_revocation_church"
+						has_realm_law_flag = title_revocation_allowed
+					}
+				}
+				trigger_else_if = {
+					limit = { government_is_japanese_trigger = yes }
+					custom_description = {
+						text = "has_law_allowing_title_revocation_soryo"
+						has_realm_law_flag = title_revocation_allowed
+					}
+				}
+				trigger_else_if = {
+					limit = { government_has_mechanic = administrative }
+				}
+				trigger_else_if = {
+					limit = { government_has_flag = government_is_republic }
+					custom_description = {
+						text = "has_law_allowing_title_revocation_republic"
+						has_realm_law_flag = title_revocation_allowed
+					}
+				}
+				trigger_else = {
+					custom_description = {
+						text = "has_law_allowing_title_revocation_crown"
+						has_realm_law_flag = title_revocation_allowed
+					}
+				}
+			}
+		}
+		scope:recipient = {
+			NOT = { has_hook = scope:actor }
+		}
+	}
+
+	has_valid_target_showing_failures_only = {
+		scope:target ?= {
+			district_province.county.holder = scope:actor
+			NOT = { district_type = district_type:hd_wubao_district } # HD 坞堡
+		}
+	}
+
+	auto_accept = yes
+
+	on_accept = {
+		# Save scopes
+		scope:target ?= {
+			district_province.county = { save_scope_as = trade_post_target_county }
+		}
+
+		# Actor notification and main effects
+		scope:actor = {
+			send_interface_toast = {
+				type = event_toast_effect_neutral
+				title = oust_trade_post_interaction_notification_title
+				left_icon = scope:target.district_province.county
+				right_icon = scope:recipient
+
+				# Show that the target trade post will be destroyed (actual destruction happens in follow-up event)
+				show_as_tooltip = {
+					scope:target.district_province ?= {
+						remove_district_type = trade_post_location_district
+					}
+				}
+			}
+
+			reverse_add_opinion = {
+				target = scope:recipient
+				modifier = outraged_opinion
+				opinion = -40
+			}
+		}
+
+		# Notify recipient
+		scope:recipient = {
+			trigger_event = republic_event.0012
+		}
+	}
+
+	ai_frequency_by_tier = {
+		barony = 0
+		county = 0
+		duchy = 0
+		kingdom = 0
+		empire = 0
+		hegemony = 0
+	}
+
+	ai_targets = {
+		ai_recipients = vassals
+	}
+
+	# AI logic for picking district
+	ai_set_target = {
+	}
+
+	ai_will_do = {
+		base = 0
+	}
+
+	ai_accept = {
+		base = 100 # Interaction cannot be refused, and uses auto-accept
+	}
+}
+
+# Request Trade Post
+request_trade_post_interaction = {
+	icon = request_trade_post_interaction
+	category = interaction_category_diplomacy
+	desc = request_trade_post_interaction_desc
+	notification_text = request_trade_post_interaction_notification
+	interface_priority = 75
+	filter_tags = { trade_post_interactions interaction_category_trade_league }
+
+	target_type = title
+	target_filter = domain_titles_all_baronies
+	target_source = recipient
+
+	force_notification = yes
+
+	ai_frequency = 0
+
+	is_available = {
+		is_ai = no
+		# Base requirements
+		can_have_trade_posts = yes
+	}
+
+	is_shown = {
+		has_gdp_dlc_trigger = yes
+		scope:recipient = {
+			# Recipient holds a county with a trade post
+			any_held_title = {
+				tier = tier_county
+				any_county_province = {
+					exists = trade_post_district
+					NOT = { trade_post_district = { district_type = district_type:hd_wubao_district } } # HD 坞堡：坞堡不可索取
+				}
+			}
+			# Recipient is not actor
+			this != scope:actor
+		}
+	}
+
+	is_valid_showing_failures_only = {
+		scope:actor = {
+			is_adult = yes
+			is_imprisoned = no
+			NOT = { is_at_war_with = scope:recipient }
+			custom_tooltip = {
+				text = does_not_have_a_company_desc
+				domicile ?= {
+					is_domicile_type = merchant_company
+				}
+			}
+			custom_tooltip = {
+				text = trade_post_limit_reached_desc
+				trade_post_count < trade_post_limit
+			}
+		}
+		scope:recipient = {
+			custom_tooltip = {
+				text = recipient_no_trade_posts_to_grant_desc
+				any_held_title = {
+					tier = tier_county
+					any_county_province = {
+						exists = trade_post_district
+						NOT = { trade_post_district = { district_type = district_type:hd_wubao_district } } # HD 坞堡
+						trade_post_owner != scope:actor
+					}
+				}
+			}
+		}
+	}
+
+	has_valid_target_showing_failures_only = {
+		# Target county must have a trade post that actor does not own
+		scope:target ?= {
+			tier < tier_duchy
+			exists = title_province.trade_post_district
+			NOT = { title_province.trade_post_district = { district_type = district_type:hd_wubao_district } } # HD 坞堡
+			title_province.trade_post_owner != scope:actor
+			is_noble_family_title = no
+		}
+	}
+
+	send_option = {
+		is_valid = {
+			scope:actor = {
+				has_usable_hook = scope:recipient
+			}
+		}
+		flag = hook
+		localization = GENERIC_SPEND_A_HOOK
+	}
+	send_option = {
+		is_valid = {
+			scope:actor = {
+				gold >= scope:recipient.major_gold_value
+			}
+		}
+		flag = bribe_option
+		localization = GENERIC_SPEND_GOLD
+	}
+	
+	send_options_exclusive = no
+
+	should_use_extra_icon = {
+		scope:actor = {
+			is_liege_or_above_of = scope:recipient
+			NOT = { has_realm_law_flag = vassal_refusal_is_treason }
+			has_usable_hook = scope:recipient
+		}
+	}
+	extra_icon = "gfx/interface/icons/character_interactions/hook_icon.dds"
+
+	on_accept = {
+		scope:target.title_province.trade_post_owner = {
+			# Current owner will dislike both actor and recipient
+			add_opinion = {
+				target = scope:actor
+				modifier = outraged_opinion
+				opinion = -40
+			}
+			if = {
+				limit = {
+					this != scope:recipient
+				}
+				add_opinion = {
+					target = scope:recipient
+					modifier = upset_opinion
+					opinion = -20
+				}
+			}
+		}
+
+		scope:actor = {
+			send_interface_toast = {
+				type = event_toast_effect_good
+				title = request_trade_post_interaction_notification_title
+				left_icon = scope:target
+				right_icon = scope:recipient
+
+				# Transfer the target trade post to actor
+				scope:target.title_province.trade_post_district = {
+					set_trade_post_district_owner = scope:actor
+				}
+
+				# Spend hook if used
+				if = {
+					limit = {
+						scope:hook = yes
+						has_hook = scope:recipient
+					}
+					use_hook = scope:recipient
+				}
+
+				# Pay bribe if used
+				if = {
+					limit = {
+						scope:bribe_option = yes
+					}
+					pay_short_term_gold = {
+						target = scope:recipient
+						gold = scope:recipient.major_gold_value
+					}
+				}
+			}
+		}
+
+		scope:recipient = {
+			# Add a cooldown before the holder is willing to grant the same trade post to someone else
+			add_to_variable_list = {
+				name = recently_granted_trade_posts
+				target = scope:target
+				years = 4
+			}
+		}
+	}
+
+	ai_targets = {
+		ai_recipients = vassals
+		ai_recipients = peer_vassals
+		max = 10
+	}
+	ai_targets = {
+		ai_recipients = neighboring_rulers
+		max = 5
+	}
+	ai_targets = {
+		ai_recipients = liege
+	}
+
+	ai_will_do = {
+		base = 100
+	}
+
+	ai_accept = {
+		base = -25 # Base reluctance
+
+		# Opinion of actor
+		opinion_modifier = {
+			opinion_target = scope:actor
+			multiplier = 1
+		}
+
+		# Opinion of current owner
+		opinion_modifier = {
+			trigger = {
+				scope:recipient != scope:target.title_province.trade_post_owner
+			}
+			opinion_target = scope:target.title_province.trade_post_owner
+			multiplier = -1
+		}
+		modifier = { # If recipient is the owner, we add a flat penalty instead
+			trigger = {
+				scope:recipient = scope:target.title_province.trade_post_owner
+			}
+			add = -100
+			desc = recipient_own_target_trade_post_desc
+		}
+
+		# Hook
+		modifier = {
+			trigger = {
+				scope:hook = yes
+			}
+			add = 30
+			desc = SCHEME_WEAK_HOOK_USED
+		}
+
+		# Bribe option
+		modifier = {
+			scope:bribe_option = yes
+			add = 20
+			desc = GOLD_REASON
+		}
+		modifier = { # Greedy characters gain additional acceptance (added as a separate modifier to make it more visible)
+			scope:bribe_option = yes
+			has_trait = greedy
+			add = 20
+			desc = RECIPIENT_IS_GREEDY
+		}
+
+		# Relations
+		modifier = {
+			has_relation_friend = scope:actor
+			add = 10
+			desc = AI_YOUR_FRIEND
+		}
+		modifier = {
+			has_relation_lover = scope:actor
+			add = 10
+			desc = AI_YOUR_LOVER
+		}
+		modifier = {
+			has_relation_rival = scope:actor
+			add = -100
+			desc = AI_YOUR_RIVAL
+		}
+
+		# Personality
+		modifier = {
+			add = -20
+			has_trait = disloyal
+			is_vassal_or_below_of = scope:actor
+			desc = INTERACTION_DISLOYAL
+		}
+		modifier = {
+			add = -20
+			has_trait = paranoid
+			desc = INTERACTION_PARANOID
+		}
+		modifier = {
+			add = -20
+			has_trait = stubborn
+			desc = INTERACTION_STUBBORN
+		}
+		modifier = {
+			add = -10
+			has_trait = arrogant
+			desc = INTERACTION_ARROGANT
+		}
+		modifier = {
+			add = -10
+			has_trait = just
+			desc = INTERACTION_JUST
+		}
+		modifier = {
+			add = -5
+			has_trait = honest
+			desc = INTERACTION_HONEST
+		}
+		modifier = {
+			add = 10
+			has_trait = trusting
+			desc = INTERACTION_TRUSTING
+		}
+		modifier = {
+			add = 20
+			has_trait = loyal
+			is_vassal_or_below_of = scope:actor
+			desc = INTERACTION_LOYAL
+		}
+		
+		# House relation
+		house_relation_ai_accept_modifiers = {
+ 			HOUSE_1_MEMBER = scope:actor
+ 			HOUSE_2_MEMBER = scope:recipient
+ 			MULTIPLIER = 0.5
+ 		}
+
+		# County holder recently granted this trade post to another character
+		modifier = {
+			add = -100
+			is_target_in_variable_list = {
+				name = recently_granted_trade_posts
+				target = scope:target
+			}
+			desc = recipient_recently_granted_trade_post_desc
+		}
+	}
+}

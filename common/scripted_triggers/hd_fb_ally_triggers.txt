@@ -1,0 +1,163 @@
+﻿# 家族四机制深化 · 家族集团的盟好与合并：触发器（docs/家族四机制深化/设计草案.md §6.9，2026-12-05 追加）
+#
+# 同盟作用域变量：
+#   hd_fb_ally       对方同盟（双向各存一份，无期限）
+#   hd_fb_ally_end   到期月序（年 × 12 + 月）。是否有效一律看它，见 hd_fb_triggers.txt 的 hd_fb_ally_bloc_has_ally_trigger
+#   hd_fb_ally_ban   背约后 5 年不得与任何集团盟好（定时变量）
+#   hd_fb_ally_mg_cd 合并冷却 10 年（定时变量，记在发起合并的强集团上）
+# 对外接口（hd_fb_allied_blocs_trigger、hd_fb_has_ally_trigger）写在 hd_fb_triggers.txt。
+
+############################################################
+# 同盟作用域
+############################################################
+
+# 背约禁约期内
+hd_fb_ally_bloc_banned_trigger = {
+	has_variable = hd_fb_ally_ban
+}
+
+# 可与 $OTHER$ 订立或续订盟约：没有别的盟好（或盟好正是对方且剩余不足 1 年）
+hd_fb_ally_bloc_free_for_trigger = {
+	trigger_if = {
+		limit = { hd_fb_ally_bloc_has_ally_trigger = yes }
+		var:hd_fb_ally ?= $OTHER$
+		hd_fb_ally_left_months_value <= 12
+	}
+}
+
+# 两个同盟有共同的政敌
+hd_fb_ally_blocs_share_rival_trigger = {
+	$A$ = {
+		any_in_list = {
+			variable = hd_fb_rivals
+			save_temporary_scope_as = hd_fb_al_sr_x
+			$B$ = { is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_al_sr_x } }
+		}
+	}
+}
+
+############################################################
+# 人物（两盟主）
+############################################################
+
+# 两人所在集团立场相同（未设视为中立）
+hd_fb_ally_same_stance_trigger = {
+	OR = {
+		AND = {
+			hd_fb_stance_is_trigger = { WHO = $A$ STANCE = yongjun }
+			hd_fb_stance_is_trigger = { WHO = $B$ STANCE = yongjun }
+		}
+		AND = {
+			hd_fb_stance_is_trigger = { WHO = $A$ STANCE = zhongli }
+			hd_fb_stance_is_trigger = { WHO = $B$ STANCE = zhongli }
+		}
+		AND = {
+			hd_fb_stance_is_trigger = { WHO = $A$ STANCE = kangjun }
+			hd_fb_stance_is_trigger = { WHO = $B$ STANCE = kangjun }
+		}
+	}
+}
+
+# 一方拥君一方抗君
+hd_fb_ally_opposed_stance_trigger = {
+	OR = {
+		AND = {
+			hd_fb_stance_is_trigger = { WHO = $A$ STANCE = yongjun }
+			hd_fb_stance_is_trigger = { WHO = $B$ STANCE = kangjun }
+		}
+		AND = {
+			hd_fb_stance_is_trigger = { WHO = $A$ STANCE = kangjun }
+			hd_fb_stance_is_trigger = { WHO = $B$ STANCE = yongjun }
+		}
+	}
+}
+
+# 两盟主所在集团有共同的政敌
+hd_fb_ally_share_rival_trigger = {
+	exists = $A$.house.house_confederation
+	exists = $B$.house.house_confederation
+	hd_fb_ally_blocs_share_rival_trigger = { A = $A$.house.house_confederation B = $B$.house.house_confederation }
+}
+
+# 盟主 ACTOR 能与 RECIPIENT 订立（或续订）盟好的全部条件（AI 流程用；玩家入口在互动里逐条显示）
+hd_fb_ally_can_propose_trigger = {
+	$ACTOR$ = {
+		hd_fb_is_leader_trigger = yes
+		is_imprisoned = no
+	}
+	$RECIPIENT$ = {
+		hd_fb_is_leader_trigger = yes
+		is_imprisoned = no
+	}
+	NOT = { $ACTOR$.house.house_confederation = $RECIPIENT$.house.house_confederation }
+	hd_fb_same_court_trigger = { A = $ACTOR$ B = $RECIPIENT$ }
+	hd_fb_cohesion_at_least_trigger = { WHO = $ACTOR$ VALUE = 25 }
+	NOT = { hd_fb_rival_blocs_trigger = { A = $ACTOR$ B = $RECIPIENT$ } }
+	$ACTOR$.house.house_confederation = {
+		hd_fb_ally_bloc_banned_trigger = no
+		hd_fb_ally_bloc_free_for_trigger = { OTHER = $RECIPIENT$.house.house_confederation }
+	}
+	$RECIPIENT$.house.house_confederation = {
+		hd_fb_ally_bloc_banned_trigger = no
+		hd_fb_ally_bloc_free_for_trigger = { OTHER = $ACTOR$.house.house_confederation }
+	}
+}
+
+# 合并的硬条件（AI 流程用；玩家入口在互动里逐条显示）：读 scope:actor（强集团盟主）、scope:recipient（弱集团盟主）
+hd_fb_ally_can_merge_trigger = {
+	exists = scope:actor
+	exists = scope:recipient
+	scope:actor = {
+		hd_fb_is_leader_trigger = yes
+		is_imprisoned = no
+		hd_fb_can_pay_cost_trigger = { INFLUENCE = 300 COHESION = 10 }
+	}
+	scope:recipient = {
+		hd_fb_is_leader_trigger = yes
+		is_imprisoned = no
+	}
+	NOT = { scope:actor.house.house_confederation = scope:recipient.house.house_confederation }
+	hd_fb_same_court_trigger = { A = scope:actor B = scope:recipient }
+	hd_fb_cohesion_at_least_trigger = { WHO = scope:actor VALUE = 75 }
+	NOT = { scope:actor.house.house_confederation = { has_variable = hd_fb_ally_mg_cd } }
+	hd_fb_ally_mg_ratio100_value >= 200
+}
+
+# 合并互动：用了利诱（玩家勾选，或 AI 发起前在发起者身上记的标记）
+hd_fb_ally_mg_gold_used_trigger = {
+	OR = {
+		scope:hd_fb_mg_gold ?= yes
+		scope:actor = { has_variable = hd_fb_mg_ai_gold }
+	}
+}
+
+# 合并互动：用了威逼
+hd_fb_ally_mg_threat_used_trigger = {
+	OR = {
+		scope:hd_fb_mg_threat ?= yes
+		scope:actor = { has_variable = hd_fb_mg_ai_threat }
+	}
+}
+
+# 合并互动：动用把柄（且仍有可用把柄）
+hd_fb_ally_mg_hook_used_trigger = {
+	scope:hook ?= yes
+	scope:actor = { has_usable_hook = scope:recipient }
+}
+
+# 联署加一：LEADER（盟主）的集团有盟好、盟好盟主在世且未下狱，且 TARGET 不属于该盟好集团。
+# 用于联名抨击、合力打压的结算与提示（hd_fb_action_effects.txt、hd_fb_action_values.txt）
+hd_fb_ally_cosign_bonus_trigger = {
+	exists = $LEADER$.house.house_confederation
+	trigger_if = {
+		limit = { $LEADER$.house.house_confederation = { hd_fb_ally_bloc_has_ally_trigger = yes } }
+		$LEADER$.house.house_confederation.var:hd_fb_ally.leading_house.house_head ?= {
+			is_alive = yes
+			is_imprisoned = no
+		}
+		NOT = { $TARGET$.house.house_confederation ?= $LEADER$.house.house_confederation.var:hd_fb_ally }
+	}
+	trigger_else = {
+		always = no
+	}
+}

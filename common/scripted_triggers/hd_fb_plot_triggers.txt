@@ -1,0 +1,109 @@
+﻿# 家族集团之间的暗中手段：挖墙脚、离间 · 触发器
+# 人物参数可传 scope:x、root、this；无家族、不在集团时一律为假。
+
+# 两人所在集团互为盟好。只在这里调用另一套「盟好」机制的 hd_fb_allied_blocs_trigger（它暂缺时报错只落在这一处）
+hd_fb_plot_allied_trigger = {
+	hd_fb_allied_blocs_trigger = { A = $A$ B = $B$ }
+}
+
+# 人物作用域（盟主）：能主持计谋的基本状态
+hd_fb_plot_owner_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	is_incapable = no
+	hd_fb_is_leader_trigger = yes
+}
+
+# 挖墙脚的目标：同朝另一个集团的成员家族族长（不是对方盟主、不是君主），且其家族可加入发起者的集团
+hd_fb_plot_wajiao_target_trigger = {
+	exists = $ACTOR$
+	exists = $TARGET$
+	$ACTOR$ ?= { save_temporary_scope_as = hd_fb_plot_wt_a }
+	$TARGET$ ?= { save_temporary_scope_as = hd_fb_plot_wt_t }
+	scope:hd_fb_plot_wt_t = {
+		is_alive = yes
+		is_house_head = yes
+		NOT = { this = scope:hd_fb_plot_wt_a }
+		hd_fb_is_leader_trigger = no
+		tgp_uses_house_blocs_trigger = yes
+	}
+	exists = scope:hd_fb_plot_wt_a.house.house_confederation
+	exists = scope:hd_fb_plot_wt_t.house.house_confederation
+	NOT = { scope:hd_fb_plot_wt_a.house.house_confederation = scope:hd_fb_plot_wt_t.house.house_confederation }
+	hd_fb_same_court_trigger = { A = scope:hd_fb_plot_wt_a B = scope:hd_fb_plot_wt_t }
+	NOT = { scope:hd_fb_plot_wt_a.top_liege = scope:hd_fb_plot_wt_t }
+}
+
+# 离间的目标：同朝另一个集团的盟主
+hd_fb_plot_lijian_target_trigger = {
+	exists = $ACTOR$
+	exists = $TARGET$
+	$ACTOR$ ?= { save_temporary_scope_as = hd_fb_plot_lt_a }
+	$TARGET$ ?= { save_temporary_scope_as = hd_fb_plot_lt_t }
+	scope:hd_fb_plot_lt_t = {
+		is_alive = yes
+		NOT = { this = scope:hd_fb_plot_lt_a }
+		hd_fb_is_leader_trigger = yes
+	}
+	exists = scope:hd_fb_plot_lt_a.house.house_confederation
+	NOT = { scope:hd_fb_plot_lt_a.house.house_confederation = scope:hd_fb_plot_lt_t.house.house_confederation }
+	hd_fb_same_court_trigger = { A = scope:hd_fb_plot_lt_a B = scope:hd_fb_plot_lt_t }
+}
+
+# 发起者（盟主作用域）能否对 TARGET 发起挖墙脚（门槛、冷却、代价、查禁、盟好；不含 can_start_scheme）
+hd_fb_plot_wajiao_can_start_trigger = {
+	hd_fb_plot_owner_ok_trigger = yes
+	hd_fb_ruler_not_banned_trigger = yes
+	hd_fb_cohesion_at_least_trigger = { WHO = this VALUE = 25 }
+	NOT = { has_variable = hd_fb_plot_cd_wajiao }
+	hd_fb_can_pay_cost_trigger = { INFLUENCE = 150 COHESION = 0 }
+	hd_fb_plot_wajiao_target_trigger = { ACTOR = this TARGET = $TARGET$ }
+	NOT = { hd_fb_plot_allied_trigger = { A = this B = $TARGET$ } }
+}
+
+# 发起者（盟主作用域）能否对 TARGET 发起离间
+hd_fb_plot_lijian_can_start_trigger = {
+	hd_fb_plot_owner_ok_trigger = yes
+	hd_fb_ruler_not_banned_trigger = yes
+	hd_fb_cohesion_at_least_trigger = { WHO = this VALUE = 50 }
+	NOT = { has_variable = hd_fb_plot_cd_lijian }
+	hd_fb_can_pay_cost_trigger = { INFLUENCE = 150 COHESION = 3 }
+	hd_fb_plot_lijian_target_trigger = { ACTOR = this TARGET = $TARGET$ }
+	NOT = { hd_fb_plot_allied_trigger = { A = this B = $TARGET$ } }
+}
+
+# 计谋进行中仍然成立（valid 用）：发起者仍是盟主、目标仍合格、两盟未结盟好
+hd_fb_plot_wajiao_still_valid_trigger = {
+	$OWNER$ = { hd_fb_plot_owner_ok_trigger = yes }
+	hd_fb_plot_wajiao_target_trigger = { ACTOR = $OWNER$ TARGET = $TARGET$ }
+	NOT = { hd_fb_plot_allied_trigger = { A = $OWNER$ B = $TARGET$ } }
+}
+
+hd_fb_plot_lijian_still_valid_trigger = {
+	$OWNER$ = { hd_fb_plot_owner_ok_trigger = yes }
+	hd_fb_plot_lijian_target_trigger = { ACTOR = $OWNER$ TARGET = $TARGET$ }
+	NOT = { hd_fb_plot_allied_trigger = { A = $OWNER$ B = $TARGET$ } }
+}
+
+# AI 挖墙脚候选（人物作用域 = 候选族长；需 scope:hd_fb_plot_ai_l = AI 盟主）：
+# 与其盟主关系在不睦以下，或与本家族关系在友好以上
+hd_fb_plot_ai_wajiao_candidate_trigger = {
+	is_imprisoned = no
+	hd_fb_plot_wajiao_target_trigger = { ACTOR = scope:hd_fb_plot_ai_l TARGET = this }
+	NOT = { hd_fb_plot_allied_trigger = { A = scope:hd_fb_plot_ai_l B = this } }
+	OR = {
+		hd_fr_at_most_quarrel_trigger = { A = this B = house.house_confederation.leading_house.house_head }
+		hd_fr_at_least_friendly_trigger = { A = this B = scope:hd_fb_plot_ai_l }
+	}
+}
+
+# AI 离间候选（人物作用域 = 对方盟主；需 scope:hd_fb_plot_ai_l）：政敌集团，或与本家族关系在敌对以下
+hd_fb_plot_ai_lijian_candidate_trigger = {
+	hd_fb_plot_lijian_target_trigger = { ACTOR = scope:hd_fb_plot_ai_l TARGET = this }
+	NOT = { hd_fb_plot_allied_trigger = { A = scope:hd_fb_plot_ai_l B = this } }
+	OR = {
+		hd_fb_rival_blocs_trigger = { A = scope:hd_fb_plot_ai_l B = this }
+		hd_fr_at_most_rivalry_trigger = { A = scope:hd_fb_plot_ai_l B = this }
+	}
+}

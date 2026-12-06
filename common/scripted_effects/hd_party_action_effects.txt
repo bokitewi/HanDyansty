@@ -21,23 +21,9 @@ hd_party_save_group_code_effect = {
 	if = { limit = { $GROUP$ = { participant_group_type = advancement_movement } } save_scope_value_as = { name = hd_party_g value = flag:hanmen } }
 }
 
-# Scope：君主。按 scope:hd_party_g 设置政策 $POLICY$
-hd_party_set_policy_by_code_effect = {
-	if = { limit = { scope:hd_party_g ?= flag:huanguan } hd_party_set_policy_effect = { G = huanguan POLICY = $POLICY$ } }
-	if = { limit = { scope:hd_party_g ?= flag:waiqi } hd_party_set_policy_effect = { G = waiqi POLICY = $POLICY$ } }
-	if = { limit = { scope:hd_party_g ?= flag:wuxun } hd_party_set_policy_effect = { G = wuxun POLICY = $POLICY$ } }
-	if = { limit = { scope:hd_party_g ?= flag:shizu } hd_party_set_policy_effect = { G = shizu POLICY = $POLICY$ } }
-	if = { limit = { scope:hd_party_g ?= flag:hanmen } hd_party_set_policy_effect = { G = hanmen POLICY = $POLICY$ } }
-}
+# 2026-12-05 删除阶级政策：hd_party_set_policy_by_code_effect 已删除
 
-# Scope：君主（scope:hd_party_court）。按 scope:hd_party_g 结算要求效忠
-hd_party_loyalty_by_code_effect = {
-	if = { limit = { scope:hd_party_g ?= flag:huanguan } hd_party_loyalty_resolve_effect = { G = huanguan } }
-	if = { limit = { scope:hd_party_g ?= flag:waiqi } hd_party_loyalty_resolve_effect = { G = waiqi } }
-	if = { limit = { scope:hd_party_g ?= flag:wuxun } hd_party_loyalty_resolve_effect = { G = wuxun } }
-	if = { limit = { scope:hd_party_g ?= flag:shizu } hd_party_loyalty_resolve_effect = { G = shizu } }
-	if = { limit = { scope:hd_party_g ?= flag:hanmen } hd_party_loyalty_resolve_effect = { G = hanmen } }
-}
+# 2026-12-04 D3：hd_party_loyalty_by_code_effect 已删除（要求效忠迁移到家族同盟，见 hd_fb_court_effects.txt）
 
 # Scope：角色（玩家领袖）。把所属朋党的态度设为 $ATTITUDE$
 hd_party_leader_set_attitude_effect = {
@@ -67,11 +53,134 @@ hd_party_leader_set_attitude_effect = {
 	set_variable = { name = hd_party_attitude_cd days = hd_party_attitude_player_cd_days }
 }
 
-# Scope：角色。转换身份为 $G$（设置粘性身份旗标并重新归组）
-hd_party_convert_identity_effect = {
-	set_variable = { name = movement_member value = flag:$FLAG$ }
-	set_variable = { name = hd_party_convert_cd days = hd_party_convert_cd_days }
-	recalculate_participant_group = situation:dynastic_cycle
+############################################################
+# 2026-12-04 朋党拆分（家族四机制深化 C 期）：归组每年重判
+############################################################
+# 「转换身份」决议及 hd_party_convert_identity_effect 已删除。
+# 规则（规格书 5.3）：顺序 天子、四夷、诸侯、宦官（个人）、外戚（后族）、世族、武勋、寒门。
+#   世族/武勋/寒门全族随族长（族长在本朝廷时看族长的条件，否则看本人），见 hd_party_class_*_trigger。
+# 通道：沿用「旗标 var:movement_member 决定入组」——改写旗标后 recalculate_participant_group（同外戚扫描）。
+# 外戚（含旗标已是 pro_hegemon 者）一律交给外戚扫描 hd_party_waiqi_sweep_effect 处理，这里不动。
+
+# Scope：朝廷君主（scope:hd_party_court）。按本朝廷上一年的成员名册逐人重判（年度流程第 1 步、名册清空之前调用）
+# 只遍历本朝廷已有名册，不做全局遍历；年内新入组的人由各组 is_character_valid 按同一规则判定入组，下一年再随名册重判。
+hd_party_regroup_court_effect = {
+	every_in_list = {
+		variable = hd_party_huanguan_members
+		hd_party_regroup_member_effect = yes
+	}
+	every_in_list = {
+		variable = hd_party_wuxun_members
+		hd_party_regroup_member_effect = yes
+	}
+	every_in_list = {
+		variable = hd_party_shizu_members
+		hd_party_regroup_member_effect = yes
+	}
+	every_in_list = {
+		variable = hd_party_hanmen_members
+		hd_party_regroup_member_effect = yes
+	}
+	# 外戚名册不在这里重判：失势外戚由外戚扫描改调 hd_party_regroup_member_effect
+}
+
+# Scope：局势参与者（任意角色）。按新规则改写其 movement_member 并让引擎重新归组；旗标未变则不动
+hd_party_regroup_member_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			any_character_situation = { situation_type = dynastic_cycle }
+		}
+		if = {
+			limit = { hd_party_is_huanguan_trigger = yes }
+			hd_party_regroup_set_flag_effect = { FLAG = undecided }
+		}
+		else_if = {
+			limit = {
+				NOR = {
+					hd_party_is_waiqi_trigger = yes
+					var:movement_member ?= flag:pro_hegemon
+				}
+			}
+			if = {
+				limit = { hd_party_class_shizu_trigger = yes }
+				hd_party_regroup_set_flag_effect = { FLAG = conservative }
+			}
+			else_if = {
+				limit = { hd_party_class_wuxun_trigger = yes }
+				hd_party_regroup_set_flag_effect = { FLAG = expansion }
+			}
+			else = {
+				hd_party_regroup_set_flag_effect = { FLAG = advancement }
+			}
+		}
+	}
+}
+
+# Scope：角色。旗标与 $FLAG$ 不同才改写并重新归组
+hd_party_regroup_set_flag_effect = {
+	if = {
+		limit = { NOT = { var:movement_member ?= flag:$FLAG$ } }
+		set_variable = { name = movement_member value = flag:$FLAG$ }
+		recalculate_participant_group = situation:dynastic_cycle
+	}
+}
+
+# Scope：开局。按新规则重判五个身份组里属于有朋党朝廷的参与者（开局第 6 天、年度结算前调用一次；
+# 开局时各朝廷还没有成员名册，只能走参与者组；此后每年走名册）
+hd_party_regroup_game_start_effect = {
+	situation:dynastic_cycle ?= {
+		situation_participant_group:undecided_movement ?= {
+			every_situation_group_participant = { add_to_list = hd_party_rg_start }
+		}
+		situation_participant_group:conservative_movement ?= {
+			every_situation_group_participant = { add_to_list = hd_party_rg_start }
+		}
+		situation_participant_group:expansion_movement ?= {
+			every_situation_group_participant = { add_to_list = hd_party_rg_start }
+		}
+		situation_participant_group:advancement_movement ?= {
+			every_situation_group_participant = { add_to_list = hd_party_rg_start }
+		}
+	}
+	# 先收集再处理，避免一边遍历组一边改组成员
+	every_in_list = {
+		list = hd_party_rg_start
+		limit = { is_alive = yes }
+		clear_saved_scope = hd_party_mc
+		hd_party_save_member_court_effect = yes
+		if = {
+			limit = {
+				exists = scope:hd_party_mc
+				scope:hd_party_mc = { hd_party_court_ruler_trigger = yes }
+			}
+			hd_party_regroup_member_effect = yes
+		}
+	}
+}
+
+# Scope：刚入组的角色（需 scope:situation_participant_group）。各身份组 on_join 调用。
+# 照抄原版 set_movement_leader_and_power_effect（10_dlc_tgp_scripted_effects.txt），只去掉 bring_disciples_to_movement_effect：
+# 2026-12-04 朋党拆分：门生不再跟随举主入组（规格书 5.3）。原版覆盖文件不动。
+hd_party_set_leader_and_power_effect = {
+	save_scope_as = char
+	scope:situation_participant_group = {
+		# set root as leader if leader doesn't exist yet
+		if = {
+			limit = {
+				NOT = { exists = var:movement_leader }
+			}
+			set_variable = {
+				name = movement_leader
+				value = scope:char
+			}
+		}
+		# update movement power
+		set_variable = {
+			name = movement_power
+			value = movement_power_value
+		}
+	}
 }
 
 ############################################################
@@ -109,6 +218,8 @@ hd_party_game_start_effect = {
 
 # 第二步（开局第 6 天）：年度结算、184 史实朝廷设定、立即结算一次
 hd_party_game_start_stage2_effect = {
+	# 2026-12-04 朋党拆分：开局按新归组规则重判一遍（此时新加入的无地参与者已归组）
+	hd_party_regroup_game_start_effect = yes
 	situation:dynastic_cycle ?= { hd_party_yearly_effect = yes }
 	if = {
 		limit = { hd_party_is_184_start_trigger = yes }
@@ -175,7 +286,7 @@ hd_party_184_identity_effect = {
 	}
 }
 
-# Scope：天子（汉灵帝）。领袖、立场、青睐、态度、政策
+# Scope：天子（汉灵帝）。领袖、青睐、态度（2026-12-04 起不再设立场；2026-12-05 起不再设政策）
 hd_party_184_setup_court_effect = {
 	save_scope_as = hd_party_court
 	if = {
@@ -187,16 +298,11 @@ hd_party_184_setup_court_effect = {
 	hd_party_184_force_leader_effect = { G = shizu KEY = conservative_movement CHAR = character:yuan_kui }
 	hd_party_184_force_leader_effect = { G = hanmen KEY = advancement_movement CHAR = character:lu_zhi }
 	hd_party_184_force_leader_effect = { G = wuxun KEY = expansion_movement CHAR = character:huang_fu_song }
-	hd_party_set_stance_effect = { G = waiqi STANCE = kaituo }
-	hd_party_set_stance_effect = { G = shizu STANCE = shoujiu }
-	hd_party_pick_stance_effect = { G = huanguan }
-	hd_party_pick_stance_effect = { G = hanmen }
-	hd_party_pick_stance_effect = { G = wuxun }
+	# 2026-12-04 朋党拆分：立场不再在朋党层设定（各党立场由 hd_party_derive_stance_effect 每年写 zhongli），
+	# 原「外戚开拓、世族守旧、其余随机」与外戚对抗锁定（oppose_lock）一并删除；外戚的对抗态度改由拥护分决定
 	hd_party_set_favored_effect = { G = huanguan }
 	hd_party_set_attitude_effect = { G = waiqi ATTITUDE = oppose }
-	set_variable = { name = hd_party_waiqi_oppose_lock days = 365 }
-	hd_party_set_policy_effect = { G = hanmen POLICY = restrict }
-	trigger_event = { id = hd_party.0101 days = 75 }
+	# 2026-12-05 删除阶级政策：原「寒门限制」与 75 天后的 hd_party.0101「解除党锢」一并删除
 }
 
 hd_party_184_force_leader_effect = {

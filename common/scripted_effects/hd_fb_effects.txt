@@ -1,0 +1,1218 @@
+﻿# 家族四机制深化 · D1 家族同盟核心：效果（docs/家族四机制深化/设计草案.md §2、§5.4~5.6、§6.1~6.5）
+#
+# 同盟数据存在同盟（house_confederation）作用域变量上，变量表见 hd_fb_triggers.txt 文件头。
+# 对外接口（D2、D3、E 调用，名字钉死）：
+#   盟主人物作用域：hd_fb_set_stance_effect、hd_fb_set_demand_effect、hd_fb_lock_stance_effect、hd_fb_action_result_effect、
+#                   hd_fb_pay_cost_effect、hd_fb_leader_dismissed_effect、hd_fb_clear_stance_cooldowns_effect
+#   任意作用域：    hd_fb_cosign_effect、hd_fb_cosign_ally_effect、hd_fb_register_attack_effect
+# 内部效果以 hd_fb_bloc_ 开头的，作用域都是同盟。
+
+############################################################
+# 显示修正（盟主身上）
+############################################################
+
+# 人物作用域：清掉全部显示修正
+hd_fb_remove_display_modifiers_effect = {
+	remove_character_modifier = hd_fb_disp_stance_yongjun_modifier
+	remove_character_modifier = hd_fb_disp_stance_zhongli_modifier
+	remove_character_modifier = hd_fb_disp_stance_kangjun_modifier
+	remove_character_modifier = hd_fb_disp_demand_kaituo_modifier
+	remove_character_modifier = hd_fb_disp_demand_jinqu_modifier
+	remove_character_modifier = hd_fb_disp_demand_shoujiu_modifier
+	remove_character_modifier = hd_fb_disp_demand_none_modifier
+}
+
+# 同盟作用域：把显示修正挂到当前盟主（盟主家族族长）身上；前任持有人（换盟主、换族长）摘掉
+hd_fb_refresh_display_effect = {
+	save_scope_as = hd_fb_rd_bloc
+	clear_saved_scope = hd_fb_rd_head
+	leading_house.house_head ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hd_fb_rd_head
+		}
+	}
+	if = {
+		limit = {
+			exists = var:hd_fb_display_holder
+			OR = {
+				NOT = { exists = scope:hd_fb_rd_head }
+				NOT = { var:hd_fb_display_holder = scope:hd_fb_rd_head }
+			}
+		}
+		var:hd_fb_display_holder = {
+			if = {
+				limit = { is_alive = yes }
+				hd_fb_remove_display_modifiers_effect = yes
+			}
+		}
+		remove_variable = hd_fb_display_holder
+	}
+	if = {
+		limit = { exists = scope:hd_fb_rd_head }
+		scope:hd_fb_rd_head = {
+			hd_fb_remove_display_modifiers_effect = yes
+			if = {
+				limit = { scope:hd_fb_rd_bloc = { hd_fb_bloc_stance_is_trigger = { STANCE = yongjun } } }
+				add_character_modifier = hd_fb_disp_stance_yongjun_modifier
+			}
+			else_if = {
+				limit = { scope:hd_fb_rd_bloc = { hd_fb_bloc_stance_is_trigger = { STANCE = kangjun } } }
+				add_character_modifier = hd_fb_disp_stance_kangjun_modifier
+			}
+			else = {
+				add_character_modifier = hd_fb_disp_stance_zhongli_modifier
+			}
+			if = {
+				limit = { scope:hd_fb_rd_bloc = { hd_fb_bloc_demand_is_trigger = { DEMAND = kaituo } } }
+				add_character_modifier = hd_fb_disp_demand_kaituo_modifier
+			}
+			else_if = {
+				limit = { scope:hd_fb_rd_bloc = { hd_fb_bloc_demand_is_trigger = { DEMAND = jinqu } } }
+				add_character_modifier = hd_fb_disp_demand_jinqu_modifier
+			}
+			else_if = {
+				limit = { scope:hd_fb_rd_bloc = { hd_fb_bloc_demand_is_trigger = { DEMAND = shoujiu } } }
+				add_character_modifier = hd_fb_disp_demand_shoujiu_modifier
+			}
+			else = {
+				add_character_modifier = hd_fb_disp_demand_none_modifier
+			}
+		}
+		set_variable = { name = hd_fb_display_holder value = scope:hd_fb_rd_head }
+	}
+}
+
+############################################################
+# 立场效果（成员修正）
+############################################################
+
+# 同盟作用域：重发拥君/抗君成员修正。
+# 范围：各成员家族中与盟主同一最高领主的族长与有地成员（不含该最高领主本人）；盟主独立时不发。
+hd_fb_refresh_member_effects_effect = {
+	save_scope_as = hd_fb_rme_bloc
+	every_in_list = {
+		variable = hd_fb_mod_holders
+		limit = { is_alive = yes }
+		hd_fb_strip_member_effects_effect = { BLOC = scope:hd_fb_rme_bloc }
+	}
+	clear_variable_list = hd_fb_mod_holders
+	remove_variable = hd_fb_mod_ruler
+	if = {
+		limit = {
+			OR = {
+				hd_fb_bloc_stance_is_trigger = { STANCE = yongjun }
+				hd_fb_bloc_stance_is_trigger = { STANCE = kangjun }
+			}
+			hd_fb_bloc_stance_effective_trigger = yes
+		}
+		leading_house.house_head.top_liege = { save_scope_as = hd_fb_rme_ruler }
+		set_variable = { name = hd_fb_mod_ruler value = scope:hd_fb_rme_ruler }
+		every_confederation_member_house = {
+			every_house_member = {
+				limit = {
+					is_alive = yes
+					top_liege ?= scope:hd_fb_rme_ruler
+					NOT = { this = scope:hd_fb_rme_ruler }
+					OR = {
+						is_house_head = yes
+						is_landed = yes
+					}
+				}
+				if = {
+					limit = { scope:hd_fb_rme_bloc = { hd_fb_bloc_stance_is_trigger = { STANCE = yongjun } } }
+					add_character_modifier = { modifier = hd_fb_yongjun_member_modifier days = 400 }
+				}
+				else = {
+					add_character_modifier = { modifier = hd_fb_kangjun_member_modifier days = 400 }
+					add_opinion = { target = scope:hd_fb_rme_ruler modifier = hd_fb_kangjun_opinion days = 400 }
+				}
+				scope:hd_fb_rme_bloc = { add_to_variable_list = { name = hd_fb_mod_holders target = prev } }
+			}
+		}
+		# hd_fb_minister 拥君公卿 开始（拥君：成员中在其君主议会任职者，按职位对应能力 +2；含无地族人，一并记入 hd_fb_mod_holders 以便摘除）
+		if = {
+			limit = { hd_fb_bloc_stance_is_trigger = { STANCE = yongjun } }
+			every_confederation_member_house = {
+				every_house_member = {
+					limit = {
+						is_alive = yes
+						is_councillor = yes
+						top_liege ?= scope:hd_fb_rme_ruler
+						NOT = { this = scope:hd_fb_rme_ruler }
+					}
+					hd_fb_minister_grant_by_position_effect = yes
+					if = {
+						limit = { NOT = { scope:hd_fb_rme_bloc = { is_target_in_variable_list = { name = hd_fb_mod_holders target = prev } } } }
+						scope:hd_fb_rme_bloc = { add_to_variable_list = { name = hd_fb_mod_holders target = prev } }
+					}
+				}
+			}
+		}
+		# hd_fb_minister 拥君公卿 结束
+	}
+}
+
+# 人物作用域（本盟发出过立场效果的人）：摘掉拥君/抗君修正与对君主的抗君好感。BLOC = 发出效果的同盟
+hd_fb_strip_member_effects_effect = {
+	remove_character_modifier = hd_fb_yongjun_member_modifier
+	remove_character_modifier = hd_fb_kangjun_member_modifier
+	# hd_fb_minister 拥君公卿 开始
+	hd_fb_minister_strip_effect = yes
+	# hd_fb_minister 拥君公卿 结束
+	clear_saved_scope = hd_fb_sme_ruler
+	$BLOC$.var:hd_fb_mod_ruler ?= {
+		save_scope_as = hd_fb_sme_ruler
+	}
+	if = {
+		limit = { exists = scope:hd_fb_sme_ruler }
+		if = {
+			limit = {
+				scope:hd_fb_sme_ruler = { is_alive = yes }
+				has_opinion_modifier = { modifier = hd_fb_kangjun_opinion target = scope:hd_fb_sme_ruler }
+			}
+			remove_opinion = { modifier = hd_fb_kangjun_opinion target = scope:hd_fb_sme_ruler }
+		}
+		clear_saved_scope = hd_fb_sme_ruler
+	}
+}
+
+# 同盟作用域：写立场并刷新显示与成员效果（不管冷却与锁定，由调用方把关）
+hd_fb_bloc_set_stance_effect = {
+	set_variable = { name = hd_fb_stance value = flag:$STANCE$ }
+	hd_fb_refresh_display_effect = yes
+	hd_fb_refresh_member_effects_effect = yes
+}
+
+############################################################
+# 对外接口：立场、要求、锁定（盟主人物作用域）
+############################################################
+
+# 设立场：STANCE = yongjun | zhongli | kangjun。写入并起 3 年冷却；锁定期内不动作（D3 改立场前请先判 hd_fb_stance_locked_trigger）
+hd_fb_set_stance_effect = {
+	if = {
+		limit = {
+			hd_fb_is_leader_trigger = yes
+			NOT = { hd_fb_stance_locked_trigger = { WHO = this } }
+		}
+		custom_tooltip = hd_fb_set_stance_$STANCE$_tt
+		hidden_effect = {
+			house.house_confederation = {
+				hd_fb_bloc_set_stance_effect = { STANCE = $STANCE$ }
+				set_variable = { name = hd_fb_stance_cd value = 1 years = 3 }
+			}
+		}
+	}
+}
+
+# 设政治要求：DEMAND = kaituo | jinqu | shoujiu | none。写入并起 5 年冷却
+hd_fb_set_demand_effect = {
+	if = {
+		limit = { hd_fb_is_leader_trigger = yes }
+		custom_tooltip = hd_fb_set_demand_$DEMAND$_tt
+		hidden_effect = {
+			house.house_confederation = {
+				if = {
+					limit = { flag:$DEMAND$ = flag:none }
+					remove_variable = hd_fb_demand
+				}
+				else = {
+					set_variable = { name = hd_fb_demand value = flag:$DEMAND$ }
+				}
+				set_variable = { name = hd_fb_demand_cd value = 1 years = 5 }
+				hd_fb_refresh_display_effect = yes
+			}
+		}
+	}
+}
+
+# 设立场并锁定 YEARS 年（D3 要求效忠用）：STANCE = yongjun | kangjun。无视原有锁定与冷却，锁定期内盟主不能改立场
+hd_fb_lock_stance_effect = {
+	if = {
+		limit = { hd_fb_is_leader_trigger = yes }
+		custom_tooltip = hd_fb_lock_stance_$STANCE$_tt
+		hidden_effect = {
+			house.house_confederation = {
+				hd_fb_bloc_set_stance_effect = { STANCE = $STANCE$ }
+				set_variable = { name = hd_fb_stance_lock value = 1 years = $YEARS$ }
+			}
+		}
+	}
+}
+
+# 清除立场冷却与要求冷却（不清锁定）。开局预置用：使玩家接手盟主后开局即可自行调整
+hd_fb_clear_stance_cooldowns_effect = {
+	if = {
+		limit = { hd_fb_is_leader_trigger = yes }
+		house.house_confederation = {
+			remove_variable = hd_fb_stance_cd
+			remove_variable = hd_fb_demand_cd
+		}
+	}
+}
+
+# hd_fb_ruler 扶植查禁 开始
+# 解除立场锁定（盟主人物作用域）：只删锁定 hd_fb_stance_lock，不改立场、不起冷却。君主查禁状态结束时调用
+hd_fb_unlock_stance_effect = {
+	if = {
+		limit = { hd_fb_is_leader_trigger = yes }
+		house.house_confederation = { remove_variable = hd_fb_stance_lock }
+	}
+}
+# hd_fb_ruler 扶植查禁 结束
+
+############################################################
+# 对外接口：联署、成本、成败
+############################################################
+
+# 联署（规格书 6.4）：LEADER = 盟主，TARGET = 目标人物。
+# 结果：scope:hd_fb_n = 联署强度（AI 联署家数 + 盟主 2；LEADER 不是盟主时为 0）；
+#       盟主身上的变量列表 hd_fb_cosigners = 联署的成员族长（不含盟主）。每次调用开头先清空，保留到下一次调用；
+#       遍历：scope:<盟主> = { every_in_list = { variable = hd_fb_cosigners } }。
+# 在互动 on_accept 里调用请包 hidden_effect，否则提示里会逐个列出成员关系变化与事件。
+# AI 成员按计分（hd_fb_cosign_score_value ≥25）决定；拒绝者其家族对盟主家族关系 -0.1。
+# 玩家成员：收到 hd_fb.0010 自选，选择不计入本次 N（结算不等人），拒绝同样 -0.1。
+# 副作用：会改写 scope:hd_fr_a、scope:hd_fr_b、scope:hd_fb_cs_*。
+hd_fb_cosign_effect = {
+	clear_saved_scope = hd_fb_cs_target
+	$TARGET$ ?= { save_scope_as = hd_fb_cs_target }
+	hd_fb_cosign_inner_effect = { LEADER = $LEADER$ }
+}
+
+# 联署（无目标模式）：LEADER = 盟主。用于联名保举、共庇等帮盟友的行为：计分不含「与目标的家族关系」一项，
+# 其余（输出 scope:hd_fb_n 与 hd_fb_cosigners、拒绝 -0.1、玩家成员收 hd_fb.0010）与 hd_fb_cosign_effect 完全相同。
+hd_fb_cosign_ally_effect = {
+	clear_saved_scope = hd_fb_cs_target
+	hd_fb_cosign_inner_effect = { LEADER = $LEADER$ }
+}
+
+# 内部：联署正文。调用方须先存好或清空 scope:hd_fb_cs_target（不存在 = 无目标，计分里与目标关系一项为 0）
+hd_fb_cosign_inner_effect = {
+	save_scope_value_as = { name = hd_fb_n value = 0 }
+	clear_saved_scope = hd_fb_cs_leader
+	$LEADER$ ?= {
+		save_scope_as = hd_fb_cs_leader
+		clear_variable_list = hd_fb_cosigners
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_cs_leader
+			scope:hd_fb_cs_leader = { hd_fb_is_leader_trigger = yes }
+		}
+		save_scope_value_as = { name = hd_fb_n value = 2 }
+		scope:hd_fb_cs_leader.house.house_confederation = {
+			every_confederation_member_house = {
+				limit = {
+					NOT = { this = scope:hd_fb_cs_leader.house }
+					exists = house_head
+				}
+				house_head = {
+					if = {
+						limit = {
+							is_alive = yes
+							is_imprisoned = no
+							trigger_if = {
+								limit = { exists = scope:hd_fb_cs_target }
+								NOT = { this = scope:hd_fb_cs_target }
+							}
+						}
+						save_scope_as = hd_fb_cs_member
+						if = {
+							limit = { is_ai = yes }
+							save_scope_as = hd_fr_a
+							scope:hd_fb_cs_leader = { save_scope_as = hd_fr_b }
+							save_scope_value_as = { name = hd_fb_cs_s_lead value = hd_fr_pair_score_value }
+							save_scope_value_as = { name = hd_fb_cs_s_tgt value = 0 }
+							if = {
+								limit = { exists = scope:hd_fb_cs_target }
+								scope:hd_fb_cs_target = { save_scope_as = hd_fr_b }
+								save_scope_value_as = { name = hd_fb_cs_s_tgt value = hd_fr_pair_score_value }
+							}
+							if = {
+								limit = { hd_fb_cosign_score_value >= 25 }
+								scope:hd_fb_cs_leader = { add_to_variable_list = { name = hd_fb_cosigners target = scope:hd_fb_cs_member } }
+								save_scope_value_as = {
+									name = hd_fb_n
+									value = {
+										value = scope:hd_fb_n
+										add = 1
+									}
+								}
+							}
+							else = {
+								hd_fb_refuse_cosign_effect = yes
+							}
+						}
+						else = {
+							trigger_event = hd_fb.0010
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# 人物作用域（拒绝联署的成员族长）：其家族 → 盟主家族关系 -0.1。需 scope:hd_fb_cs_leader
+hd_fb_refuse_cosign_effect = {
+	save_scope_as = hd_fb_rc_self
+	if = {
+		limit = {
+			exists = house
+			exists = scope:hd_fb_cs_leader.house
+		}
+		house = {
+			hd_fr_change_effect = {
+				HOUSE = scope:hd_fb_cs_leader.house
+				VALUE = -0.1
+				REASON = hd_fb_refuse_cosign
+				CHAR = scope:hd_fb_rc_self
+				TARGET_CHAR = scope:hd_fb_cs_leader
+			}
+		}
+	}
+}
+
+# 盟主人物作用域：行为成败。RESULT = success（凝聚力 +3）| fail（-5，可能使凝聚力归零而解散同盟，放在调用方最后一步）
+hd_fb_action_result_effect = {
+	house.house_confederation ?= {
+		if = {
+			limit = { flag:$RESULT$ = flag:success }
+			change_cohesion = 3
+		}
+		else = {
+			change_cohesion = -5
+		}
+	}
+}
+
+# 盟主人物作用域：付成本。政体有影响力扣影响力，没有则按 1 影响力 = 1 威望扣威望；再扣同盟凝聚力。
+# 先用 hd_fb_can_pay_cost_trigger 把关（凝聚力扣完须 >0，否则同盟当场解散）
+hd_fb_pay_cost_effect = {
+	save_scope_value_as = {
+		name = hd_fb_cost_i
+		value = {
+			value = 0
+			subtract = $INFLUENCE$
+		}
+	}
+	save_scope_value_as = {
+		name = hd_fb_cost_c
+		value = {
+			value = 0
+			subtract = $COHESION$
+		}
+	}
+	if = {
+		limit = { government_has_flag = government_has_influence }
+		change_influence = scope:hd_fb_cost_i
+	}
+	else = {
+		add_prestige = scope:hd_fb_cost_i
+	}
+	house.house_confederation ?= {
+		change_cohesion = scope:hd_fb_cost_c
+	}
+}
+
+############################################################
+# 对外接口：政敌
+############################################################
+
+# 成功抨击 / 打压后登记（D2 调用）：ATTACKER、VICTIM = 人物；KIND = pingji | daya。
+# 两人各在不同同盟时：打压 1 次即成政敌；抨击——任一方此前 10 年内已对另一方（或被另一方）成功抨击过 1 次，即成政敌，
+# 否则双方互记一次（hd_fb_pingji_once，10 年）。受每盟最多 2 个政敌、10 年休战限制，不满足时静默不成立。
+hd_fb_register_attack_effect = {
+	clear_saved_scope = hd_fb_ra_ba
+	clear_saved_scope = hd_fb_ra_bb
+	$ATTACKER$ ?= {
+		house.house_confederation ?= { save_scope_as = hd_fb_ra_ba }
+	}
+	$VICTIM$ ?= {
+		house.house_confederation ?= { save_scope_as = hd_fb_ra_bb }
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_ra_ba
+			exists = scope:hd_fb_ra_bb
+			NOT = { scope:hd_fb_ra_ba = scope:hd_fb_ra_bb }
+			NOT = { scope:hd_fb_ra_ba = { is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_ra_bb } } }
+			# hd_fb_ally 盟好合并 开始：互为盟好的两集团之间不登记（不计抨击次数、不成政敌）
+			NOT = { scope:hd_fb_ra_ba = { hd_fb_ally_bloc_is_ally_of_trigger = { OTHER = scope:hd_fb_ra_bb } } }
+			# hd_fb_ally 盟好合并 结束
+		}
+		if = {
+			limit = {
+				OR = {
+					flag:$KIND$ = flag:daya
+					scope:hd_fb_ra_ba = { is_target_in_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_ra_bb } }
+					scope:hd_fb_ra_bb = { is_target_in_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_ra_ba } }
+				}
+			}
+			hd_fb_make_rivals_effect = { A = scope:hd_fb_ra_ba B = scope:hd_fb_ra_bb }
+		}
+		else = {
+			scope:hd_fb_ra_ba = { add_to_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_ra_bb years = 10 } }
+			scope:hd_fb_ra_bb = { add_to_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_ra_ba years = 10 } }
+		}
+	}
+}
+
+# 盟主人物作用域：盟主被罢官（D2 的罢免入口调用；本期挂在 on_fired_from_council）。其同盟有政敌则判败北
+hd_fb_leader_dismissed_effect = {
+	if = {
+		limit = {
+			hd_fb_is_leader_trigger = yes
+			house.house_confederation = { hd_fb_bloc_has_rival_trigger = yes }
+		}
+		house.house_confederation = { hd_fb_bloc_defeat_effect = yes }
+	}
+}
+
+############################################################
+# 内部：政敌成立、解除、逐年、胜负
+############################################################
+
+# A、B = 同盟。条件满足时互登政敌，清掉抨击计数，发好感，通知两盟玩家
+hd_fb_make_rivals_effect = {
+	$A$ = { save_scope_as = hd_fb_mr_a }
+	$B$ = { save_scope_as = hd_fb_mr_b }
+	if = {
+		limit = {
+			scope:hd_fb_mr_a = { hd_fb_bloc_can_rival_with_trigger = { OTHER = scope:hd_fb_mr_b } }
+		}
+		scope:hd_fb_mr_a = {
+			add_to_variable_list = { name = hd_fb_rivals target = scope:hd_fb_mr_b }
+			if = {
+				limit = { is_target_in_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_mr_b } }
+				remove_list_variable = { name = hd_fb_pingji_once target = scope:hd_fb_mr_b }
+			}
+		}
+		scope:hd_fb_mr_b = {
+			add_to_variable_list = { name = hd_fb_rivals target = scope:hd_fb_mr_a }
+			if = {
+				limit = { is_target_in_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_mr_a } }
+				remove_list_variable = { name = hd_fb_pingji_once target = scope:hd_fb_mr_a }
+			}
+		}
+		hd_fb_rival_opinions_effect = { A = scope:hd_fb_mr_a B = scope:hd_fb_mr_b }
+		if = {
+			limit = {
+				exists = scope:hd_fb_mr_a.leading_house.house_head
+				exists = scope:hd_fb_mr_b.leading_house.house_head
+			}
+			every_player = {
+				limit = {
+					OR = {
+						house.house_confederation ?= scope:hd_fb_mr_a
+						house.house_confederation ?= scope:hd_fb_mr_b
+					}
+				}
+				send_interface_toast = {
+					type = event_toast_effect_bad
+					title = hd_fb_rival_formed_toast
+					left_icon = scope:hd_fb_mr_a.leading_house.house_head
+					right_icon = scope:hd_fb_mr_b.leading_house.house_head
+					custom_tooltip = hd_fb_rival_formed_toast_tt
+				}
+			}
+		}
+	}
+}
+
+# A、B = 同盟。两盟族长互相挂 -30 好感（400 天）
+hd_fb_rival_opinions_effect = {
+	$A$ = { save_scope_as = hd_fb_ro_a }
+	$B$ = { save_scope_as = hd_fb_ro_b }
+	scope:hd_fb_ro_a = {
+		every_confederation_member_house = {
+			house_head ?= {
+				if = {
+					limit = { is_alive = yes }
+					save_scope_as = hd_fb_ro_ha
+					scope:hd_fb_ro_b = {
+						every_confederation_member_house = {
+							house_head ?= {
+								if = {
+									limit = { is_alive = yes }
+									save_scope_as = hd_fb_ro_hb
+									add_opinion = { target = scope:hd_fb_ro_ha modifier = hd_fb_rival_opinion days = 400 }
+									scope:hd_fb_ro_ha = { add_opinion = { target = scope:hd_fb_ro_hb modifier = hd_fb_rival_opinion days = 400 } }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# A、B = 同盟。两盟族长互相撤掉政敌好感
+hd_fb_rival_remove_opinions_effect = {
+	$A$ = { save_scope_as = hd_fb_rr_a }
+	$B$ = { save_scope_as = hd_fb_rr_b }
+	scope:hd_fb_rr_a = {
+		every_confederation_member_house = {
+			house_head ?= {
+				if = {
+					limit = { is_alive = yes }
+					save_scope_as = hd_fb_rr_ha
+					scope:hd_fb_rr_b = {
+						every_confederation_member_house = {
+							house_head ?= {
+								if = {
+									limit = { is_alive = yes }
+									save_scope_as = hd_fb_rr_hb
+									remove_opinion = { target = scope:hd_fb_rr_ha modifier = hd_fb_rival_opinion }
+									scope:hd_fb_rr_ha = { remove_opinion = { target = scope:hd_fb_rr_hb modifier = hd_fb_rival_opinion } }
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# A、B = 同盟。解除政敌并互登休战 YEARS 年
+hd_fb_end_rivalry_effect = {
+	$A$ = { save_scope_as = hd_fb_er_a }
+	$B$ = { save_scope_as = hd_fb_er_b }
+	scope:hd_fb_er_a = {
+		if = {
+			limit = { is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_er_b } }
+			remove_list_variable = { name = hd_fb_rivals target = scope:hd_fb_er_b }
+		}
+		add_to_variable_list = { name = hd_fb_truce target = scope:hd_fb_er_b years = $YEARS$ }
+	}
+	scope:hd_fb_er_b = {
+		if = {
+			limit = { is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_er_a } }
+			remove_list_variable = { name = hd_fb_rivals target = scope:hd_fb_er_a }
+		}
+		add_to_variable_list = { name = hd_fb_truce target = scope:hd_fb_er_a years = $YEARS$ }
+	}
+	hd_fb_rival_remove_opinions_effect = { A = scope:hd_fb_er_a B = scope:hd_fb_er_b }
+}
+
+# 盟主宣布政敌（互动 on_accept 调用）：ACTOR、RECIPIENT = 两位盟主
+hd_fb_declare_rival_effect = {
+	$ACTOR$.house.house_confederation ?= { save_scope_as = hd_fb_dr_a }
+	$RECIPIENT$.house.house_confederation ?= { save_scope_as = hd_fb_dr_b }
+	custom_tooltip = hd_fb_declare_rival_tt
+	hidden_effect = {
+		if = {
+			limit = {
+				exists = scope:hd_fb_dr_a
+				exists = scope:hd_fb_dr_b
+			}
+			hd_fb_make_rivals_effect = { A = scope:hd_fb_dr_a B = scope:hd_fb_dr_b }
+		}
+	}
+}
+
+# 两位盟主议和（互动 on_accept 调用）：解除政敌，5 年内不得再为政敌（自拟）
+hd_fb_make_peace_effect = {
+	$ACTOR$.house.house_confederation ?= { save_scope_as = hd_fb_mp_a }
+	$RECIPIENT$.house.house_confederation ?= { save_scope_as = hd_fb_mp_b }
+	custom_tooltip = hd_fb_make_peace_tt
+	hidden_effect = {
+		if = {
+			limit = {
+				exists = scope:hd_fb_mp_a
+				exists = scope:hd_fb_mp_b
+			}
+			hd_fb_end_rivalry_effect = { A = scope:hd_fb_mp_a B = scope:hd_fb_mp_b YEARS = 5 }
+		}
+	}
+}
+
+# 同盟作用域（败方）：与全部政敌结算胜负。胜方各得：凝聚力 +20、盟主威望 +300 与影响力 +200（无影响力政体改为威望 +200）、
+# 全盟族长 5 年「得势」；败方：盟主 5 年「失势」、成员族长记 hd_fb_defeated_by（5 年，退盟、转投胜方意愿）、凝聚力 -20（最后一步，可能解散）。
+# 双方 10 年内不再为政敌。若存在 scope:hd_fb_leader_dying（盟主将死），不给他挂修正、不发事件。
+hd_fb_bloc_defeat_effect = {
+	save_scope_as = hd_fb_df_loser
+	clear_saved_scope = hd_fb_df_loser_lead
+	clear_saved_scope = hd_fb_df_first_winner
+	clear_saved_scope = hd_fb_df_winner_lead
+	clear_saved_scope = hd_fb_df_winner_house
+	leading_house.house_head ?= { save_scope_as = hd_fb_df_loser_lead }
+	# 先把政敌名单抄到本盟的工作列表（同一次执行里可能有多个同盟败北，不能用临时列表）
+	clear_variable_list = hd_fb_df_tmp
+	every_in_list = {
+		variable = hd_fb_rivals
+		scope:hd_fb_df_loser = { add_to_variable_list = { name = hd_fb_df_tmp target = prev } }
+	}
+	if = {
+		limit = { any_in_list = { variable = hd_fb_df_tmp count >= 1 } }
+		every_in_list = {
+			variable = hd_fb_df_tmp
+			save_scope_as = hd_fb_df_winner
+			if = {
+				limit = { NOT = { exists = scope:hd_fb_df_first_winner } }
+				save_scope_as = hd_fb_df_first_winner
+				leading_house ?= { save_scope_as = hd_fb_df_winner_house }
+				leading_house.house_head ?= { save_scope_as = hd_fb_df_winner_lead }
+			}
+			hd_fb_end_rivalry_effect = { A = scope:hd_fb_df_loser B = scope:hd_fb_df_winner YEARS = 10 }
+			scope:hd_fb_df_winner = { hd_fb_bloc_win_effect = yes }
+		}
+		# 败方成员：退盟、转投胜方意愿（记胜方盟主家族）
+		every_confederation_member_house = {
+			limit = {
+				NOT = { this = scope:hd_fb_df_loser.leading_house }
+				exists = scope:hd_fb_df_winner_house
+			}
+			house_head ?= {
+				if = {
+					limit = { is_alive = yes }
+					set_variable = { name = hd_fb_defeated_by value = scope:hd_fb_df_winner_house years = 5 }
+				}
+			}
+		}
+		# 败方盟主
+		scope:hd_fb_df_loser_lead ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					NOT = { exists = scope:hd_fb_leader_dying }
+				}
+				remove_character_modifier = hd_fb_fallen_modifier
+				add_character_modifier = { modifier = hd_fb_fallen_modifier years = 5 }
+				if = {
+					limit = { is_ai = no }
+					trigger_event = hd_fb.0021
+				}
+			}
+		}
+		# hd_fb_ally 盟好合并 开始：胜方中互为盟好者（共同政敌败北）——盟约剩余期限减半，两盟主争功
+		hd_fb_ally_on_rival_defeated_effect = yes
+		# hd_fb_ally 盟好合并 结束
+		clear_variable_list = hd_fb_df_tmp
+		# 最后一步：凝聚力 -20（可能解散同盟，之后不得再动本同盟作用域）
+		change_cohesion = -20
+	}
+}
+
+# 同盟作用域（胜方）：需 scope:hd_fb_df_loser、scope:hd_fb_df_loser_lead
+hd_fb_bloc_win_effect = {
+	change_cohesion = 20
+	leading_house.house_head ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hd_fb_wn_lead
+			add_prestige = 300
+			if = {
+				limit = { government_has_flag = government_has_influence }
+				change_influence = 200
+			}
+			else = {
+				add_prestige = 200
+			}
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd_fb.0020
+			}
+		}
+	}
+	every_confederation_member_house = {
+		house_head ?= {
+			if = {
+				limit = { is_alive = yes }
+				remove_character_modifier = hd_fb_ascendant_modifier
+				add_character_modifier = { modifier = hd_fb_ascendant_modifier years = 5 }
+			}
+		}
+	}
+}
+
+# 两个政敌同盟的逐年效果：需 scope:hd_fb_py_a、scope:hd_fb_py_b（同盟）。每对每年只跑一次
+hd_fb_rival_pair_yearly_effect = {
+	hd_fb_rival_opinions_effect = { A = scope:hd_fb_py_a B = scope:hd_fb_py_b }
+	hd_fb_rival_pair_friction_effect = yes
+	hd_fb_rival_pair_friction_effect = yes
+	# 天子朝廷：党争诱因（沿用朋党原党际对立的诱因键，见 hd_dc_kit_hook_effects.txt hd_dc_kit_hostile_pair_effect；有年上限）
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			scope:hd_fb_py_a.leading_house.house_head.top_liege ?= title:h_china.holder
+			scope:hd_fb_py_b.leading_house.house_head.top_liege ?= title:h_china.holder
+		}
+		hd_dc_kit_fire_global_effect = { CATALYST = catalyst_hd_party_strife }
+	}
+}
+
+# 两盟各随机一家，关系 -0.1（双向）
+hd_fb_rival_pair_friction_effect = {
+	clear_saved_scope = hd_fb_pf_h1
+	clear_saved_scope = hd_fb_pf_h2
+	scope:hd_fb_py_a = {
+		random_confederation_member_house = {
+			limit = { exists = house_head }
+			save_scope_as = hd_fb_pf_h1
+		}
+	}
+	scope:hd_fb_py_b = {
+		random_confederation_member_house = {
+			limit = { exists = house_head }
+			save_scope_as = hd_fb_pf_h2
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_fb_pf_h1
+			exists = scope:hd_fb_pf_h2
+		}
+		scope:hd_fb_pf_h1 = {
+			hd_fr_change_mutual_effect = {
+				HOUSE = scope:hd_fb_pf_h2
+				VALUE = -0.1
+				REASON = hd_fb_rivalry
+				CHAR = scope:hd_fb_pf_h1.house_head
+				TARGET_CHAR = scope:hd_fb_pf_h2.house_head
+			}
+		}
+	}
+}
+
+############################################################
+# 年度流程（yearly_global_pulse → hd_fb_yearly，按同盟跑）
+############################################################
+
+hd_fb_yearly_effect = {
+	every_confederation = {
+		limit = {
+			has_leading_house = yes
+			exists = leading_house.house_head
+		}
+		hd_fb_bloc_yearly_effect = yes
+	}
+}
+
+# 同盟作用域
+hd_fb_bloc_yearly_effect = {
+	save_scope_as = hd_fb_y_bloc
+	# 1. 君主施政记录（AI 立场参考「开拓」用）：盟主的最高领主正作为主攻方打仗，记 5 年
+	leading_house.house_head.top_liege ?= {
+		save_scope_as = hd_fb_y_ruler
+		if = {
+			limit = { any_character_war = { primary_attacker = scope:hd_fb_y_ruler } }
+			set_variable = { name = hd_fb_offensive_war value = 1 years = 5 }
+		}
+	}
+	# 2. 显示修正与立场成员效果
+	hd_fb_refresh_display_effect = yes
+	hd_fb_refresh_member_effects_effect = yes
+	# 3. 凝聚力 ≥50 关系脉冲
+	if = {
+		limit = { cohesion >= 50 }
+		hd_fb_pulse_relations_effect = yes
+	}
+	# 4. AI 盟主选择立场与要求
+	if = {
+		limit = { leading_house.house_head ?= { is_ai = yes } }
+		hd_fb_ai_choose_effect = yes
+	}
+	# 5. 政敌逐年效果（每对只跑一次）
+	every_in_list = {
+		variable = hd_fb_rivals
+		limit = { NOT = { is_in_list = hd_fb_y_done } }
+		save_scope_as = hd_fb_py_b
+		scope:hd_fb_y_bloc = { save_scope_as = hd_fb_py_a }
+		hd_fb_rival_pair_yearly_effect = yes
+	}
+	add_to_list = hd_fb_y_done
+	# 6. 败北检查（最后一步：可能解散本同盟）
+	if = {
+		limit = {
+			cohesion < 25
+			hd_fb_bloc_has_rival_trigger = yes
+		}
+		hd_fb_bloc_defeat_effect = yes
+	}
+}
+
+# 同盟作用域：每个成员家族与随机一个盟友家族 +0.1；凝聚力 ≥75 再加一个
+hd_fb_pulse_relations_effect = {
+	save_scope_as = hd_fb_pl_bloc
+	every_confederation_member_house = {
+		limit = { exists = house_head }
+		save_scope_as = hd_fb_pl_h
+		clear_saved_scope = hd_fb_pl_o1
+		clear_saved_scope = hd_fb_pl_o2
+		scope:hd_fb_pl_bloc = {
+			random_confederation_member_house = {
+				limit = {
+					exists = house_head
+					NOT = { this = scope:hd_fb_pl_h }
+				}
+				save_scope_as = hd_fb_pl_o1
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_fb_pl_o1 }
+			scope:hd_fb_pl_h = {
+				hd_fr_change_mutual_effect = {
+					HOUSE = scope:hd_fb_pl_o1
+					VALUE = 0.1
+					REASON = hd_fb_pulse
+					CHAR = scope:hd_fb_pl_h.house_head
+					TARGET_CHAR = scope:hd_fb_pl_o1.house_head
+				}
+			}
+			if = {
+				limit = { scope:hd_fb_pl_bloc.cohesion >= 75 }
+				scope:hd_fb_pl_bloc = {
+					random_confederation_member_house = {
+						limit = {
+							exists = house_head
+							NOT = { this = scope:hd_fb_pl_h }
+							NOT = { this = scope:hd_fb_pl_o1 }
+						}
+						save_scope_as = hd_fb_pl_o2
+					}
+				}
+				if = {
+					limit = { exists = scope:hd_fb_pl_o2 }
+					scope:hd_fb_pl_h = {
+						hd_fr_change_mutual_effect = {
+							HOUSE = scope:hd_fb_pl_o2
+							VALUE = 0.1
+							REASON = hd_fb_pulse
+							CHAR = scope:hd_fb_pl_h.house_head
+							TARGET_CHAR = scope:hd_fb_pl_o2.house_head
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+# 同盟作用域：AI 盟主选择政治要求与立场（规格书 6.3 自拟倾向）
+hd_fb_ai_choose_effect = {
+	leading_house.house_head = { save_scope_as = hd_fb_ai_lead }
+	# 政治要求：冷却期外重选（选到与现状相同则不动）；开局预置保护期（hd_fb_preset_hold）内不重选
+	if = {
+		limit = {
+			NOT = { has_variable = hd_fb_demand_cd }
+			NOT = { has_variable = hd_fb_preset_hold }
+		}
+		random_list = {
+			20 = {
+				modifier = { add = 25 scope:hd_fb_ai_lead = { has_trait = wrathful } }
+				modifier = { add = 25 scope:hd_fb_ai_lead = { has_trait = brave } }
+				hd_fb_ai_apply_demand_effect = { DEMAND = kaituo }
+			}
+			20 = {
+				modifier = { add = 25 scope:hd_fb_ai_lead = { has_trait = diligent } }
+				modifier = { add = 25 scope:hd_fb_ai_lead = { has_trait = ambitious } }
+				hd_fb_ai_apply_demand_effect = { DEMAND = jinqu }
+			}
+			20 = {
+				modifier = { add = 25 scope:hd_fb_ai_lead = { has_trait = content } }
+				modifier = { add = 25 scope:hd_fb_ai_lead = { has_trait = zealous } }
+				hd_fb_ai_apply_demand_effect = { DEMAND = shoujiu }
+			}
+			10 = {
+				modifier = { add = 50 has_variable = hd_fb_demand }
+				# 维持现状
+			}
+		}
+	}
+	# 政治立场：冷却期、锁定期、开局预置保护期外重选
+	if = {
+		limit = {
+			NOT = { has_variable = hd_fb_stance_cd }
+			NOT = { has_variable = hd_fb_stance_lock }
+			NOT = { has_variable = hd_fb_preset_hold }
+		}
+		random_list = {
+			10 = {
+				modifier = {
+					add = 40
+					scope:hd_fb_ai_lead = {
+						exists = top_liege
+						NOT = { top_liege = this }
+						opinion = { target = top_liege value >= 40 }
+					}
+				}
+				modifier = {
+					add = 25
+					scope:hd_fb_ai_lead = {
+						OR = {
+							has_trait = loyal
+							has_trait = just
+							has_trait = content
+						}
+					}
+				}
+				modifier = { add = 30 hd_fb_bloc_policy_match_trigger = yes }
+				# hd_fb_ruler 扶植查禁 开始：被君主扶植的集团，AI 盟主大幅倾向拥君
+				modifier = { add = 200 hd_fb_ruler_bloc_policy_is_trigger = { POLICY = fuzhi } }
+				# hd_fb_ruler 扶植查禁 结束
+				# hd_fb_class 阶级态度 开始：盟主所属阶级拥护君主，AI 盟主大幅倾向拥君
+				modifier = { add = 150 hd_fb_class_bloc_attitude_is_trigger = { ATTITUDE = support } }
+				# hd_fb_class 阶级态度 结束
+				hd_fb_ai_apply_stance_effect = { STANCE = yongjun }
+			}
+			30 = {
+				hd_fb_ai_apply_stance_effect = { STANCE = zhongli }
+			}
+			10 = {
+				modifier = {
+					add = 40
+					scope:hd_fb_ai_lead = {
+						exists = top_liege
+						NOT = { top_liege = this }
+						opinion = { target = top_liege value <= -20 }
+					}
+				}
+				modifier = {
+					add = 25
+					scope:hd_fb_ai_lead = {
+						OR = {
+							has_trait = ambitious
+							has_trait = arrogant
+						}
+					}
+				}
+				modifier = { add = 30 hd_fb_bloc_policy_mismatch_trigger = yes }
+				# hd_fb_class 阶级态度 开始：盟主所属阶级对抗君主，AI 盟主大幅倾向抗君
+				modifier = { add = 150 hd_fb_class_bloc_attitude_is_trigger = { ATTITUDE = oppose } }
+				# hd_fb_class 阶级态度 结束
+				hd_fb_ai_apply_stance_effect = { STANCE = kangjun }
+			}
+		}
+	}
+}
+
+# 同盟作用域：与现状不同才改
+hd_fb_ai_apply_stance_effect = {
+	if = {
+		limit = { NOT = { hd_fb_bloc_stance_is_trigger = { STANCE = $STANCE$ } } }
+		leading_house.house_head ?= { hd_fb_set_stance_effect = { STANCE = $STANCE$ } }
+	}
+}
+hd_fb_ai_apply_demand_effect = {
+	if = {
+		limit = { NOT = { hd_fb_bloc_demand_is_trigger = { DEMAND = $DEMAND$ } } }
+		leading_house.house_head ?= { hd_fb_set_demand_effect = { DEMAND = $DEMAND$ } }
+	}
+}
+
+############################################################
+# 同盟生命周期回调（由 10_dlc_tgp_house_bloc_scripted_effects.txt 调用）
+############################################################
+
+# 同盟作用域：成员家族退出（scope:house = 退出的家族）：摘掉该家族成员身上本盟发出的立场修正
+hd_fb_on_member_house_left_effect = {
+	save_scope_as = hd_fb_ml_bloc
+	# 抄到工作列表再删（不在遍历中改原列表；嵌套退出回调可能在同一次执行里多次调用，不用临时列表）
+	clear_variable_list = hd_fb_ml_tmp
+	every_in_list = {
+		variable = hd_fb_mod_holders
+		limit = { house ?= scope:house }
+		scope:hd_fb_ml_bloc = { add_to_variable_list = { name = hd_fb_ml_tmp target = prev } }
+	}
+	every_in_list = {
+		variable = hd_fb_ml_tmp
+		if = {
+			limit = { is_alive = yes }
+			hd_fb_strip_member_effects_effect = { BLOC = scope:hd_fb_ml_bloc }
+		}
+		scope:hd_fb_ml_bloc = { remove_list_variable = { name = hd_fb_mod_holders target = prev } }
+	}
+	clear_variable_list = hd_fb_ml_tmp
+	# hd_fb_ruler 扶植查禁 开始：摘掉该家族成员身上的扶植 / 查禁成员修正
+	scope:hd_fb_ml_bloc = { hd_fb_ruler_on_member_house_left_effect = yes }
+	# hd_fb_ruler 扶植查禁 结束
+}
+
+# 同盟作用域：同盟解散。从各政敌的名单里移除自己（「一方解散自动解除」），摘掉本盟发出的修正
+hd_fb_on_bloc_destroyed_effect = {
+	save_scope_as = hd_fb_bd_bloc
+	every_in_list = {
+		variable = hd_fb_rivals
+		if = {
+			limit = { is_target_in_variable_list = { name = hd_fb_rivals target = scope:hd_fb_bd_bloc } }
+			remove_list_variable = { name = hd_fb_rivals target = scope:hd_fb_bd_bloc }
+		}
+	}
+	every_in_list = {
+		variable = hd_fb_mod_holders
+		limit = { is_alive = yes }
+		hd_fb_strip_member_effects_effect = { BLOC = scope:hd_fb_bd_bloc }
+	}
+	# 其余同盟的休战、抨击计数名单里也移除自己（同盟数量很少）
+	every_confederation = {
+		limit = {
+			has_leading_house = yes
+			NOT = { this = scope:hd_fb_bd_bloc }
+		}
+		if = {
+			limit = { is_target_in_variable_list = { name = hd_fb_truce target = scope:hd_fb_bd_bloc } }
+			remove_list_variable = { name = hd_fb_truce target = scope:hd_fb_bd_bloc }
+		}
+		if = {
+			limit = { is_target_in_variable_list = { name = hd_fb_pingji_once target = scope:hd_fb_bd_bloc } }
+			remove_list_variable = { name = hd_fb_pingji_once target = scope:hd_fb_bd_bloc }
+		}
+	}
+	var:hd_fb_display_holder ?= {
+		if = {
+			limit = { is_alive = yes }
+			hd_fb_remove_display_modifiers_effect = yes
+		}
+	}
+	# hd_fb_ruler 扶植查禁 开始：同盟解散，摘掉扶植 / 查禁成员修正
+	scope:hd_fb_bd_bloc = { hd_fb_ruler_on_bloc_destroyed_effect = yes }
+	# hd_fb_ruler 扶植查禁 结束
+	# hd_fb_ally 盟好合并 开始：同盟解散（含被合并），解除其盟好、撤掉盟好好感
+	scope:hd_fb_bd_bloc = { hd_fb_ally_on_bloc_destroyed_effect = yes }
+	# hd_fb_ally 盟好合并 结束
+}
+
+############################################################
+# on_action 入口
+############################################################
+
+# 人物作用域（root = 被下狱者）：盟主下狱且其同盟有政敌 → 败北
+hd_fb_on_leader_imprisoned_effect = {
+	if = {
+		limit = {
+			hd_fb_is_leader_trigger = yes
+			house.house_confederation = { hd_fb_bloc_has_rival_trigger = yes }
+		}
+		house.house_confederation = { hd_fb_bloc_defeat_effect = yes }
+	}
+}
+
+# 人物作用域（root = 将死者）：盟主被处死且其同盟有政敌 → 败北（不给将死者挂修正）
+hd_fb_on_leader_executed_effect = {
+	if = {
+		limit = {
+			hd_fb_is_leader_trigger = yes
+			house.house_confederation = { hd_fb_bloc_has_rival_trigger = yes }
+		}
+		save_scope_value_as = { name = hd_fb_leader_dying value = 1 }
+		house.house_confederation = { hd_fb_bloc_defeat_effect = yes }
+	}
+}
+
+############################################################
+# 朋党接线（规格书 5.4、5.5）
+############################################################
+
+# 朝廷君主作用域（需 scope:hd_party_court、本年 hd_party_$G$_members 已建好）：
+# 本阶级成员中身为盟主者，按 hd_fb_bloc_strength_value 取最强，存 scope:hd_fb_party_cand（没有则不存）
+hd_fb_party_bloc_candidate_effect = {
+	clear_saved_scope = hd_fb_party_cand
+	ordered_in_list = {
+		variable = hd_party_$G$_members
+		limit = {
+			is_alive = yes
+			hd_fb_is_leader_trigger = yes
+		}
+		order_by = hd_fb_bloc_strength_value
+		save_scope_as = hd_fb_party_cand
+	}
+}
+
+# 朝廷君主作用域：var:hd_party_$G$_stance = 阶级代表所在同盟的折算值（拥君 → zunwang；否则政治要求；都没有或不在同盟 → zhongli）
+hd_fb_party_court_stance_effect = {
+	if = {
+		limit = { hd_fb_stance_is_trigger = { WHO = var:hd_party_$G$_leader STANCE = yongjun } }
+		set_variable = { name = hd_party_$G$_stance value = flag:zunwang }
+	}
+	else_if = {
+		limit = { hd_fb_demand_is_trigger = { WHO = var:hd_party_$G$_leader DEMAND = kaituo } }
+		set_variable = { name = hd_party_$G$_stance value = flag:kaituo }
+	}
+	else_if = {
+		limit = { hd_fb_demand_is_trigger = { WHO = var:hd_party_$G$_leader DEMAND = jinqu } }
+		set_variable = { name = hd_party_$G$_stance value = flag:jinqu }
+	}
+	else_if = {
+		limit = { hd_fb_demand_is_trigger = { WHO = var:hd_party_$G$_leader DEMAND = shoujiu } }
+		set_variable = { name = hd_party_$G$_stance value = flag:shoujiu }
+	}
+	else = {
+		set_variable = { name = hd_party_$G$_stance value = flag:zhongli }
+	}
+}
+
+# 成员人物作用域：var:hd_party_my_stance = 本人家族所在同盟的折算值（400 天）
+hd_fb_party_member_stance_effect = {
+	if = {
+		limit = { hd_fb_stance_is_trigger = { WHO = this STANCE = yongjun } }
+		set_variable = { name = hd_party_my_stance value = flag:zunwang days = 400 }
+	}
+	else_if = {
+		limit = { hd_fb_demand_is_trigger = { WHO = this DEMAND = kaituo } }
+		set_variable = { name = hd_party_my_stance value = flag:kaituo days = 400 }
+	}
+	else_if = {
+		limit = { hd_fb_demand_is_trigger = { WHO = this DEMAND = jinqu } }
+		set_variable = { name = hd_party_my_stance value = flag:jinqu days = 400 }
+	}
+	else_if = {
+		limit = { hd_fb_demand_is_trigger = { WHO = this DEMAND = shoujiu } }
+		set_variable = { name = hd_party_my_stance value = flag:shoujiu days = 400 }
+	}
+	else = {
+		set_variable = { name = hd_party_my_stance value = flag:zhongli days = 400 }
+	}
+}
+
+# 盟主人物作用域：按朋党旧立场键设置同盟（hd_zs_party_stance_effect 用）
+# zunwang → 拥君立场；zhongli → 中立立场；kaituo / jinqu / shoujiu → 政治要求。锁定期内立场不变
+hd_fb_apply_party_stance_effect = {
+	if = {
+		limit = { flag:$STANCE$ = flag:zunwang }
+		hd_fb_set_stance_effect = { STANCE = yongjun }
+	}
+	else_if = {
+		limit = { flag:$STANCE$ = flag:zhongli }
+		hd_fb_set_stance_effect = { STANCE = zhongli }
+	}
+	else_if = {
+		limit = { flag:$STANCE$ = flag:kaituo }
+		hd_fb_set_demand_effect = { DEMAND = kaituo }
+	}
+	else_if = {
+		limit = { flag:$STANCE$ = flag:jinqu }
+		hd_fb_set_demand_effect = { DEMAND = jinqu }
+	}
+	else_if = {
+		limit = { flag:$STANCE$ = flag:shoujiu }
+		hd_fb_set_demand_effect = { DEMAND = shoujiu }
+	}
+}
+
+############################################################
+# 互勉治理（规格书 6.4 第 25 档）
+############################################################
+
+# 传授治理经验成功（scheme_critical_moments_events.txt 的 teach_governor_success_effect 末尾调用）：
+# scope:owner、scope:target 两家同盟盟友（凝聚力 ≥25）→ 两家关系 +0.1（双向）
+hd_fb_teach_success_effect = {
+	if = {
+		limit = {
+			exists = scope:owner
+			exists = scope:target
+			hd_fb_mutual_governance_trigger = { A = scope:owner B = scope:target }
+		}
+		scope:owner.house = {
+			hd_fr_change_mutual_effect = {
+				HOUSE = scope:target.house
+				VALUE = 0.1
+				REASON = hd_fb_teach
+				CHAR = scope:owner
+				TARGET_CHAR = scope:target
+			}
+		}
+	}
+}

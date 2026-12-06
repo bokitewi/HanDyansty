@@ -1,6 +1,10 @@
-﻿# 天朝循环大修·朋党：核心效果（由 docs/tools/gen_party_effects.py 生成，勿手改）
+﻿# 天朝循环大修·朋党：核心效果（原由 docs/tools/gen_party_effects.py 生成；2026-12-04 起手工维护，勿重跑生成器）
 # 数据统一存放在"朝廷君主"身上：var:hd_party_<组>_*；天子朝廷的领袖/势力/青睐同步写回原版全局组。
 # 成员身上：var:hd_party_my_court / hd_party_my_group / hd_party_my_stance（400 天过期，年度刷新）
+# 2026-12-04 朋党拆分（家族四机制深化 C 期）：朋党退回「阶级/利益集团」。立场选择、立场辩论入口、党际关系、
+#   要求效忠入口已从朋党层拿掉（留给 D 期家族同盟）；归组每年重判（hd_party_regroup_court_effect）。
+#   留给 D 期的接口：hd_party_derive_stance_effect（立场折算）、hd_party_pick_leader_effect（阶级代表挑选）、
+#   hd_party_hostile_trigger（恒假，待接同盟政敌）、var:hd_party_<组>_petition_result（满意度已读）。
 
 ############################################################
 # 年度总流程（Scope：dynastic_cycle 局势，局势 on_yearly 调用）
@@ -33,6 +37,8 @@ hd_party_yearly_effect = {
 			hd_party_init_court_effect = yes
 		}
 		set_variable = { name = hd_party_my_court value = this days = 400 }
+		# 2026-12-04 朋党拆分：按上一年的成员名册重判归组（必须在清空名册之前）
+		hd_party_regroup_court_effect = yes
 		clear_variable_list = hd_party_huanguan_members
 		clear_variable_list = hd_party_waiqi_members
 		clear_variable_list = hd_party_wuxun_members
@@ -78,10 +84,34 @@ hd_party_yearly_effect = {
 }
 
 # Scope：成员角色。归入所在朝廷 $G$ 党的成员列表
+# 2026-12-04 朋党拆分：五个身份组的入组一律以旗标 movement_member 为准（组领袖也一样），
+# 归组重判刚改写旗标时引擎可能还没把人挪到新组，所以名册按旗标归类；没有旗标的才按所在引擎组 $G$
 hd_party_member_pass_effect = {
 	if = {
 		limit = { is_alive = yes }
-		hd_party_member_pass_alive_effect = { G = $G$ }
+		if = {
+			limit = { var:movement_member ?= flag:undecided }
+			hd_party_member_pass_alive_effect = { G = huanguan }
+		}
+		else_if = {
+			limit = { var:movement_member ?= flag:pro_hegemon }
+			hd_party_member_pass_alive_effect = { G = waiqi }
+		}
+		else_if = {
+			limit = { var:movement_member ?= flag:conservative }
+			hd_party_member_pass_alive_effect = { G = shizu }
+		}
+		else_if = {
+			limit = { var:movement_member ?= flag:expansion }
+			hd_party_member_pass_alive_effect = { G = wuxun }
+		}
+		else_if = {
+			limit = { var:movement_member ?= flag:advancement }
+			hd_party_member_pass_alive_effect = { G = hanmen }
+		}
+		else = {
+			hd_party_member_pass_alive_effect = { G = $G$ }
+		}
 	}
 }
 
@@ -111,10 +141,7 @@ hd_party_member_pass_alive_effect = {
 			}
 			set_variable = { name = hd_party_my_court value = scope:hd_party_mc days = 400 }
 			set_variable = { name = hd_party_my_group value = flag:$G$ days = 400 }
-			if = {
-				limit = { exists = scope:hd_party_mc.var:hd_party_$G$_stance }
-				set_variable = { name = hd_party_my_stance value = scope:hd_party_mc.var:hd_party_$G$_stance days = 400 }
-			}
+			# 2026-12-04：hd_party_my_stance 改由 hd_party_derive_stance_effect 统一写入（朝廷结算时）
 		}
 	}
 }
@@ -196,6 +223,8 @@ hd_party_clear_court_effect = {
 	remove_variable = hd_party_huanguan_loyalty_cd
 	remove_variable = hd_party_huanguan_oppose_lock
 	remove_variable = hd_party_huanguan_oppose_years
+	remove_variable = hd_party_huanguan_bloc_fuzhi
+	remove_variable = hd_party_huanguan_bloc_chajin
 	remove_variable = hd_party_huanguan_debate_lock
 	remove_variable = hd_party_huanguan_debating
 	remove_variable = hd_party_huanguan_chain_stage
@@ -218,6 +247,8 @@ hd_party_clear_court_effect = {
 	remove_variable = hd_party_waiqi_loyalty_cd
 	remove_variable = hd_party_waiqi_oppose_lock
 	remove_variable = hd_party_waiqi_oppose_years
+	remove_variable = hd_party_waiqi_bloc_fuzhi
+	remove_variable = hd_party_waiqi_bloc_chajin
 	remove_variable = hd_party_waiqi_debate_lock
 	remove_variable = hd_party_waiqi_debating
 	remove_variable = hd_party_waiqi_chain_stage
@@ -240,6 +271,8 @@ hd_party_clear_court_effect = {
 	remove_variable = hd_party_wuxun_loyalty_cd
 	remove_variable = hd_party_wuxun_oppose_lock
 	remove_variable = hd_party_wuxun_oppose_years
+	remove_variable = hd_party_wuxun_bloc_fuzhi
+	remove_variable = hd_party_wuxun_bloc_chajin
 	remove_variable = hd_party_wuxun_debate_lock
 	remove_variable = hd_party_wuxun_debating
 	remove_variable = hd_party_wuxun_chain_stage
@@ -262,6 +295,8 @@ hd_party_clear_court_effect = {
 	remove_variable = hd_party_shizu_loyalty_cd
 	remove_variable = hd_party_shizu_oppose_lock
 	remove_variable = hd_party_shizu_oppose_years
+	remove_variable = hd_party_shizu_bloc_fuzhi
+	remove_variable = hd_party_shizu_bloc_chajin
 	remove_variable = hd_party_shizu_debate_lock
 	remove_variable = hd_party_shizu_debating
 	remove_variable = hd_party_shizu_chain_stage
@@ -284,6 +319,8 @@ hd_party_clear_court_effect = {
 	remove_variable = hd_party_hanmen_loyalty_cd
 	remove_variable = hd_party_hanmen_oppose_lock
 	remove_variable = hd_party_hanmen_oppose_years
+	remove_variable = hd_party_hanmen_bloc_fuzhi
+	remove_variable = hd_party_hanmen_bloc_chajin
 	remove_variable = hd_party_hanmen_debate_lock
 	remove_variable = hd_party_hanmen_debating
 	remove_variable = hd_party_hanmen_chain_stage
@@ -295,6 +332,8 @@ hd_party_clear_court_effect = {
 
 # Scope：继承人；$OLD$ = 将死的前任（on_death 时仍可读变量）。继承时沿用前任的朋党数据（Q58）
 hd_party_inherit_court_effect = {
+	# 2026-12-04 D3：辩论锁 hd_party_<组>_debate_lock 已无写入方，不再继承
+	# 2026-12-05 删除阶级政策：连续对抗年数 hd_party_<组>_oppose_years 不再记，不再继承
 	set_variable = { name = hd_party_court value = this }
 	if = { limit = { exists = $OLD$.var:hd_party_huanguan_leader } set_variable = { name = hd_party_huanguan_leader value = $OLD$.var:hd_party_huanguan_leader } }
 	if = { limit = { exists = $OLD$.var:hd_party_huanguan_power } set_variable = { name = hd_party_huanguan_power value = $OLD$.var:hd_party_huanguan_power } }
@@ -305,8 +344,6 @@ hd_party_inherit_court_effect = {
 	if = { limit = { exists = $OLD$.var:hd_party_huanguan_satisfaction } set_variable = { name = hd_party_huanguan_satisfaction value = $OLD$.var:hd_party_huanguan_satisfaction } }
 	if = { limit = { exists = $OLD$.var:hd_party_huanguan_disgrace } set_variable = { name = hd_party_huanguan_disgrace value = $OLD$.var:hd_party_huanguan_disgrace } }
 	if = { limit = { exists = $OLD$.var:hd_party_huanguan_sat_mod } set_variable = { name = hd_party_huanguan_sat_mod value = $OLD$.var:hd_party_huanguan_sat_mod } }
-	if = { limit = { exists = $OLD$.var:hd_party_huanguan_debate_lock } set_variable = { name = hd_party_huanguan_debate_lock value = $OLD$.var:hd_party_huanguan_debate_lock } }
-	if = { limit = { exists = $OLD$.var:hd_party_huanguan_oppose_years } set_variable = { name = hd_party_huanguan_oppose_years value = $OLD$.var:hd_party_huanguan_oppose_years } }
 	if = { limit = { exists = $OLD$.var:hd_party_waiqi_leader } set_variable = { name = hd_party_waiqi_leader value = $OLD$.var:hd_party_waiqi_leader } }
 	if = { limit = { exists = $OLD$.var:hd_party_waiqi_power } set_variable = { name = hd_party_waiqi_power value = $OLD$.var:hd_party_waiqi_power } }
 	if = { limit = { exists = $OLD$.var:hd_party_waiqi_power_mod } set_variable = { name = hd_party_waiqi_power_mod value = $OLD$.var:hd_party_waiqi_power_mod } }
@@ -316,8 +353,6 @@ hd_party_inherit_court_effect = {
 	if = { limit = { exists = $OLD$.var:hd_party_waiqi_satisfaction } set_variable = { name = hd_party_waiqi_satisfaction value = $OLD$.var:hd_party_waiqi_satisfaction } }
 	if = { limit = { exists = $OLD$.var:hd_party_waiqi_disgrace } set_variable = { name = hd_party_waiqi_disgrace value = $OLD$.var:hd_party_waiqi_disgrace } }
 	if = { limit = { exists = $OLD$.var:hd_party_waiqi_sat_mod } set_variable = { name = hd_party_waiqi_sat_mod value = $OLD$.var:hd_party_waiqi_sat_mod } }
-	if = { limit = { exists = $OLD$.var:hd_party_waiqi_debate_lock } set_variable = { name = hd_party_waiqi_debate_lock value = $OLD$.var:hd_party_waiqi_debate_lock } }
-	if = { limit = { exists = $OLD$.var:hd_party_waiqi_oppose_years } set_variable = { name = hd_party_waiqi_oppose_years value = $OLD$.var:hd_party_waiqi_oppose_years } }
 	if = { limit = { exists = $OLD$.var:hd_party_wuxun_leader } set_variable = { name = hd_party_wuxun_leader value = $OLD$.var:hd_party_wuxun_leader } }
 	if = { limit = { exists = $OLD$.var:hd_party_wuxun_power } set_variable = { name = hd_party_wuxun_power value = $OLD$.var:hd_party_wuxun_power } }
 	if = { limit = { exists = $OLD$.var:hd_party_wuxun_power_mod } set_variable = { name = hd_party_wuxun_power_mod value = $OLD$.var:hd_party_wuxun_power_mod } }
@@ -327,8 +362,6 @@ hd_party_inherit_court_effect = {
 	if = { limit = { exists = $OLD$.var:hd_party_wuxun_satisfaction } set_variable = { name = hd_party_wuxun_satisfaction value = $OLD$.var:hd_party_wuxun_satisfaction } }
 	if = { limit = { exists = $OLD$.var:hd_party_wuxun_disgrace } set_variable = { name = hd_party_wuxun_disgrace value = $OLD$.var:hd_party_wuxun_disgrace } }
 	if = { limit = { exists = $OLD$.var:hd_party_wuxun_sat_mod } set_variable = { name = hd_party_wuxun_sat_mod value = $OLD$.var:hd_party_wuxun_sat_mod } }
-	if = { limit = { exists = $OLD$.var:hd_party_wuxun_debate_lock } set_variable = { name = hd_party_wuxun_debate_lock value = $OLD$.var:hd_party_wuxun_debate_lock } }
-	if = { limit = { exists = $OLD$.var:hd_party_wuxun_oppose_years } set_variable = { name = hd_party_wuxun_oppose_years value = $OLD$.var:hd_party_wuxun_oppose_years } }
 	if = { limit = { exists = $OLD$.var:hd_party_shizu_leader } set_variable = { name = hd_party_shizu_leader value = $OLD$.var:hd_party_shizu_leader } }
 	if = { limit = { exists = $OLD$.var:hd_party_shizu_power } set_variable = { name = hd_party_shizu_power value = $OLD$.var:hd_party_shizu_power } }
 	if = { limit = { exists = $OLD$.var:hd_party_shizu_power_mod } set_variable = { name = hd_party_shizu_power_mod value = $OLD$.var:hd_party_shizu_power_mod } }
@@ -338,8 +371,6 @@ hd_party_inherit_court_effect = {
 	if = { limit = { exists = $OLD$.var:hd_party_shizu_satisfaction } set_variable = { name = hd_party_shizu_satisfaction value = $OLD$.var:hd_party_shizu_satisfaction } }
 	if = { limit = { exists = $OLD$.var:hd_party_shizu_disgrace } set_variable = { name = hd_party_shizu_disgrace value = $OLD$.var:hd_party_shizu_disgrace } }
 	if = { limit = { exists = $OLD$.var:hd_party_shizu_sat_mod } set_variable = { name = hd_party_shizu_sat_mod value = $OLD$.var:hd_party_shizu_sat_mod } }
-	if = { limit = { exists = $OLD$.var:hd_party_shizu_debate_lock } set_variable = { name = hd_party_shizu_debate_lock value = $OLD$.var:hd_party_shizu_debate_lock } }
-	if = { limit = { exists = $OLD$.var:hd_party_shizu_oppose_years } set_variable = { name = hd_party_shizu_oppose_years value = $OLD$.var:hd_party_shizu_oppose_years } }
 	if = { limit = { exists = $OLD$.var:hd_party_hanmen_leader } set_variable = { name = hd_party_hanmen_leader value = $OLD$.var:hd_party_hanmen_leader } }
 	if = { limit = { exists = $OLD$.var:hd_party_hanmen_power } set_variable = { name = hd_party_hanmen_power value = $OLD$.var:hd_party_hanmen_power } }
 	if = { limit = { exists = $OLD$.var:hd_party_hanmen_power_mod } set_variable = { name = hd_party_hanmen_power_mod value = $OLD$.var:hd_party_hanmen_power_mod } }
@@ -349,8 +380,6 @@ hd_party_inherit_court_effect = {
 	if = { limit = { exists = $OLD$.var:hd_party_hanmen_satisfaction } set_variable = { name = hd_party_hanmen_satisfaction value = $OLD$.var:hd_party_hanmen_satisfaction } }
 	if = { limit = { exists = $OLD$.var:hd_party_hanmen_disgrace } set_variable = { name = hd_party_hanmen_disgrace value = $OLD$.var:hd_party_hanmen_disgrace } }
 	if = { limit = { exists = $OLD$.var:hd_party_hanmen_sat_mod } set_variable = { name = hd_party_hanmen_sat_mod value = $OLD$.var:hd_party_hanmen_sat_mod } }
-	if = { limit = { exists = $OLD$.var:hd_party_hanmen_debate_lock } set_variable = { name = hd_party_hanmen_debate_lock value = $OLD$.var:hd_party_hanmen_debate_lock } }
-	if = { limit = { exists = $OLD$.var:hd_party_hanmen_oppose_years } set_variable = { name = hd_party_hanmen_oppose_years value = $OLD$.var:hd_party_hanmen_oppose_years } }
 	# 君主更替：青睐清空、政策回到中立、要求效忠锁定解除（拥护/对抗随后重算）
 	$OLD$ = { hd_party_clear_court_effect = yes }
 	trigger_event = { id = hd_party.0001 days = 1 }
@@ -582,6 +611,8 @@ hd_party_court_refresh_effect = {
 	hd_party_refresh_leader_and_power_effect = { G = wuxun KEY = expansion_movement }
 	hd_party_refresh_leader_and_power_effect = { G = shizu KEY = conservative_movement }
 	hd_party_refresh_leader_and_power_effect = { G = hanmen KEY = advancement_movement }
+	# 2026-12-05：统计天子对本朝各阶级家族集团的扶植 / 查禁（满意度读取，须在第二轮之前）
+	hd_party_count_bloc_policy_effect = yes
 	# 第二轮：占比、满意度、拥护/对抗、成员效果
 	set_variable = { name = hd_party_total_power value = hd_party_total_power_value }
 	hd_party_refresh_party_effect = { G = huanguan }
@@ -589,63 +620,49 @@ hd_party_court_refresh_effect = {
 	hd_party_refresh_party_effect = { G = wuxun }
 	hd_party_refresh_party_effect = { G = shizu }
 	hd_party_refresh_party_effect = { G = hanmen }
-	hd_party_refresh_policy_cost_effect = yes
+	# 2026-12-05 删除阶级政策：只清旧存档残留的政策变量与维持费修正
+	hd_party_clear_legacy_policy_effect = yes
 	hd_party_apply_favor_copy_effect = yes
-	hd_party_refresh_relations_effect = yes
+	# 2026-12-04 朋党拆分：党际关系（hd_party_refresh_relations_effect 及党际好感发放）已删除，移交家族同盟（D 期）。
+	# 旧存档里的党际关系变量没有期限，在此清掉；已发出的党际好感带 1 年期限，自然到期
+	hd_party_clear_relations_effect = yes
 	hd_party_favor_chain_tick_effect = yes
 	if = {
 		limit = { is_ai = yes }
 		hd_party_ai_ruler_effect = yes
 	}
-	hd_party_ai_leader_debate_effect = yes
+	# 2026-12-04 朋党拆分：AI 领袖发起立场辩论（hd_party_ai_leader_debate_effect）已删除，辩论入口留给 D 期
 }
 
 # Scope：君主。$G$ 党领袖、前三名与势力
 hd_party_refresh_leader_and_power_effect = {
-	# 领袖失效：死亡、离开、被禁
+	# 领袖（阶级代表）失效：死亡、离开本阶级
+	# 2026-12-04 朋党拆分：辩论失败的「10 年无领袖资格」hd_party_leader_ban 不再产生，这里也不再读它
 	if = {
 		limit = {
 			exists = var:hd_party_$G$_leader
 			var:hd_party_$G$_leader = {
 				OR = {
 					is_alive = no
-					has_variable = hd_party_leader_ban
 					NOT = { scope:hd_party_court = { is_target_in_variable_list = { name = hd_party_$G$_members target = prev } } }
 				}
 			}
 		}
 		remove_variable = hd_party_$G$_leader
 	}
+	# 家族四机制深化 D1（规格书 5.4）：本阶级有同盟时，阶级代表改由最强同盟的盟主担任；候选与现任不同则改任
+	hd_fb_party_bloc_candidate_effect = { G = $G$ }
+	if = {
+		limit = {
+			exists = scope:hd_fb_party_cand
+			exists = var:hd_party_$G$_leader
+			NOT = { var:hd_party_$G$_leader = scope:hd_fb_party_cand }
+		}
+		remove_variable = hd_party_$G$_leader
+	}
 	if = {
 		limit = { NOT = { exists = var:hd_party_$G$_leader } }
-		clear_saved_scope = hd_party_new_leader
-		# 天子朝廷：优先沿用原版组领袖
-		if = {
-			limit = { has_title = title:h_china }
-			situation:dynastic_cycle.situation_participant_group:$KEY$.var:movement_leader ?= {
-				if = {
-					limit = {
-						is_alive = yes
-						NOT = { has_variable = hd_party_leader_ban }
-						scope:hd_party_court = { is_target_in_variable_list = { name = hd_party_$G$_members target = prev } }
-					}
-					save_scope_as = hd_party_new_leader
-				}
-			}
-		}
-		if = {
-			limit = { NOT = { exists = scope:hd_party_new_leader } }
-			ordered_in_list = {
-				variable = hd_party_$G$_members
-				limit = {
-					is_alive = yes
-					exists = var:movement_power
-					NOT = { has_variable = hd_party_leader_ban }
-				}
-				order_by = var:movement_power
-				save_scope_as = hd_party_new_leader
-			}
-		}
+		hd_party_pick_leader_effect = { G = $G$ KEY = $KEY$ }
 		if = {
 			limit = { exists = scope:hd_party_new_leader }
 			set_variable = { name = hd_party_$G$_leader value = scope:hd_party_new_leader }
@@ -710,17 +727,54 @@ hd_party_refresh_leader_and_power_effect = {
 	}
 }
 
-# Scope：君主。新领袖上任：解除要求效忠锁定并按新领袖性格免辩论重选一次；天子朝廷同步原版组领袖
+# ── 阶级代表挑选入口（2026-12-04 朋党拆分整理；D 期在这里接入「该阶级最强同盟的盟主优先」）──
+# Scope：朝廷君主（需 scope:hd_party_court = 君主，且本年的 hd_party_$G$_members 已建好）。
+# 参数：G = 组代号（huanguan/waiqi/wuxun/shizu/hanmen），KEY = 对应原版参与者组键（undecided_movement 等）。
+# 结果：存入 scope:hd_party_new_leader（挑不出人时不存）；由调用方 hd_party_refresh_leader_and_power_effect
+#       写入 var:hd_party_$G$_leader 并调用 hd_party_on_new_leader_effect。
+# 2026-12-04 D1 规则（规格书 5.4）：
+#   1. 本朝本阶级成员中身为家族同盟盟主者，取同盟强弱（hd_fb_bloc_strength_value = 凝聚力 × 成员家数）最大者；
+#   2. 该阶级没有任何同盟时：天子朝廷沿用原版组领袖（仍是本朝本阶级成员时）；
+#   3. 否则取本朝本阶级个人势力（movement_power）最大者。
+#   同盟规则排在「沿用原版组领袖」之前，使党锢、权臣候选等读到的代表尽量是真正的同盟首领。
+hd_party_pick_leader_effect = {
+	clear_saved_scope = hd_party_new_leader
+	# 1. 最强同盟的盟主
+	hd_fb_party_bloc_candidate_effect = { G = $G$ }
+	scope:hd_fb_party_cand ?= { save_scope_as = hd_party_new_leader }
+	# 2. 天子朝廷：沿用原版组领袖
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_party_new_leader }
+			has_title = title:h_china
+		}
+		situation:dynastic_cycle.situation_participant_group:$KEY$.var:movement_leader ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					scope:hd_party_court = { is_target_in_variable_list = { name = hd_party_$G$_members target = prev } }
+				}
+				save_scope_as = hd_party_new_leader
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_party_new_leader } }
+		ordered_in_list = {
+			variable = hd_party_$G$_members
+			limit = {
+				is_alive = yes
+				exists = var:movement_power
+			}
+			order_by = var:movement_power
+			save_scope_as = hd_party_new_leader
+		}
+	}
+}
+
+# Scope：君主。新领袖（阶级代表）上任：天子朝廷同步原版组领袖
+# 2026-12-04 朋党拆分：不再解除要求效忠锁定、不再按领袖性格选立场（立场由 hd_party_derive_stance_effect 每年写入）
 hd_party_on_new_leader_effect = {
-	if = {
-		limit = { has_variable = hd_party_$G$_loyalty_lock }
-		remove_variable = hd_party_$G$_loyalty_lock
-		hd_party_pick_stance_effect = { G = $G$ }
-	}
-	if = {
-		limit = { NOT = { exists = var:hd_party_$G$_stance } }
-		hd_party_pick_stance_effect = { G = $G$ }
-	}
 	if = {
 		limit = { has_title = title:h_china }
 		situation:dynastic_cycle.situation_participant_group:$KEY$ = {
@@ -729,60 +783,37 @@ hd_party_on_new_leader_effect = {
 	}
 }
 
-# Scope：君主。$G$ 党按领袖性格加权随机选择立场；没有领袖时为中立
-hd_party_pick_stance_effect = {
-	if = {
-		limit = { exists = var:hd_party_$G$_leader }
-		save_scope_as = hd_party_court # callers already save this as a permanent scope; a same-name temporary one is rejected
-		var:hd_party_$G$_leader = {
-			save_temporary_scope_value_as = { name = hd_party_w_zunwang value = hd_party_stance_weight_zunwang_value }
-			save_temporary_scope_value_as = { name = hd_party_w_kaituo value = hd_party_stance_weight_kaituo_value }
-			save_temporary_scope_value_as = { name = hd_party_w_jinqu value = hd_party_stance_weight_jinqu_value }
-			save_temporary_scope_value_as = { name = hd_party_w_shoujiu value = hd_party_stance_weight_shoujiu_value }
-			save_temporary_scope_value_as = { name = hd_party_w_zhongli value = hd_party_stance_weight_zhongli_value }
-		}
-		random_list = {
-			0 = {
-				modifier = { add = scope:hd_party_w_zunwang }
-				hd_party_set_stance_effect = { G = $G$ STANCE = zunwang }
-			}
-			0 = {
-				modifier = { add = scope:hd_party_w_kaituo }
-				hd_party_set_stance_effect = { G = $G$ STANCE = kaituo }
-			}
-			0 = {
-				modifier = { add = scope:hd_party_w_jinqu }
-				hd_party_set_stance_effect = { G = $G$ STANCE = jinqu }
-			}
-			0 = {
-				modifier = { add = scope:hd_party_w_shoujiu }
-				hd_party_set_stance_effect = { G = $G$ STANCE = shoujiu }
-			}
-			0 = {
-				modifier = { add = scope:hd_party_w_zhongli }
-				hd_party_set_stance_effect = { G = $G$ STANCE = zhongli }
-			}
-		}
-	}
-	else = {
-		hd_party_set_stance_effect = { G = $G$ STANCE = zhongli }
+# 2026-12-04 朋党拆分：原「按领袖性格加权随机选择立场」hd_party_pick_stance_effect 已删除（立场移交家族同盟，D 期）。
+# 立场权重值 hd_party_stance_weight_*_value 已随辩论迁移到家族同盟（D3）删除。
+
+# ── 立场折算入口（2026-12-04 朋党拆分新建；D 期改为按家族同盟折算）──
+# Scope：朝廷君主（需 scope:hd_party_court = 君主，且本年的 hd_party_$G$_members 已建好）。参数：G = 组代号。
+# 统一负责写两类变量，别处不要再直接写：
+#   1. 君主身上的 var:hd_party_$G$_stance（读取方：时代诱因、请愿、封臣立场倾向、汉末分裂、党锢等，见维护文档 §20）；
+#   2. 本朝本阶级每个成员身上的 var:hd_party_my_stance（400 天过期，读取方：考课职事、隐士、廷议态度、封臣立场倾向等）。
+# 本期（C 期）一律写 flag:zhongli。D1 规则（规格书 5.5）：成员看本人家族所在同盟——拥君记 zunwang，否则取政治要求
+#   kaituo / jinqu / shoujiu，都没有或无同盟记 zhongli；朝廷上的 _stance 取阶级代表（var:hd_party_$G$_leader）所在同盟按同样规则折算。
+# 尊王修正 hd_party_stance_zunwang_modifier 本期不发放（只清除残留），D 期改挂同盟拥君。
+# 2026-12-04 D1 已接入：朝廷上看阶级代表所在同盟（hd_fb_party_court_stance_effect），成员看本人家族所在同盟（hd_fb_party_member_stance_effect）。
+hd_party_derive_stance_effect = {
+	hd_fb_party_court_stance_effect = { G = $G$ }
+	every_in_list = {
+		variable = hd_party_$G$_members
+		limit = { is_alive = yes }
+		hd_fb_party_member_stance_effect = yes
+		remove_character_modifier = hd_party_stance_zunwang_modifier
 	}
 }
 
 # Scope：君主。把 $G$ 党立场设为 $STANCE$，立即更新成员变量
+# 2026-12-04 朋党拆分：只剩保留给 D 期迁移的辩论/要求效忠代码调用（两者在朋党层已无入口），不再发放尊王修正
 hd_party_set_stance_effect = {
 	set_variable = { name = hd_party_$G$_stance value = flag:$STANCE$ }
 	every_in_list = {
 		variable = hd_party_$G$_members
 		limit = { is_alive = yes }
 		set_variable = { name = hd_party_my_stance value = flag:$STANCE$ days = 400 }
-		if = {
-			limit = { var:hd_party_my_stance = flag:zunwang }
-			add_character_modifier = { modifier = hd_party_stance_zunwang_modifier days = 400 }
-		}
-		else = {
-			remove_character_modifier = hd_party_stance_zunwang_modifier
-		}
+		remove_character_modifier = hd_party_stance_zunwang_modifier
 	}
 }
 
@@ -819,12 +850,11 @@ hd_party_refresh_party_effect = {
 		}
 	}
 	set_variable = { name = hd_party_$G$_score value = hd_party_attitude_score_$G$_value }
-	# 拥护/对抗（玩家领袖自行选择；失败锁定期间维持对抗）
+	# 拥护/对抗：由拥护分决定
+	# 2026-12-04 朋党拆分：要求效忠失败的对抗锁定 hd_party_$G$_oppose_lock 不再产生，这里不再读它
+	# 2026-12-04 家族四机制深化 D1：「朋党态度」决议已删，玩家阶级代表不再豁免（作者已定：态度只由拥护分决定）
 	if = {
-		limit = {
-			NOT = { has_variable = hd_party_$G$_oppose_lock }
-			NOT = { var:hd_party_$G$_leader ?= { is_ai = no } }
-		}
+		limit = { always = yes }
 		if = {
 			limit = { var:hd_party_$G$_attitude ?= flag:support }
 			if = {
@@ -850,15 +880,12 @@ hd_party_refresh_party_effect = {
 			}
 		}
 	}
-	if = {
-		limit = { var:hd_party_$G$_attitude ?= flag:oppose }
-		hd_party_add_var_effect = { NAME = hd_party_$G$_oppose_years VALUE = 1 }
-	}
-	else = {
-		remove_variable = hd_party_$G$_oppose_years
-	}
+	# 2026-12-05 删除阶级政策：连续对抗年数（只供 AI 设查禁用）不再记，清旧存档残留
+	remove_variable = hd_party_$G$_oppose_years
 	hd_party_apply_attitude_modifier_effect = { G = $G$ }
 	hd_party_apply_member_effects_effect = { G = $G$ }
+	# 2026-12-04 朋党拆分：立场两变量统一在这里写（本期一律 zhongli，D 期接家族同盟）
+	hd_party_derive_stance_effect = { G = $G$ }
 }
 
 # Scope：君主。设置 $G$ 党态度
@@ -884,36 +911,17 @@ hd_party_apply_attitude_modifier_effect = {
 	}
 }
 
-# Scope：君主。$G$ 党成员：政策 modifier 与好感、尊王 modifier、被青睐好感
+# Scope：君主。$G$ 党成员：被青睐好感（政策 modifier 2026-12-05 起、尊王 modifier 2026-12-04 起只清不发）
 hd_party_apply_member_effects_effect = {
 	every_in_list = {
 		variable = hd_party_$G$_members
 		limit = { is_alive = yes }
+		# 2026-12-05 删除阶级政策：政策成员修正与好感不再发放，只清旧存档残留（好感 1 年期限自然到期）
 		remove_character_modifier = hd_party_policy_ban_modifier
 		remove_character_modifier = hd_party_policy_restrict_modifier
 		remove_character_modifier = hd_party_policy_promote_modifier
-		if = {
-			limit = { scope:hd_party_court.var:hd_party_$G$_policy ?= flag:ban }
-			add_character_modifier = { modifier = hd_party_policy_ban_modifier days = 400 }
-			add_opinion = { target = scope:hd_party_court modifier = hd_party_policy_ban_opinion years = 1 }
-		}
-		else_if = {
-			limit = { scope:hd_party_court.var:hd_party_$G$_policy ?= flag:restrict }
-			add_character_modifier = { modifier = hd_party_policy_restrict_modifier days = 400 }
-			add_opinion = { target = scope:hd_party_court modifier = hd_party_policy_restrict_opinion years = 1 }
-		}
-		else_if = {
-			limit = { scope:hd_party_court.var:hd_party_$G$_policy ?= flag:promote }
-			add_character_modifier = { modifier = hd_party_policy_promote_modifier days = 400 }
-			add_opinion = { target = scope:hd_party_court modifier = hd_party_policy_promote_opinion years = 1 }
-		}
-		if = {
-			limit = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:zunwang }
-			add_character_modifier = { modifier = hd_party_stance_zunwang_modifier days = 400 }
-		}
-		else = {
-			remove_character_modifier = hd_party_stance_zunwang_modifier
-		}
+		# 2026-12-04 朋党拆分：尊王修正不再由朋党立场发放（D 期改挂同盟拥君），只清除残留
+		remove_character_modifier = hd_party_stance_zunwang_modifier
 		if = {
 			limit = { scope:hd_party_court.var:hd_party_favored ?= flag:$G$ }
 			add_opinion = { target = scope:hd_party_court modifier = hd_party_favored_opinion years = 1 }
@@ -921,8 +929,9 @@ hd_party_apply_member_effects_effect = {
 	}
 }
 
-# Scope：君主。政治运作的每月花费 modifier；资源透支时全部回到中立
-hd_party_refresh_policy_cost_effect = {
+# Scope：君主。2026-12-05 删除阶级政策：清除旧存档残留的政策变量、冷却、连续对抗年数与每月维持费修正（朝廷年度结算调用）
+# 维持费修正定义（hd_party_modifiers.txt）保留，只为这里能清掉旧存档里无期限的修正
+hd_party_clear_legacy_policy_effect = {
 	remove_character_modifier = hd_party_policy_cost_huanguan_inf_low_modifier
 	remove_character_modifier = hd_party_policy_cost_huanguan_inf_high_modifier
 	remove_character_modifier = hd_party_policy_cost_huanguan_pre_low_modifier
@@ -943,394 +952,116 @@ hd_party_refresh_policy_cost_effect = {
 	remove_character_modifier = hd_party_policy_cost_hanmen_inf_high_modifier
 	remove_character_modifier = hd_party_policy_cost_hanmen_pre_low_modifier
 	remove_character_modifier = hd_party_policy_cost_hanmen_pre_high_modifier
-	if = {
+	remove_variable = hd_party_huanguan_policy
+	remove_variable = hd_party_huanguan_policy_cd
+	remove_variable = hd_party_waiqi_policy
+	remove_variable = hd_party_waiqi_policy_cd
+	remove_variable = hd_party_wuxun_policy
+	remove_variable = hd_party_wuxun_policy_cd
+	remove_variable = hd_party_shizu_policy
+	remove_variable = hd_party_shizu_policy_cd
+	remove_variable = hd_party_hanmen_policy
+	remove_variable = hd_party_hanmen_policy_cd
+}
+
+# Scope：君主（scope:hd_party_court）。2026-12-05：统计本君主对本朝各阶级家族集团的扶植 / 查禁，供满意度读取
+# 「该阶级的集团」= 盟主属于该阶级（var:hd_party_my_group）、盟主的所在朝廷与最高领主都是本君主；
+# 状态以 hd_fb_ruler_bloc_policy_is_trigger 为准（含失效判断）。每阶级扶植、查禁各最多计 2 个。
+hd_party_count_bloc_policy_effect = {
+	set_variable = { name = hd_party_huanguan_bloc_fuzhi value = 0 }
+	set_variable = { name = hd_party_huanguan_bloc_chajin value = 0 }
+	set_variable = { name = hd_party_waiqi_bloc_fuzhi value = 0 }
+	set_variable = { name = hd_party_waiqi_bloc_chajin value = 0 }
+	set_variable = { name = hd_party_wuxun_bloc_fuzhi value = 0 }
+	set_variable = { name = hd_party_wuxun_bloc_chajin value = 0 }
+	set_variable = { name = hd_party_shizu_bloc_fuzhi value = 0 }
+	set_variable = { name = hd_party_shizu_bloc_chajin value = 0 }
+	set_variable = { name = hd_party_hanmen_bloc_fuzhi value = 0 }
+	set_variable = { name = hd_party_hanmen_bloc_chajin value = 0 }
+	every_confederation = {
 		limit = {
-			OR = {
-				AND = {
-					government_has_flag = government_has_influence
-					influence < 0
-				}
-				AND = {
-					NOT = { government_has_flag = government_has_influence }
-					prestige < 0
-				}
+			has_leading_house = yes
+			exists = leading_house.house_head
+			leading_house.house_head = {
+				NOT = { this = scope:hd_party_court }
+				top_liege ?= scope:hd_party_court
+				var:hd_party_my_court ?= scope:hd_party_court
+				exists = var:hd_party_my_group
 			}
-		}
-		remove_variable = hd_party_huanguan_policy
-		remove_variable = hd_party_waiqi_policy
-		remove_variable = hd_party_wuxun_policy
-		remove_variable = hd_party_shizu_policy
-		remove_variable = hd_party_hanmen_policy
-		if = {
-			limit = { is_ai = no }
-			send_interface_toast = {
-				type = event_toast_effect_bad
-				title = hd_party_policy_unpaid_toast
-			}
-		}
-	}
-	if = {
-		limit = { var:hd_party_huanguan_policy ?= flag:ban }
-		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_huanguan_inf_high_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_huanguan_pre_high_modifier
-		}
-	}
-	else_if = {
-		limit = {
-			OR = {
-				var:hd_party_huanguan_policy ?= flag:restrict
-				var:hd_party_huanguan_policy ?= flag:promote
-			}
+			var:hd_fb_ruler_policy_ruler ?= scope:hd_party_court
 		}
 		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_huanguan_inf_low_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_huanguan_pre_low_modifier
-		}
-	}
-	if = {
-		limit = { var:hd_party_waiqi_policy ?= flag:ban }
-		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_waiqi_inf_high_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_waiqi_pre_high_modifier
-		}
-	}
-	else_if = {
-		limit = {
-			OR = {
-				var:hd_party_waiqi_policy ?= flag:restrict
-				var:hd_party_waiqi_policy ?= flag:promote
-			}
+			limit = { leading_house.house_head.var:hd_party_my_group ?= flag:huanguan }
+			hd_party_count_bloc_policy_one_effect = { G = huanguan }
 		}
 		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_waiqi_inf_low_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_waiqi_pre_low_modifier
-		}
-	}
-	if = {
-		limit = { var:hd_party_wuxun_policy ?= flag:ban }
-		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_wuxun_inf_high_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_wuxun_pre_high_modifier
-		}
-	}
-	else_if = {
-		limit = {
-			OR = {
-				var:hd_party_wuxun_policy ?= flag:restrict
-				var:hd_party_wuxun_policy ?= flag:promote
-			}
+			limit = { leading_house.house_head.var:hd_party_my_group ?= flag:waiqi }
+			hd_party_count_bloc_policy_one_effect = { G = waiqi }
 		}
 		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_wuxun_inf_low_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_wuxun_pre_low_modifier
-		}
-	}
-	if = {
-		limit = { var:hd_party_shizu_policy ?= flag:ban }
-		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_shizu_inf_high_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_shizu_pre_high_modifier
-		}
-	}
-	else_if = {
-		limit = {
-			OR = {
-				var:hd_party_shizu_policy ?= flag:restrict
-				var:hd_party_shizu_policy ?= flag:promote
-			}
+			limit = { leading_house.house_head.var:hd_party_my_group ?= flag:wuxun }
+			hd_party_count_bloc_policy_one_effect = { G = wuxun }
 		}
 		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_shizu_inf_low_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_shizu_pre_low_modifier
-		}
-	}
-	if = {
-		limit = { var:hd_party_hanmen_policy ?= flag:ban }
-		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_hanmen_inf_high_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_hanmen_pre_high_modifier
-		}
-	}
-	else_if = {
-		limit = {
-			OR = {
-				var:hd_party_hanmen_policy ?= flag:restrict
-				var:hd_party_hanmen_policy ?= flag:promote
-			}
+			limit = { leading_house.house_head.var:hd_party_my_group ?= flag:shizu }
+			hd_party_count_bloc_policy_one_effect = { G = shizu }
 		}
 		if = {
-			limit = { government_has_flag = government_has_influence }
-			add_character_modifier = hd_party_policy_cost_hanmen_inf_low_modifier
-		}
-		else = {
-			add_character_modifier = hd_party_policy_cost_hanmen_pre_low_modifier
+			limit = { leading_house.house_head.var:hd_party_my_group ?= flag:hanmen }
+			hd_party_count_bloc_policy_one_effect = { G = hanmen }
 		}
 	}
 }
 
-# Scope：君主（scope:hd_party_court）。对立/合作朋党的领袖与前三名之间互加好感
-hd_party_refresh_relations_effect = {
+# Scope：同盟（scope:hd_party_court = 君主）。按状态给 $G$ 阶级计数（上限 2）
+hd_party_count_bloc_policy_one_effect = {
 	if = {
-		limit = { hd_party_hostile_trigger = { A = huanguan B = waiqi } }
-		hd_party_pair_hostile_effect = { A = huanguan B = waiqi }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_huanguan_waiqi value = flag:hostile }
-		set_variable = { name = hd_party_rel_waiqi_huanguan value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = huanguan B = waiqi } }
-		hd_party_pair_coop_effect = { A = huanguan B = waiqi }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_huanguan_waiqi value = flag:coop }
-		set_variable = { name = hd_party_rel_waiqi_huanguan value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_huanguan_waiqi value = flag:none }
-		set_variable = { name = hd_party_rel_waiqi_huanguan value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = huanguan B = wuxun } }
-		hd_party_pair_hostile_effect = { A = huanguan B = wuxun }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_huanguan_wuxun value = flag:hostile }
-		set_variable = { name = hd_party_rel_wuxun_huanguan value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = huanguan B = wuxun } }
-		hd_party_pair_coop_effect = { A = huanguan B = wuxun }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_huanguan_wuxun value = flag:coop }
-		set_variable = { name = hd_party_rel_wuxun_huanguan value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_huanguan_wuxun value = flag:none }
-		set_variable = { name = hd_party_rel_wuxun_huanguan value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = huanguan B = shizu } }
-		hd_party_pair_hostile_effect = { A = huanguan B = shizu }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_huanguan_shizu value = flag:hostile }
-		set_variable = { name = hd_party_rel_shizu_huanguan value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = huanguan B = shizu } }
-		hd_party_pair_coop_effect = { A = huanguan B = shizu }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_huanguan_shizu value = flag:coop }
-		set_variable = { name = hd_party_rel_shizu_huanguan value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_huanguan_shizu value = flag:none }
-		set_variable = { name = hd_party_rel_shizu_huanguan value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = huanguan B = hanmen } }
-		hd_party_pair_hostile_effect = { A = huanguan B = hanmen }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_huanguan_hanmen value = flag:hostile }
-		set_variable = { name = hd_party_rel_hanmen_huanguan value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = huanguan B = hanmen } }
-		hd_party_pair_coop_effect = { A = huanguan B = hanmen }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_huanguan_hanmen value = flag:coop }
-		set_variable = { name = hd_party_rel_hanmen_huanguan value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_huanguan_hanmen value = flag:none }
-		set_variable = { name = hd_party_rel_hanmen_huanguan value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = waiqi B = wuxun } }
-		hd_party_pair_hostile_effect = { A = waiqi B = wuxun }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_waiqi_wuxun value = flag:hostile }
-		set_variable = { name = hd_party_rel_wuxun_waiqi value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = waiqi B = wuxun } }
-		hd_party_pair_coop_effect = { A = waiqi B = wuxun }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_waiqi_wuxun value = flag:coop }
-		set_variable = { name = hd_party_rel_wuxun_waiqi value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_waiqi_wuxun value = flag:none }
-		set_variable = { name = hd_party_rel_wuxun_waiqi value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = waiqi B = shizu } }
-		hd_party_pair_hostile_effect = { A = waiqi B = shizu }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_waiqi_shizu value = flag:hostile }
-		set_variable = { name = hd_party_rel_shizu_waiqi value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = waiqi B = shizu } }
-		hd_party_pair_coop_effect = { A = waiqi B = shizu }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_waiqi_shizu value = flag:coop }
-		set_variable = { name = hd_party_rel_shizu_waiqi value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_waiqi_shizu value = flag:none }
-		set_variable = { name = hd_party_rel_shizu_waiqi value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = waiqi B = hanmen } }
-		hd_party_pair_hostile_effect = { A = waiqi B = hanmen }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_waiqi_hanmen value = flag:hostile }
-		set_variable = { name = hd_party_rel_hanmen_waiqi value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = waiqi B = hanmen } }
-		hd_party_pair_coop_effect = { A = waiqi B = hanmen }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_waiqi_hanmen value = flag:coop }
-		set_variable = { name = hd_party_rel_hanmen_waiqi value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_waiqi_hanmen value = flag:none }
-		set_variable = { name = hd_party_rel_hanmen_waiqi value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = wuxun B = shizu } }
-		hd_party_pair_hostile_effect = { A = wuxun B = shizu }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_wuxun_shizu value = flag:hostile }
-		set_variable = { name = hd_party_rel_shizu_wuxun value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = wuxun B = shizu } }
-		hd_party_pair_coop_effect = { A = wuxun B = shizu }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_wuxun_shizu value = flag:coop }
-		set_variable = { name = hd_party_rel_shizu_wuxun value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_wuxun_shizu value = flag:none }
-		set_variable = { name = hd_party_rel_shizu_wuxun value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = wuxun B = hanmen } }
-		hd_party_pair_hostile_effect = { A = wuxun B = hanmen }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_wuxun_hanmen value = flag:hostile }
-		set_variable = { name = hd_party_rel_hanmen_wuxun value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = wuxun B = hanmen } }
-		hd_party_pair_coop_effect = { A = wuxun B = hanmen }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_wuxun_hanmen value = flag:coop }
-		set_variable = { name = hd_party_rel_hanmen_wuxun value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_wuxun_hanmen value = flag:none }
-		set_variable = { name = hd_party_rel_hanmen_wuxun value = flag:none }
-	}
-	if = {
-		limit = { hd_party_hostile_trigger = { A = shizu B = hanmen } }
-		hd_party_pair_hostile_effect = { A = shizu B = hanmen }	# 天朝循环·时代特色：按时代/乱象换档
-		set_variable = { name = hd_party_rel_shizu_hanmen value = flag:hostile }
-		set_variable = { name = hd_party_rel_hanmen_shizu value = flag:hostile }
-	}
-	else_if = {
-		limit = { hd_party_coop_trigger = { A = shizu B = hanmen } }
-		hd_party_pair_coop_effect = { A = shizu B = hanmen }	# 天朝循环·时代特色：按时代换档
-		set_variable = { name = hd_party_rel_shizu_hanmen value = flag:coop }
-		set_variable = { name = hd_party_rel_hanmen_shizu value = flag:coop }
-	}
-	else = {
-		set_variable = { name = hd_party_rel_shizu_hanmen value = flag:none }
-		set_variable = { name = hd_party_rel_hanmen_shizu value = flag:none }
-	}
-}
-
-# 天朝循环·时代特色：党际好感按时代换档（docs/天朝循环_时代特色重制计划.md §3.2/§3.3）
-# 天子朝廷进取期：对立减半、合作加倍；紧张期"党争内耗"乱象：对立加倍。换档时先移除其他档位，避免叠加
-# Scope：君主（scope:hd_party_court）
-hd_party_pair_hostile_effect = {
-	if = {
-		limit = {
-			has_title = title:h_china
-			hd_dc_phase_is_trigger = { PHASE = stability_advancement }
-		}
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_opinion }
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_double_opinion }
-		hd_party_pair_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_half_opinion }
-	}
-	else_if = {
-		limit = { has_character_modifier = hd_dc_kit_ten_chaos_partisan_modifier }
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_opinion }
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_half_opinion }
-		hd_party_pair_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_double_opinion }
-	}
-	else = {
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_half_opinion }
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_double_opinion }
-		hd_party_pair_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_hostile_opinion }
-	}
-}
-hd_party_pair_coop_effect = {
-	if = {
-		limit = {
-			has_title = title:h_china
-			hd_dc_phase_is_trigger = { PHASE = stability_advancement }
-		}
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_coop_opinion }
-		hd_party_pair_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_coop_double_opinion }
-	}
-	else = {
-		hd_party_pair_remove_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_coop_double_opinion }
-		hd_party_pair_opinion_effect = { A = $A$ B = $B$ OPINION = hd_party_coop_opinion }
-	}
-}
-# Scope：君主。$A$ 与 $B$ 两党的前三名互相移除好感 $OPINION$
-hd_party_pair_remove_opinion_effect = {
-	every_in_list = {
-		variable = hd_party_$A$_top
-		limit = { is_alive = yes }
-		save_temporary_scope_as = hd_party_pa
+		limit = { hd_fb_ruler_bloc_policy_is_trigger = { POLICY = fuzhi } }
 		scope:hd_party_court = {
-			every_in_list = {
-				variable = hd_party_$B$_top
-				limit = { is_alive = yes }
-				remove_opinion = { target = scope:hd_party_pa modifier = $OPINION$ }
-				scope:hd_party_pa = { remove_opinion = { target = prev modifier = $OPINION$ } }
+			if = {
+				limit = { var:hd_party_$G$_bloc_fuzhi < 2 }
+				change_variable = { name = hd_party_$G$_bloc_fuzhi add = 1 }
+			}
+		}
+	}
+	else_if = {
+		limit = { hd_fb_ruler_bloc_policy_is_trigger = { POLICY = chajin } }
+		scope:hd_party_court = {
+			if = {
+				limit = { var:hd_party_$G$_bloc_chajin < 2 }
+				change_variable = { name = hd_party_$G$_bloc_chajin add = 1 }
 			}
 		}
 	}
 }
 
-# Scope：君主。$A$ 与 $B$ 两党的前三名互加好感 $OPINION$
-hd_party_pair_opinion_effect = {
-	every_in_list = {
-		variable = hd_party_$A$_top
-		limit = { is_alive = yes }
-		save_temporary_scope_as = hd_party_pa
-		scope:hd_party_court = {
-			every_in_list = {
-				variable = hd_party_$B$_top
-				limit = { is_alive = yes }
-				add_opinion = { target = scope:hd_party_pa modifier = $OPINION$ years = 1 }
-				scope:hd_party_pa = { add_opinion = { target = prev modifier = $OPINION$ years = 1 } }
-			}
-		}
-	}
+# 2026-12-04 朋党拆分：党际关系整段删除——hd_party_refresh_relations_effect、hd_party_pair_hostile_effect、
+# hd_party_pair_coop_effect、hd_party_pair_remove_opinion_effect、hd_party_pair_opinion_effect（党际好感发放）。
+# 好感修正定义（common/opinion_modifiers/hd_party_opinions.txt 的 hostile/coop 系列）保留不删。
+# hd_party_hostile_trigger / hd_party_coop_trigger 改为恒假（见 hd_party_triggers.txt），D 期把 hostile 接到同盟政敌。
+
+# Scope：君主。清除旧存档里残留的党际关系变量 hd_party_rel_*（这些变量没有期限；不再写入）
+hd_party_clear_relations_effect = {
+	remove_variable = hd_party_rel_huanguan_waiqi
+	remove_variable = hd_party_rel_waiqi_huanguan
+	remove_variable = hd_party_rel_huanguan_wuxun
+	remove_variable = hd_party_rel_wuxun_huanguan
+	remove_variable = hd_party_rel_huanguan_shizu
+	remove_variable = hd_party_rel_shizu_huanguan
+	remove_variable = hd_party_rel_huanguan_hanmen
+	remove_variable = hd_party_rel_hanmen_huanguan
+	remove_variable = hd_party_rel_waiqi_wuxun
+	remove_variable = hd_party_rel_wuxun_waiqi
+	remove_variable = hd_party_rel_waiqi_shizu
+	remove_variable = hd_party_rel_shizu_waiqi
+	remove_variable = hd_party_rel_waiqi_hanmen
+	remove_variable = hd_party_rel_hanmen_waiqi
+	remove_variable = hd_party_rel_wuxun_shizu
+	remove_variable = hd_party_rel_shizu_wuxun
+	remove_variable = hd_party_rel_wuxun_hanmen
+	remove_variable = hd_party_rel_hanmen_wuxun
+	remove_variable = hd_party_rel_shizu_hanmen
+	remove_variable = hd_party_rel_hanmen_shizu
 }
 
 ############################################################
@@ -1567,74 +1298,17 @@ hd_party_favor_chain_tick_effect = {
 }
 
 ############################################################
-# 政策 / 要求效忠 / 态度（玩家与 AI 共用）
+# 态度（玩家与 AI 共用；政策 2026-12-05、要求效忠 2026-12-04 已删）
 ############################################################
-# Scope：君主。把 $G$ 党政策设为 $POLICY$（neutral = 清除）
-hd_party_set_policy_effect = {
-	save_scope_as = hd_party_court
-	remove_variable = hd_party_$G$_policy
-	save_temporary_scope_value_as = { name = hd_party_new_policy value = flag:$POLICY$ }
-	if = {
-		limit = { NOT = { scope:hd_party_new_policy = flag:neutral } }
-		set_variable = { name = hd_party_$G$_policy value = flag:$POLICY$ }
-		set_variable = { name = hd_party_$G$_policy_cd days = hd_party_policy_cd_days }
-	}
-	hd_party_refresh_policy_cost_effect = yes
-	set_variable = { name = hd_party_$G$_satisfaction value = hd_party_satisfaction_$G$_value }
-	hd_party_apply_member_effects_effect = { G = $G$ }
-	# 天朝循环·时代特色：天子查禁/抑制朋党 → 诱因"打压朋党"（C2）
-	if = {
-		limit = {
-			has_title = title:h_china
-			OR = {
-				scope:hd_party_new_policy = flag:ban
-				scope:hd_party_new_policy = flag:restrict
-			}
-		}
-		hd_dc_kit_fire_effect = { CATALYST = catalyst_hd_suppress_party ACTOR = scope:hd_party_court }
-	}
-}
+# 2026-12-05 删除阶级政策：hd_party_set_policy_effect 已删除（连同其中天子查禁 / 限制时发出的「打压朋党」诱因；该诱因仍由党锢发出）
 
-# Scope：君主（scope:hd_party_court）。对 $G$ 党要求效忠的结算（花费已扣）
-# 2026-10-09 U11：改为 random_list，选项提示同时显示成败两种结果及几率（原 random + if 在预览时只显示失败一支），结果以 toast 告知
-hd_party_loyalty_resolve_effect = {
-	set_variable = { name = hd_party_$G$_loyalty_cd days = hd_party_loyalty_cd_days }
-	random_list = {
-		0 = {
-			modifier = { add = hd_party_loyalty_chance_$G$_value }
-			desc = hd_party_loyalty_success_tt
-			set_local_variable = hd_party_loyalty_ok
-		}
-		0 = {
-			modifier = {
-				add = {
-					value = 100
-					subtract = hd_party_loyalty_chance_$G$_value
-				}
-			}
-			desc = hd_party_loyalty_fail_tt
-		}
-	}
-	hidden_effect = {	# 实际结算（预览时不显示，以免只列出失败一支）
-	if = {
-		limit = { has_local_variable = hd_party_loyalty_ok }
-		hd_party_set_stance_effect = { G = $G$ STANCE = zunwang }
-		set_variable = { name = hd_party_$G$_loyalty_lock value = var:hd_party_$G$_leader }
-		send_interface_toast = { type = event_toast_effect_good title = hd_party_loyalty_success_tt }
-	}
-	else = {
-		hd_party_set_attitude_effect = { G = $G$ ATTITUDE = oppose }
-		set_variable = { name = hd_party_$G$_oppose_lock days = hd_party_loyalty_fail_lock_days }
-		send_interface_toast = { type = event_toast_effect_bad title = hd_party_loyalty_fail_tt }
-	}
-	remove_local_variable = hd_party_loyalty_ok	# AI 一次结算可能连续处理多党，用后即清
-	}
-}
+# 2026-12-04 D3：hd_party_loyalty_resolve_effect 已删除（要求效忠迁移到家族同盟，见 hd_fb_court_effects.txt）
 
 ############################################################
 # AI
 ############################################################
-# Scope：AI 君主（scope:hd_party_court）
+# Scope：AI 君主（scope:hd_party_court）。青睐（2026-12-05 删除阶级政策：AI 设限制 / 查禁 / 促进的五段逻辑已删）
+# 2026-12-04 朋党拆分：AI 君主对各党「要求效忠」的五段逻辑已删除（要求效忠移交家族同盟，D3）
 hd_party_ai_ruler_effect = {
 	# 青睐：无青睐或被青睐朋党对抗时，换成满意度最高且不衰微的朋党
 	if = {
@@ -1720,409 +1394,10 @@ hd_party_ai_ruler_effect = {
 			}
 		}
 	}
-	# 宦官：政策
-	if = {
-		limit = { NOT = { has_variable = hd_party_huanguan_policy_cd } }
-		if = {
-			limit = {
-				var:hd_party_huanguan_policy ?= flag:restrict
-				exists = var:hd_party_huanguan_oppose_years
-				var:hd_party_huanguan_oppose_years >= 10
-			}
-			hd_party_set_policy_effect = { G = huanguan POLICY = ban }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_huanguan_policy }
-				var:hd_party_huanguan_attitude ?= flag:oppose
-				exists = var:hd_party_huanguan_share
-				var:hd_party_huanguan_share >= 30
-			}
-			hd_party_set_policy_effect = { G = huanguan POLICY = restrict }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_huanguan_policy }
-				var:hd_party_favored ?= flag:huanguan
-			}
-			hd_party_set_policy_effect = { G = huanguan POLICY = promote }
-		}
-		else_if = {
-			limit = {
-				exists = var:hd_party_huanguan_policy
-				NOT = { var:hd_party_huanguan_attitude ?= flag:oppose }
-				NOT = { var:hd_party_favored ?= flag:huanguan }
-			}
-			hd_party_set_policy_effect = { G = huanguan POLICY = neutral }
-		}
-	}
-	# 宦官：要求效忠
-	if = {
-		limit = {
-			var:hd_party_huanguan_attitude ?= flag:oppose
-			NOT = { has_variable = hd_party_huanguan_loyalty_cd }
-			NOT = { var:hd_party_huanguan_stance ?= flag:zunwang }
-			exists = var:hd_party_huanguan_leader
-			hd_party_loyalty_chance_huanguan_value >= 50
-		}
-		if = {
-			limit = {
-				government_has_flag = government_has_influence
-				influence >= hd_party_loyalty_influence_cost
-			}
-			change_influence = { value = hd_party_loyalty_influence_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = huanguan }
-		}
-		else_if = {
-			limit = { legitimacy >= 100 }
-			add_legitimacy = { value = hd_party_loyalty_legitimacy_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = huanguan }
-		}
-		else_if = {
-			limit = { prestige >= hd_party_loyalty_prestige_cost }
-			add_prestige = { value = hd_party_loyalty_prestige_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = huanguan }
-		}
-	}
-	# 外戚：政策
-	if = {
-		limit = { NOT = { has_variable = hd_party_waiqi_policy_cd } }
-		if = {
-			limit = {
-				var:hd_party_waiqi_policy ?= flag:restrict
-				exists = var:hd_party_waiqi_oppose_years
-				var:hd_party_waiqi_oppose_years >= 10
-			}
-			hd_party_set_policy_effect = { G = waiqi POLICY = ban }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_waiqi_policy }
-				var:hd_party_waiqi_attitude ?= flag:oppose
-				exists = var:hd_party_waiqi_share
-				var:hd_party_waiqi_share >= 30
-			}
-			hd_party_set_policy_effect = { G = waiqi POLICY = restrict }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_waiqi_policy }
-				var:hd_party_favored ?= flag:waiqi
-			}
-			hd_party_set_policy_effect = { G = waiqi POLICY = promote }
-		}
-		else_if = {
-			limit = {
-				exists = var:hd_party_waiqi_policy
-				NOT = { var:hd_party_waiqi_attitude ?= flag:oppose }
-				NOT = { var:hd_party_favored ?= flag:waiqi }
-			}
-			hd_party_set_policy_effect = { G = waiqi POLICY = neutral }
-		}
-	}
-	# 外戚：要求效忠
-	if = {
-		limit = {
-			var:hd_party_waiqi_attitude ?= flag:oppose
-			NOT = { has_variable = hd_party_waiqi_loyalty_cd }
-			NOT = { var:hd_party_waiqi_stance ?= flag:zunwang }
-			exists = var:hd_party_waiqi_leader
-			hd_party_loyalty_chance_waiqi_value >= 50
-		}
-		if = {
-			limit = {
-				government_has_flag = government_has_influence
-				influence >= hd_party_loyalty_influence_cost
-			}
-			change_influence = { value = hd_party_loyalty_influence_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = waiqi }
-		}
-		else_if = {
-			limit = { legitimacy >= 100 }
-			add_legitimacy = { value = hd_party_loyalty_legitimacy_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = waiqi }
-		}
-		else_if = {
-			limit = { prestige >= hd_party_loyalty_prestige_cost }
-			add_prestige = { value = hd_party_loyalty_prestige_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = waiqi }
-		}
-	}
-	# 武勋：政策
-	if = {
-		limit = { NOT = { has_variable = hd_party_wuxun_policy_cd } }
-		if = {
-			limit = {
-				var:hd_party_wuxun_policy ?= flag:restrict
-				exists = var:hd_party_wuxun_oppose_years
-				var:hd_party_wuxun_oppose_years >= 10
-			}
-			hd_party_set_policy_effect = { G = wuxun POLICY = ban }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_wuxun_policy }
-				var:hd_party_wuxun_attitude ?= flag:oppose
-				exists = var:hd_party_wuxun_share
-				var:hd_party_wuxun_share >= 30
-			}
-			hd_party_set_policy_effect = { G = wuxun POLICY = restrict }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_wuxun_policy }
-				var:hd_party_favored ?= flag:wuxun
-			}
-			hd_party_set_policy_effect = { G = wuxun POLICY = promote }
-		}
-		else_if = {
-			limit = {
-				exists = var:hd_party_wuxun_policy
-				NOT = { var:hd_party_wuxun_attitude ?= flag:oppose }
-				NOT = { var:hd_party_favored ?= flag:wuxun }
-			}
-			hd_party_set_policy_effect = { G = wuxun POLICY = neutral }
-		}
-	}
-	# 武勋：要求效忠
-	if = {
-		limit = {
-			var:hd_party_wuxun_attitude ?= flag:oppose
-			NOT = { has_variable = hd_party_wuxun_loyalty_cd }
-			NOT = { var:hd_party_wuxun_stance ?= flag:zunwang }
-			exists = var:hd_party_wuxun_leader
-			hd_party_loyalty_chance_wuxun_value >= 50
-		}
-		if = {
-			limit = {
-				government_has_flag = government_has_influence
-				influence >= hd_party_loyalty_influence_cost
-			}
-			change_influence = { value = hd_party_loyalty_influence_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = wuxun }
-		}
-		else_if = {
-			limit = { legitimacy >= 100 }
-			add_legitimacy = { value = hd_party_loyalty_legitimacy_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = wuxun }
-		}
-		else_if = {
-			limit = { prestige >= hd_party_loyalty_prestige_cost }
-			add_prestige = { value = hd_party_loyalty_prestige_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = wuxun }
-		}
-	}
-	# 世族：政策
-	if = {
-		limit = { NOT = { has_variable = hd_party_shizu_policy_cd } }
-		if = {
-			limit = {
-				var:hd_party_shizu_policy ?= flag:restrict
-				exists = var:hd_party_shizu_oppose_years
-				var:hd_party_shizu_oppose_years >= 10
-			}
-			hd_party_set_policy_effect = { G = shizu POLICY = ban }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_shizu_policy }
-				var:hd_party_shizu_attitude ?= flag:oppose
-				exists = var:hd_party_shizu_share
-				var:hd_party_shizu_share >= 30
-			}
-			hd_party_set_policy_effect = { G = shizu POLICY = restrict }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_shizu_policy }
-				var:hd_party_favored ?= flag:shizu
-			}
-			hd_party_set_policy_effect = { G = shizu POLICY = promote }
-		}
-		else_if = {
-			limit = {
-				exists = var:hd_party_shizu_policy
-				NOT = { var:hd_party_shizu_attitude ?= flag:oppose }
-				NOT = { var:hd_party_favored ?= flag:shizu }
-			}
-			hd_party_set_policy_effect = { G = shizu POLICY = neutral }
-		}
-	}
-	# 世族：要求效忠
-	if = {
-		limit = {
-			var:hd_party_shizu_attitude ?= flag:oppose
-			NOT = { has_variable = hd_party_shizu_loyalty_cd }
-			NOT = { var:hd_party_shizu_stance ?= flag:zunwang }
-			exists = var:hd_party_shizu_leader
-			hd_party_loyalty_chance_shizu_value >= 50
-		}
-		if = {
-			limit = {
-				government_has_flag = government_has_influence
-				influence >= hd_party_loyalty_influence_cost
-			}
-			change_influence = { value = hd_party_loyalty_influence_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = shizu }
-		}
-		else_if = {
-			limit = { legitimacy >= 100 }
-			add_legitimacy = { value = hd_party_loyalty_legitimacy_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = shizu }
-		}
-		else_if = {
-			limit = { prestige >= hd_party_loyalty_prestige_cost }
-			add_prestige = { value = hd_party_loyalty_prestige_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = shizu }
-		}
-	}
-	# 寒门：政策
-	if = {
-		limit = { NOT = { has_variable = hd_party_hanmen_policy_cd } }
-		if = {
-			limit = {
-				var:hd_party_hanmen_policy ?= flag:restrict
-				exists = var:hd_party_hanmen_oppose_years
-				var:hd_party_hanmen_oppose_years >= 10
-			}
-			hd_party_set_policy_effect = { G = hanmen POLICY = ban }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_hanmen_policy }
-				var:hd_party_hanmen_attitude ?= flag:oppose
-				exists = var:hd_party_hanmen_share
-				var:hd_party_hanmen_share >= 30
-			}
-			hd_party_set_policy_effect = { G = hanmen POLICY = restrict }
-		}
-		else_if = {
-			limit = {
-				NOT = { exists = var:hd_party_hanmen_policy }
-				var:hd_party_favored ?= flag:hanmen
-			}
-			hd_party_set_policy_effect = { G = hanmen POLICY = promote }
-		}
-		else_if = {
-			limit = {
-				exists = var:hd_party_hanmen_policy
-				NOT = { var:hd_party_hanmen_attitude ?= flag:oppose }
-				NOT = { var:hd_party_favored ?= flag:hanmen }
-			}
-			hd_party_set_policy_effect = { G = hanmen POLICY = neutral }
-		}
-	}
-	# 寒门：要求效忠
-	if = {
-		limit = {
-			var:hd_party_hanmen_attitude ?= flag:oppose
-			NOT = { has_variable = hd_party_hanmen_loyalty_cd }
-			NOT = { var:hd_party_hanmen_stance ?= flag:zunwang }
-			exists = var:hd_party_hanmen_leader
-			hd_party_loyalty_chance_hanmen_value >= 50
-		}
-		if = {
-			limit = {
-				government_has_flag = government_has_influence
-				influence >= hd_party_loyalty_influence_cost
-			}
-			change_influence = { value = hd_party_loyalty_influence_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = hanmen }
-		}
-		else_if = {
-			limit = { legitimacy >= 100 }
-			add_legitimacy = { value = hd_party_loyalty_legitimacy_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = hanmen }
-		}
-		else_if = {
-			limit = { prestige >= hd_party_loyalty_prestige_cost }
-			add_prestige = { value = hd_party_loyalty_prestige_cost multiply = -1 }
-			hd_party_loyalty_resolve_effect = { G = hanmen }
-		}
-	}
 }
 
-# Scope：君主（scope:hd_party_court）。AI 领袖年度考虑发起立场辩论
-hd_party_ai_leader_debate_effect = {
-	var:hd_party_huanguan_leader ?= {
-		if = {
-			limit = {
-				is_ai = yes
-				hd_party_can_start_debate_trigger = yes
-			}
-			hd_party_ai_consider_debate_effect = { G = huanguan }
-		}
-	}
-	var:hd_party_waiqi_leader ?= {
-		if = {
-			limit = {
-				is_ai = yes
-				hd_party_can_start_debate_trigger = yes
-			}
-			hd_party_ai_consider_debate_effect = { G = waiqi }
-		}
-	}
-	var:hd_party_wuxun_leader ?= {
-		if = {
-			limit = {
-				is_ai = yes
-				hd_party_can_start_debate_trigger = yes
-			}
-			hd_party_ai_consider_debate_effect = { G = wuxun }
-		}
-	}
-	var:hd_party_shizu_leader ?= {
-		if = {
-			limit = {
-				is_ai = yes
-				hd_party_can_start_debate_trigger = yes
-			}
-			hd_party_ai_consider_debate_effect = { G = shizu }
-		}
-	}
-	var:hd_party_hanmen_leader ?= {
-		if = {
-			limit = {
-				is_ai = yes
-				hd_party_can_start_debate_trigger = yes
-			}
-			hd_party_ai_consider_debate_effect = { G = hanmen }
-		}
-	}
-}
-
-# Scope：AI 领袖（scope:hd_party_court）。另一立场的权重比当前立场高 30 以上时，25% 发起辩论
-hd_party_ai_consider_debate_effect = {
-	save_temporary_scope_value_as = { name = hd_party_w_zunwang value = hd_party_stance_weight_zunwang_value }
-	save_temporary_scope_value_as = { name = hd_party_w_kaituo value = hd_party_stance_weight_kaituo_value }
-	save_temporary_scope_value_as = { name = hd_party_w_jinqu value = hd_party_stance_weight_jinqu_value }
-	save_temporary_scope_value_as = { name = hd_party_w_shoujiu value = hd_party_stance_weight_shoujiu_value }
-	save_temporary_scope_value_as = { name = hd_party_w_zhongli value = hd_party_stance_weight_zhongli_value }
-	save_temporary_scope_value_as = { name = hd_party_w_cur value = 0 }
-	if = { limit = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:zunwang } save_temporary_scope_value_as = { name = hd_party_w_cur value = scope:hd_party_w_zunwang } }
-	if = { limit = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:kaituo } save_temporary_scope_value_as = { name = hd_party_w_cur value = scope:hd_party_w_kaituo } }
-	if = { limit = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:jinqu } save_temporary_scope_value_as = { name = hd_party_w_cur value = scope:hd_party_w_jinqu } }
-	if = { limit = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:shoujiu } save_temporary_scope_value_as = { name = hd_party_w_cur value = scope:hd_party_w_shoujiu } }
-	if = { limit = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:zhongli } save_temporary_scope_value_as = { name = hd_party_w_cur value = scope:hd_party_w_zhongli } }
-	save_temporary_scope_value_as = { name = hd_party_w_thr value = { value = scope:hd_party_w_cur add = 30 } }
-	if = {
-		limit = {
-			OR = {
-				AND = { NOT = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:zunwang } scope:hd_party_w_zunwang > scope:hd_party_w_thr }
-				AND = { NOT = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:kaituo } scope:hd_party_w_kaituo > scope:hd_party_w_thr }
-				AND = { NOT = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:jinqu } scope:hd_party_w_jinqu > scope:hd_party_w_thr }
-				AND = { NOT = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:shoujiu } scope:hd_party_w_shoujiu > scope:hd_party_w_thr }
-				AND = { NOT = { scope:hd_party_court.var:hd_party_$G$_stance ?= flag:zhongli } scope:hd_party_w_zhongli > scope:hd_party_w_thr }
-			}
-		}
-		random = {
-			chance = 25
-			set_variable = { name = hd_party_ai_debate_wish days = 60 }
-			ai_attempt_to_host_activity = activity_hd_party_debate
-		}
-	}
-}
-
+# 2026-12-04 朋党拆分：AI 领袖发起立场辩论（hd_party_ai_leader_debate_effect / hd_party_ai_consider_debate_effect）已删除；
+# 辩论活动 activity_hd_party_debate 保留但任何人都不能发起，D 期迁移到家族同盟时重写 AI。
 
 WJ_ty_party_appointment_reward = {
  custom_tooltip = hd_party_tt_huanguan_pleased

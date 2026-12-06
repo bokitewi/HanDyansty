@@ -1,0 +1,463 @@
+﻿# 家族团结度事件（B2）前提触发器。
+# 作用域：族长（hd_fu_*_valid_trigger）或候选族人（hd_fu_*_kin_trigger）。
+# 族长统一通过 scope:hd_fu_hd 引用：valid 触发器开头自存临时作用域；事件 immediate 开头 save_scope_as = hd_fu_hd。
+# valid 触发器只写真实前提，不含冷却（冷却在 hd_fu_yearly_events_effect 抽取时判定与设置）。
+
+# 事件发生时族长仍须满足的基本条件
+hd_fu_head_base_trigger = {
+	is_alive = yes
+	exists = house
+	is_house_head = yes
+	dm_compat_uses_house_unity_trigger = yes
+}
+
+# 候选族人通用：在世、成年、未入狱、不是族长本人
+hd_fu_kin_basic_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { this = scope:hd_fu_hd }
+}
+
+# 同族（与族长同一家族）候选人
+hd_fu_kin_trigger = {
+	hd_fu_kin_basic_trigger = yes
+	exists = house
+	house = scope:hd_fu_hd.house
+}
+
+######## 冲突 ########
+
+# c01 争产：两名以上成年同族儿子，或两名以上成年同族兄弟
+hd_fu_c01_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	OR = {
+		any_child = {
+			count >= 2
+			hd_fu_kin_trigger = yes
+		}
+		any_sibling = {
+			count >= 2
+			hd_fu_kin_trigger = yes
+		}
+	}
+}
+
+# c02 嫡庶之争：男族长同时有嫡出（正妻所生）与庶出（妾所生）的同族子女
+hd_fu_c02_di_trigger = {
+	is_alive = yes
+	exists = house
+	house = scope:hd_fu_hd.house
+	exists = mother
+	mother = { is_spouse_of = scope:hd_fu_hd }
+}
+hd_fu_c02_shu_trigger = {
+	is_alive = yes
+	age >= 10
+	exists = house
+	house = scope:hd_fu_hd.house
+	exists = mother
+	mother = { is_concubine_of = scope:hd_fu_hd }
+}
+hd_fu_c02_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_male = yes
+	any_child = { hd_fu_c02_di_trigger = yes }
+	any_child = { hd_fu_c02_shu_trigger = yes }
+}
+
+# c03 族人告发：族长有上级；某族人知悉族长的秘密，或对族长极度不满
+hd_fu_c03_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+	OR = {
+		any_known_secret = { secret_owner = scope:hd_fu_hd }
+		opinion = {
+			target = scope:hd_fu_hd
+			value <= -30
+		}
+	}
+}
+hd_fu_c03_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	exists = liege
+	NOT = { liege = this }
+	house = {
+		any_house_member = { hd_fu_c03_kin_trigger = yes }
+	}
+}
+
+# c04 抗命不遵：有心存不满（好感 < 20）的同族封臣
+hd_fu_c04_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	opinion = {
+		target = scope:hd_fu_hd
+		value < 20
+	}
+}
+hd_fu_c04_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	any_vassal = { hd_fu_c04_kin_trigger = yes }
+}
+
+# c05 谤议族长：有对族长好感 <= -10 的成年族人（配偶除外）
+hd_fu_c05_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+	opinion = {
+		target = scope:hd_fu_hd
+		value <= -10
+	}
+}
+hd_fu_c05_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = { hd_fu_c05_kin_trigger = yes }
+	}
+}
+
+# c06 族人投敌：族长正在打仗（有异姓主要交战对手）或有异姓宿敌；有对族长好感 < 10 的成年族人
+hd_fu_c06_enemy_trigger = {
+	is_alive = yes
+	NOT = { house ?= scope:hd_fu_hd.house }
+}
+hd_fu_c06_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+	opinion = {
+		target = scope:hd_fu_hd
+		value < 10
+	}
+}
+hd_fu_c06_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	OR = {
+		AND = {
+			is_at_war = yes
+			any_primary_war_enemy = { hd_fu_c06_enemy_trigger = yes }
+		}
+		any_relation = {
+			type = rival
+			hd_fu_c06_enemy_trigger = yes
+		}
+	}
+	house = {
+		any_house_member = { hd_fu_c06_kin_trigger = yes }
+	}
+}
+
+# c07 夺田械斗：两名以上同族有地封臣
+hd_fu_c07_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	any_vassal = {
+		count >= 2
+		hd_fu_kin_trigger = yes
+	}
+}
+
+# c08 负气出走：本宫廷里无地、无继承权、无职司、对族长不满（好感 < 10）的成年族人
+hd_fu_c08_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	is_landed = no
+	is_concubine = no
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+	NOT = { is_child_of = scope:hd_fu_hd }
+	NOT = { is_primary_heir_of = scope:hd_fu_hd }
+	is_councillor = no
+	has_any_court_position = no
+	opinion = {
+		target = scope:hd_fu_hd
+		value < 10
+	}
+}
+hd_fu_c08_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	any_courtier = { hd_fu_c08_kin_trigger = yes }
+}
+
+# c09 析户分灶：本宫廷里已婚、无地的成年族人（族长配偶除外）
+hd_fu_c09_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	is_landed = no
+	is_married = yes
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+}
+hd_fu_c09_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	any_courtier = { hd_fu_c09_kin_trigger = yes }
+}
+
+# c10 族老逼宫：有比族长年长、威望等级 >= 2 的族人
+hd_fu_c10_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	age > scope:hd_fu_hd.age
+	prestige_level >= 2
+}
+hd_fu_c10_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = { hd_fu_c10_kin_trigger = yes }
+	}
+}
+
+# c11 兄弟阋墙：两名同族兄弟（不含族长）互为宿敌，或一方对另一方好感 <= -25
+hd_fu_c11_bro_trigger = {
+	hd_fu_kin_trigger = yes
+	is_male = yes
+}
+hd_fu_c11_kin_trigger = {
+	hd_fu_c11_bro_trigger = yes
+	save_temporary_scope_as = hd_fu_bro_tmp
+	any_sibling = {
+		hd_fu_c11_bro_trigger = yes
+		OR = {
+			has_relation_rival = scope:hd_fu_bro_tmp
+			opinion = {
+				target = scope:hd_fu_bro_tmp
+				value <= -25
+			}
+		}
+	}
+}
+hd_fu_c11_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = { hd_fu_c11_kin_trigger = yes }
+	}
+}
+
+# c12 妻族干政：族长有异姓配偶，配偶家族族长在世且有头有脸（威望等级 >= 2 或持有县级以上头衔）
+hd_fu_c12_spouse_trigger = {
+	is_alive = yes
+	exists = house
+	NOT = { house = scope:hd_fu_hd.house }
+	house = {
+		exists = house_head
+		house_head = {
+			is_alive = yes
+			NOT = { this = scope:hd_fu_hd }
+			OR = {
+				prestige_level >= 2
+				highest_held_title_tier >= tier_county
+			}
+		}
+	}
+}
+hd_fu_c12_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_married = yes
+	any_spouse = { hd_fu_c12_spouse_trigger = yes }
+}
+
+######## 团结 ########
+
+# h01 合族祭祖：族中另有两名以上成年族人
+hd_fu_h01_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_adult = yes
+	house = {
+		any_house_member = {
+			count >= 2
+			hd_fu_kin_basic_trigger = yes
+		}
+	}
+}
+
+# h02 兴办族学：族中有两名以上 5 岁以上的未成年人
+hd_fu_h02_child_trigger = {
+	is_alive = yes
+	is_adult = no
+	age >= 5
+}
+hd_fu_h02_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = {
+			count >= 2
+			hd_fu_h02_child_trigger = yes
+		}
+	}
+}
+
+# h03 共济贫族：有不在族长宫廷、无地、家资微薄（金钱 < 50）的成年族人
+hd_fu_h03_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	is_landed = no
+	gold < 50
+	NOT = { is_courtier_of = scope:hd_fu_hd }
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+}
+hd_fu_h03_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = { hd_fu_h03_kin_trigger = yes }
+	}
+}
+
+# h04 荐举族中才俊：有无地、无官、某项能力 >= 14 的成年族人
+hd_fu_h04_kin_trigger = {
+	hd_fu_kin_trigger = yes
+	is_landed = no
+	is_councillor = no
+	has_any_court_position = no
+	NOT = { is_spouse_of = scope:hd_fu_hd }
+	NOT = { has_character_modifier = hd_fu_recommended_modifier }
+	OR = {
+		diplomacy >= 14
+		martial >= 14
+		stewardship >= 14
+		intrigue >= 14
+		learning >= 14
+	}
+}
+hd_fu_h04_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = { hd_fu_h04_kin_trigger = yes }
+	}
+}
+
+# h05 族人代罪：族长或某族人的上级握有监禁他的理由（上级不是族长），且族中另有两名以上成年族人可挺身而出
+hd_fu_h05_accused_trigger = {
+	is_alive = yes
+	is_imprisoned = no
+	exists = liege
+	NOT = { liege = this }
+	NOT = { liege = scope:hd_fu_hd }
+	save_temporary_scope_as = hd_fu_acc_tmp
+	liege = { has_imprisonment_reason = scope:hd_fu_acc_tmp }
+}
+hd_fu_h05_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = {
+			count >= 2
+			hd_fu_kin_basic_trigger = yes
+		}
+		any_house_member = { hd_fu_h05_accused_trigger = yes }
+	}
+}
+
+# h06 合力营建：族长有领地，族中另有两名以上成年族人
+hd_fu_h06_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_landed = yes
+	house = {
+		any_house_member = {
+			count >= 2
+			hd_fu_kin_basic_trigger = yes
+		}
+	}
+}
+
+# h07 修订族谱：家族在世成员 >= 5，且族中（含族长）有学识 >= 10 的成年人
+hd_fu_h07_scholar_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	learning >= 10
+}
+hd_fu_h07_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	house = {
+		any_house_member = {
+			count >= 5
+			is_alive = yes
+		}
+		any_house_member = { hd_fu_h07_scholar_trigger = yes }
+	}
+}
+
+# h08 共御外侮：族长正处于防御战争，且有成年族人
+hd_fu_h08_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_at_war_as_defender = yes
+	any_primary_war_enemy = { is_alive = yes }
+	house = {
+		any_house_member = { hd_fu_kin_basic_trigger = yes }
+	}
+}
+
+# h09 连床共读：男族长有成年同族兄弟
+hd_fu_h09_bro_trigger = {
+	hd_fu_kin_trigger = yes
+	is_male = yes
+}
+hd_fu_h09_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_male = yes
+	is_adult = yes
+	any_sibling = { hd_fu_h09_bro_trigger = yes }
+}
+
+# h10 让财于兄：男族长父亲已不在世，且有年少于自己的成年同族弟弟
+hd_fu_h10_bro_trigger = {
+	hd_fu_kin_trigger = yes
+	is_male = yes
+	age < scope:hd_fu_hd.age
+}
+hd_fu_h10_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_male = yes
+	NOT = { father ?= { is_alive = yes } }
+	any_sibling = { hd_fu_h10_bro_trigger = yes }
+}
+
+# h11 共籍同爨：族长宫廷里有三名以上同族
+hd_fu_h11_kin_trigger = {
+	is_alive = yes
+	exists = house
+	house = scope:hd_fu_hd.house
+}
+hd_fu_h11_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	any_courtier = {
+		count >= 3
+		hd_fu_h11_kin_trigger = yes
+	}
+}
+
+# h12 举族迁徙：族长有领地且身处战事，族中另有三名以上成年族人
+hd_fu_h12_valid_trigger = {
+	save_temporary_scope_as = hd_fu_hd
+	is_landed = yes
+	is_at_war = yes
+	house = {
+		any_house_member = {
+			count >= 3
+			hd_fu_kin_basic_trigger = yes
+		}
+	}
+}
+
+######## 旧事件 ########
+
+# hd_unity.0003 分门立户：有可分家的有地成年族人（与事件自带 trigger 一致）
+hd_fu_split_valid_trigger = {
+	house = {
+		any_house_member = {
+			is_house_head = no
+			is_adult = yes
+			is_alive = yes
+			is_landed = yes
+		}
+	}
+}
+
+# hd_unity.0002 树大招风：团结度 >= 120，族长有上级
+hd_fu_suspicion_valid_trigger = {
+	exists = liege
+	NOT = { liege = this }
+	house = { house_unity_value >= 120 }
+}
+
+# hd_unity.0001 族内倾轧：有非族长的在世成年族人
+hd_fu_discord_valid_trigger = {
+	house = {
+		any_house_member = {
+			is_house_head = no
+			is_adult = yes
+			is_alive = yes
+		}
+	}
+}

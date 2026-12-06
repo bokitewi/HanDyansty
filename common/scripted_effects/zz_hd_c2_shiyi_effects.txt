@@ -1,0 +1,128 @@
+﻿# CK2 事件转写·侍医（hd_c2_shiyi，2026-12-05）：取侍医、侍医著书成品。设计稿 §3.2。
+
+# 取本朝侍医存为 scope:physician（root 为主君）
+hd_c2_shiyi_save_physician_effect = {
+	random_court_position_holder = {
+		type = court_physician_court_position
+		limit = {
+			is_available_adult = yes
+			NOT = { this = root }
+		}
+		save_scope_as = physician
+	}
+}
+
+# 侍医著书成品：仿 hd_bk 典籍宝物的建法（同一模板 hd_han_unique_book_template、同一提示 hd_bk_toast_effect），
+# 但不占 hd_bk 的史实书目，可重复出现。有王廷用宫廷宝物「书」，无王廷用私人宝物「札记」。
+#   OWNER 持有者；scope:physician 为作者；RARITY famed / masterwork；KEY a/b/c（书名三选一，调用前 random_list 决定）
+hd_c2_shiyi_make_book_effect = {
+	$OWNER$ = {
+		save_scope_as = owner
+		scope:physician = { save_scope_as = author }
+		set_variable = { name = book_artifact_author value = scope:physician days = 1 }
+		if = {
+			limit = { has_royal_court = yes }
+			create_artifact = {
+				name = hd_c2_shiyi_book_name_$KEY$
+				description = hd_c2_shiyi_book_desc_$KEY$
+				rarity = $RARITY$
+				type = book
+				template = hd_han_unique_book_template
+				visuals = book
+				wealth = 60
+				quality = 60
+				max_durability = 100
+				creator = scope:physician
+				modifier = hd_c2_shiyi_book_$RARITY$_modifier
+				save_scope_as = newly_created_artifact
+			}
+		}
+		else = {
+			create_artifact = {
+				name = hd_c2_shiyi_book_name_$KEY$
+				description = hd_c2_shiyi_book_desc_$KEY$
+				rarity = $RARITY$
+				type = journal
+				template = hd_han_unique_book_template
+				visuals = pocket_book
+				wealth = 60
+				quality = 60
+				max_durability = 100
+				creator = scope:physician
+				modifier = hd_c2_shiyi_book_$RARITY$_modifier
+				save_scope_as = newly_created_artifact
+			}
+		}
+		scope:newly_created_artifact = {
+			set_variable = { name = hd_c2_shiyi_book value = 1 }
+		}
+		hd_bk_toast_effect = yes
+	}
+}
+
+# 书名三选一后建书
+hd_c2_shiyi_make_random_book_effect = {
+	random_list = {
+		1 = { hd_c2_shiyi_make_book_effect = { OWNER = $OWNER$ RARITY = $RARITY$ KEY = a } }
+		1 = { hd_c2_shiyi_make_book_effect = { OWNER = $OWNER$ RARITY = $RARITY$ KEY = b } }
+		1 = { hd_c2_shiyi_make_book_effect = { OWNER = $OWNER$ RARITY = $RARITY$ KEY = c } }
+	}
+}
+
+# 悼亡派发（悼亡者作用域内调用；调用前须有 scope:hd_c2_dead）。
+# 玩家直接收事件；AI 先掷骰（hd_c2_ai_pct_common，约 2%）再判参与资格，中了走一步出结果的 9002。
+hd_c2_shiyi_dispatch_mourning_effect = {
+	if = {
+		limit = { is_ai = no }
+		set_variable = { name = hd_c2_shiyi_mourning value = 1 years = 1 }
+		set_variable = { name = hd_c2_shiyi_dead value = scope:hd_c2_dead }
+		trigger_event = { id = $EVENT$ days = { 3 7 } }
+	}
+	else = {
+		random = {
+			chance = { value = hd_c2_ai_pct_common }
+			if = {
+				limit = { hd_c2_participant_trigger = yes }
+				set_variable = { name = hd_c2_shiyi_mourning value = 1 years = 1 }
+				set_variable = { name = hd_c2_shiyi_dead value = scope:hd_c2_dead }
+				trigger_event = { id = hd_c2_shiyi.9002 days = { 3 7 } }
+			}
+		}
+	}
+}
+
+# 仇人之死：清链条变量
+hd_c2_shiyi_rival_cleanup_effect = {
+	remove_variable = hd_c2_shiyi_mourn_rival
+	remove_variable = hd_c2_shiyi_rival_kin
+	remove_variable = hd_c2_shiyi_rival_enemy2
+}
+
+# 发冢被撞见的后果（在 scope:rival_kin 撞见者作用域外调用；scope:robber 为发冢者，scope:rival_kin 为撞见者）
+#   IMPRISON = yes/no：撞见者是否把发冢者下狱（只有撞见者是统治者且发冢者在其治下或朝中时才可能为 yes）
+# CK2 原逻辑：撞见者与发冢者结仇；双方有上下级时，以下犯上或上欺下的一方被另一方记恨（原版「叛徒」好感改用 angry_opinion -40）；
+# 发冢者背上「发冢」恶名十年。不杀人。
+hd_c2_shiyi_fazhong_caught_effect = {
+	scope:robber = {
+		if = {
+			limit = { can_set_relation_rival_trigger = { CHARACTER = scope:rival_kin } }
+			set_relation_rival = { target = scope:rival_kin reason = hd_c2_shiyi_rival_grave_reason }
+		}
+		add_character_modifier = { modifier = hd_c2_shiyi_fazhong_modifier years = 10 }
+	}
+	# 撞见者是发冢者的上级：发冢者成了「犯上」之人
+	if = {
+		limit = { scope:robber = { target_is_liege_or_above = scope:rival_kin } }
+		scope:rival_kin = { add_opinion = { target = scope:robber modifier = angry_opinion opinion = -40 } }
+	}
+	# 发冢者是撞见者的上级：撞见者从此离心
+	if = {
+		limit = { scope:rival_kin = { target_is_liege_or_above = scope:robber } }
+		scope:rival_kin = { add_opinion = { target = scope:robber modifier = angry_opinion opinion = -40 } }
+		scope:robber = { add_opinion = { target = scope:rival_kin modifier = angry_opinion opinion = -20 } }
+	}
+	if = {
+		limit = { always = $IMPRISON$ }
+		scope:rival_kin = { imprison = { target = scope:robber type = dungeon } }
+	}
+}

@@ -1,0 +1,263 @@
+﻿# 仕途阶梯·文官线触发器（hdl_wg_）。2026-12-05 一批文官线。设计见 docs/仕途阶梯设计_2026-12-05/文官线.md，
+# 交接见同目录 交接笔记/文官线_交接.md。地基接口见 交接笔记/梯子地基_交接.md。
+# 梯子是隐藏的电脑脚本：不做玩家决议，没有玩家可见文本。
+
+# ---------------------------------------------------------------------------
+# 分线（作用域：人物）。与军功线对齐：直接取 hdl_jg_is_my_line_trigger（zz_hdl_jg_triggers.txt）的反面，两者天然互斥。
+#   军功线的规则：样板司马懿归文官线（军功线从文官三级交叉过来），邓艾、陆逊归军功线；
+#   非样板：军事 ≥ 管理与学识中较高者 → 军功线，否则文官线。
+# ---------------------------------------------------------------------------
+hdl_wg_is_my_line_trigger = {
+	NOT = { hdl_jg_is_my_line_trigger = yes }
+}
+
+# ---------------------------------------------------------------------------
+# 身份判断（作用域：人物；不依赖年度检查存的 scope，可在任何地方读）
+# ---------------------------------------------------------------------------
+# 此人现在是公卿：持九个官署头衔之一，或坐在对应的议政会席位上（天子朝廷九席；其他朝廷是原版五席中除配偶外的四席加太尉席）。
+# 不含丞相（e_WJ_minister_cheng_xiang，留给第五级）。军功线「公卿出镇」交叉读它。
+hdl_wg_is_minister_trigger = {
+	OR = {
+		has_title = title:e_minister_chancellor
+		has_title = title:e_minister_censor
+		has_title = title:e_minister_grand_marshal
+		has_title = title:e_minister_of_personnel
+		has_title = title:e_minister_of_revenue
+		has_title = title:e_minister_of_rites
+		has_title = title:e_minister_of_war
+		has_title = title:e_minister_of_justice
+		has_title = title:e_minister_of_works
+		AND = {
+			is_councillor = yes
+			OR = {
+				has_council_position = councillor_chancellor
+				has_council_position = councillor_steward
+				has_council_position = councillor_marshal
+				has_council_position = councillor_spymaster
+				has_council_position = councillor_court_chaplain
+				has_council_position = minister_personnel
+				has_council_position = minister_justice
+				has_council_position = minister_works
+				has_council_position = minister_grand_marshal
+			}
+		}
+	}
+}
+
+# 此人现在是首辅：天子（h_china 持有者）的录尚书事二元统治里，他是那个「首辅」（diarch）。
+# 首辅由国法决定（WJ_sync_grand_secretariat_effect 把法定为首之官的持有者设为 diarch），所以读 diarch 即可。
+hdl_wg_is_shoufu_trigger = {
+	exists = title:h_china.holder
+	title:h_china.holder = {
+		has_diarchy_type = grand_secretariat
+		NOT = { this = prev }
+	}
+	is_diarch_of_target = title:h_china.holder
+}
+
+# 地方属官身份：持县到郡级的非世族有地头衔
+hdl_wg_local_office_trigger = {
+	any_held_title = {
+		tier >= tier_county
+		tier <= tier_duchy
+		is_noble_family_title = no
+		is_landless_type_title = no
+	}
+}
+
+# 朝中属官身份：有朝职（正式宫廷职位、议政会席位、官署头衔）
+hdl_wg_court_office_trigger = {
+	OR = {
+		WJ_mingshi_has_formal_court_office = yes
+		hdl_wg_is_minister_trigger = yes
+		AND = {
+			is_councillor = yes
+			NOT = { has_council_position = councillor_spouse }
+		}
+	}
+}
+
+# 受过遗诏（名分）：梯子记过（hdl_wg_yizhao），或身上有现成的遗诏、托孤修正（司马懿链 hd_smy_yizhao_modifier、
+# 桥接块明帝托孤与 218 托孤 hd_sg218_tuogu_modifier）。专权块读它。
+hdl_wg_has_yizhao_trigger = {
+	OR = {
+		has_variable = hdl_wg_yizhao
+		has_character_modifier = hd_smy_yizhao_modifier
+		has_character_modifier = hd_sg218_tuogu_modifier
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 各级身份与门槛（作用域：候选人）
+# ---------------------------------------------------------------------------
+# 一级身份：有入仕途径、有资望特质
+hdl_wg_l1_identity_trigger = {
+	hdl_has_entry_road_trigger = yes
+	has_trait = WJ_mingshi_trait
+}
+
+# 二级：地方（县到郡级非世族头衔，上次考课 3 等以上）或朝中（有朝职，仕历 25）
+hdl_wg_l2_identity_trigger = {
+	OR = {
+		AND = {
+			hdl_wg_local_office_trigger = yes
+			has_variable = wj_kaoke_last_grade
+			var:wj_kaoke_last_grade >= hdl_wg_2_kaoke_req
+		}
+		AND = {
+			hdl_wg_court_office_trigger = yes
+			hdl_main_track_ok_trigger = { TRACK = wg LEVEL = 2 }
+		}
+	}
+}
+# 二级「身份」本身（降级用，不看门槛）
+hdl_wg_l2_office_trigger = {
+	OR = {
+		hdl_wg_local_office_trigger = yes
+		hdl_wg_court_office_trigger = yes
+	}
+}
+
+# 三级门槛：贤望 5 级；仕历或治绩 50，或已封县侯（wj_peer_rank ≥ 2）
+hdl_wg_l3_ready_trigger = {
+	hdl_merit_level_ok_trigger = { TRACK = wg LEVEL = 3 }
+	OR = {
+		hdl_main_track_ok_trigger = { TRACK = wg LEVEL = 3 }
+		hdl_ziwang_at_least_trigger = { TRACK = zhengji VALUE = hdl_wg_3_main_req }
+		hdl_wg_peer_rank_value >= 2
+	}
+}
+
+# 四级门槛：贤望 7 级；有侯爵（wj_peer_rank ≥ 1）；朝中有人两席以上（WJ_cx_support_seats）
+hdl_wg_l4_ready_trigger = {
+	hdl_merit_level_ok_trigger = { TRACK = wg LEVEL = 4 }
+	hdl_wg_peer_rank_value >= 1
+	hdl_wg_support_seats_value >= hdl_wg_4_support_req
+}
+
+# ---------------------------------------------------------------------------
+# 授席条件（作用域：候选人；需 scope:hdl_sovereign、scope:hdl_lord_is_player）
+# ---------------------------------------------------------------------------
+# 可以「授予」公卿、首辅：涉及天子本人权力，放行者与朝廷之主都须是电脑（地基接口表：两个都是 0 才自动做；
+# 天子是玩家而权臣是电脑时也不授）。读地基存的 scope:hdl_lord_is_player、scope:hdl_sovereign_is_player
+hdl_wg_may_grant_trigger = {
+	exists = scope:hdl_lord_is_player
+	scope:hdl_lord_is_player = 0
+	exists = scope:hdl_sovereign_is_player
+	scope:hdl_sovereign_is_player = 0
+}
+
+# 直属：朝廷之主的廷臣或直属封臣（议政会席位的资格按 liege_or_court_owner 算）
+hdl_wg_direct_trigger = {
+	exists = liege_or_court_owner
+	liege_or_court_owner = scope:hdl_sovereign
+}
+
+# 不能受任的个人原因（各自单独打日志）：拒绝任命旗标、隐士、党锢
+hdl_wg_personal_block_trigger = {
+	OR = {
+		has_character_flag = wj_refuses_ministry_appointments
+		has_trait = WJ_yangwang_trait
+		has_character_flag = hd_dc_ten_office_banned
+	}
+}
+
+# 天子朝廷（有官署）某席可授给此人。参数 TITLE = 官署头衔；POSITION = 席位
+# 照各席 valid_character 的条件（council_positions 里的那几行），外加不在押、未失能。
+hdl_wg_ministry_seat_eligible_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	is_incapable = no
+	hdl_wg_direct_trigger = yes
+	NOT = { has_title = title:e_WJ_minister_cheng_xiang }
+	NOT = { has_title = title:$TITLE$ }
+	hdl_wg_personal_block_trigger = no
+	WJ_yinshi_not_hermit_trigger = yes
+	WJ_accepts_new_ministry_appointment_trigger = yes
+	hd_council_start_open_trigger = { MINISTER_TITLE = $TITLE$ }
+	hd_minister_merit_gate_trigger = { MINISTER_TITLE = $TITLE$ POSITION = $POSITION$ }
+	tgp_can_be_a_minister_trigger = { COURT_OWNER = scope:hdl_sovereign }
+	tgp_is_ceremonial_liege_trigger = no
+}
+
+# 其他朝廷（无官署）某席可授给此人。参数 POSITION = 原版席位；CAN = 原版资格触发器名中段（chancellor/steward/spymaster/court_chaplain）
+hdl_wg_plain_seat_eligible_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	is_incapable = no
+	hdl_wg_direct_trigger = yes
+	NOT = { has_council_position = $POSITION$ }
+	hdl_wg_personal_block_trigger = no
+	WJ_yinshi_not_hermit_trigger = yes
+	WJ_accepts_new_ministry_appointment_trigger = yes
+	can_be_$CAN$_trigger = { COURT_OWNER = scope:hdl_sovereign }
+	tgp_is_ceremonial_liege_trigger = no
+}
+
+# 天子朝廷某席有缺（作用域：朝廷之主）：席位无人，且官署头衔无人持有或在朝廷之主本人手里
+hdl_wg_ministry_seat_vacant_trigger = {
+	NOT = { exists = cp:$POSITION$ }
+	OR = {
+		NOT = { exists = title:$TITLE$.holder }
+		title:$TITLE$.holder = this
+	}
+}
+
+# 其他朝廷某席有缺（作用域：朝廷之主）：这个席位在本朝廷存在且无人
+hdl_wg_plain_seat_vacant_trigger = {
+	exists = council_task:$POSITION$
+	NOT = { exists = cp:$POSITION$ }
+}
+
+# 某官署是不是本朝国法定为「首」的那个官（作用域：天子）。参数 TITLE。
+# 照 WJ_sync_grand_secretariat_effect：五种法各对一个官；都没有时那个效果会补大将军法，这里也按大将军算。
+hdl_wg_is_head_office_trigger = {
+	OR = {
+		AND = { has_realm_law = grand_chancellor_law title:$TITLE$ = title:e_minister_chancellor }
+		AND = { has_realm_law = grand_marshal_law title:$TITLE$ = title:e_minister_grand_marshal }
+		AND = { has_realm_law = grand_censor_law title:$TITLE$ = title:e_minister_censor }
+		AND = { has_realm_law = WJ_grand_taiwei_law title:$TITLE$ = title:e_minister_of_war }
+		AND = { has_realm_law = WJ_grand_chengxiang_law title:$TITLE$ = title:e_WJ_minister_cheng_xiang }
+		AND = {
+			NOR = {
+				has_realm_law = grand_chancellor_law
+				has_realm_law = grand_marshal_law
+				has_realm_law = grand_censor_law
+				has_realm_law = WJ_grand_taiwei_law
+				has_realm_law = WJ_grand_chengxiang_law
+			}
+			title:$TITLE$ = title:e_minister_grand_marshal
+		}
+	}
+}
+
+# 第四级换席前：此人手上别的官署头衔（TITLE，不是 TARGET）都有可接手的继承人（照 fired_minister_position_effect 的顺补条件）。
+# 作用域：候选人。参数 TITLE、TARGET
+hdl_wg_old_seat_releasable_trigger = {
+	trigger_if = {
+		limit = {
+			has_title = title:$TITLE$
+			NOT = { title:$TITLE$ = title:$TARGET$ }
+		}
+		exists = title:$TITLE$.current_heir
+		title:$TITLE$.current_heir = {
+			is_alive = yes
+			NOT = { this = root }
+			WJ_accepts_new_ministry_appointment_trigger = yes
+			hd_minister_heir_merit_ok_trigger = yes
+		}
+	}
+}
+hdl_wg_all_old_seats_releasable_trigger = {
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_chancellor TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_censor TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_grand_marshal TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_of_personnel TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_of_revenue TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_of_rites TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_of_war TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_of_justice TARGET = $TARGET$ }
+	hdl_wg_old_seat_releasable_trigger = { TITLE = e_minister_of_works TARGET = $TARGET$ }
+}

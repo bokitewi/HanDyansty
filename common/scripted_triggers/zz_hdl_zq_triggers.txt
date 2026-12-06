@@ -1,0 +1,312 @@
+﻿# 仕途阶梯·专权触发器（hdl_zq_，2026-12-05 二批）。设计见 docs/仕途阶梯设计_2026-12-05/专权.md，交接见同目录 交接笔记/专权_交接.md。
+# 第五级只在天子朝廷（h_china 持有者）有，所以「京城」「天子」一律读 title:h_china。
+
+# ---------------------------------------------------------------------------
+# 身份
+# ---------------------------------------------------------------------------
+# 已到第四级：军功线入朝，或文官线首辅，或受过遗诏的公卿（文官三级 + hdl_wg_has_yizhao_trigger）。作用域：人物
+hdl_zq_level4_trigger = {
+	OR = {
+		hdl_stage_at_least_trigger = { TRACK = jg LEVEL = 4 }
+		hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 4 }
+		AND = {
+			hdl_stage_at_least_trigger = { TRACK = wg LEVEL = 3 }
+			hdl_wg_has_yizhao_trigger = yes
+		}
+	}
+}
+
+# 此人是梯子立的、仍在任的权臣。作用域：人物
+hdl_zq_is_ladder_regent_trigger = {
+	has_variable = hdl_zq_installed
+	hd_court_is_regent_trigger = yes
+}
+
+# 发难或接班后能立为权臣（事前检查；照挟天子资格 hd_court_regent_eligible_trigger，外加须在天子治下）。作用域：人物
+#   在世、未下狱、成年、有地、郡国制、不是天子；最高领主是天子；
+#   直属天子，或直属领主是电脑（事成时由脚本改投天子，照高平陵的 change_liege 写法）。直属领主是玩家时不替玩家交出封臣。
+#   梯子不授地（用户 12-05 定），无地者不发难。
+hdl_zq_install_ready_trigger = {
+	is_alive = yes
+	is_imprisoned = no
+	is_adult = yes
+	hd_court_regent_eligible_trigger = yes
+	exists = title:h_china.holder
+	top_liege = title:h_china.holder
+	OR = {
+		liege = title:h_china.holder
+		liege ?= { is_ai = yes }
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 天子年幼或暗弱。作用域：任意（读 title:h_china.holder）
+#   未成年；或失能；或是别人的傀儡；或已被挟天子；或录尚书事二元统治的摇摆 ≥ hdl_zq_weak_swing_req（摄政权力被首辅压过）
+# ---------------------------------------------------------------------------
+hdl_zq_emperor_weak_trigger = {
+	exists = title:h_china.holder
+	title:h_china.holder = {
+		OR = {
+			is_adult = no
+			is_incapable = yes
+			exists = puppeteer
+			hd_court_has_regent_trigger = yes
+			AND = {
+				has_active_diarchy = yes
+				diarchy_swing >= hdl_zq_weak_swing_req
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 对方：压在候选人上面的人。现任挟天子权臣优先，其次是现任首辅（录尚书事的 diarch）；不是候选人本人。
+# 找人用 hdl_zq_find_rival_effect（存 scope:hdl_zq_rival）。下面判「候选人有没有对方」。作用域：候选人
+# ---------------------------------------------------------------------------
+hdl_zq_has_rival_trigger = {
+	save_temporary_scope_as = hdl_zq_rival_check_cand
+	OR = {
+		AND = {
+			hd_court_has_regent_trigger = yes
+			NOT = { title:h_china.var:hd_court_regent ?= scope:hdl_zq_rival_check_cand }
+		}
+		title:h_china.holder ?= {
+			has_diarchy_type = grand_secretariat
+			has_active_diarchy = yes
+			diarch ?= {
+				NOT = { this = scope:hdl_zq_rival_check_cand }
+				NOT = { this = title:h_china.holder }
+			}
+		}
+	}
+}
+
+# 对方仍是当初那个人：变量 hdl_zq_rival 指向的人在世，且仍是挟天子权臣或首辅。作用域：发难者
+hdl_zq_rival_unchanged_trigger = {
+	trigger_if = {
+		limit = { has_variable = hdl_zq_rival }
+		var:hdl_zq_rival = {
+			is_alive = yes
+			OR = {
+				hd_court_is_regent_trigger = yes
+				hdl_wg_is_shoufu_trigger = yes
+			}
+		}
+	}
+	trigger_else = {
+		# 当初没有对方：现在也不能冒出一个（换了局面即作废）
+		hdl_zq_has_rival_trigger = no
+	}
+}
+
+# 对方是玩家且选了「抵抗」。作用域：发难者
+hdl_zq_rival_resists_trigger = {
+	has_variable = hdl_zq_rival_choice
+	var:hdl_zq_rival_choice = flag:resist
+	exists = var:hdl_zq_rival
+}
+
+# ---------------------------------------------------------------------------
+# 破绽。作用域：对方；需 scope:hdl_zq_cand（候选人，读他是否在称病）、scope:hdl_zq_capital（京城县，hdl_zq_save_capital_effect 存）
+# ---------------------------------------------------------------------------
+# （a）离京：领兵在外、在途（出巡、赴会），或本人平日住在京城所在的郡而此刻不在那个郡。
+#   不按字面判「所在地不是京城郡」：有地的对方平日住在自己的治所，那样会年年成立。
+#   称病时另认：对方正在打仗（军务缠身，戒备松了）。
+hdl_zq_flaw_away_trigger = {
+	OR = {
+		is_commanding_army = yes
+		is_travelling = yes
+		AND = {
+			exists = scope:hdl_zq_capital
+			capital_province ?= { county.duchy ?= scope:hdl_zq_capital.duchy }
+			location ?= { NOT = { county.duchy ?= scope:hdl_zq_capital.duchy } }
+		}
+		AND = {
+			scope:hdl_zq_cand = { hdl_zq_chengbing_trigger = yes }
+			is_at_war = yes
+		}
+	}
+}
+# （b）继任未稳：对方坐上那个位置不满 2 年（称病时 3 年）。权臣读丞相头衔的持有年数，首辅读 years_as_diarch。
+#   读不出前任是死是走，凡「换人不满两年」都算（去世、被罢都在内）。
+hdl_zq_flaw_unsettled_trigger = {
+	OR = {
+		AND = {
+			hd_court_is_regent_trigger = yes
+			has_title = title:e_WJ_minister_cheng_xiang
+			trigger_if = {
+				limit = { scope:hdl_zq_cand = { hdl_zq_chengbing_trigger = yes } }
+				title:e_WJ_minister_cheng_xiang.title_held_years < hdl_zq_rival_unsettled_years_chengbing
+			}
+			trigger_else = {
+				title:e_WJ_minister_cheng_xiang.title_held_years < hdl_zq_rival_unsettled_years
+			}
+		}
+		AND = {
+			NOT = { hd_court_is_regent_trigger = yes }
+			hdl_wg_is_shoufu_trigger = yes
+			trigger_if = {
+				limit = { scope:hdl_zq_cand = { hdl_zq_chengbing_trigger = yes } }
+				years_as_diarch < hdl_zq_rival_unsettled_years_chengbing
+			}
+			trigger_else = {
+				years_as_diarch < hdl_zq_rival_unsettled_years
+			}
+		}
+	}
+}
+# （c）失势：下狱；被廷议除名（WJ_ty_disbarred_modifier，廷议「罢黜」的现成结果）；权臣已不持丞相头衔。
+#   称病时另认：天子对他的好感 ≤ hdl_zq_disfavor_opinion（失宠）。
+#   丢了法定为首之官的首辅已不再是 diarch，自然落进「没有对方」，不在这里判。
+hdl_zq_flaw_fallen_trigger = {
+	OR = {
+		is_imprisoned = yes
+		has_character_modifier = WJ_ty_disbarred_modifier
+		AND = {
+			hd_court_is_regent_trigger = yes
+			NOT = { has_title = title:e_WJ_minister_cheng_xiang }
+		}
+		AND = {
+			scope:hdl_zq_cand = { hdl_zq_chengbing_trigger = yes }
+			exists = title:h_china.holder
+			NOT = { this = title:h_china.holder }
+			title:h_china.holder = {
+				opinion = { target = prev value <= hdl_zq_disfavor_opinion }
+			}
+		}
+	}
+}
+# 任一破绽
+hdl_zq_rival_flaw_trigger = {
+	OR = {
+		hdl_zq_flaw_away_trigger = yes
+		hdl_zq_flaw_unsettled_trigger = yes
+		hdl_zq_flaw_fallen_trigger = yes
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 称病。作用域：人物
+# ---------------------------------------------------------------------------
+hdl_zq_chengbing_trigger = {
+	has_variable = hdl_zq_chengbing
+}
+# 此人肯不肯称病（非样板，或随机档的样板）：性急、易怒、傲慢的人不肯装病（暂拟）
+hdl_zq_willing_chengbing_trigger = {
+	NOR = {
+		has_trait = impatient
+		has_trait = wrathful
+		has_trait = arrogant
+	}
+}
+# 史实档样板的称病年份已到
+hdl_zq_sample_chengbing_year_trigger = {
+	OR = {
+		AND = {
+			hdl_is_person_trigger = { ID = si_ma_yi }
+			current_year >= hdl_zq_sy_si_ma_yi_chengbing
+		}
+		AND = {
+			hdl_is_person_trigger = { ID = deng_ai }
+			current_year >= hdl_zq_sy_deng_ai_chengbing
+		}
+		AND = {
+			hdl_is_person_trigger = { ID = lu_xun }
+			current_year >= hdl_zq_sy_lu_xun_chengbing
+		}
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 发难链
+# ---------------------------------------------------------------------------
+# 朝廷里正有一场发难（自愈：发难者死了，人物变量随之消失；最晚次年自动失效）。作用域：任意
+hdl_zq_court_locked_trigger = {
+	exists = title:h_china
+	title:h_china = { has_variable = hdl_zq_chain_by }
+	title:h_china.var:hdl_zq_chain_by ?= {
+		is_alive = yes
+		has_variable = hdl_zq_chain
+	}
+	current_year <= hdl_zq_lock_until_value
+}
+
+# 链还成立：发难者未下狱、仍在链上；天子没换；对方没换。作用域：发难者（事件 root）
+hdl_zq_chain_valid_trigger = {
+	is_alive = yes
+	is_imprisoned = no
+	has_variable = hdl_zq_chain
+	exists = title:h_china.holder
+	has_variable = hdl_zq_emperor
+	title:h_china.holder = var:hdl_zq_emperor
+	hdl_zq_rival_unchanged_trigger = yes
+}
+
+# 史实档样板（司马懿等）某一拍直接成功：样板优先档、这样底气过线、对方不是抵抗中的玩家。参数 GRIP = jiubu/mingfen/chaozhong。作用域：发难者
+hdl_zq_strict_pass_trigger = {
+	hdl_sample_priority_trigger = yes
+	hdl_zq_grip_$GRIP$_value >= hdl_zq_strict_line
+	NOT = { hdl_zq_rival_resists_trigger = yes }
+}
+
+# ---------------------------------------------------------------------------
+# 处置的性格分档（暂拟）。作用域：做处置的人
+# ---------------------------------------------------------------------------
+# 宽：罢官归第（事成时）／夺官释放（事败时）
+hdl_zq_lenient_trigger = {
+	OR = {
+		has_trait = compassionate
+		has_trait = forgiving
+		has_trait = just
+	}
+}
+# 严：处死
+hdl_zq_harsh_trigger = {
+	NOT = { hdl_zq_lenient_trigger = yes }
+	OR = {
+		has_trait = sadistic
+		has_trait = wrathful
+		has_trait = vengeful
+	}
+}
+
+# ---------------------------------------------------------------------------
+# 身后接班
+# ---------------------------------------------------------------------------
+# 这位权臣的身后由别的块接手（作用域：死者，on_death 里）。与它们各自的 on_death 触发条件对齐：
+#   桥接块（218 开局）：司马氏权臣，263 链没在跑，且不是 253 链在跑时的司马师；
+#   253 链：司马师；263 链：司马氏权臣（近似 hd263_is_sima_trigger，且 hd263_s8_done 未设）。
+hdl_zq_succession_elsewhere_trigger = {
+	OR = {
+		AND = {
+			exists = global_var:hdn_sq_on
+			hdn_sq_bridge_on_trigger = yes
+			hd253_sima_clan_trigger = yes
+			NOT = { hd263_chain_on_trigger = yes }
+			NOT = {
+				AND = {
+					hd253_chain_on_trigger = yes
+					global_var:hdn_sq_p_si_ma_shi ?= this
+				}
+			}
+		}
+		AND = {
+			hd253_chain_on_trigger = yes
+			character:si_ma_shi ?= this
+		}
+		AND = {
+			hd263_chain_on_trigger = yes
+			hd263_is_sima_trigger = yes
+			NOT = { exists = global_var:hd263_s8_done }
+		}
+	}
+}
+
+# 接班人合格：在世、成年、未下狱、不是天子，且能立为权臣。作用域：人物
+hdl_zq_heir_ok_trigger = {
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	NOT = { has_title = title:h_china }
+	hdl_zq_install_ready_trigger = yes
+}
