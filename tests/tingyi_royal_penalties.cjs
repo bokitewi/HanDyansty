@@ -11,6 +11,7 @@ Object.assign(triggers,defs('common/scripted_triggers/WJ_harem_triggers.txt'),de
 for(const key of ['WJ_has_official_position_trigger','WJ_has_substantive_office_trigger'])triggers[key]=defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt')[key];
 triggers.WJ_ty_manager_seat_filled=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_manager_seat_filled;
 triggers.WJ_dd_crime_current_trigger=defs('common/scripted_triggers/WJ_district_military_triggers.txt').WJ_dd_crime_current_trigger;
+Object.assign(triggers,defs('common/scripted_triggers/WJ_regency_manual_triggers.txt'));
 const ministry=defs('common/scripted_triggers/zz_hd_minister_gate_triggers.txt');
 for(const key of ['hd_holds_any_ministry_title_trigger','hd_is_any_ministry_title_trigger'])triggers[key]=ministry[key];
 effects.governor_resignation_title_transfer_effect=defs('common/scripted_effects/07_dlc_ep3_scripted_effects.txt').governor_resignation_title_transfer_effect;
@@ -24,9 +25,10 @@ Object.assign(values,defs('common/script_values/WJ_ty_new_matters_values.txt'),d
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_abdication_effects.txt'),defs('common/scripted_effects/WJ_qin_succession_effects.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_abdication_triggers.txt'));
+effects.WJ_capture_regency_office=defs('common/scripted_effects/WJ_fief_power_succession_effects.txt').WJ_capture_regency_office;
 const abdicationEvents=defs('events/WJ_abdication_events.txt');
 const fiefEffects=defs('common/scripted_effects/WJ_real_fief_effects.txt');
-for(const key of ['WJ_rf_dissolve_title','WJ_rf_restore_destroyed_fief'])effects[key]=fiefEffects[key];
+for(const key of ['WJ_rf_dissolve_title','WJ_rf_restore_destroyed_fief','WJ_fief_qin_clear_capital'])effects[key]=fiefEffects[key];
 // Activity execution is an engine boundary, not part of these case orchestration checks.
 delete triggers.not_involved_activity_trigger;
 delete triggers.WJ_ty_heavy_crime; // Concrete native charges are covered by tingyi_justice.cjs.
@@ -34,6 +36,8 @@ let r;
 const list=(c,k)=>k.includes('consort')?c.consorts||[]:k.includes('child')?c.children||[]:k.includes('artifact')?c.artifacts||[]:k.includes('held_title')?c.titles||[]:k==='every_character_task_contract'?c.taskContracts||[]:k==='every_character_active_contract'?c.activeContracts||[]:c.players||[];
 const iter=(c,s,n,p)=>list(c,n.key).some(x=>r.check(n.children,x,{...s,prev:c},p));
 r=runner({effects,triggers,values,primitives:{
+ is_independent_ruler:(c,_s,n)=>(c.top_liege===c)===(n.value==='yes'),
+ game_start_date:(_c,s,n)=>(s.bookmark??'218.1.1')===n.value, // This succession matrix exercises legacy fief dissolution; former_fief_return covers the 190 handover.
  WJ_fief_powerless:c=>Boolean(c.isPowerlessFief),
  WJ_ci_target_powerless:()=>false,
  WJ_appointment_protected_holder:c=>!!c.protectedHolder, // Protected real fiefs have their dedicated succession/appointment suite.
@@ -52,6 +56,7 @@ r=runner({effects,triggers,values,primitives:{
  WJ_yinshi_not_hermit_trigger:()=>true,
  WJ_chengxiang_court_active:()=>false,
  hd_dong_historical_regent_active_trigger:(c,s,n)=>n.value==='no',
+ is_diarch_of_target:(c,s,n,p)=>r.resolve(n.value,c,s,p)?.diarch===c,
  has_diarchy_type:(c,s,n)=>c.diarchy===n.value,
  has_ach_dlc_trigger:c=>c.dlc!==false,has_game_rule:()=>false,
  has_government:(c,s,n)=>c.government===n.value,
@@ -91,13 +96,18 @@ r=runner({effects,triggers,values,primitives:{
 },onEffect(n,c,s,p){
  if(n.key.startsWith('WJ_life_'))return true; // Separate life-record module boundary.
 
+ // Health timers belong to the handoff subsystem. Keep the placement and its emperor/successor bindings live.
+ if(n.key==='WJ_health_new_case'){s.wj_health_case=(s.wj_health_case||0)+1;return true;}
+ if(['WJ_health_begin','WJ_health_end'].includes(n.key))return true;
  if(n.key==='add_opinion'){const target=r.resolve(one(n,'target').value,c,s,p),modifier=one(n,'modifier').value;(c.gratitude||=new Map()).set(target,modifier);const mods=(c.opinionModifiers||=new Map()).get(target)||[];if(!mods.includes(modifier))mods.push(modifier);c.opinionModifiers.set(target,mods);return true;}
  const val=()=>r.number(n,c,s,p);
  if(['WJ_ty_leave_law','WJ_ty_peer_land_clear','WJ_ty_appointment_clear','WJ_ty_removal_clear','WJ_ty_clear_reward_hooks','WJ_ty_invalidate','WJ_harem_register_effect','create_character_memory'].includes(n.key))return true;
  if(n.key==='WJ_ty_reward_capture_votes'){s.wj_ty_manager_allowed=c.manager?1:0;s.wj_ty_final_score=c.score;s.wj_ty_final_threshold=r.number(values.WJ_ty_threshold,c,s,p);return true;}
+ if(n.key==='WJ_ty_open'){assert(c.seat && c.is_ai);return true;}
  if(n.key==='WJ_ty_finish_case'){c.finished=(c.finished||0)+1;delete c.vars.wj_ty_topic;delete c.vars.wj_ty_target;return true;}
  if(n.key==='WJ_ty_close'){c.closed=true;delete c.vars.wj_ty_new_ai;return true;}
  if(['WJ_ty_ai_lobby_begin','WJ_ty_ai_lobby_commit'].includes(n.key)){if(n.key==='WJ_ty_ai_lobby_begin')c.lobbyAttempts=(c.lobbyAttempts||0)+1;return true;}
+ if(n.key==='WJ_miaoshi_record_founder'){c.recordedAsFounder=true;return true;}
  if(n.key==='clear_puppet_status'){delete c.puppeteer;return true;}
  if(n.key==='hd_court_refresh_puppet_effect'){s.wj_ab_successor.puppeteer=c;return true;}
  if(n.key==='try_start_diarchy'){c.diarchy=n.value;c.has_active_diarchy=true;return true;}
@@ -170,7 +180,12 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='remove_trait'){c.traits=c.traits.filter(x=>x!==n.value);return true;}
  if(n.key==='add_character_modifier'){c.modifiers.push(one(n,'modifier').value);return true;}
  if(n.key==='remove_character_modifier'){c.modifiers=c.modifiers.filter(x=>x!==n.value);return true;}
- if(n.key==='WJ_royal_clear_prince_effect'){c.traits=c.traits.filter(x=>x!=='SanGong_Taizi');delete c.vars.WJ_royal_patron;delete s.root['title:h_china'].holder.vars.WJ_royal_heir;return true;}
+ if(n.key==='every_held_title'){
+  const previous=s.prev;s.prev=c;
+  try{for(const title of [...c.titles])if(r.check(one(n,'limit').children,title,s,p))r.execute(n.children.filter(x=>x.key!=='limit'),title,s,p);}
+  finally{s.prev=previous;}
+  return true;
+ }
  if(n.key==='WJ_harem_remove_ranks_effect'||n.key==='WJ_harem_clear_effect'){c.traits=c.traits.filter(x=>!['SanGong_GongWei_1','WJ_harem_guiren'].includes(x));return true;}
  if(n.key==='divorce_effect'){let a=r.resolve(one(n,'DIVORCER').value,c,s,p),b=r.resolve(one(n,'DIVORCEE').value,c,s,p);a.spouses=a.spouses.filter(x=>x!==b);b.spouses=b.spouses.filter(x=>x!==a);if(a.primary_spouse===b)delete a.primary_spouse;return true;}
  if(n.key==='marry'){let b=r.resolve(n.value,c,s,p);c.primary_spouse=b;b.primary_spouse=c;c.spouses.push(b);b.spouses.push(c);return true;}
@@ -178,7 +193,7 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='trigger_event'){
   const id=n.value||one(n,'id').value;
   (c.events||=[]).push(id);
-  if(id==='WJ_ty_peerage.7'){
+  if(['WJ_ty_peerage.7','WJ_ty_peerage.11'].includes(id)){
    c.proclamationScopes={successor:s.wj_ty_target,predecessor:s.wj_ty_emperor,kind:s.wj_ty_succ_kind};
   }
   (c.scheduled||=[]).push({id,days:n.children?.find(x=>x.key==='days')?.value,months:n.children?.find(x=>x.key==='months')?.value,actor:s.actor,puppet:s.puppet_or_actor,recipient:s.recipient});
@@ -317,6 +332,17 @@ for(const action of [1,2,3,4]){const w=world(13,action),id=action===1?'WJ_royal_
 // Real numeric and portfolio definitions, not a second table in the implementation.
 for(const [topic,action,threshold]of [[13,1,650],[13,2,750],[13,3,650],[13,4,750],[14,1,750],[15,1,750],[16,1,750]]){const w=world(topic,action);assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),threshold);assert.equal(r.number(values.WJ_ty_manager_index,w.author,w.s),topic===14?2:topic>=15?4:5);}
 for(const action of [1,2,3,4]){const w=world(13,action);w.author.is_ai=true;w.author.seat=true;w.author.portfolio=5;w.author.vars.wj_ty_new_ai=1;r.run('WJ_ty_royal_ai_consider',w.author,w.s);assert.deepEqual(w.author.notices,['granted'],'AI selects and dispatches royal action '+action);assert(w.author.lobbyAttempts>0);assert(w.author.closed);}
+for(const [action,choose] of [[1,'WJ_ty_royal_ai_choose_heir'],[3,'WJ_ty_royal_ai_choose_empress']]){
+ const w=world(13,action);Object.assign(w.author,{is_ai:true,seat:true,portfolio:5,score:250});
+ r.run('WJ_ty_royal_ai_fill',w.author,w.s,{CHOOSE:choose});
+ const grantedTrait=action===1?'SanGong_Taizi':'SanGong_GongWei_1';
+ assert.deepEqual(w.author.notices,['granted']);assert(w.target.traits.includes(grantedTrait));
+ for(const [score,manager] of [[249,true],[250,false]]){
+  const refused=world(13,action);Object.assign(refused.author,{is_ai:true,seat:true,portfolio:5,score,manager});
+  r.run('WJ_ty_royal_ai_fill',refused.author,refused.s,{CHOOSE:choose});
+  assert(!refused.target.traits.includes(grantedTrait));assert(refused.author.closed);
+ }
+}
 for(const topic of [14,15,16]){const w=world(topic);w.author.is_ai=true;w.author.seat=true;w.author.portfolio=topic===14?2:4;w.author.vars.wj_ty_new_ai=1;w.target.rivals=[w.author];w.king.vassals=[w.target];r.run('WJ_ty_penalty_ai_consider',w.author,w.s,{TOPIC:topic,SEAT:w.author.portfolio});assert.deepEqual(w.author.notices,['granted'],'AI selects and dispatches penalty '+topic);assert(w.author.closed);}
 {const w=world();w.author.is_ai=true;w.author.seat=true;w.author.portfolio=4;w.author.vars.wj_ty_new_ai=1;r.run('WJ_ty_royal_ai_consider',w.author,w.s);assert(!w.author.notices,'a non-supervising ordinary seat does not consider royal matters');}
 for(const f of ['common/scripted_effects/WJ_ty_official_matters_effects.txt','common/scripted_effects/WJ_ty_justice_effects.txt','common/scripted_triggers/WJ_ty_official_matters_triggers.txt','common/scripted_triggers/WJ_ty_justice_triggers.txt'])parse(read(f));
@@ -338,7 +364,7 @@ for(const [index,interaction] of legacy.entries()){
  const isShown=one(interaction,'is_shown').children;
  assert(!interaction.children.some(node=>node.key==='hidden'),'legacy interaction must be visible outside Han');
  assert(!r.check(isShown,w.king,s),'Han cannot use a direct royal interaction');
- w.king.titles=[];
+ w.king.titles=[];if(action===2)w.target.traits=['WJ_independent_crown_heir'];
  assert(r.check(isShown,w.king,s),'an independent emperor sees the real character action');
  w.king.emperor=false;
  assert(!r.check(isShown,w.king,s),'non-emperors cannot use the action');
@@ -353,7 +379,7 @@ const royalGui=defs('common/scripted_guis/WJ_ty_official_matters_guis.txt');
 const directIds=['CeLi_taizi_interaction','FeiChu_taizi_interaction','SanGong_CeliHuanghou_interaction','SanGong_divorce_character_interaction'];
 for(const [index,id] of directIds.entries()){
  const action=index+1,w=world(13,action),s={...w.s,root:w.king,actor:w.king,recipient:w.target};
- w.king.titles=[];
+ w.king.titles=[];if(action===2)w.target.traits=['WJ_independent_crown_heir'];
  w.king.players=[w.king,w.author];
  const gui=royalGui['WJ_ty_royal_ui_'+action];
  for(const branch of ['is_valid','effect'])assert(JSON.stringify(one(gui,branch)).includes(id),'native court has a matching validated GUI route');
@@ -365,7 +391,7 @@ for(const [index,id] of directIds.entries()){
   r.execute(confirm.children.filter(n=>n.key!=='name'),w.king,s);
   assert.equal(w.king.vars.WJ_royal_heir,w.target);
  }
- assert.equal(w.target.traits.includes(action<=2?'SanGong_Taizi':'SanGong_GongWei_1'),action%2===1);
+ assert.equal(w.target.traits.includes(action<=2?'WJ_independent_crown_heir':'SanGong_GongWei_1'),action%2===1);
  assert(!w.author.notices,'independent source action does not submit a Han case');
  assert.equal(w.author.events.length,1,'the resulting ceremony still reaches court players');
 }
@@ -375,19 +401,21 @@ console.log('PASS independent direct investiture and deposition, matching GUI ro
 function succession(topic=17){
  const w=world(topic),h=w.king['title:h_china'];
  Object.assign(h,{vars:{},tier:6,is_noble_family_title:false,is_landless_type_title:true,tgp_is_minister_title:false});
- w.king.primary_title=h;w.king.diarch=w.author;w.king.diarchy_swing=75;w.king.age=8;w.king.has_active_diarchy=true;w.king.laws=['celestial_bureaucracy_3','WJ_qin_succession_law'];w.king.capital_county={tier:2,holder:w.king};w.king.titles.push(w.king.capital_county);w.king.vassals=[w.author,w.target,w.justice];
+ w.king.primary_title=h;w.king.highest_held_title_tier=6;w.king.diarchy='grand_secretariat';w.king.diarch=w.author;w.king.diarchy_swing=75;w.king.age=8;w.king.has_active_diarchy=true;w.king.laws=['celestial_bureaucracy_3','WJ_qin_succession_law'];w.king.capital_county={tier:2,holder:w.king};w.king.titles.push(w.king.capital_county);w.king.vassals=[w.author,w.target,w.justice];
  if(topic===17)w.king.puppeteer=w.author;
  w.king.house={house_head:w.king};w.target.house={house_head:w.target};
  w.target.dynasty=w.king.dynasty;w.king.dynasty.vars={};w.target.emperor=false;w.target.is_imprisoned=false;delete w.target.jailer;w.target.capital_county={name:'封国'};w.target.titles=[];
  w.fief={name:'旧封国',vars:{wj_rf_rank:2},tier:5,is_noble_family_title:false,is_landless_type_title:false,tgp_is_minister_title:false,holder:w.target};
  w.chancellery={holder:topic===18?w.target:undefined};
  for(const who of [w.king,w.author,w.target])who['title:e_WJ_minister_cheng_xiang']=w.chancellery;
- if(topic===18){
+ {
   const situ={holder:w.author};
-  w.target['title:e_minister_chancellor']=situ;
+  for(const person of [w.target,w.author,w.king])person['title:e_minister_chancellor']=situ;
   w.author.titles.push(situ);
   w.author.liege=w.king;
   w.king['cp:councillor_chancellor']=w.author;
+ }
+ if(topic===18){
   // Native finishes the transfer with the same office holder but an empty new seat.
   w.target.titles=[w.fief,w.chancellery];
   w.target.flags=['wj_ty_nine_received'];
@@ -457,7 +485,7 @@ for(const [topic,priorFief,otherCapitalHeir] of [[17,'none'],[17,'none',true],[1
  assert.equal(w.king['title:h_china'].holder,w.king,'a vote only queues the proper successor-rooted entry');
  assert.equal(w.target.vars.wj_ty_succ_author,w.author);beginSucc(w);
  if(topic===17){
-  assert.equal(w.king['title:h_china'].holder,w.target);assert.equal(w.target.government,'celestial_government');assert.equal(w.target.legitimacy,500,'deposing is not a ceremonial abdication reward');assert(!w.king['title:h_china'].renamed);assert.equal(w.target.diarch,w.author);assert.equal(w.target.puppeteer,w.author);assert.equal(w.target.diarchy_swing,95);
+  assert.equal(w.king['title:h_china'].holder,w.target);assert.equal(w.target.government,'celestial_government');assert.equal(w.target.legitimacy,500,'deposing is not a ceremonial abdication reward');assert(!w.king['title:h_china'].renamed);assert(w.author.scheduled.some(event=>event.id==='WJ_ty_peerage.8'&&event.days==='1'));assert.equal(w.successorScopes.wj_ty_depose_restored_swing,95);assert.equal(w.successorScopes.wj_restore_control,true); // The next-day appointment and seal are exercised in fief_qin_succession.
   assert(!w.successorScopes.caseNotices,'imperial succession is announced after the former emperor is placed');
   assert(w.target.events.includes('WJ_ab.4'));assert(!w.target.events.includes('WJ_ab.1'));
  }else{
@@ -470,7 +498,7 @@ for(const [topic,priorFief,otherCapitalHeir] of [[17,'none'],[17,'none',true],[1
   const accept=abdicationEvents['WJ_ab.3'].children.find(x=>x.key==='option');
   r.execute(accept.children.filter(x=>x.key!=='name'),w.target,w.successorScopes);
   assert.equal(w.king['title:h_china'].holder,w.target);assert.equal(w.target.legitimacy,4500);assert(w.king['title:h_china'].renamed);
-  assert(w.target['cp:councillor_chancellor']===w.author,'the existing Situ rejoins the cabinet');
+  assert.equal(w.author.liege,w.target,'the sitting Situ remains a direct subject of the new emperor'); // Native council reassignment is outside this title-transfer fixture.
   assert(w.target['title:e_minister_chancellor'].holder===w.author,'restoring the seat does not transfer the office title');
   assert(w.target['cp:WJ_minister_cheng_xiang']!==w.target,'the new emperor cannot sit as his own chancellor');
   assert.equal(!!w.fief.destroyed,priorFief!=='none');
@@ -498,16 +526,17 @@ for(const [topic,priorFief,otherCapitalHeir] of [[17,'none'],[17,'none',true],[1
  const placement=finish.children.find(n=>n.children?.some(x=>x.key==='WJ_ty_succession_completed'));
  assert(placement);
  r.execute([placement],w.target,w.successorScopes);
- assert.equal(w.successorScopes.caseNotices.at(-1).result,topic===17?'deposed':'abdicated');
+ const proclamation=topic===17?'WJ_ty_peerage.11':'WJ_ty_peerage.7';
+ if(topic===18)assert.equal(w.successorScopes.caseNotices.at(-1).result,'abdicated');
  for(const who of [w.target,w.king,w.author]){
-  assert.equal(who.events.filter(id=>id==='WJ_ty_peerage.7').length,1);
+  assert.equal(who.events.filter(id=>id===proclamation).length,1);
   assert.equal(who.proclamationScopes.successor,w.target);
   assert.equal(who.proclamationScopes.predecessor,w.king);
   assert.equal(who.proclamationScopes.kind,topic===17?1:2);
  }
  assert.deepEqual(outsider.events,[]);
  r.execute([placement],w.target,w.successorScopes);
- assert.equal(w.king.events.filter(id=>id==='WJ_ty_peerage.7').length,1);
+ assert.equal(w.king.events.filter(id=>id===proclamation).length,1);
  assert(!w.target.vars.wj_ty_succ_kind);assert(!w.king.vars.wj_ab_successor);
 }
 // Event localization reads saved names directly, without the script-only scope prefix.
@@ -520,8 +549,8 @@ for(const file of [
   const key='WJ_ty_succession_proclaimed_'+kind+'_desc';
   const line=lines.find(text=>text.trimStart().startsWith(key+':'));
   assert(line,key+' must have a translation');
-  assert(line.includes('[wj_ty_target.GetShortUIName]'),key+' must display the successor');
-  assert(line.includes('[wj_ty_emperor.GetFirstName]'),key+' must display the former emperor');
+  assert(line.includes(kind==='replacement'?'[wj_ab_successor.GetFirstName]':'[wj_ty_target.GetShortUIName]'),key+' must display the successor');
+  assert(line.includes(kind==='replacement'?'[wj_ab_old_emperor.GetFirstName]':'[wj_ty_emperor.GetFirstName]'),key+' must display the former emperor');
   assert(!line.includes('[scope:'),key+' must use localization syntax');
  }
 }
@@ -584,7 +613,7 @@ for(const key of ['puppeteer','diarch']){
  assert(!w.target.vars.wj_ty_succ_operator);
 }
 for(const key of ['manager','score']){const w=succession();w.author[key]=key==='manager'?false:0;fileSucc(w);assert(!w.target.vars.wj_ty_succ_kind);assert.equal(w.king['title:h_china'].holder,w.king);}
-{const w=succession(18);w.target.titles=[];assert(!successionReady(w),'formal abdication still requires a real king');}
+{const w=succession(18);w.target.titles=[];assert(successionReady(w),'the Han court recognizes the completed Nine Bestowments');w.target.vars.wj_ty_nine_rite_stage=2;assert(!successionReady(w),'unfinished rites cannot enter the formal abdication');}
 {
  const w=succession(18);w.target.is_ai=true;
  const ownCourtier={is_alive:true,is_adult:true,is_female:false,is_imprisoned:false};
@@ -658,11 +687,11 @@ for(const [declines, expectedReward] of [[0,-1000],[1,1000],[2,3000],[3,4000]]){
  assert.equal(w.target.vars.wj_ab_round,2);
  assert.equal(w.king['title:h_china'].holder,w.king);
 }
-{const w=succession(18);fileSucc(w);beginSucc(w);w.target.titles=[];r.run('WJ_ab_transfer',w.target,w.successorScopes);assert.equal(w.king['title:h_china'].holder,w.king,'losing real-fief eligibility during the ritual aborts');assert(!w.target.vars.wj_ty_succ_kind);}
+{const w=succession(18);fileSucc(w);beginSucc(w);w.target.flags=w.target.flags.filter(flag=>flag!=='wj_ty_nine_received');r.run('WJ_ab_transfer',w.target,w.successorScopes);assert.equal(w.king['title:h_china'].holder,w.king,'losing the Han qualification during the ritual aborts');assert(!w.target.vars.wj_ty_succ_kind);}
 {const w=succession(18);r.run('WJ_ab_begin',w.target,{root:w.target});assert(!w.target.vars.wj_ab_emperor,'an old Han political/puppet callback cannot skip deliberation');}
 for(const [topic,expected]of [[17,800],[18,1050]]){const w=succession(topic);values.WJ_ty_max=1100;assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),expected);}
 values.WJ_ty_max=1250;{const w=succession(18);assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),1200,'threshold follows the actual court maximum');}
-console.log('PASS successor-rooted live deposition/abdication, nominee distinct from proposer, deposition across ages and crown authority tiers, no public/legacy bypass, refusal, stale real-fief guard, original three declines and actual retirement/reward, dynamic threshold. Engine title/court/regency transactions NOT_RUN.');
+console.log('PASS successor-rooted live deposition/abdication, nominee distinct from proposer, deposition across ages and crown authority tiers, no public/legacy bypass, refusal, stale rite qualification, original three declines and actual retirement/reward, dynamic threshold. Engine title/court/regency transactions NOT_RUN.');
 
 for(const mode of ['self','nominate','depose','wrong-portfolio']){
  const w=succession(mode==='depose'?17:18);w.author.is_ai=true;w.author.seat=true;w.author.portfolio=mode==='wrong-portfolio'?5:1;w.author.traits.push('ambitious');w.author.vars.wj_ty_new_ai=1;w.author.vars.wj_ty_seat_1=w.author;w.target.friends=[w.author];

@@ -458,129 +458,113 @@ for(const score of [649,650]){
 }
 console.log('PASS custody entry: native category/priority/icon, saved target, unavailable confirm with missing justice or existing custody, no opening side effects; unrelated native prison fields preserved.');
 
-// Simulate native votes while running the real per-holder scheduling and case selection.
+// Run the production prosecution route; model the native custody and punishment primitives.
 const fiefActions = defs('common/on_action/WJ_ty_new_matters_ai_on_actions.txt');
 const quarter = fiefActions.WJ_ty_fief_case_quarter;
 const month = fiefActions.WJ_fief_powerless_monthly;
 const sili = defs('common/scripted_effects/WJ_sili_effects.txt');
 const fiefTriggers = defs('common/scripted_triggers/WJ_real_fief_triggers.txt');
 assert.deepEqual(one(sili.WJ_ci_pick_powerless_grade, 'random_list').children.map(n => n.key), ['30', '70']);
-const jailer = {};
-const marshal = { is_alive: true, is_ai: true, is_imprisoned: false, is_incapable: false, seat: true, vars: {} };
+const sentenceRoll = one(one(one(effects.WJ_ty_fief_case_review, 'if'), 'if'), 'if');
+assert.deepEqual(one(sentenceRoll, 'random_list').children.map(n => n.key), ['50', '50']);
+const jailer = { is_imprisoned: false, is_incapable: false };
+const marshal = { is_alive: true, is_ai: false, is_imprisoned: false, is_incapable: false, seat: true, vars: { wj_ty_open: 1, wj_ty_topic: 38 } };
 const emperor = { is_alive: true, is_ai: false, 'cp:minister_grand_marshal': marshal };
-const accused = ({ heavy = false, charged = true, adult = true } = {}) => ({
- serving: false, inHan: true, is_independent_ruler: false, heavy, charged, is_adult: adult, is_alive: true, gold: 10, flags: [], filings: [],
- vars: { wj_rf_owned_title: {} }, scheduled: 0, impeachments: 0,
+const accused = ({ charged = true, adult = true, sentence = 0 } = {}) => ({
+ serving: false, inHan: true, is_independent_ruler: false, charged, is_adult: adult, is_alive: true, gold: 10, flags: [], filings: [],
+ vars: { wj_rf_owned_title: {} }, scheduled: 0, impeachments: 0, sentence,
  'title:h_china': { holder: emperor }, 'title:e_minister_of_justice': { holder: jailer },
 });
-const minor = accused({ adult: false, heavy: true, charged: false });
-const adult = accused();
-const fiefRoute = runner({
- effects: {
-  WJ_fief_sync_powerless_case: sili.WJ_fief_sync_powerless_case,
-  WJ_ty_fief_case_review: effects.WJ_ty_fief_case_review,
-  WJ_ty_fief_case_consider: effects.WJ_ty_fief_case_consider,
-  WJ_ty_fief_execution_prepare: effects.WJ_ty_fief_execution_prepare,
- },
+let fiefRoute;
+fiefRoute = runner({
+ effects: { WJ_fief_sync_powerless_case: sili.WJ_fief_sync_powerless_case, WJ_ty_fief_case_review: effects.WJ_ty_fief_case_review },
  triggers: {
   WJ_ty_fief_case_may_propose: triggers.WJ_ty_fief_case_may_propose,
   WJ_fief_in_han_court: fiefTriggers.WJ_fief_in_han_court,
   WJ_fief_powerless: fiefTriggers.WJ_fief_powerless,
- },
- values: {},
+ }, values: {},
  primitives: {
   game_start_date: () => true,
   is_vassal_or_below_of: c => c.inHan,
-  WJ_rf_has_fief: c => Boolean(c.vars.wj_rf_owned_title),
+  WJ_rf_has_fief: (c, _, n) => Boolean(c.vars.wj_rf_owned_title) === (n.value === 'yes'),
   hd_holds_any_ministry_title_trigger: c => c.serving,
   is_councillor_of: c => c.serving,
   any_held_title: () => false,
   WJ_ty_fief_has_charge: c => c.charged,
   WJ_ty_actual_seat: c => c.seat,
-  WJ_ty_new_ai_portfolio: c => c.seat,
+  WJ_court_prison_officer_present: c => !c.missingJustice,
   is_imprisoned_by: (c, s, n, p) => c.jailer === fiefRoute.resolve(n.value, c, s, p),
-  has_imprisonment_reason: (c, s, n, p) => Boolean(fiefRoute.resolve(n.value, c, s, p).charged),
-  WJ_ty_arrest_candidate_for: (c, _, n) => c.jailer !== jailer && (one(n, 'ACTION').value === '1' || c.heavy && c.charged),
-  WJ_ty_penalty_candidate_for: c => c.jailer === jailer && c.gold > 0,
-  WJ_ty_fief_execution_candidate: c => c.heavy && c.executeWarrant && c.jailer === jailer,
- },
- onEffect(n, c, s) {
+  WJ_ty_arrest_house_member: c => c.inHan && c.is_alive && c !== emperor,
+ }, onEffect(n, c, s) {
+  const target = s.wj_ty_fief_case_subject;
   if (n.key === 'add_character_flag') {
    if (!c.flags.includes(n.value)) c.flags.push(n.value);
-   return true;
-  }
-  if (n.key === 'trigger_event') {
+  } else if (n.key === 'trigger_event') {
    assert.equal(one(n, 'on_action').value, 'WJ_fief_powerless_monthly');
    assert.equal(one(n, 'months').value, '1');
    c.scheduled++;
-   return true;
-  }
-  if (n.key === 'WJ_fief_monthly_impeachment') { c.impeachments++; c.charged = true; return true; }
-  if (n.key === 'WJ_ty_new_ai_open') return true;
-  if (n.key === 'WJ_ty_arrest_prepare') { c.proposed = 'arrest-' + one(n, 'ACTION').value; c.vars.wj_ty_tier = 1; return true; }
-  if (n.key === 'WJ_ty_penalty_prepare') { c.proposed = 'penalty-' + one(n, 'TOPIC').value; c.vars.wj_ty_tier = 1; return true; }
-  if (n.key === 'WJ_ty_new_ai_finish') {
-   const target = c.vars.wj_ty_target;
-   target.filings.push(c.vars.wj_ty_tier === 2 ? 'execution-proposal' : c.proposed);
-   if (c.proposed.startsWith('arrest-')) target.jailer = jailer;
-   if (c.proposed === 'penalty-15') target.flags.push('wj_fief_penalty_seized');
-   return true;
-  }
-  return false;
+  } else if (n.key === 'WJ_fief_monthly_impeachment') { c.impeachments++; c.charged = true; }
+  else if (n.key === 'WJ_ty_justice_take_custody') {
+   c.jailer = jailer;
+   target.filings.push(c === target ? 'arrest' : 'family');
+  } else if (n.key === 'every_house_member') {
+   const limit = one(n, 'limit');
+   for (const member of c.members) if (fiefRoute.check(limit.children, member, s)) fiefRoute.execute(n.children.filter(x => x !== limit), member, s);
+  } else if (n.key === 'WJ_ty_confiscate_settle') {
+   assert.equal(target.jailer, jailer);
+   target.filings.push('confiscate'); target.gold = 0;
+  } else if (n.key === 'random_list') {
+   fiefRoute.execute(n.children[target.sentence].children, c, s);
+  } else if (n.key === 'WJ_ty_exile_settle') {
+   target.filings.push('exile'); target.is_independent_ruler = true; delete target.vars.wj_rf_owned_title;
+  } else if (n.key === 'WJ_rf_forfeit') {
+   assert.equal(c, target); target.filings.push('forfeit'); delete target.vars.wj_rf_owned_title;
+  } else if (n.key === 'execute_prisoner_effect') {
+   assert.equal(fiefRoute.resolve(one(n, 'VICTIM').value, c, s), target);
+   assert.equal(fiefRoute.resolve(one(n, 'EXECUTIONER').value, c, s), jailer);
+   assert(!target.vars.wj_rf_owned_title, 'forfeit precedes execution');
+   target.filings.push('execution'); target.is_alive = false;
+  } else if (n.key === 'WJ_ty_fief_judgment_notice') { target.notified = true; }
+  else return false;
+  return true;
  },
 });
 const pulse = (action, target) => {
  const scope = { root: target };
  if (fiefRoute.check(one(action, 'trigger').children, target, scope)) fiefRoute.execute(one(action, 'effect').children, target, scope);
 };
+const minor = accused({adult: false, charged: false});
 pulse(quarter, minor);
 assert.equal(minor.scheduled, 1);
 assert.deepEqual(minor.filings, []);
-pulse(quarter, minor);
-assert.equal(minor.scheduled, 1, 'a quarter does not start a second pending month');
 pulse(month, minor);
 assert.equal(minor.impeachments, 1);
-assert.equal(minor.scheduled, 2);
+minor.house = { members: [{ inHan: true, is_alive: true }, { inHan: false, is_alive: true }, emperor] };
 pulse(quarter, minor);
-assert.deepEqual(minor.filings, ['arrest-2']);
-pulse(quarter, minor);
-assert.deepEqual(minor.filings, ['arrest-2', 'penalty-15']);
-pulse(quarter, minor);
-assert.deepEqual(minor.filings, ['arrest-2', 'penalty-15'], 'incarceration alone does not authorize execution');
-minor.executeWarrant = true;
-pulse(quarter, minor);
-assert.deepEqual(minor.filings, ['arrest-2', 'penalty-15', 'execution-proposal']);
+assert.deepEqual(minor.filings, ['arrest', 'family', 'confiscate', 'exile']);
+assert(minor.notified);
+assert(!minor.flags.includes('wj_fief_powerless_case'));
+const adult = accused({ sentence: 1 });
 pulse(quarter, adult);
-assert.deepEqual(adult.filings, ['arrest-1'], 'this quarter processes its own subject');
-pulse(quarter, adult);
-pulse(quarter, adult);
-assert.deepEqual(adult.filings, ['arrest-1', 'penalty-15', 'penalty-16']);
-adult.serving = true;
-pulse(month, adult);
-assert.equal(adult.scheduled, 2, 'monthly checks continue while the holder serves at court');
-assert.equal(adult.impeachments, 0);
-assert(!adult.flags.includes('wj_fief_powerless_case'));
-adult.serving = false;
-pulse(month, adult);
-assert.equal(adult.impeachments, 1, 'an adult who loses office is detected by their own monthly check');
-assert(adult.flags.includes('wj_fief_powerless_case'));
-adult.is_independent_ruler = true;
-pulse(month, adult);
-assert.equal(adult.scheduled, 3, 'independence stops the monthly check');
-assert.equal(adult.impeachments, 1);
-assert(!adult.flags.includes('wj_fief_powerless_case'));
-adult.is_independent_ruler = false;
-adult.serving = true;
-pulse(quarter, adult);
-assert.equal(adult.scheduled, 4, 'returning to Han restores monthly checks');
-assert.equal(adult.filings.length, 3, 'serving fief holders are excluded from judicial review');
-delete adult.vars.wj_rf_owned_title;
-pulse(month, adult);
-assert.equal(adult.scheduled, 4, 'losing the fief stops the monthly check');
-marshal.vars.wj_ty_open = 1;
-pulse(quarter, minor);
-assert.equal(minor.filings.length, 3, 'an existing draft is left alone');
-console.log('PASS per-fief pursuit: monthly discovery of loss of office, restoration, independence, fief loss, legal penalties, and one case per quarter.');
+assert.deepEqual(adult.filings, ['arrest', 'confiscate', 'forfeit', 'execution']);
+assert(adult.notified);
+const active = accused();
+active.serving = true;
+pulse(quarter, active);
+assert.deepEqual(active.filings, []);
+active.serving = false;
+pulse(month, active);
+assert.equal(active.impeachments, 1);
+active.is_independent_ruler = true;
+pulse(month, active);
+assert(!active.flags.includes('wj_fief_powerless_case'));
+assert.deepEqual(active.filings, []);
+const noJustice = accused();
+noJustice.missingJustice = true;
+pulse(quarter, noJustice);
+assert.deepEqual(noJustice.filings, []);
+assert.deepEqual(marshal.vars, { wj_ty_open: 1, wj_ty_topic: 38 }, 'a player or AI officer can execute the sentence without touching an existing draft');
+console.log('PASS direct per-fief prosecution, both 50/50 outcomes, ordered custody/family/confiscation, minority, active-office and independence exclusions, and draft preservation.');
 
 const justicePanel = read('gui/WJ_tingyi.gui');
 const stripStart = justicePanel.indexOf('name = "WJ_ty_justice_nav"');

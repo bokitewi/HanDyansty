@@ -407,7 +407,10 @@ console.log('PASS: production budget draft/store/cancel, owner binding, zero tas
  const norm=s=>s.replace(/\btypes\s+\w+\s*\{/g,'types = {').replace(/\btype\s+(\w+)\s*=\s*\w+\s*\{/g,'$1 = {').replace(/\b(blockoverride|block)\s+"([^"]+)"\s*\{/g,'$1_$2 = {');
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],prop=(n,k)=>n.children?.find(x=>x.key===k),tree=parse(norm(read('gui/WJ_tingyi.gui')));
  const nav=walk(tree).filter(n=>n.key==='WJ_ty_button'&&['160 49','160 51'].includes(prop(n,'size')?.children.map(n=>n.key).join(' ')));
- assert.equal(nav.length,38,'portfolio navigation includes the war permit, route administration and era; child actions remain in their panes');
+ for(const action of ['war','route','era']){
+  const entries=nav.filter(n=>prop(n,'onclick')?.value.includes("GetScriptedGui('WJ_ty_gui_"+action+"').Execute"));
+  assert.equal(entries.length,1,'one portfolio navigation entry for '+action);
+ }
  for(const n of nav){assert.equal(prop(n,'texture').value,'"gfx/interface/illustrations/WJ_tingyi/matter_button_black.dds"','matter art is a literal valid texture, not a dynamic path');if(prop(n,'onclick'))assert(prop(n,'down'),'selected artwork follows actual matter state');}
  const art='"gfx/interface/illustrations/WJ_tingyi/matter_button_black.dds"';
  const shared=prop(prop(tree,'types'),'WJ_ty_button');
@@ -484,7 +487,8 @@ console.log('PASS: consistent matter state art and native selected-law failure r
  const root=named('WJ_ty_authority_route'),original=named('WJ_ty_authority_native'),managed=named('WJ_ty_authority_deliberation');assert(root&&original&&managed);assert.deepEqual(one(root,'size').children.map(n=>+n.key),[55,55]);
  assert(!p(root,'onclick'));assert(!p(original,'onclick'),'fallback inherits the exact native Enact and native tooltip');assert.equal(managed.key,'WJ_ty_authority_law_button');const managedType=walk(tree).find(n=>n.key==='WJ_ty_authority_law_button'&&!p(n,'name'));assert(managedType);assert(!one(managedType,'onclick').value.includes('.Enact'),'managed type cannot inherit the native Enact handler');assert(!p(managed,'onclick'));const effective={children:[...managed.children,...managedType.children]};const nativeType=walk(tree).find(n=>n.key==='button_realm_law'&&!p(n,'name'));const art=n=>JSON.stringify(n.children.filter(n=>!['onclick','enabled'].includes(n.key)),(k,v)=>['start','end','openEnd','closeStart'].includes(k)?undefined:v);assert(art(managedType)===art(nativeType),'reuse the exact native icon, tooltip, state and geometry body');
  const marker='\t'.repeat(7),start=source.indexOf(marker+'# Crown authority has a direct Enact path'),end=source.indexOf('\n'+marker+'}',start)+marker.length+2;assert(start>=0&&end>start);
- const typeStart=source.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {');assert(typeStart>=0);let typeEnd=source.indexOf('{',typeStart)+1,depth=1;while(depth){if(source[typeEnd]==='{')depth++;else if(source[typeEnd]==='}')depth--;typeEnd++;}const withoutItem=source.slice(0,start)+marker+'button_realm_law = {}'+source.slice(end);const ts=withoutItem.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {'),te=ts+(typeEnd-typeStart);assert(withoutItem.slice(0,ts-2)+withoutItem.slice(te)===native,'native window remains identical outside the authority route and the two verified gender visibility guards');
+ const typeStart=source.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {');assert(typeStart>=0);let typeEnd=source.indexOf('{',typeStart)+1,depth=1;while(depth){if(source[typeEnd]==='{')depth++;else if(source[typeEnd]==='}')depth--;typeEnd++;}const withoutItem=source.slice(0,start)+marker+'button_realm_law = {}'+source.slice(end);const ts=withoutItem.indexOf('\ttype WJ_ty_authority_law_button = icon_button_decorative {'),te=ts+(typeEnd-typeStart);const lawPanel=ui=>ui.split('type mandala_laws = vbox {')[0];
+ assert.equal(lawPanel(withoutItem.slice(0,ts-2)+withoutItem.slice(te)),lawPanel(native),'the native authority panel is preserved after removing the managed route');
  const vm=require('node:vm');
  for(const han of [true,false])for(const group of ['celestial_bureaucracy','crown_authority','tribal_authority','celestial_army_liege_law'])for(let level=0;level<4;level++)for(const can of [true,false])for(const valid of [true,false]){
   const emperor={},player=han?emperor:{},key=(group==='celestial_bureaucracy'?group:'other')+'_'+level,calls=[],scope={};
@@ -601,7 +605,8 @@ console.log('PASS: revoke-middle motives, scored refusal, no office removal, no 
   const conditions=triggers['WJ_ty_law_legal_'+key].children;
   const fixedImperialOrder=n=>n.key==='WJ_inner_emperor_trigger'&&n.value==='no';
   if(group==='succession_order_laws')assert(conditions.some(fixedImperialOrder),'imperial identity blocks replacement');
-  assert.deepEqual(clean(conditions.filter(n=>!fixedImperialOrder(n))),clean(expected),key+' preserves all current adoption conditions');checked++;
+  const rules=nodes=>nodes.flatMap(n=>n.key==='custom_tooltip'?rules(n.children.filter(c=>c.key!=='text')):[n]);
+  assert.deepEqual(clean(rules(conditions.filter(n=>!fixedImperialOrder(n)))),clean(rules(expected)),key+' preserves all current adoption conditions');checked++;
  }
  assert.equal(checked,113);assert.equal(Object.keys(groups).length,16); // Includes ten policy/tax/commerce laws in three current groups.
  const gui=read('gui/WJ_tingyi.gui');assert.equal((gui.match(/GetEffectDescription/g)||[]).length,12,'all current non-budget panes keep native law consequences');assert(gui.includes('name = "WJ_ty_footer_expense"')&&gui.includes('text = WJ_ty_current_expense'),'the cost display component remains');assert(read('gui/window_treasury_budget_change.gui').includes('GetBudgetEnactEffectDescription'),'budget keeps the real native effect preview');

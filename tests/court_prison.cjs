@@ -133,6 +133,21 @@ step('open', emperor);
 const shows = (key, viewer) => r.check(one(guiSteps['WJ_prison_gui_' + key], 'is_shown').children, {}, { prison_viewer: viewer });
 assert(!shows('visible', undefined), 'startup has no valid character root');
 assert(shows('visible', emperor));
+assert(!shows('batch_confirmation_visible', emperor), 'an empty review has no confirmation modal');
+function checkPendingOfficerGuards(node){
+ const children=node.children||[];
+ for(let i=0;i<children.length;i++){
+  if(children[i].key==='var:wj_prison_pending_officer'){
+   assert(i>0 && children[i-1].key==='exists' && children[i-1].value==='var:wj_prison_pending_officer',
+    'the engine must not read an unset pending officer during preview or confirmation');
+  }
+  checkPendingOfficerGuards(children[i]);
+ }
+}
+checkPendingOfficerGuards(guiSteps.WJ_prison_gui_batch_confirmation_visible);
+checkPendingOfficerGuards(guiSteps.WJ_prison_gui_confirm);
+checkPendingOfficerGuards(triggers.WJ_court_prison_can_confirm);
+
 assert(!shows('batch_confirmation_visible', emperor), 'an idle register does not show a popup');
 const nativeNotice = (name, character, scopes = {}) => {
  const action = hooks[name];

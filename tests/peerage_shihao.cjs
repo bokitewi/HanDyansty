@@ -134,9 +134,9 @@ function custom(name,c,s){
  }throw Error('Missing name '+name);
 }
 function preview(key,ev){return loc[key]
- .replace(/\[SCOPE.sC\('wj_peer_death_label'\).GetNicknameNoTooltip\]/g,ev.scopes.wj_peer_death_label.nickname)
+ .replace(/\[SCOPE.sC\('wj_peer_deceased'\).Custom\('WJ_ShihaoPlace'\)\]/g,ev.scopes.wj_peer_death_label.nickname)
  .replace(/\[ROOT.Char.Custom\('WJ_peer_proposed_shihao'\)\]/g,custom('WJ_peer_proposed_shihao',ev.actor,ev.scopes))
- .replace(/\[SCOPE.sC\('wj_peer_deceased'\).Custom\('WJ_LastPeerRank'\)\]/g,'侯');}
+ .replace(/\[SCOPE.sC\('wj_peer_deceased'\).Custom\('WJ_ShihaoRank'\)\]/g,'侯');}
 const seen=new Set();
 for(const [page,count] of [[105,18],[106,6],[107,10]]){
  const opts=options('WJ_peer.'+page).filter(n=>n.children.some(x=>x.key==='WJ_peer_nominate_shihao'));
@@ -148,7 +148,7 @@ for(const [page,count] of [[105,18],[106,6],[107,10]]){
   assert.equal(f.corpse.dead.wj_peer_shihao,undefined,'nomination does not name the deceased');
   assert.equal(f.corpse.dead.wj_peer_shihao_done,undefined);
   const text=preview('WJ_peer_shihao_confirm_preview',confirm);assert(!text.includes('['));
-  assert.equal(text,'身后爵号改记为：郑'+custom('WJ_peer_proposed_shihao',confirm.actor,confirm.scopes)+'侯。');
+  assert.equal(text,'身后称号改记为：郑'+custom('WJ_peer_proposed_shihao',confirm.actor,confirm.scopes)+'侯。');
   assert.equal(loc['WJ_peer_shihao_preview_'+code].match(/郑/),null); // source must use a dynamic place, never a literal test place
   choose(option('WJ_peer.108','WJ_peer_shihao_confirm'),confirm);
   assert.equal(f.corpse.dead.wj_peer_shihao,code);assert.equal(f.corpse.dead.wj_peer_shihao_done,1);

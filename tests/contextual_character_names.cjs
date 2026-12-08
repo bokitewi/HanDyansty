@@ -14,6 +14,7 @@ const fields = {
 const localizations = file => Object.fromEntries(Array.from(
   read(file).matchAll(/^[ \t]+([\w.]+):\d*\s+"([^\r\n]*)"\s*$/gm), ([, key, text]) => [key, text]
 ));
+const murderName = "[Select_CString( And( Not( TARGET_CHARACTER.IsPlayer ), GetScriptedGui('WJ_uses_contextual_character_name').IsShown( GuiScope.SetRoot( TARGET_CHARACTER.MakeScope ).End ) ), TARGET_CHARACTER.Custom('WJ_GetLinkedUIName'), TARGET_CHARACTER.GetUIName )]";
 const getter = /\[TARGET_CHARACTER\.(Get(?:ShortUIName|UIName(?:Possessive)?))\]/g;
 const memoryName = /\[(duel_winner|duel_loser|victim|host)\.(GetTitledFirstName(?:Possessive)?)\]/g;
 const memoryFamily = /^(?:(?:lost|won)_duel_desc|murder_feast_(?:solo_kill|massacre|goh_survivor)_)/;
@@ -40,7 +41,8 @@ for (const locale of locales) {
   const patched = Object.keys(loc).filter(key => key.startsWith('death_'));
   assert.deepEqual(patched, Object.keys(causes).filter(key => causes[key].search(getter) >= 0), 'only named stock reasons change');
   for (const key of patched) {
-    assert.equal(loc[key], causes[key].replace(getter, (_, field) => '$' + fields[field] + '$'), key);
+    const inlinedKiller = locale === 'simp_chinese' && key === 'death_murder_killer';
+    assert.equal(loc[key], causes[key].replace(getter, (_, field) => inlinedKiller ? murderName : '$' + fields[field] + '$'), key);
   }
   assert(!Object.hasOwn(loc, 'death_murder'));
   assert(!Object.hasOwn(loc, 'CHARACTER_DEAD_TOOLTIP_HIDE_KILLER'));
@@ -64,7 +66,33 @@ for (const locale of locales) {
   assert(!Object.hasOwn(loc, 'married_desc'));
 }
 const zh = localizations('localization/simp_chinese/replace/zz_WJ_contextual_character_names_l_simp_chinese.yml');
+const nameFormats = localizations('localization/simp_chinese/replace/WJ_character_name_formats_l_simp_chinese.yml');
+const officeNames = localizations('localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml');
+// Native formats are also requested without a CHARACTER object. The native
+// title flavorization must supply the dynamic office through $TIER$.
+assert.equal(nameFormats.CHARACTER_TITLED_FIRST_NAME, '$TIER$$NAME$');
+assert.equal(nameFormats.CHARACTER_TITLE_NAME, '$TIER$');
+for (const [key, value] of Object.entries(nameFormats)) {
+ if (/^CHARACTER_(TITLE_NAME|TITLED_FIRST_NAME)/.test(key)) assert(!value.includes('CHARACTER.'), key + ' needs to render without a character scope');
+}
+const nativeOffices=localizations('localization/simp_chinese/replace/WJ_additional_minister_titles_l_simp_chinese.yml');
+for(const sex of ['male','female']){
+ assert.equal(nativeOffices['WJ_cheng_xiang_'+sex], officeNames.WJ_name_chancellor);
+ assert.equal(nameFormats.CHARACTER_TITLED_FIRST_NAME.replace('$TIER$',nativeOffices['WJ_cheng_xiang_'+sex]).replace('$NAME$','董卓'),
+  officeNames.WJ_name_chancellor+'董卓');
+}
+assert.equal(officeNames.WJ_name_chancellor.trimEnd(), "[GetTitleByKey('e_WJ_minister_cheng_xiang').GetNameNoTierNoTooltip]");
+assert.equal(nameFormats.CHARACTER_TITLED_FIRST_NAME_DYNASTY_ALWAYS_FIRST, '$TIER$，$DYNASTY$$NAME$');
+const linkedName = byName(parse(read('common/customizable_localization/WJ_name_offices.txt'))).WJ_GetLinkedUIName;
+const deadRankName = one(linkedName.children.find(entry => entry.key === 'text'), 'localization_key').value;
+const ranks = localizations('localization/simp_chinese/replace/zz_WJ_real_fief_miaoshi_l_simp_chinese.yml');
+assert.equal(deadRankName, 'WJ_rf_dead_full_name');
+assert.ok(ranks[deadRankName].includes("Custom('WJ_rf_dead_name_prefix')"));
+for (const [term, suffix] of [['duke', '公'], ['king', '王']]) {
+  assert.equal(ranks['WJ_rf_dead_' + term], "[ROOT.Char.Custom('WJ_rf_dead_realm')]" + suffix);
+}
+assert.ok(officeNames.WJ_name_linked_full.includes("[ROOT.Char.GetFirstName][ROOT.Char.Custom('WJ_NameNickname')]"));
 const example = '京兆太守 吕布“飞将”';
-assert.equal(zh.death_murder_killer.replace('$WJ_death_named_person$', example), '被京兆太守 吕布“飞将”谋杀');
+assert.equal(zh.death_murder_killer.replace(murderName, example), '被京兆太守 吕布“飞将”谋杀');
 assert.equal(zh.death_execution_killer.replace('$WJ_death_named_person_possessive$', example), '被京兆太守 吕布“飞将”下令处决');
 console.log('PASS contextual names across death reasons, unmodified hidden killer cases, finder, war and duel/feast memory entry points.');

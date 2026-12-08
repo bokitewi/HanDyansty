@@ -107,6 +107,21 @@ const check=(name,w)=>r.check(triggers[name].children,w.op,w.s);
 const action=(id,w)=>r.execute(one(sg[id],'effect').children,w.op,w.s);
 const identity=w=>[...Object.values(offices).map(p=>w.emp['council_task:'+p].councillor),...Object.values(court).map(p=>w.emp.holders[p]),...w.a.map(c=>c.titles.slice())];
 let cases=0;function test(name,fn){fn();cases++;}
+test('ordinary native seats remain routable before the chancellery exists',()=>{
+ for(const id of [2,13])for(const occupied of [false,true]){
+  const w=world(id,occupied);
+  delete w.emp['council_task:WJ_minister_cheng_xiang'];
+  assert(check('WJ_ty_native_covered',w));
+  assert(check('WJ_ty_native_appoint_valid',w));
+  action('WJ_ty_native_appoint',w);
+  assert.equal(w.op.vars.wj_ty_office,id);
+ }
+ const w=world(1,false);
+ delete w.emp['council_task:WJ_minister_cheng_xiang'];
+ delete w.s.wj_ty_native_task;
+ assert(!check('WJ_ty_native_council_slot',w));
+});
+
 test('all central offices map accurately; assignment and swapping only prepare drafts',()=>{
  for(const id of [...Object.keys(offices),...Object.keys(court)].map(Number).filter(i=>i!==1))for(const occupied of [false,true]){
   const w=world(id,occupied),before=identity(w);w.op.vars={wj_ty_confirmed:1,wj_ty_appointment_ty38:1,wj_ty_catalog:1,wj_ty_picker:1,wj_ty_target:w.holder,wj_ty_dismiss_kind:2};

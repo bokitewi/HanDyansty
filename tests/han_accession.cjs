@@ -4,6 +4,7 @@ const {read, parse, byName, one, runner} = require('./helpers/ck3_effect_harness
 const triggers = byName(parse(read('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt')));
 const native = byName(parse(read('common/scripted_effects/10_dlc_tgp_dynastic_cycle_scripted_effects.txt')));
 const effects = {...byName(parse(read('common/scripted_effects/WJ_chinese_coronation_effects.txt'))),
+  ...byName(parse(read('common/scripted_effects/WJ_real_fief_effects.txt'))),
   hd_sg218_jianzuo_complete_effect: byName(parse(read('common/scripted_effects/zz_hd_218_history_effects.txt'))).hd_sg218_jianzuo_complete_effect,
   hd_apply_fixed_realm_name_effect: native.hd_apply_fixed_realm_name_effect};
 const events = byName(parse(read('events/WJ_chinese_coronation_events.txt')));
@@ -13,6 +14,7 @@ assert.deepEqual(choices.map(n => Number(one(one(n, 'ai_chance'), 'base').value)
 // Native engine operations are supplied below; eligibility, dispatch and fixed-name application
 // execute the production definitions. This is not an engine or GUI test.
 const engine = runner({effects, triggers, values: {}, primitives: {
+  game_start_date: (_, scopes, node) => scopes.start === node.value,
   has_ach_dlc_trigger: c => c.dlc,
   has_game_rule: (c,s,n) => c.rules.includes(n.value),
   has_realm_law: (c,s,n) => c.laws.includes(n.value),
@@ -41,7 +43,7 @@ function monarch(id, tier=5, name='魏') {
     governmentFlags:['government_is_celestial'], dlc:true, rules:[], laws:['uncrowned'], legitimacy:0};
 }
 function complete(c, activity={vars:{wj_cr_investiture_done:true}}) {
-  const scopes = {root:c, activity};
+  const scopes = {root:c, activity, start:'190.1.1'};
   engine.run('WJ_cr_complete',c,scopes);
   return scopes;
 }

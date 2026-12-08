@@ -18,6 +18,7 @@ effects.WJ_ty_personnel_ai_nominate=defs('common/scripted_effects/WJ_ty_personne
 const triggers={...capital,...ap,...defs('common/scripted_triggers/WJ_sili_triggers.txt'),...defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt'),WJ_ty_execute_valid:ty.WJ_ty_execute_valid};
 triggers.WJ_ty_candidate_for_draft=ty.WJ_ty_candidate_for_draft;
 const nativeRoute=defs('common/scripted_triggers/WJ_ty_route_triggers.txt');
+triggers.WJ_ty_route_native_0=nativeRoute.WJ_ty_route_native_0;
 triggers.WJ_ty_route_native_5=nativeRoute.WJ_ty_route_native_5;
 triggers.WJ_ty_route_native_changeable=nativeRoute.WJ_ty_route_native_changeable;
 triggers.WJ_has_celestial_province_contract_trigger=defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt').WJ_has_celestial_province_contract_trigger;
@@ -28,6 +29,7 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
  custom_tooltip:(c,s,x,p)=>r.check(x.children.filter(y=>y.key!=='text'),c,s,p),
  WJ_inner_emperor_trigger:c=>c===c['title:h_china'].holder,
  tgp_has_access_to_ministry_trigger:()=>true,
+ WJ_rf_has_fief:c=>c.titles.some(t=>t.vars?.wj_rf_rank),
  WJ_tenure_free:c=>!c.tenure,
  WJ_chancellor_council_change_allowed:()=>true,
  WJ_ty_session:c=>!!c.session,
@@ -40,9 +42,10 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
  hd_holds_any_ministry_title_trigger:(c,s,x)=>c.titles.some(t=>t.minister)===(x.value==='yes'),
  WJ_ty_draft_valid:(c,s)=>c.session&&c.manager&&r.check(capital.WJ_ty_capital_ready.children,c,s),
  hd_warlord_trigger:c=>!!c.primary_title?.vars?.hd_warlord,
+ WJ_dd_contract_head_lock_trigger:c=>!!c.districtHead,
  NAND:(c,s,x,p)=>!r.check(x.children,c,s,p),
  has_realm_law:(c,s,x)=>(c.laws||[]).includes(x.value),
- vassal_contract_has_flag:(c,s,x)=>((c.contract!==undefined||c.is_landed)?levelFlags[c.contract??0]||[]:[]).includes(x.value),
+ vassal_contract_has_flag:(c,s,x)=>!c.provinceContractMissing&&((c.contract!==undefined||c.is_landed)?levelFlags[c.contract??0]||[]:[]).includes(x.value),
  has_trait:(c,s,x)=>c.traits.includes(x.value),
  is_vassal_or_below_of:(c,s,x,p)=>{const owner=r.resolve(x.value,c,s,p);for(let a=c.liege;a;a=a.liege)if(a===owner)return true;return false;},
  target_is_de_jure_liege_or_above:(c,s,x,p)=>{const target=r.resolve(x.value,c,s,p);for(let a=c.de_jure_liege;a;a=a.de_jure_liege)if(a===target)return true;return false;},
@@ -54,6 +57,7 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
  is_target_in_variable_list:(c,s,x,p)=>(c.lists[one(x,'name').value]||[]).includes(n(x,'target',c,s,p)),
 },onEffect(x,c,s,p){
  const value=t=>r.resolve(t,c,s,p);
+ if(x.key==='save_temporary_scope_as'){s[x.value]=c;return true;}
  if(x.key==='WJ_ty_picker_init'){s.pickerInitialized=true;return true;} // Display projection only.
  if(['ordered_courtier','ordered_vassal_or_below','ordered_noble_family'].includes(x.key)){
   const pool=x.key==='ordered_courtier'?c.courtiers||[]:x.key==='ordered_noble_family'?c.noble_families||[]:s.people.filter(t=>{for(let a=t.liege;a;a=a.liege)if(a===c)return true;return false;});
@@ -101,6 +105,7 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
  if(x.key==='change_title_holder'){const holder=n(x,'holder',c,s,p);s.WJ_capital_title_change.titles.push({title:c,holder,governmentBase:x.children.find(y=>y.key==='government_base')?n(x,'government_base',c,s,p):undefined,wasUnlanded:!holder.is_landed});return true;}
  if(x.key==='resolve_title_and_vassal_change'){
   const tx=value(x.value),op=s.root;assert.deepEqual(tx.titles.map(x=>x.title),[op.vars.wj_ty_capital_kingdom,op.vars.wj_ty_capital_duchy,...op.lists.wj_ty_capital_counties||[]],'exactly the reviewed titles');
+  if(s.refuseTitleChange)return true;
   assert.equal(new Set(tx.vassals.map(x=>x.who)).size,tx.vassals.length,'no duplicate liege changes');
   for(const change of tx.titles){if(change.title===s.refuseCounty)continue;if(change.title.holder)change.title.holder.titles=change.title.holder.titles.filter(t=>t!==change.title);change.title.holder=change.holder;if(!change.holder.titles.includes(change.title))change.holder.titles.push(change.title);if(change.governmentBase&&change.wasUnlanded)change.holder.governmentFlags=[...change.governmentBase.governmentFlags];}
   for(const change of tx.vassals)if(change.who!==s.refuseVassal){change.who.liege=change.owner;change.who.top_liege=change.owner.top_liege;}
@@ -110,12 +115,15 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
  // Other level transitions remain the existing engine boundary, outside this regression.
  if(x.key==='vassal_contract_set_obligation_level'){
   const level=n(x,'level',c,s,p),contractScopes={...s,subject:c,liege:c.liege};
+  (s.contractWrites||=[]).push({who:c,level,heldKingdom:c.titles.includes(s.root.vars.wj_ty_capital_kingdom)});
+  if(level===0&&!r.check(triggers.WJ_ty_route_native_0.children,c,contractScopes))return true;
+  if(level===3&&s.refuseMilitaryContract)return true;
   if(level===5&&(!r.check(triggers.WJ_ty_route_native_changeable.children,c,contractScopes)||!r.check(triggers.WJ_ty_route_native_5.children,c,contractScopes))){s.deniedCapitalContract=true;return true;}
   if(!s.refuseContract)c.contract=level;return true;
  }
  if(x.key==='add_realm_law_skip_effects'){(c.laws||=[]).push(x.value);return true;}
  if(x.key==='WJ_baiguan_refresh_display_effect'){s.refresh=(s.refresh||0)+1;return true;}
- if(x.key==='error_log'){(s.diagnostics||=[]).push(s.wj_ty_capital_failure_stage);return true;}
+ if(x.key==='error_log'){(s.diagnostics||=[]).push(s.wj_ty_capital_failure_stage);(s.errorMessages||=[]).push(x.value);return true;}
  if(x.key==='error_log_scopes')return true;
 }});
 function setup({created=true}={}){
@@ -369,7 +377,40 @@ for(const isAI of [false,true]){
  f.operator.vars.wj_ty_confirmed=1;commit(f);
  assert.equal(f.s.wj_ty_appointment_success,true,'synchronous handoff must release the old unique capital contract before assigning the new one');
  assert.equal(f.old.contract,3);assert.equal(f.nominee.contract,5);
+ const release=f.s.contractWrites.find(write=>write.who===f.old&&write.level!==5);
+ assert(release&&release.heldKingdom,'release the former capital contract while the former holder still owns the kingdom');
  assert(!f.s.deniedCapitalContract,'do not ignore native level validation to make the result green');
+}
+// Military contracts have their own native quota. A rejected fallback must not
+// leave the unique Sili slot occupied or silently transfer the next holder's land.
+for(const blocked of [false,true]){
+ const f=setup();f.emperor.titles=f.emperor.titles.filter(t=>t!==f.kingdom&&t!==f.duchy);
+ f.kingdom.holder=f.duchy.holder=f.old;f.old.titles.push(f.kingdom,f.duchy);f.old.contract=5;
+ f.s.refuseMilitaryContract=true;f.old.districtHead=blocked;
+ snapshot(f);assert(!f.s.contractWrites,'selection is read-only');f.operator.vars.wj_ty_confirmed=1;commit(f);
+ if(blocked){
+  assert.equal(f.s.wj_ty_appointment_success,false);
+  assert(f.kingdom.holder===f.old&&f.duchy.holder===f.old,'do not grant titles while the old slot is blocked');
+  assert(!f.s.started,'the title transaction must not start');
+ }else{
+  assert.equal(f.s.wj_ty_appointment_success,true);assert.equal(f.old.contract,0);assert.equal(f.nominee.contract,5);
+ }
+}
+{
+ const f=setup();f.emperor.titles=f.emperor.titles.filter(t=>t!==f.kingdom&&t!==f.duchy);
+ f.kingdom.holder=f.duchy.holder=f.old;f.old.titles.push(f.kingdom,f.duchy);f.old.contract=5;f.s.refuseTitleChange=true;
+ snapshot(f);f.operator.vars.wj_ty_confirmed=1;commit(f);
+ assert.equal(f.s.wj_ty_appointment_success,false);
+ assert(f.kingdom.holder===f.old&&f.duchy.holder===f.old);
+ assert.equal(f.old.contract,5,'a refused title transfer returns the capital contract to its actual holder');
+ assert.notEqual(f.nominee.contract,5);
+}
+{
+ const f=setup();f.emperor.titles=f.emperor.titles.filter(t=>t!==f.kingdom&&t!==f.duchy);
+ f.kingdom.holder=f.duchy.holder=f.old;f.old.titles.push(f.kingdom,f.duchy);f.old.contract=0;
+ snapshot(f);commit(f);
+ assert(!f.s.contractWrites,'an unapproved draft does not change any capital contract');
+ assert.equal(f.old.contract,0);
 }
 console.log('PASS actual native capital-contract uniqueness, previous-holder cleanup, AI/player same transaction.');
 
@@ -430,3 +471,41 @@ console.log('PASS stale same-court slot cleanup, actual holder retention, foreig
   }
   console.log('PASS: 190 story capital move starts one-year native command gate only after a real move');
 }
+
+// Diagnose only the post-transfer contract stage, using the actual subject state.
+const failedCommit = effects.WJ_ty_capital_commit.children.find(entry => entry.key === 'if'
+ && one(entry, 'limit').children.some(condition => condition.key === 'scope:wj_ty_appointment_success'));
+const contractDiagnostics = failedCommit.children.find(entry => entry.key === 'if'
+ && one(entry, 'limit').children.some(condition => condition.key === 'scope:wj_ty_capital_failure_stage'
+  && condition.value === 'flag:capital_contract'));
+assert.equal(one(contractDiagnostics, 'limit').children[0].value, 'flag:capital_contract');
+for (const [kind, message] of [
+ ['government', 'government is not celestial'],
+ ['group', 'no celestial province contract group'],
+ ['warlord', 'still holds the warlord primary title'],
+ ['identity', 'no longer meets the actual capital-holder identity'],
+ ['occupied', 'another subject still occupies the unique capital slot'],
+ ['write', 'native obligation write did not take effect'],
+]) {
+ const sample = setup();
+ sample.kingdom.holder = sample.nominee;
+ sample.nominee.titles.push(sample.kingdom);
+ sample.nominee.liege = sample.emperor;
+ sample.nominee.contract = 0;
+ Object.assign(sample.s, {
+  wj_ty_target: sample.nominee,
+  wj_ty_capital_failure_stage: 'flag:capital_contract',
+ });
+ if (kind === 'government') sample.nominee.governmentFlags = [];
+ if (kind === 'group') sample.nominee.provinceContractMissing = true;
+ if (kind === 'warlord') sample.nominee.primary_title.vars.hd_warlord = 1;
+ if (kind === 'identity') sample.nominee.is_adult = false;
+ if (kind === 'occupied') sample.old.contract = 5;
+ r.execute([contractDiagnostics], sample.operator, sample.s);
+ assert.equal(sample.s.errorMessages.length, 1);
+ assert(sample.s.errorMessages[0].includes(message), kind);
+ if (kind === 'occupied') assert.equal(sample.s.wj_ty_capital_other_sili, sample.old);
+ assert.equal(sample.kingdom.holder, sample.nominee, 'diagnostics must not regrant a delivered title');
+ assert.equal(sample.nominee.contract, 0, 'diagnostics must not bypass native contract validation');
+}
+console.log('PASS six actual post-transfer contract failure reasons; logging leaves granted titles and contract qualification intact.');

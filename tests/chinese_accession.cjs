@@ -66,7 +66,9 @@ const abTriggers={...successionTriggers,...byName(parse(read('common/scripted_tr
 // Historical callers enqueue the same ritual; native transfer is a boundary stub here.
 // Exercise every dispatch branch, interruptions and stale/replayed tickets against production code.
 let historyEngine, handovers=0;
-historyEngine=runner({effects,triggers:abTriggers,values,primitives:{always:(c,s,n)=>n.value==='yes'},onEffect(n,c,s,p){
+historyEngine=runner({effects:{...effects,...byName(parse(read('common/scripted_effects/WJ_real_fief_effects.txt')))},triggers:abTriggers,values,primitives:{
+ game_start_date:(_,scopes,node)=>scopes.start===node.value, always:(c,s,n)=>n.value==='yes'
+},onEffect(n,c,s,p){
  if(n.key==='trigger_event'){(c.events||=[]).push(n.value);return true;}
  if(n.key==='switch'){
   const branch=n.children.find(x=>x.key===historyEngine.resolve(one(n,'trigger').value,c,s,p));
@@ -86,7 +88,7 @@ for(const branch of historyBranches)for(const interruption of ['none','departed'
  const old={vars:{},is_alive:true,protected:true},throne={holder:old};
  const otherThrone={holder:{}};
  const c={vars:{},is_alive:true,titles:[],'title:h_china':branch.key==='flag:zheng'?otherThrone:throne};c.top_liege=c;
- const s={root:c,wj_ab_ticket:7};handovers=0;
+ const s={root:c,wj_ab_ticket:7,start:'218.1.1'};handovers=0;
  historyEngine.run('WJ_ab_history_begin',c,s,{KIND:branch.key.slice(5),THRONE:throne});
  assert.deepEqual(c.events,['WJ_ab.5']);assert.equal(handovers,0);assert.equal(throne.holder,old);
  historyEngine.run('WJ_ab_history_begin',c,s,{KIND:'caopi',THRONE:throne});
@@ -116,6 +118,7 @@ const emptyHan={tier:5,counties:false,vars:{},is_noble_family_title:false,is_lan
 let phaseEngine, nativeTransfers=0;
 phaseEngine=runner({effects,triggers:{...successionTriggers,...byName(parse(read('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'))),...abTriggers,...byName(parse(read('common/scripted_triggers/WJ_regent_petition_triggers.txt')))},values,primitives:{
  any_de_jure_county:ctx=>!!ctx.counties,
+ game_start_date:(_,scopes,node)=>scopes.start===node.value,
  this:(ctx,s,n)=>n.op==='!='?ctx!==phaseEngine.resolve(n.value,ctx,s):ctx===(n.value==='title:e_han'?emptyHan:phaseEngine.resolve(n.value,ctx,s)),
  is_landed:(ctx,s,n)=>!!ctx.is_landed===(n.value==='yes'),
  always:(ctx,s,n)=>n.value==='yes',

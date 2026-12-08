@@ -117,7 +117,9 @@ assert.match(read('gui/window_character.gui'), /name = "character_relation_to_yo
 const window = read('gui/window_character.gui');
 const relationRows = window.slice(window.indexOf('type vbox_character_relation_and_ai'), window.indexOf('type hbox_character_panel_status'));
 const relationTree = parse(relationRows.replace('type vbox_character_relation_and_ai = vbox', 'relation =').replace('blockoverride "character_panel_status_text"', 'status_text ='));
-const splitRow = one(relationTree, 'relation').children.find(node => node.key === 'hbox');
+const livePlayer = one(one(relationTree, 'relation'), 'vbox');
+assert.equal(one(livePlayer, 'visible').value, '"[GetPlayer.IsValid]"');
+const [splitRow, compactRow] = livePlayer.children.filter(node => node.key === 'hbox');
 const relationText = one(splitRow, 'text_multi');
 const panelStatus = one(splitRow, 'hbox_character_panel_status');
 const statusText = one(panelStatus, 'status_text');
@@ -129,7 +131,7 @@ for (const textColumn of [relationText, statusText]) {
   assert.equal(Number(one(textColumn, 'max_width').value), widthLimit(textColumn));
   assert.equal(one(textColumn, 'multiline').value, 'yes');
 }
-const [splitVisible, compactVisible, selfVisible] = [...relationRows.matchAll(/visible = "([^"]+)"/g)].map(match => match[1]);
+const [splitVisible, compactVisible, selfVisible] = [splitRow, compactRow, one(compactRow, 'text_single')].map(node => JSON.parse(one(node, 'visible').value));
 for (const file of [
   'localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml',
   'localization/english/custom_localization/zz_tr_WJ_names_l_english.yml',

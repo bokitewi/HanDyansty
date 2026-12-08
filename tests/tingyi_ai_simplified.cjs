@@ -83,6 +83,46 @@ for(const gate of ['WJ_ty_nine_candidate','WJ_ty_new_ai_public_district_ready'])
 const districtRoute=yearlyProposal.children.find(n=>n.key==='else_if');
 assert.equal(one(one(districtRoute,'limit'),'WJ_ty_new_ai_public_district_ready').value,'yes');
 assert.equal(one(districtRoute,'WJ_ty_new_ai_public_district').value,'yes');
+// Run the actual annual gates and shared vote threshold against changing vacancies.
+{
+ const royal=defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt');
+ const heir=defs('common/scripted_triggers/WJ_tianjia_royal_triggers.txt');
+ const harem=defs('common/scripted_triggers/WJ_harem_triggers.txt');
+ const throne={vars:{}}, king={vars:{},is_at_war:false,consorts:[],children:[],hasMinister:true};
+ throne.holder=king;king['title:h_china']=throne;
+ const q=runner({values,triggers:{WJ_ty_ai_can_fill_royal:royal.WJ_ty_ai_can_fill_royal,
+  WJ_royal_heir_vacant:heir.WJ_royal_heir_vacant,WJ_harem_empress_vacant:harem.WJ_harem_empress_vacant},
+  primitives:{
+   employs_court_position:c=>c.hasMinister, WJ_inner_emperor_trigger:c=>c===king,
+   has_court_position:()=>false,is_diarch_of_target:()=>false,has_realm_law:()=>false,
+   not_involved_activity_trigger:c=>!c.busy,
+   any_child:(c,s,n,p)=>c.children.some(child=>q.check(n.children,child,s,p)),
+   any_consort:(c,s,n,p)=>c.consorts.some(partner=>q.check(n.children,partner,s,p)),
+   WJ_royal_prince_candidate:c=>c.eligible,WJ_ty_royal_candidate_for:c=>c.eligible,
+   WJ_has_crown_heir_trait:c=>!!c.heir,WJ_royal_crown_prince:c=>!!c.heir,
+   has_trait:(c,s,n)=>c.trait===n.value
+  }});
+ const actor=king;actor.is_ai=true;actor.vars={wj_ty_new_ai:1,wj_ty_emperor:king,wj_ty_proposer:actor};
+ const score=(topic,tier)=>{Object.assign(actor.vars,{wj_ty_topic:topic,wj_ty_tier:tier});return q.number(values.WJ_ty_threshold,actor);};
+ const proposals=one(one(annual,'effect'),'random_list').children.filter(n=>n.children?.some(c=>c.key==='WJ_ty_royal_ai_fill'));
+ assert.equal(proposals.length,2);
+ const eligible=i=>q.check(one(one(proposals[i],'modifier'),'NOT').children,actor);
+ assert.deepEqual(proposals.map(n=>[n.key,one(one(n,'WJ_ty_royal_ai_fill'),'CHOOSE').value]),[
+  ['16','WJ_ty_royal_ai_choose_heir'],['16','WJ_ty_royal_ai_choose_empress']]);
+ assert(!eligible(0)&&!eligible(1));
+ king.children=[{eligible:true,is_alive:true}];king.consorts=[{eligible:true,is_alive:true}];
+ assert(eligible(0)&&eligible(1));assert.equal(score(13,1),250);assert.equal(score(13,3),250);
+ king.vars.WJ_royal_heir={heir:true};assert(!eligible(0)&&eligible(1));assert.equal(score(13,1),650);
+ delete king.vars.WJ_royal_heir;king.consorts[0].trait='SanGong_GongWei_1';
+ assert(eligible(0)&&!eligible(1));assert.equal(score(13,3),650);
+ king.hasMinister=false;assert(!eligible(0));king.hasMinister=true;
+ assert.equal(score(13,2),750);assert.equal(score(13,4),750);
+ assert.equal(score(6,1),700);king.is_at_war=true;assert.equal(score(6,1),450);
+ assert.equal(score(6,2),650);assert.equal(score(6,3),700);
+ actor.vars.wj_ty_memorial=1;assert.equal(score(6,1),700);delete actor.vars.wj_ty_memorial;
+ actor.is_ai=false;assert.equal(score(13,1),650);assert.equal(score(6,1),700);
+ console.log('PASS independent royal vacancies, eligible annual offers, AI-only wartime district and royal thresholds.');
+}
 const seatDraw=one(one(defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt').WJ_ty_new_ai_consider,'if'),'random_list');
 for(const [action,weight] of [['1','6'],['2','4']]){
  const option=seatDraw.children.find(n=>n.children?.some(c=>c.key==='WJ_ty_new_ai_district'&&one(c,'ACTION').value===action));

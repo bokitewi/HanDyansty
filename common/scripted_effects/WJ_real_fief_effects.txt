@@ -799,6 +799,119 @@ WJ_rf_restore_succession_liege = {
  scope:wj_rf_succession_fief = { remove_variable = wj_rf_previous_liege remove_variable = wj_rf_previous_liege_title }
 }
 
+# Title scope. Keep the origin on the title, so the return also works for a successor.
+WJ_rf_release_layer = {
+ set_variable = { name = wj_rf_former_seat value = scope:wj_rf_state_seat }
+ remove_variable = wj_rf_rank
+ remove_variable = wj_rf_qin_fief
+ set_destroy_if_invalid_heir = no
+ set_landless_title = no
+ if = { limit = { has_title_law = WJ_fief_qin_succession_law } remove_title_law = WJ_fief_qin_succession_law }
+ if = { limit = { has_title_law = WJ_historical_fief_succession_law } remove_title_law = WJ_historical_fief_succession_law }
+ if = { limit = { has_title_law = noble_family_succession_law } remove_title_law = noble_family_succession_law }
+ title_capital_county ?= {
+  if = { limit = { has_variable = wj_rf_capital_of var:wj_rf_capital_of = prev } WJ_fief_qin_clear_capital = yes }
+ }
+}
+
+# The title passed here is the duke's original fief or the king's upper title.
+WJ_rf_convert_seat = {
+ save_scope_as = wj_rf_state_seat
+ holder = { save_scope_as = wj_rf_state_ruler }
+ var:wj_rf_constituent_fief ?= {
+  if = { limit = { has_variable = wj_rf_rank var:wj_rf_rank = 1 }
+   WJ_rf_release_layer = yes
+  }
+ }
+ WJ_rf_release_layer = yes
+ scope:wj_rf_state_ruler = {
+  every_held_title = {
+   limit = {
+    is_noble_family_title = no
+    has_variable = wj_rf_qin_fief
+    OR = {
+     var:wj_rf_qin_fief = scope:wj_rf_state_seat
+     AND = { exists = scope:wj_rf_state_seat.var:wj_rf_constituent_fief var:wj_rf_qin_fief = scope:wj_rf_state_seat.var:wj_rf_constituent_fief }
+    }
+   }
+   if = { limit = { has_title_law = WJ_fief_qin_succession_law } remove_title_law = WJ_fief_qin_succession_law }
+   remove_variable = wj_rf_qin_fief
+  }
+  WJ_rf_refresh_holder = yes
+  if = { limit = { WJ_appointment_protected_holder = no appointment_timeout_days >= 36500 } clear_appointment_timeout = yes }
+ }
+}
+
+# An independent duke acquired a separate territorial empire. A king's constituent
+# duchy stays part of that pair, even when both layers are held by the same person.
+WJ_rf_duke_gained_empire = {
+ if = { limit = {
+  game_start_date = 190.1.1 WJ_cr_accession_ruler = yes
+  primary_title = { WJ_cr_local_empire_title = yes NOT = { has_variable = wj_rf_rank } }
+  NOT = { has_variable = wj_ab_emperor }
+ }
+  every_held_title = {
+   limit = {
+    has_variable = wj_rf_rank var:wj_rf_rank = 1
+    NOT = { AND = { exists = de_jure_liege.var:wj_rf_rank de_jure_liege.var:wj_rf_rank = 2 } }
+   }
+   WJ_rf_convert_seat = yes
+  }
+ }
+}
+
+WJ_rf_king_became_emperor = {
+ if = { limit = { game_start_date = 190.1.1 is_independent_ruler = yes primary_title = { has_variable = wj_rf_rank var:wj_rf_rank = 2 } }
+  primary_title = { WJ_rf_convert_seat = yes }
+ }
+}
+
+# Title scope. The original commanderies belong to the lower title. Unwind them
+# before retiring either title. No revocation, change of liege or judicial penalty.
+WJ_rf_return_layer = {
+ save_scope_as = wj_rf_returning_layer
+ WJ_rf_restore_destroyed_fief = yes
+ # A former constituent may already have been granted to a new ruler as an ordinary title.
+ if = { limit = { exists = holder holder = scope:wj_rf_returning_ruler }
+  holder = { destroy_title = scope:wj_rf_returning_layer }
+ }
+ if = { limit = { OR = { NOT = { exists = holder } holder != scope:wj_rf_returning_ruler } } remove_variable = wj_rf_former_seat }
+ clear_saved_scope = wj_rf_returning_layer
+}
+
+WJ_rf_return_seat = {
+ if = { limit = { has_variable = wj_rf_rank exists = holder } WJ_rf_convert_seat = yes }
+ if = { limit = { has_variable = wj_rf_former_seat var:wj_rf_former_seat = this }
+  save_scope_as = wj_rf_returning_seat
+  holder = { save_scope_as = wj_rf_returning_ruler }
+  var:wj_rf_constituent_fief ?= {
+   if = { limit = { has_variable = wj_rf_former_seat var:wj_rf_former_seat = scope:wj_rf_returning_seat } WJ_rf_return_layer = yes }
+  }
+  WJ_rf_return_layer = yes
+ }
+}
+
+WJ_rf_return_abdication_seats = {
+ every_in_list = { list = wj_rf_abdication_seats limit = { tier = tier_empire has_variable = wj_rf_rank } WJ_rf_return_seat = yes }
+ every_in_list = { list = wj_rf_abdication_seats limit = { tier = tier_kingdom has_variable = wj_rf_rank } WJ_rf_return_seat = yes }
+}
+
+WJ_rf_return_royal_seat = {
+ if = { limit = { game_start_date = 190.1.1 has_title = title:h_china }
+  every_held_title = {
+   limit = { WJ_rf_royal_seat_to_return = yes }
+   if = { limit = { has_custom_title_name = yes exists = holder.dynasty.var:hd_fixed_realm_title holder.dynasty.var:hd_fixed_realm_title = this }
+    move_title_name_to = title:h_china
+    holder.dynasty = { set_variable = { name = hd_fixed_realm_title value = title:h_china } }
+   }
+   else_if = { limit = { exists = holder.dynasty.var:hd_fixed_realm_name }
+    holder = { hd_apply_fixed_realm_name_effect = yes }
+   }
+   WJ_rf_return_seat = yes
+  }
+ }
+}
+
 # Called by the native destruction hook while the old title and its tracked duchies remain accessible.
 WJ_rf_restore_destroyed_fief = {
  save_scope_as = wj_rf_destroyed_fief
@@ -809,11 +922,15 @@ WJ_rf_restore_destroyed_fief = {
   if = { limit = {
    exists = var:wj_rf_original_liege
    var:wj_rf_original_liege = { tier = tier_kingdom NOT = { has_variable = wj_rf_rank } }
-   OR = { exists = var:wj_rf_original_liege.holder exists = scope:wj_rf_seizing_crown }
+   OR = {
+    exists = var:wj_rf_original_liege.holder
+    exists = scope:wj_rf_seizing_crown
+    AND = { exists = scope:wj_rf_returning_layer scope:wj_rf_returning_layer = scope:wj_rf_destroyed_fief }
+   }
   }
    var:wj_rf_original_liege = { save_scope_as = wj_rf_restored_parent }
   }
-  else = {
+  else_if = { limit = { NOT = { exists = scope:wj_rf_returning_layer } }
    clear_variable_list = wj_rf_restore_candidates
    every_de_jure_county = { every_county_province = { every_neighboring_province = {
     limit = {

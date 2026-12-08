@@ -104,11 +104,9 @@ for (const rank of [1, 2]) {
   assert.equal(fief.vars.wj_rf_qin_heir, undefined);
   fief.holder = eldest;
   const receipt = { root: eldest, title: fief, previous_holder: lord };
-  const elected = defs('common/on_action/WJ_real_fief_on_actions.txt').WJ_fief_election_gain;
-  assert.equal(one(one(elected, 'effect'), 'WJ_rf_inherit_effect').value, 'yes');
-  for (const [reason, expected] of [['election', true], ['granted', false]]) {
-    assert.equal(game.check(one(elected, 'trigger').children, eldest, { ...receipt, transfer_type: 'flag:' + reason }), expected);
-  }
+  const inherited = defs('common/on_action/WJ_real_fief_on_actions.txt').WJ_rf_inherit;
+  assert.equal(one(one(inherited, 'effect'), 'WJ_rf_inherit_effect').value, 'yes');
+  assert(game.check(one(inherited, 'trigger').children, eldest, receipt));
   assert(!game.check(one(hooks, 'limit').children, younger, { ...receipt, root: younger }));
   assert(!game.check(one(hooks, 'limit').children, eldest, { ...receipt, previous_holder: younger }));
   game.execute([hooks], eldest, receipt);
@@ -151,19 +149,10 @@ assert.deepEqual(refusedCapital.laws, [], "the capital follows only a successful
 const law = defs('common/laws/WJ_qin_succession_law.txt').WJ_fief_qin_succession_law;
 const gameRoot = 'E:/SteamLibrary/steamapps/common/Crusader Kings III/game/';
 const succession = law => one(law, 'succession').children.map(n => [n.key, n.value]);
-const electionKey = 'WJ_fief_family_heir';
-assert.deepEqual(succession(law), [['order_of_succession', 'election'], ['election_type', electionKey]]);
-const election = defs('common/succession_election/WJ_fief_family_heir.txt')[electionKey];
-const sets = one(one(election, 'candidates'), 'character_sets').children;
-assert.equal(sets.length, 1);
-assert.equal(one(sets[0], 'type').value, 'holder_dynasty');
-const eligible = who => game.check(one(sets[0], 'limit').children, who, { root: who, holder: lord, title: fief });
-estate.current_heir = younger;
-assert(eligible(younger) && !eligible(eldest));
-estate.current_heir = eldest;
-assert(eligible(eldest) && !eligible(younger));
-delete estate.current_heir;
-assert(!eligible(eldest) && !eligible(younger));
+assert.deepEqual(succession(law), [['order_of_succession', 'noble_family'], ['title_division', 'single_heir']]);
+assert.equal(one(law, 'flag').value, 'can_designate_heirs');
+assert(!require('node:fs').existsSync('common/succession_election/WJ_fief_family_heir.txt'));
+assert(!defs('common/on_action/WJ_real_fief_on_actions.txt').WJ_fief_election_gain);
 const familyLawPath = 'common/laws/01_title_succession_laws.txt';
 const definition = source => source.match(/^noble_family_succession_law = \{[\s\S]*?^\}/m)[0].replace(/\r/g, '');
 assert.equal(definition(read(familyLawPath)), definition(read(gameRoot + familyLawPath)));
@@ -173,11 +162,7 @@ assert.deepEqual(ordinaryOffice.laws, []);
 assert.equal(one(events['WJ_rf.4'], 'hidden').value, 'yes');
 assert(!read('common/on_action/WJ_real_fief_on_actions.txt').includes('WJ_fief_record_companion_inheritance'));
 assert(!read('common/scripted_effects/WJ_fief_power_succession_effects.txt').includes('WJ_fief_finish_companion_titles'));
-assert(read('gui/window_title.gui').includes("Title.GetHolder.Custom('WJ_FiefEstateSuccession')"));
-for (const lang of ['simp_chinese', 'english']) {
-  const lawText = read('localization/' + lang + '/WJ_qin_succession_l_' + lang + '.yml');
-  assert(lawText.includes("SCOPE.sTitle('wj_succession_estate').GetHeir.GetShortUIName"));
-}
+assert(!read('gui/window_title.gui').includes('WJ_FiefEstateSuccession'));
 // A county leaves the fief holder, then is acquired again.
 land.holder = { vars: {} };
 game.execute(effects.WJ_fief_sync_land_law.children, land, {});
@@ -191,7 +176,20 @@ assert(!game.check(one(law, 'can_title_have').children, { ...estate, tier: 3, ti
 const appointment = defs('common/succession_appointment/WJ_qin_succession.txt');
 assert(!appointment.WJ_fief_qin_succession);
 assert.equal(one(appointment.WJ_qin_succession, 'limit_to_de_jure').value, 'no');
-console.log('PASS fief eligibility follows the live estate heir, the entire estate law matches vanilla, and the land law follows personal ownership.');
+// Restore the native designation entry for fiefs, retaining the imperial exclusion.
+const designate = defs('common/character_interactions/00_heir.txt').designate_heir_interaction;
+const designation = runner({ primitives: {
+  always: (c, s, n) => n.value === 'yes',
+  WJ_inner_emperor_trigger: (c, s, n) => Boolean(c.emperor) === (n.value === 'yes'),
+  is_child_of: (c, s) => c.parent === s.actor,
+} });
+const designationShown = one(designate, 'is_shown').children;
+for (const actor of [{fief: 'duke'}, {fief: 'king'}, {emperor: true}, {emperor: true, hegemon: true}]) {
+  const child = {parent: actor};
+  assert.equal(designation.check(designationShown, actor, {root: actor, actor, recipient: child}), !actor.emperor);
+}
+assert(read('common/character_interactions/00_heir.txt').includes('set_designated_heir = scope:recipient'));
+console.log('PASS fief uses native noble_family succession, the estate law matches vanilla, and land law follows ownership.');
 const releaseDefinition = (base = '') => defs(base + 'common/scripted_effects/10_dlc_tgp_scripted_effects.txt').fired_minister_position_effect;
 const [nativeRelease, betaRelease] = [releaseDefinition(gameRoot), releaseDefinition()];
 const scriptShape = ({ key, op, value, children }) => [key, op, value, children?.map(scriptShape)];
@@ -199,6 +197,7 @@ assert.deepEqual(scriptShape(one(one(betaRelease, 'if'), 'switch')), scriptShape
 const releaseLimit = one(one(betaRelease, 'if'), 'limit');
 const releaseCheck = runner({ effects: {}, triggers: {}, values: {}, primitives: {
  tgp_has_access_to_ministry_trigger: () => true,
+ WJ_powerful_minister: (person, _, node) => Boolean(person.powerful) === (node.value === 'yes'),
  has_character_flag: (person, _, node) => (person.flags || []).includes(node.value),
 } });
 const councilOwner = {};
@@ -206,6 +205,7 @@ const living = { is_alive: true };
 const dying = { is_alive: true, flags: ['about_to_die_but_not_dead_yet_flag'] };
 const vacancy = person => ({ root: person, councillor_liege: councilOwner });
 assert(releaseCheck.check(releaseLimit.children, living, vacancy(living)));
+assert(!releaseCheck.check(releaseLimit.children, { ...living, powerful: true }, vacancy(living)));
 assert(!releaseCheck.check(releaseLimit.children, dying, vacancy(dying)), 'ordinary death leaves succession to the engine');
 assert(!releaseCheck.check(releaseLimit.children, living, { ...vacancy(living), wj_ty_departing_minister: living }), 'a reviewed dismissal leaves the seat vacant');
 assert(!releaseCheck.check(releaseLimit.children, living, { ...vacancy(living), new_councillor: {} }), 'explicit replacement does not run concurrent vacancy assignment');
@@ -252,12 +252,17 @@ const powerEffects = defs('common/scripted_effects/WJ_fief_power_succession_effe
 const staffTriggers = defs('common/scripted_triggers/WJ_mufu_triggers.txt');
 const appoint = runner({
  triggers: { ...triggers, ...defs('common/scripted_triggers/WJ_chancellor_triggers.txt') },
- effects: powerEffects, values: { WJ_court_takeover_serial: values.WJ_court_takeover_serial },
+ effects: {
+  ...powerEffects,
+  WJ_cx_apply_lifetime_law: defs('common/scripted_effects/WJ_chancellor_lifecycle_effects.txt').WJ_cx_apply_lifetime_law,
+ }, values: { WJ_court_takeover_serial: values.WJ_court_takeover_serial },
  primitives: {
+  is_ai: (person, _, n) => (person.is_ai ?? true) === (n.value === 'yes'),
   WJ_ty_official_disbarred: (person, _, n) => Boolean(person.disbarred) === (n.value === 'yes'),
   tgp_has_access_to_ministry_trigger: () => true,
   is_vassal_or_below_of: (person, scopes, n) => person.top_liege === appoint.resolve(n.value, person, scopes),
   has_title_law: (title, _, n) => title.laws.includes(n.value),
+  game_start_date: (_, __, n) => n.value === '190.1.1',
   top_liege: (person, s, n, p) => person.top_liege === appoint.resolve(n.value, person, s, p),
   liege: (person, s, n, p) => person.liege === appoint.resolve(n.value, person, s, p),
   has_council_position: (person, _, n) => person.position === n.value,
@@ -274,7 +279,11 @@ const appoint = runner({
   WJ_mufu_candidate_for_patron: person => person !== inheritor,
  },
  onEffect(n, person, scopes) {
-  if (n.key === 'assign_councillor_type') {
+  if (n.key === 'add_title_law') {
+   person.laws.push(n.value);
+  } else if (n.key === 'remove_title_law') {
+   person.laws = person.laws.filter(law => law !== n.value);
+  } else if (n.key === 'assign_councillor_type') {
    assert.equal(one(n, 'fire_on_actions').value, 'no');
    const candidate = appoint.resolve(one(n, 'target').value, person, scopes);
    const position = one(n, 'type').value;
@@ -347,8 +356,11 @@ const vacancyScope = runSeat(handoffScope());
 assert.equal(vacancyScope.wj_fief_office_restored, true);
 assert.equal(vacancyScope.officeCallbacks, 1);
 assert.equal(inheritor.position, seat);
+assert.deepEqual(chancellery.laws, ['WJ_chancellor_life_law'], 'the recreated chancellery recovers its lifetime law');
+chancellery.laws = ['noble_family_succession_law'];
 const alreadyInSeat = runSeat(handoffScope());
 assert.equal(alreadyInSeat.officeCallbacks, undefined, 'an already seated successor does not get another appointment callback');
+assert.deepEqual(chancellery.laws, ['WJ_chancellor_life_law'], 'an already seated chancellor also recovers the law');
 delete inheritor.position;
 delete inheritor.council;
 inheritor.titles = [inherited];
@@ -381,6 +393,30 @@ assert.equal(nativeTransfer.officeCallbacks, 1);
 assert.equal(chancellery.holder, inheritor);
 assert.equal(crown.diarch, inheritor);
 assert.equal(crown.swing, 60);
+// A torn-down seat and incomplete native handoff receipt cannot divert the recorded office.
+assert(read('common/on_action/death.txt').indexOf('WJ_fief_qin_prepare_succession') < read('common/on_action/death.txt').indexOf('WJ_name_before_death'));
+predecessor.titles = [chancellery];
+const captureScope = { root: predecessor };
+const captures = read('common/scripted_effects/WJ_fief_power_succession_effects.txt').match(/WJ_fief_capture_seat = \{ OFFICE[^}]*\}/g);
+assert.equal(captures.length, 10);
+assert(captures.every(call => /^WJ_fief_capture_seat = \{ OFFICE = \w+ \}$/.test(call)));
+appoint.run('WJ_fief_capture_seat', predecessor, captureScope, { OFFICE: office });
+assert.equal(captureScope.wj_fief_old_office, chancellery, 'the held office survives loss of the council seat');
+chancellery.holder = interim;
+crown['cp:' + seat] = interim;
+delete chancellery.vars.wj_fief_native_office_heir;
+inheritor.titles = inheritor.titles.filter(t => t !== chancellery);
+delete inheritor.position;
+delete inheritor.council;
+chancellery.vars.wj_fief_handoff_fief = inherited;
+inherited.vars.wj_fief_handoff_source = predecessor;
+assert.equal(runSeat(handoffScope()).wj_fief_office_restored, true);
+assert(chancellery.holder === inheritor, 'only the actual fief holder takes the recorded office');
+chancellery.vars.wj_fief_handoff_fief = inherited;
+officeReceipt.transfer_type = 'flag:granted';
+observe();
+assert.equal(chancellery.vars.wj_fief_handoff_fief, undefined, 'a new explicit grant supersedes the pending native handoff');
+console.log('PASS pre-cleanup office snapshot and actual fief-holder restoration without a native interim receipt.');
 const livingGate = one(nativeHooks.WJ_rf_living_inherit, 'trigger').children;
 inherited.vars.wj_rf_qin_departing = predecessor;
 delete inherited.vars.wj_fief_handoff_done;
@@ -539,3 +575,47 @@ assert.match(successionRows, /portrait_shoulders = \{\s*name = "heir_portrait"/)
 assert.match(successionRows, /text_single = \{\s*name = "vassal_stances_that_prefer"/);
 assert.doesNotMatch(successionRows, /\.Execute\(|oncreate =|on_update =|set_parent_size_to_minimum/);
 console.log('PASS native fief heir portraits, imperial appointment display and realm succession rows.');
+
+// Exercise the actual chancellor-only retirement block with two leftover ministry titles.
+{
+ const lifetime = defs('common/scripted_effects/WJ_chancellor_lifecycle_effects.txt');
+ const body = one(lifetime.WJ_cx_finish_appointment, 'if').children;
+ const retirementStart = body.findIndex(n => n.key === 'save_scope_as' && n.value === 'wj_cx_appointee');
+ assert(retirementStart >= 0);
+ const remainingHeir = {};
+ const appointee = {};
+ const chancellorTitle = { ministry: true, holder: appointee };
+ const taipuTitle = { ministry: true, holder: appointee, current_heir: remainingHeir };
+ const otherMinistry = { ministry: true, holder: appointee, current_heir: appointee };
+ const estateTitle = { holder: appointee };
+ const countryTitle = { holder: appointee };
+ appointee['title:e_WJ_minister_cheng_xiang'] = chancellorTitle;
+ appointee.held = [chancellorTitle, taipuTitle, otherMinistry, estateTitle, countryTitle];
+ let retirement;
+ retirement = runner({effects:{}, triggers:{}, values:{}, primitives:{
+  hd_is_any_ministry_title_trigger: title => Boolean(title.ministry),
+ }, onEffect(n,c,scopes) {
+  if (n.key === 'create_title_and_vassal_change') scopes[one(n,'save_scope_as').value] = {};
+  else if (n.key === 'every_held_title') {
+   const limit = one(n,'limit');
+   for (const held of c.held) {
+    held['title:e_WJ_minister_cheng_xiang'] = chancellorTitle;
+    if (retirement.check(limit.children,held,scopes)) {
+     const previous = scopes.prev;
+     scopes.prev = c;
+     retirement.execute(n.children.filter(x=>x!==limit),held,scopes);
+     scopes.prev = previous;
+    }
+   }
+  } else if (n.key === 'change_title_holder') c.holder = retirement.resolve(one(n,'holder').value,c,scopes);
+  else if (n.key === 'destroy_title') retirement.resolve(n.value,c,scopes).holder = null;
+  else if (n.key !== 'resolve_title_and_vassal_change') return false;
+  return true;
+ }});
+ retirement.execute(body.slice(retirementStart),appointee,{root:appointee});
+ assert(taipuTitle.holder === remainingHeir, 'the old Taipu title returns to its native successor');
+ assert(otherMinistry.holder === null, 'a self-heir cannot retain a second ministry');
+ assert(chancellorTitle.holder === appointee && estateTitle.holder === appointee && countryTitle.holder === appointee);
+ console.log('PASS formal chancellor grant retires all other ministry titles while preserving estate and fief.');
+}
+assert(!one(law, 'succession').children.some(n => n.key === 'election_type'));

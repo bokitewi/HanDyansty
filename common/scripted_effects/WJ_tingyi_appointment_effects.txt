@@ -320,7 +320,12 @@ WJ_ty_appointment_assign_council = {
  clear_saved_scope = wj_ty_ministry_grant
  clear_saved_scope = wj_ty_prior_ministry_holder
  clear_saved_scope = wj_ty_prior_ministry_liege
+ clear_saved_scope = wj_ty_ministry_transfer
  title:$TITLE$.holder ?= { save_scope_as = wj_ty_prior_ministry_holder }
+ # Native on_lose_position can omit new_councillor during a replacement.
+ # Only this reviewed handoff may choose the successor until its seat is settled.
+ scope:wj_ty_target = { set_variable = { name = wj_ty_appointing_council value = 1 days = 1 } }
+ var:wj_ty_incumbent ?= { set_variable = { name = wj_ty_appointing_council value = 1 days = 1 } }
  if = { limit = { scope:wj_ty_target = { is_ruler = yes } }
   scope:wj_ty_emperor = { save_scope_as = councillor_liege }
   title:$TITLE$ = { save_scope_as = wj_ty_ministry_destination }
@@ -329,7 +334,18 @@ WJ_ty_appointment_assign_council = {
     save_scope_as = wj_ty_ministry_grant
     liege ?= { save_scope_as = wj_ty_prior_ministry_liege }
    }
-   got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ }
+  }
+  # Establish the actual employer before handing over an imperial office.
+  # A title grant alone need not move an indirect vassal to the emperor.
+  if = { limit = {
+   scope:wj_ty_target = { is_vassal_or_below_of = scope:wj_ty_emperor NOT = { liege = scope:wj_ty_emperor } }
+  }
+   create_title_and_vassal_change = { type = appointment save_scope_as = wj_ty_ministry_transfer add_claim_on_loss = no }
+   scope:wj_ty_target = { change_liege = { liege = scope:wj_ty_emperor change = scope:wj_ty_ministry_transfer } }
+   resolve_title_and_vassal_change = scope:wj_ty_ministry_transfer
+  }
+  if = { limit = { scope:wj_ty_target = { liege = scope:wj_ty_emperor } }
+   scope:wj_ty_target = { got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ } }
   }
  }
  else_if = { limit = { scope:wj_ty_target = { NOT = { is_courtier_of = scope:wj_ty_emperor } } }
@@ -379,6 +395,7 @@ WJ_ty_appointment_assign_council = {
  else_if = { limit = {
   exists = scope:wj_ty_ministry_grant
   OR = {
+   exists = scope:wj_ty_ministry_transfer
    scope:wj_ty_target = { has_title = title:$TITLE$ }
    AND = {
     NOT = { exists = scope:wj_ty_prior_ministry_holder }
@@ -401,9 +418,21 @@ WJ_ty_appointment_assign_council = {
     highest_held_title_tier > scope:wj_ty_target.highest_held_title_tier
    }
   }
-   create_title_and_vassal_change = { type = granted save_scope_as = wj_ty_ministry_restore_liege add_claim_on_loss = no }
+   create_title_and_vassal_change = { type = appointment save_scope_as = wj_ty_ministry_restore_liege add_claim_on_loss = no }
    scope:wj_ty_target = { change_liege = { liege = scope:wj_ty_prior_ministry_liege change = scope:wj_ty_ministry_restore_liege } }
    resolve_title_and_vassal_change = scope:wj_ty_ministry_restore_liege
+  }
+  # Moving to the emperor can vacate a local council job before the grant fails.
+  # Restore only the reviewed, still-vacant source after its employer is restored.
+  if = { limit = {
+   exists = var:wj_ty_appointment_source_task
+   exists = var:wj_ty_appointment_source_employer
+   NOT = { exists = var:wj_ty_appointment_source_task.councillor }
+   scope:wj_ty_target = { NOT = { exists = council_task } liege_or_court_owner = scope:wj_ty_operator.var:wj_ty_appointment_source_employer }
+  }
+   var:wj_ty_appointment_source_employer = {
+    assign_council_task = { council_task = scope:wj_ty_operator.var:wj_ty_appointment_source_task target = scope:wj_ty_target fire_on_actions = no }
+   }
   }
   if = { limit = {
    exists = var:wj_ty_incumbent
@@ -415,7 +444,10 @@ WJ_ty_appointment_assign_council = {
   }
   scope:wj_ty_emperor = { WJ_sync_grand_secretariat_effect = yes }
  }
+ scope:wj_ty_target = { remove_variable = wj_ty_appointing_council }
+ var:wj_ty_incumbent ?= { remove_variable = wj_ty_appointing_council }
  clear_saved_scope = wj_ty_ministry_grant
+ clear_saved_scope = wj_ty_ministry_transfer
 }
 WJ_ty_appointment_assign_court = {
  clear_saved_scope = wj_ty_court_old_holder
@@ -626,5 +658,10 @@ WJ_ty_appointment_commit_ordinary = {
  }
  if = { limit = { scope:wj_ty_appointment_success = no }
   set_variable = { name = wj_ty_appointment_failed value = 1 }
+  var:wj_ty_target.liege ?= { save_scope_as = wj_ty_failed_nominee_liege }
+  var:wj_ty_appointment_destination_task.councillor ?= { save_scope_as = wj_ty_failed_seat_holder }
+  var:wj_ty_appointment_destination_title.holder ?= { save_scope_as = wj_ty_failed_title_holder }
+  error_log = "WJ_TY_APPOINTMENT: reviewed office handoff did not reach its nominee; inspect operator draft, nominee liege and actual seat/title holders"
+  error_log_scopes = yes
  }
 }
