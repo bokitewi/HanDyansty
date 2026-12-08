@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { read, parse, byName, one, runner } = require('./helpers/ck3_effect_harness');
 const defs = file => byName(parse(read(file)));
 const triggers = {...defs('common/scripted_triggers/WJ_qin_succession_triggers.txt'), ...defs('common/scripted_triggers/WJ_kinship_triggers.txt'), ...defs('common/scripted_triggers/WJ_tianjia_royal_triggers.txt')};
+triggers.WJ_name_adopted_child_of = defs('common/scripted_triggers/WJ_name_triggers.txt').WJ_name_adopted_child_of;
 const values = defs('common/script_values/WJ_qin_succession_values.txt');
 const genderLaws=['male_only_law','male_preference_law','equal_law','female_preference_law','female_only_law'];
 const throne = { vars: {} };
@@ -28,6 +29,10 @@ const game = runner({ triggers, effects: {}, values, primitives: {
     const target = game.resolve(n.value, c, s, p);
     return c !== target && parents(c).some(parent => parents(target).includes(parent));
   },
+  is_cousin_of: (c, s, n, p) => {
+    const otherParents = parents(game.resolve(n.value, c, s, p));
+    return parents(c).some(a => otherParents.some(b => a !== b && parents(a).some(g => parents(b).includes(g))));
+  },
   is_parent_of: (c, s, n, p) => parents(game.resolve(n.value, c, s, p)).includes(c),
   is_grandparent_of: (c, s, n, p) => game.resolve(n.value, c, s, p)?.father?.father === c,
   tgp_is_any_minister: (c, _, n) => Boolean(c.minister) === (n.value === 'yes'),
@@ -39,7 +44,9 @@ const game = runner({ triggers, effects: {}, values, primitives: {
   any_ancestor: (c,s,n,p) => {
     let generation = parents(c);
     for (let depth = 1; depth <= 5 && generation.length; depth++) {
-      if (generation.some(ancestor => game.check(n.children, ancestor, s, p))) return true;
+      const includeDead = n.children.some(field => field.key === 'even_if_dead' && field.value === 'yes');
+      if (generation.some(ancestor => (includeDead || ancestor.is_alive) &&
+          game.check(n.children.filter(field=>field.key!=='even_if_dead'), ancestor, s, p))) return true;
       generation = generation.flatMap(parents);
     }
     return false;
@@ -106,8 +113,8 @@ const granddaughter = make({...grandson,is_female:true});
 assert(eligible(granddaughter));
 assert.equal(score(granddaughter),-289.5);
 const styles = defs('common/customizable_localization/WJ_qin_succession_loc.txt');
-const suffixKey = person => one(styles.WJ_HeirKinshipSuffix.children.find(rule => rule.key === 'text' &&
-  game.check(rule.children.find(node => node.key === 'trigger')?.children || [], person, { root: person, second: crown })), 'localization_key').value;
+const suffixKey = (person, patron = crown) => one(styles.WJ_HeirKinshipSuffix.children.find(rule => rule.key === 'text' &&
+  game.check(rule.children.find(node => node.key === 'trigger')?.children || [], person, { root: person, second: patron })), 'localization_key').value;
 const sister = make({ father: crown.father, is_female: true });
 const deadBrother = { ...brother, is_alive: false };
 const paternalAunt = make({ father: grandfather, is_female: true });
@@ -117,13 +124,110 @@ for (const [candidate, suffix] of [
   [son, 'son'], [daughter, 'daughter'], [grandson, 'grandchild'], [granddaughter, 'grandchild'],
   [make({father:deadBrother}), 'nephew'], [make({mother:sister, is_female:true}), 'nephew'],
   [brother, 'brother'], [sister, 'sister'], [crown.father, 'uncle'], [paternalAunt, 'aunt'],
-  [grandfather, 'grandfather'], [greatGrandmother, 'grandmother'], [stranger, 'generic'],
+  [grandfather, 'grandfather'], [greatGrandmother, 'grandmother'], [stranger, 'brother'],
 ]) assert.equal(suffixKey(candidate), 'WJ_heir_kinship_' + suffix);
+const forty = make({age:40});
+for (const [age, male, female] of [
+  [14,'grandchild','grandchild'], [15,'grandchild','grandchild'], [16,'nephew','nephew'],
+  [25,'nephew','nephew'], [26,'brother','sister'], [40,'brother','sister'],
+  [59,'brother','sister'], [60,'uncle','aunt'], [61,'uncle','aunt'],
+]) {
+  for (const is_female of [false,true])
+    assert.equal(suffixKey(make({age,is_female}), forty), 'WJ_heir_kinship_' + (is_female ? female : male));
+}
+const adoptiveDaughter = make({age:65,is_female:true, memories:[{type:'was_adopted',participant:forty}]});
+const maternalGrandmother = make({is_alive:false});
+forty.mother = make({mother:maternalGrandmother});
+const maternalCousin = make({age:8, mother:make({mother:maternalGrandmother})});
+for (const [candidate, expected] of [
+  [make({age:65,vars:{wj_name_adoptive_father:forty}}),'son'],
+  [adoptiveDaughter,'daughter'], [make({age:35,mother:adoptiveDaughter}),'grandchild'],
+  [maternalCousin,'brother'], [make({age:70,mother:maternalCousin}),'nephew'],
+  [make({age:50,mother:make({mother:maternalCousin})}),'grandchild'],
+]) assert.equal(suffixKey(candidate,forty),'WJ_heir_kinship_' + expected);
 for (const [style, key] of [
   ['WJ_CrownHeirStyle', 'WJ_qin_heir_by_kinship'],
   ['WJ_DucalHeirStyle', 'WJ_fief_ducal_heir_by_kinship'],
   ['WJ_RoyalFiefHeirStyle', 'WJ_fief_royal_heir_by_kinship'],
 ]) assert.equal(one(styles[style].children.find(rule => rule.key === 'text'), 'localization_key').value, key);
+// Replay the recorded paternal branches, including the dead intermediaries.
+const relatives = {};
+for (const file of ['01_peiguo_liu', 'east_asian_liangzhou_dead_before_180', 'east_asian_liangzhou_180_200']) {
+  const records = defs('history/characters/' + file + '.txt');
+  for (const id of Object.keys(records)) relatives[id] ??= make();
+  for (const [id, record] of Object.entries(records)) {
+    const father = record.children.find(field => field.key === 'father')?.value.replaceAll('"', '');
+    if (father && relatives[father]) relatives[id].father = relatives[father];
+  }
+}
+const liuGui = relatives.liu_gui;
+const liuXie = relatives.liu_xie;
+const chinese = Object.fromEntries([
+  ...read('localization/simp_chinese/WJ_qin_succession_l_simp_chinese.yml').matchAll(/^ ([\w]+):0 "([^"\r\n]*)"/gm),
+  ...read('localization/simp_chinese/events/WJ_real_fief_l_simp_chinese.yml').matchAll(/^ ([\w]+):0 "([^"\r\n]*)"/gm),
+].map(([, key, label]) => [key, label]));
+const nameRoutes = defs('common/customizable_localization/WJ_name_offices.txt').WJ_NameChildPrefix.children;
+for (const [trait, head, style, prefix] of [
+  ['SanGong_Taizi','WJ_qin_heir_name_prefix','WJ_CrownHeirStyle','皇'],
+  ['WJ_independent_crown_heir','WJ_qin_heir_name_prefix','WJ_CrownHeirStyle','皇'],
+  ['WJ_fief_ducal_heir','WJ_fief_duke_head_prefix','WJ_DucalHeirStyle','公'],
+  ['WJ_fief_royal_heir','WJ_fief_royal_head_prefix','WJ_RoyalFiefHeirStyle','王'],
+]) {
+  const def = defs('common/traits/WJ_tianjia_royal_traits.txt')[trait];
+  if (prefix === '皇') {
+    const labelKey = one(one(one(one(def, 'name'), 'first_valid'), 'triggered_desc'), 'desc').value;
+    assert(chinese[labelKey].includes("Custom('" + style + "')"));
+  } else {
+    assert.equal(def, undefined, 'a fief heir is a relationship, not a trait');
+  }
+  assert(nameRoutes.some(row => row.key === 'text' && one(row, 'localization_key').value === head));
+  assert(chinese[head].includes("Custom('" + style + "')"));
+  const heir = make({ vars: { WJ_royal_patron: liuXie } });
+  const scopes = {root:heir, wj_fief_style_lord:liuXie};
+  const row = styles[style].children.find(rule => rule.key === 'text' &&
+    game.check(rule.children.find(node => node.key === 'trigger')?.children || [], heir, scopes));
+  if (prefix !== '皇') assert(one(one(row, 'setup_scope'), 'every_heir_title'));
+  const pattern = chinese[one(row, 'localization_key').value];
+  const getter = prefix === '皇' ? "ROOT.Char.MakeScope.Var('WJ_royal_patron').Char" : "SCOPE.sC('wj_fief_style_lord')";
+  const suffix = "[ROOT.Char.Custom2('WJ_HeirKinshipSuffix', " + getter + ")]";
+  for (const [person, patron, ending] of [
+    [liuGui, liuXie, '太叔'], [liuXie, liuGui, '太侄'],
+    [{...liuGui,is_female:true}, liuXie, '太姑'],
+    [liuGui.father, liuXie, '太爷'], [{...liuGui.father,is_female:true}, liuXie, '太奶'],
+    [liuXie, liuGui.father, '太孙'], [liuGui, liuXie.father, '太弟'],
+    [relatives.dong_huang, relatives.dong_zhuo_2, '太侄'], [stranger, liuXie, '太弟'],
+  ]) {
+    const renderedStyle = pattern.replace(suffix, chinese[suffixKey(person, patron)]);
+    assert.equal(renderedStyle, prefix + ending, trait);
+    const homeland = trait === 'SanGong_Taizi' ? '汉' : trait === 'WJ_independent_crown_heir' ? '楚' : '';
+    const name = chinese[head].replace("[ROOT.Char.MakeScope.Var('WJ_royal_patron').Char.GetPrimaryTitle.GetBaseNameNoTierNoTooltip]", homeland)
+      .replace("[ROOT.Char.Custom('" + style + "')]", renderedStyle).trim();
+    assert.equal(name, homeland + prefix + ending, head);
+  }
+}
+// Announcements must render from the two principals, including before installation and after dismissal.
+const appointmentLoc = read('localization/simp_chinese/mechanisms/WJ_tianjia_royal_l_simp_chinese.yml');
+const memorialLoc = read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml');
+for (const [file, key, person, ruler, expected] of [
+  [appointmentLoc,'SanGong_DianZhang.015.desc','taizi','HuangDi','立刘轨为皇太叔'],
+  [appointmentLoc,'SanGong_DianZhang.018.desc','taizi','HuangDi','皇太叔刘轨须交还'],
+  [memorialLoc,'WJ_ty_royal_request_1','wj_ty_target','wj_ty_emperor','立刘轨为皇太叔'],
+  [memorialLoc,'WJ_ty_royal_request_2','wj_ty_target','wj_ty_emperor','废黜皇太叔刘轨'],
+]) {
+  const line = file.split('\n').find(line=>line.startsWith(' '+key+':'));
+  const text = line.replace("[SCOPE.sC('"+person+"').GetFirstName]",'刘轨')
+    .replace("[SCOPE.sC('"+person+"').Custom2('WJ_HeirKinshipSuffix', SCOPE.sC('"+ruler+"'))]",chinese[suffixKey(liuGui,liuXie)]);
+  assert(text.includes(expected),key);
+}
+const styleKey = person => one(styles.WJ_CrownHeirStyle.children.find(row => row.key === 'text' &&
+  game.check(row.children.find(n=>n.key==='trigger')?.children || [],person,{root:person})), 'localization_key').value;
+const unlinked = make({top_liege:forty,is_female:true});
+assert.equal(styleKey(unlinked),'WJ_qin_heir_no_patron_sister');
+forty.vars.WJ_royal_heir=unlinked;
+assert.equal(styleKey(unlinked),'WJ_qin_heir_by_liege');
+assert(chinese.WJ_qin_heir_by_liege.includes("Custom2('WJ_HeirKinshipSuffix', ROOT.Char.GetTopLiege)"));
+assert.equal(chinese.WJ_qin_heir_no_patron_sister.replace('$WJ_heir_kinship_sister$',chinese.WJ_heir_kinship_sister),'皇太妹');
+console.log('PASS Han and independent imperial, ducal and royal heir labels for historical Liu and Dong collateral lines.');
 const appointed = make({...daughter,liege:crown,vars:{WJ_royal_patron:crown},traits:['SanGong_Taizi']});
 assert.equal(score(appointed)-score(daughter),5000);
 assert(game.check(triggers.WJ_royal_crown_prince.children,appointed,scoped), 'a change to male-only does not strip a current crown princess');
@@ -134,6 +238,13 @@ assert.equal(score(appointed), score(daughter), 'the hegemonic trait cannot rank
 assert.equal(score(independentHeir) - score(daughter), 5000);
 assert(game.check(triggers.WJ_royal_crown_prince.children,independentHeir,scoped));
 assert(!game.check(triggers.WJ_royal_crown_prince.children,appointed,scoped));
+for (const [titles, heir] of [[[], independentHeir], [[hegemony], appointed]]) {
+  crown.titles = titles;
+  const person = {...heir, flags:['taisun_flag']};
+  const route = nameRoutes.find(row => row.key === 'text' &&
+    game.check(one(row,'trigger').children, person, {root:person}));
+  assert.equal(one(route,'localization_key').value,'WJ_qin_heir_name_prefix');
+}
 crown.titles = [hegemony];
 const royalTraits = read('common/traits/WJ_tianjia_royal_traits.txt');
 assert.equal(royalTraits.lastIndexOf('\ufeff'), 0, 'a BOM is allowed only at the beginning');

@@ -574,13 +574,12 @@ test('palace vacancies cannot nominate an heir; the same living grand marshal ma
  assert(!walk(reconcile).some(({n})=>/heir|ordered_court_position_candidate/.test(n.key)));
 });
 test('nine minister title holders and the designated hereditary chancellor retain their title-gain paths',()=>{
- const normal=defs('common/on_action/WJ_court_ministry_on_actions.txt').WJ_court_minister_title_gain;
- assert.equal(one(one(normal,'trigger'),'scope:title.holder').value,'root');
- const appointments=walk(one(normal,'effect')).filter(({n})=>n.key==='got_minister_position_effect').map(({n})=>one(n,'MINISTER_POSITION').value);
+ const normal=walk(defs('common/on_action/title_on_actions.txt').on_title_gain).find(({n})=>n.key==='else_if'&&n.children.some(child=>child.key==='switch'&&child.children.some(arm=>arm.key==='title:e_minister_chancellor'))).n;
+ const appointments=walk(one(normal,'switch')).filter(({n})=>n.key==='got_minister_position_effect').map(({n})=>one(n,'MINISTER_POSITION').value);
  assert.deepEqual(appointments.sort(),Object.entries(offices).filter(([id])=>id!=='1').map(([,office])=>office).sort());
  const special=defs('common/on_action/WJ_chengxiang_ministry_on_actions.txt').WJ_cheng_xiang_title_gain;
  assert.equal(one(one(special,'trigger'),'scope:title.holder').value,'root');
- assert(walk(special).some(({n})=>n.key==='scope:title.var:wj_cx_successor'&&n.value==='root'));
+ assert(walk(special).some(({n})=>n.key==='has_character_flag'&&n.value==='wj_cx_formal_grant'));
  assert(walk(special).some(({n})=>n.key==='got_minister_position_effect'&&one(n,'MINISTER_POSITION').value===offices[1]));
  for(const hook of [normal,special])assert(!walk(hook).some(({n})=>n.key.startsWith('WJ_ty_native_')||n.key==='WJ_ty_managed_appointment_employer'));
 });

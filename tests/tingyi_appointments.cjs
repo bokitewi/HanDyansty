@@ -37,8 +37,12 @@ const values={...defs('common/script_values/WJ_tingyi_values.txt'),...defs('comm
 values.appointment_timeout_days=c=>c.appointment_timeout_days??0; // Native primitive supplied by the fixture.
 const native='E:/SteamLibrary/steamapps/common/Crusader Kings III/game/';
 const councilDefs=Object.assign({},...['00_council_positions','01_ministry_positions','WJ_ministry_positions'].map(f=>defs('common/council_positions/'+f+'.txt')));
-const titleActions=defs('common/on_action/WJ_court_ministry_on_actions.txt');
-const titleGains=['WJ_court_minister_title_gain'];
+const nativeGains = defs('common/on_action/title_on_actions.txt').on_title_gain;
+const ministerBranch = function findBranch(node) {
+ if (node.key === 'else_if' && node.children.some(child => child.key === 'switch' && child.children.some(arm => arm.key === 'title:e_minister_chancellor'))) return node;
+ for (const child of node.children || []) { const branch = findBranch(child); if (branch) return branch; }
+}(nativeGains);
+assert(ministerBranch);
 for(const [file,names] of [
  ['common/scripted_triggers/10_tgp_triggers.txt',['tgp_can_be_a_minister_trigger','tgp_can_be_grand_marshal_trigger','tgp_is_minister_title','tgp_is_any_minister','tgp_has_minister_title']],
  ['common/scripted_triggers/WJ_ministry_refusal_triggers.txt',['WJ_ministry_position_acceptance_trigger','WJ_accepts_new_ministry_appointment_trigger','WJ_appointment_protected_holder']],
@@ -52,13 +56,12 @@ for(const name of ['WJ_dasima_candidate_trigger','WJ_dasima_retention_trigger'])
 values.merit_level_expected_empire_value=7;
 // Load the whole override unchanged. Do not select only its reassuring branches.
 effects.got_minister_position_effect=defs('common/scripted_effects/WJ_ministry_override_effects.txt').got_minister_position_effect;
-effects.fired_minister_position_effect=defs('common/scripted_effects/WJ_ministry_override_effects.txt').fired_minister_position_effect;
+effects.fired_minister_position_effect=defs('common/scripted_effects/10_dlc_tgp_scripted_effects.txt').fired_minister_position_effect;
 Object.assign(effects,defs('common/scripted_effects/zz_hd_minister_handoff_effects.txt'));
 for(const name of ['WJ_dasima_revoke_effect','WJ_dasima_clear_effect'])effects[name]=defs('common/scripted_effects/WJ_inner_court_effects.txt')[name];
 const dasimaDefinition=defs('common/court_positions/types/WJ_dasima_court_position.txt').WJ_dasima_court_position;
 effects.fired_from_council_position_effect=defs(native+'common/scripted_effects/00_councillor_effects.txt').fired_from_council_position_effect;
 effects.got_council_position_effect=defs(native+'common/scripted_effects/00_councillor_effects.txt').got_council_position_effect;
-const handoffEvent=defs('events/zz_hd_minister_handoff_events.txt')['hd_cp_handoff.0001'];
 effects.hd218_grant_chengxiang_effect=defs('common/scripted_effects/zz_hd_218_startup_effects.txt').hd218_grant_chengxiang_effect;
 // Parent owns draft routing. This narrow adapter supplies its approval contract;
 // all candidate, snapshot, manager, threshold and dispatch logic below is production.
@@ -223,7 +226,7 @@ r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
  if(k==='remove_character_flag'){c.flags=c.flags.filter(x=>x!==n.value);return true;}
  if(k==='remove_character_modifier'){c.modifiers=c.modifiers.filter(x=>x!==n.value);return true;}
  if(k==='add_opinion'){(c.opinionEvents||=[]).push({modifier:one(n,'modifier').value,target:arg(n,'target',c,s,p)});return true;}
- if(k==='trigger_event'){if(one(n,'id').value==='WJ_tingyi.1'){s.calls.push('notification:success');return true;}assert.equal(one(n,'id').value,'hd_cp_handoff.0001');s.pending.push({character:c,days:Number(one(n,'days').value)});return true;}
+ if(k==='trigger_event'){if(one(n,'id').value==='WJ_tingyi.1'){s.calls.push('notification:success');return true;}return false;}
  if(k==='random_held_title'){const title=c.titles.find(t=>r.check(one(n,'limit').children,t,s,p));if(title)r.execute(n.children.filter(x=>x.key!=='limit'),title,s,p);return true;}
  if(k==='destroy_title'){
   const title=r.resolve(n.value,c,s,p);assert(title,'known exact ministry title');s.destroyed.push(title);
@@ -281,9 +284,9 @@ r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
     if(!entry.liege.vassals.includes(entry.person))entry.liege.vassals.push(entry.person);
    }
   }
-  if(s.titleCallbacks)for(const gain of gains)for(const name of titleGains){
-   const action=titleActions[name],ctx={...s,root:gain.holder,title:gain.title,previous_holder:gain.previous};
-   if(r.check(one(action,'trigger').children,gain.holder,ctx))r.execute(one(action,'effect').children,gain.holder,ctx);
+  if(s.titleCallbacks)for(const gain of gains){
+   const ctx={...s,root:gain.holder,title:gain.title,previous_holder:gain.previous};
+   if(r.check(one(ministerBranch,'limit').children,gain.holder,ctx))r.execute(ministerBranch.children.filter(n=>n.key!=='limit'),gain.holder,ctx);
   }return true;
  }
  if(k==='add_courtier'){
@@ -793,7 +796,7 @@ function dismissal(id=2){
 }
 const dismissValid=w=>r.check(triggers.WJ_ty_appointment_dismiss_valid.children,w.op,w.s);
 const dismiss=w=>r.run('WJ_ty_appointment_dismiss_commit',w.op,w.s);
-test('ordinary cabinet dismissal leaves the exact seat empty after the real next-day handoff',()=>{
+test('ordinary cabinet dismissal leaves the exact seat empty without a scripted handoff',()=>{
  for(const id of normalOffices){
   const w=dismissal(id),office=w.old['title:'+titles[id]],privateTitle={holder:w.old,vars:{wj_rf_rank:3},is_noble_family_title:false};
   w.old.titles.push(privateTitle);w.old.flags.push('is_in_the_council');w.old.modifiers.push('minister_scheme_slots_modifier');
@@ -806,8 +809,7 @@ test('ordinary cabinet dismissal leaves the exact seat empty after the real next
   assert.equal(w.old.treasury,140);assert.equal(w.emp.treasury,300);assert.equal(w.emp.vars.wj_dasima_holder,w.old);
   assert.equal(w.old.court.chief_eunuch_court_position,w.emp);assert(!w.old.modifiers.includes('minister_scheme_slots_modifier'));
   assert(w.old.opinionEvents.some(x=>x.modifier==='fired_from_council_opinion'));
-  assert.equal(w.s.pending.length,1,'execute actual on_lose defer '+id);
-  for(const event of w.s.pending){assert.equal(event.days,1);r.execute(one(handoffEvent,'immediate').children,event.character,w.s);}
+  assert.equal(w.s.pending.length,0,'no deferred routine may refill a deliberately vacated seat');
   assert(!w.emp['council_task:'+positions[id]].councillor,'not refilled next day '+id);
   assert(!office.is_title_created);assert.equal(privateTitle.holder,w.old);assert.equal(w.emp.treasury,300);
   const before=w.s.calls.length;dismiss(w);assert.equal(w.s.wj_ty_commit_ok,false);assert.equal(w.s.calls.length,before,'cannot dismiss absent office twice');
@@ -993,7 +995,6 @@ test('real native swap callback exchanges only ministry titles and completion co
  const privateTitle={...w.target,holder:w.target,vars:{wj_rf_rank:3},is_noble_family_title:false};w.target.titles.push(privateTitle);
  const src=w.op.vars.wj_ty_swap_source_task,dst=w.op.vars.wj_ty_swap_destination_task;
  engineSwap(w);assert.equal(src.councillor,w.old);assert.equal(dst.councillor,w.target);assert.equal(privateTitle.holder,w.target);
- for(const person of [w.target,w.old])r.run('hd_minister_settle_effect',person,{...w.s,councillor_liege:w.emp});
  assert.equal(src.councillor,w.old);assert.equal(dst.councillor,w.target,'any delayed handoff must keep the already exchanged jobs');
  assert(r.check(triggers.WJ_ty_native_swap_result.children,w.op,w.s));guiRun('WJ_ty_native_swap_finish',w);
  assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);assert(!w.op.vars.wj_ty_native_swap_authorized);assert(w.op.vars.wj_ty_open);assert.equal(w.op.vars.wj_ty_topic,0);assert.equal(w.op.vars.wj_ty_target,undefined,'completed reciprocal appointment has no retained draft person');assert(!w.op.vars.wj_ty_cooldown);assert(w.target.vars.wj_ty_appoint_cooldown);assert(w.old.vars.wj_ty_appoint_cooldown);
@@ -1018,7 +1019,6 @@ test('independent selection automatically prepares and executes a reciprocal pai
  assert.equal(w.target.council_task,original.b);assert.equal(w.old.council_task,original.a);assert.equal(fief.holder,w.target);
  assert.equal(w.s.transactions.length,1);assert.equal(w.s.transactions[0].changes.length,2);assert(w.s.transactions[0].changes.every(x=>x.title),'no liege/vassal transaction');
  assert.equal(w.s.quietAssignments.length,2);assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);
- for(const person of [w.target,w.old])r.run('hd_minister_settle_effect',person,{...w.s,councillor_liege:w.emp});
  assert.equal(w.target.council_task,original.b);assert.equal(w.old.council_task,original.a,'a delayed handoff cannot undo the swap');
  assert(!guiValid('WJ_ty_gui_execute',w));guiRun('WJ_ty_gui_execute',w);assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);
 });

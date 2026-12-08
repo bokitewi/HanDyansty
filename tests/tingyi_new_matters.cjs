@@ -111,6 +111,19 @@ function world({kind=10,score=5000,manager=true}={}){
  function plan(){run('WJ_ty_budget_begin_edit');click('WJ_ty_gui_budget_budget_allocation_salary_40');run('WJ_ty_budget_store');}
  return {author,emperor,supervisor,target,member,h,core,province,scopes,check,run,click,plan};
 }
+// Recheck the holder's office when a prepared revocation is submitted.
+{
+ const w=world();
+ Object.assign(w.author.vars,{wj_ty_topic:7,wj_ty_tier:2,wj_ty_target:w.target});
+ w.target.traits.push('WJ_zhongwai');
+ w.target.levels.WJ_huangyue=1;
+ assert(w.check('WJ_ty_military_ready'),'a non-chancellor holder can be recalled');
+ w.target.titles.push(w.target['title:e_WJ_minister_cheng_xiang']);
+ assert(!w.check('WJ_ty_military_ready'),'a draft cannot recall the serving chancellor');
+ w.run('WJ_ty_military_submit');
+ assert(w.target.traits.includes('WJ_zhongwai'));
+ assert.equal(w.target.levels.WJ_huangyue,1);
+}
 // Disabled menu checks use localized reasons while preserving the public/seated split.
 {
  const w=world(), {author}=w;

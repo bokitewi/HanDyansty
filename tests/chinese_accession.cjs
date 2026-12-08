@@ -56,6 +56,7 @@ assert.doesNotMatch(read('localization/simp_chinese/WJ_qin_succession_l_simp_chi
 console.log('PASS four signed accession predictions, actual refusal timing, and succession law copy.');
 const oldEmperor={vars:{wj_ab_successor:true},modifiers:['WJ_ab_protection','unrelated']};
 const active={vars:{wj_ab_emperor:oldEmperor,wj_ab_ticket:7,wj_ab_round:2,wj_ab_declines:1,wj_ab_penalty:0},lists:{}};
+oldEmperor.vars.wj_ab_successor=active;
 engine.run('WJ_ab_abort',active,{wj_ab_ticket:6});assert.equal(active.vars.wj_ab_round,2);
 engine.run('WJ_ab_abort',active,{wj_ab_ticket:7});
 assert.deepEqual(oldEmperor.modifiers,['unrelated']);assert.equal(oldEmperor.vars.wj_ab_successor,undefined);
@@ -134,6 +135,7 @@ phaseEngine=runner({effects,triggers:{...successionTriggers,...byName(parse(read
 const hegemony={tier:6,vars:{},is_landless_type_title:true};
 const previous={is_alive:true,is_ai:true,governmentFlags:[],is_landed:false,vars:{wj_ab_successor:true},titles:[hegemony],modifiers:['WJ_ab_protection','unrelated']};
 const pending={is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,governmentFlags:['government_is_celestial'],dlc:true,rules:[],top_liege:previous,'title:h_china':hegemony,titles:[{tier:5,vars:{wj_rf_rank:2}}],vars:{wj_ab_emperor:previous,wj_ab_throne:hegemony,wj_ab_ticket:7,wj_ab_round:3,wj_ab_declines:2,wj_ab_penalty:0}};
+previous.vars.wj_ab_successor=pending;
 previous['title:h_china']=hegemony;hegemony.holder=previous;
 const chancellery={holder:pending};
 pending['title:e_WJ_minister_cheng_xiang']=chancellery;
@@ -165,6 +167,7 @@ for(const change of [{is_ai:true},{dlc:false},{rules:['coronation_laws_off']},{t
 for(const departed of [false,true]){
  const old={...previous,vars:{wj_ab_successor:true},modifiers:['WJ_ab_protection','unrelated'],titles:departed?[hegemony]:[]};
  const applicant={...pending,top_liege:departed?{}:old,vars:{...pending.vars,wj_ab_emperor:old}};
+ old.vars.wj_ab_successor=applicant;
  phaseEngine.run('WJ_ab_transfer',applicant,{wj_ab_ticket:7});
  assert.equal(applicant.vars.wj_ab_emperor,undefined);assert.equal(applicant.vars.wj_ab_declines,undefined);
  assert.deepEqual(old.modifiers,['unrelated']);assert.equal(nativeTransfers,0);
@@ -520,6 +523,7 @@ const peerEngine=runner({effects:{...effects,...peerEffects},triggers:{},values:
 for(const placement of [false,true]){
  const retired={vars:{wj_ab_successor:true},modifiers:['WJ_ab_protection','unrelated']};
  const emperor={vars:{wj_peer_pending_rank:4,wj_peer_target:retired},gold:100,piety:100,influence:100};
+ retired.vars.wj_ab_successor=emperor;
  if(placement)Object.assign(emperor.vars,{wj_ab_placement:true,wj_ab_emperor:retired});
  peerEngine.run('WJ_peer_finish_grant',emperor,{root:emperor});
  assert.deepEqual([emperor.gold,emperor.piety,emperor.influence],Array(3).fill(placement?100:50));
@@ -532,6 +536,7 @@ for(const memorial of [false,true]){
 }
 const interruptedOld={vars:{wj_ab_successor:true},modifiers:['WJ_ab_protection']};
 const interrupted={vars:{wj_ab_placement:true,wj_ab_emperor:interruptedOld,wj_ab_ticket:8,wj_peer_target:interruptedOld}};
+interruptedOld.vars.wj_ab_successor=interrupted;
 peerEngine.run('WJ_ab_abort',interrupted,{wj_ab_ticket:7});assert.equal(interrupted.vars.wj_ab_placement,true);
 peerEngine.run('WJ_ab_abort',interrupted,{wj_ab_ticket:8});assert.equal(interrupted.vars.wj_peer_target,undefined);assert.deepEqual(interruptedOld.modifiers,[]);
 for(const [file,operation] of [['common/scripted_effects/WJ_name_memorial_storage.txt','WJ_name_save_memorial_value'],['common/on_action/WJ_name_memorial_on_actions.txt','WJ_name_store_memorial_field']]){

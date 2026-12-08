@@ -7,6 +7,7 @@ const defs = p => byName(parse(read(p)));
 const effects = {...defs('common/scripted_effects/WJ_real_fief_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt'),...defs('common/scripted_effects/WJ_life_memory_effects.txt')};
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_ministry_refusal_effects.txt'));
+effects.WJ_fief_sync_powerless_case = defs('common/scripted_effects/WJ_sili_effects.txt').WJ_fief_sync_powerless_case;
 const triggers = {...defs('common/scripted_triggers/WJ_real_fief_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt')};
 triggers.WJ_appointment_protected_holder=defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt').WJ_appointment_protected_holder;
 const events = defs('events/WJ_real_fief_events.txt');
@@ -16,9 +17,11 @@ const ancestor = (item, target, key) => {
 };
 let r;
 r = runner({effects, triggers, values: {}, primitives: {
+  is_noble_family_title: (t, _, n) => !!t.family === (n.value === 'yes'),
+  hd_is_any_ministry_title_trigger: (t, _, n) => !!t.ministry === (n.value === 'yes'),
   WJ_inner_emperor_trigger: (c, s, n) => !!c.emperor === (n.value === 'yes'),
   WJ_rf_physical_neighbor: (c, s) => !c.sea && !s.prev.sea,
-  target_is_de_jure_liege_or_above: (c, s, n) => ancestor(c, r.resolve(n.value, c, s), 'de_jure_liege'),
+  target_is_de_jure_liege_or_above: (c, s, n, p) => ancestor(c, r.resolve(n.value, c, s, p), 'de_jure_liege'),
   is_vassal_or_below_of: (c, s, n) => ancestor(c, r.resolve(n.value, c, s), 'liege'),
   any_de_jure_county: (c, s, n) => (c.counties || []).some(x => r.check(n.children, x, {...s, prev:c})),
   any_direct_de_jure_vassal_title: (c, s, n) => (c.children || []).some(x => r.check(n.children, x, {...s, prev:c})),
@@ -82,7 +85,7 @@ r = runner({effects, triggers, values: {}, primitives: {
 }});
 function setup(rank=1) {
   const emperor={emperor:true,titles:[],vars:{},counties:[],capital_county:{duchy:{}}};emperor.top_liege=emperor;
-  const ruler={is_alive:true,is_ai:false,titles:[],vars:{},lists:{},appointment_timeout_days:0,top_liege:emperor,liege:emperor,highest_held_title_tier:rank+3};
+  const ruler={is_alive:true,is_ai:false,is_independent_ruler:false,titles:[],vars:{},lists:{},appointment_timeout_days:0,top_liege:emperor,liege:emperor,highest_held_title_tier:rank+3};
   const fief={tier:rank+3,vars:{wj_rf_rank:rank},lists:{},holder:ruler,counties:[]};ruler.titles=[fief];
   const oldOfficer={titles:[],vars:{},top_liege:emperor,liege:emperor,highest_held_title_tier:3};
   const oldCounty={tier:2,holder:oldOfficer,vars:{wj_rf_capital_of:fief},laws:['noble_family_succession_law'],de_jure_liege:fief};

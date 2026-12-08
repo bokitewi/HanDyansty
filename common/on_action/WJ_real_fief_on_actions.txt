@@ -3,8 +3,8 @@ on_game_start_after_lobby = { on_actions = { WJ_protect_existing_hereditary_hold
 WJ_protect_existing_hereditary_holders = {
  effect = { every_ruler = { limit = { WJ_appointment_protected_holder = yes } WJ_protect_hereditary_appointments = yes } }
 }
-on_title_gain = { on_actions = { WJ_rf_living_inherit WJ_fief_record_office_transfer WJ_rf_refresh WJ_fief_check_designation } }
-on_title_gain_inheritance = { on_actions = { WJ_family_record_title_inheritance WJ_fief_record_companion_inheritance WJ_rf_inherit WJ_rf_refresh } }
+on_title_gain = { on_actions = { WJ_fief_election_gain WJ_rf_living_inherit WJ_fief_record_office_transfer WJ_rf_refresh } }
+on_title_gain_inheritance = { on_actions = { WJ_family_record_title_inheritance WJ_rf_inherit WJ_rf_refresh } }
 on_death = { on_actions = { WJ_family_before_death } }
 on_title_destroyed = { on_actions = { WJ_rf_destroyed } }
 # WJ_fief_release_destroyed_office = {
@@ -12,7 +12,32 @@ on_title_destroyed = { on_actions = { WJ_rf_destroyed } }
 #  effect = { scope:landed_title = { set_destroy_on_succession = no } }
 # }
 on_title_lost = { on_actions = { WJ_fief_living_office_loss WJ_rf_refresh } }
-WJ_rf_refresh = { trigger = { is_alive = yes } effect = { WJ_rf_refresh_holder = yes } }
+WJ_rf_refresh = {
+ trigger = { is_alive = yes }
+ effect = {
+  WJ_rf_refresh_holder = yes
+  if = {
+   limit = { game_start_date = 190.1.1 exists = scope:title }
+   if = {
+    limit = {
+     scope:title = { has_variable = wj_rf_rank }
+     OR = { scope:title.holder = this NOT = { has_character_flag = about_to_die_but_not_dead_yet_flag } }
+    }
+    every_held_title = {
+     limit = { NOT = { has_variable = wj_rf_rank } }
+     WJ_fief_sync_land_law = yes
+    }
+   }
+   else_if = {
+    limit = {
+     scope:title.holder = this
+     OR = { has_variable = wj_rf_owned_title scope:title = { has_variable = wj_rf_qin_fief } }
+    }
+    scope:title = { WJ_fief_sync_land_law = yes }
+   }
+  }
+ }
+}
 WJ_family_before_death = {
  trigger = { OR = { WJ_rf_has_fief = yes has_title = title:e_WJ_minister_cheng_xiang } }
  effect = {
@@ -27,7 +52,10 @@ WJ_family_before_death = {
    }
    WJ_family_prepare_inheritance = yes
   }
-  if = { limit = { has_title = title:e_WJ_minister_cheng_xiang } WJ_name_before_death = yes WJ_cx_close_office = { REMOVE_SEAT = no } }
+  if = {
+   limit = { has_title = title:e_WJ_minister_cheng_xiang }
+   title:e_WJ_minister_cheng_xiang = { set_destroy_on_succession = yes }
+  }
   if = {
    limit = { exists = scope:wj_family_anchor exists = scope:wj_family_heir any_in_list = { list = wj_family_titles always = yes } }
    scope:wj_family_anchor = { trigger_event = { on_action = WJ_family_finish_inheritance days = 1 } }
@@ -50,34 +78,6 @@ WJ_family_record_title_inheritance = {
  effect = { scope:title = { set_variable = { name = wj_family_native_heir value = root days = 3 } } }
 }
 
-# # Native ministerial succession can transfer a fief away again in the same transaction.
-# WJ_family_record_fief_stepdown = {
-#  trigger = {
-#   scope:transfer_type = flag:stepped_down
-#   exists = scope:previous_holder
-#   exists = scope:title
-#   scope:title = {
-#    has_variable = wj_family_departing
-#    has_variable = wj_family_expected_heir
-#    var:wj_family_expected_heir = scope:previous_holder
-#    holder = root
-#    OR = { has_variable = wj_rf_rank has_variable = wj_rf_capital_of }
-#   }
-#   exists = title:e_WJ_minister_cheng_xiang.var:wj_family_departing
-#   title:e_WJ_minister_cheng_xiang.var:wj_family_departing = scope:title.var:wj_family_departing
-#  }
-#  effect = { scope:title = { set_variable = { name = wj_family_stepdown_heir value = root days = 3 } } }
-# }
-
-# WJ_rf_fief_gained = {
-#  trigger = { exists = scope:title scope:title = { has_variable = wj_rf_rank NOT = { has_variable = wj_family_departing } holder = root } }
-#  effect = { WJ_rf_queue_forfeiture = yes }
-# }
-# WJ_rf_check_departing_councillor = {
-#  trigger = { exists = scope:councillor scope:councillor = { WJ_rf_has_fief = yes } }
-#  effect = { scope:councillor ?= { WJ_rf_queue_forfeiture = yes } }
-# }
-
 # Title scope survives the death of either character. Its new holder must match the recorded heir.
 WJ_family_finish_inheritance = {
  trigger = {
@@ -86,6 +86,16 @@ WJ_family_finish_inheritance = {
   var:wj_family_departing = scope:wj_family_departing
  }
  effect = { WJ_family_complete_inheritance = yes }
+}
+
+# Elective succession can be reported as election on the general title-gain hook.
+WJ_fief_election_gain = {
+ trigger = {
+  scope:transfer_type = flag:election
+  exists = scope:previous_holder
+  scope:title = { WJ_fief_qin_is_main = yes var:wj_rf_qin_departing = scope:previous_holder }
+ }
+ effect = { WJ_rf_inherit_effect = yes }
 }
 
 WJ_rf_inherit = {
@@ -124,7 +134,7 @@ WJ_rf_living_inherit = {
    save_scope_as = wj_rf_qin_opening_fief
    remove_variable = wj_fief_handoff_done
    set_variable = { name = wj_rf_qin_departing value = scope:previous_holder days = 2 }
-   set_variable = { name = wj_rf_qin_heir value = root days = 2 }
+   remove_variable = wj_rf_qin_heir
   }
   scope:previous_holder = {
    set_variable = { name = wj_fief_recent_seal value = scope:title days = 2 }
@@ -220,8 +230,6 @@ WJ_rf_destroyed = {
  trigger = { exists = scope:landed_title scope:landed_title = { has_variable = wj_rf_rank } }
  effect = {
   scope:landed_title = {
-   title:h_china = { remove_list_variable = { name = wj_rf_registered_fiefs target = scope:landed_title } }
-   WJ_fief_clear_designation = yes
    if = { limit = { var:wj_rf_rank = 1 } WJ_rf_restore_destroyed_fief = yes }
    else_if = { limit = { var:wj_rf_rank = 2 exists = var:wj_rf_constituent_fief }
     var:wj_rf_constituent_fief = {
@@ -244,42 +252,3 @@ WJ_rf_destroyed = {
 #  trigger = { scope:landed_title = { hd_is_any_ministry_title_trigger = yes } }
 #  effect = { WJ_rf_queue_forfeiture = yes }
 # }
-
-WJ_fief_record_companion_inheritance = {
- trigger = {
-  exists = scope:previous_holder
-  exists = scope:title
-  scope:title = {
-   exists = var:wj_fief_companion_of
-   exists = var:wj_fief_companion_of.var:wj_rf_qin_departing
-   var:wj_fief_companion_of.var:wj_rf_qin_departing = scope:previous_holder
-   holder = root
-  }
- }
- effect = {
-  scope:title = {
-   set_variable = { name = wj_fief_companion_native_heir value = root days = 3 }
-   var:wj_fief_companion_of = { add_to_variable_list = { name = wj_fief_companion_titles target = scope:title } }
-  }
- }
-}
-
-on_vassal_change = { on_actions = { WJ_fief_check_designation } }
-on_death = { on_actions = { WJ_fief_check_designation } }
-WJ_fief_check_designation = {
- trigger = {
-  exists = var:wj_fief_heir_of
-  NOR = { WJ_fief_heir_named_for = { RANK = 1 } WJ_fief_heir_named_for = { RANK = 2 } }
- }
- effect = {
-  if = {
-   limit = { var:wj_fief_heir_of.var:wj_fief_designated_heir = this }
-   var:wj_fief_heir_of = { WJ_fief_clear_designation = yes }
-  }
-  else = {
-   remove_trait = WJ_fief_ducal_heir
-   remove_trait = WJ_fief_royal_heir
-   remove_variable = wj_fief_heir_of
-  }
- }
-}

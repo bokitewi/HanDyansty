@@ -382,10 +382,12 @@ WJ_ty_penalty_notice = {
    desc = { first_valid = {
     triggered_desc = { trigger = { scope:wj_ty_penalty_topic = 14 } desc = WJ_ty_penalty_request_14 }
     triggered_desc = { trigger = { scope:wj_ty_penalty_topic = 15 } desc = WJ_ty_penalty_request_15 }
+    triggered_desc = { trigger = { scope:wj_ty_penalty_topic = 16 scope:wj_ty_penalty_tier = 2 } desc = WJ_ty_penalty_request_execution }
     desc = WJ_ty_penalty_request_16
    } desc = line_break desc = WJ_ty_penalty_$RESULT$_desc
     first_valid = { triggered_desc = { trigger = { scope:wj_ty_penalty_success = 1 scope:wj_ty_penalty_topic = 14 } desc = WJ_ty_penalty_done_14 }
      triggered_desc = { trigger = { scope:wj_ty_penalty_success = 1 scope:wj_ty_penalty_topic = 15 } desc = WJ_ty_penalty_done_15 }
+     triggered_desc = { trigger = { scope:wj_ty_penalty_success = 1 scope:wj_ty_penalty_topic = 16 scope:wj_ty_penalty_tier = 2 } desc = WJ_ty_penalty_done_execution }
      triggered_desc = { trigger = { scope:wj_ty_penalty_success = 1 scope:wj_ty_penalty_topic = 16 } desc = WJ_ty_penalty_done_16 }
     }
    }
@@ -398,6 +400,7 @@ WJ_ty_penalty_submit = {
   save_scope_as = wj_ty_operator
   var:wj_ty_target = { save_scope_as = wj_ty_target } var:wj_ty_proposer = { save_scope_as = wj_ty_proposer } var:wj_ty_emperor = { save_scope_as = wj_ty_emperor }
   save_scope_value_as = { name = wj_ty_penalty_topic value = var:wj_ty_topic }
+  save_scope_value_as = { name = wj_ty_penalty_tier value = var:wj_ty_tier }
   save_scope_value_as = { name = wj_ty_penalty_success value = 0 }
   WJ_ty_reward_capture_votes = yes
   if = { limit = { scope:wj_ty_manager_allowed = 0 } WJ_ty_penalty_notice = { RESULT = manager_refused } }
@@ -405,6 +408,13 @@ WJ_ty_penalty_submit = {
   else = {
    if = { limit = { var:wj_ty_topic = 14 } WJ_ty_disbar_apply = yes }
    else_if = { limit = { var:wj_ty_topic = 15 } WJ_ty_confiscate_apply = yes }
+   else_if = { limit = { scope:wj_ty_penalty_tier = 2 }
+    scope:wj_ty_target = {
+     if = { limit = { WJ_ty_fief_execution_candidate = yes }
+      WJ_court_prison_run = { ACTION = execute_prisoner_interaction THRESHOLD = decline }
+     }
+    }
+   }
    else = { WJ_ty_exile_apply = yes }
    if = { limit = { OR = {
     AND = { var:wj_ty_topic = 14 scope:wj_ty_target = { has_character_modifier = WJ_ty_disbarred_modifier WJ_has_entry_road_trigger = no
@@ -414,17 +424,18 @@ WJ_ty_penalty_submit = {
      NOT = { WJ_ty_court_position_employed = { TYPE = court_position_type:WJ_dasima_court_position OWNER = scope:wj_ty_emperor } }
      NOT = { WJ_ty_court_position_employed = { TYPE = court_position_type:chief_eunuch_court_position OWNER = scope:wj_ty_emperor } } } }
     AND = { var:wj_ty_topic = 15 OR = { scope:wj_ty_confiscated_gold > 0 scope:wj_ty_confiscated_artifacts > 0 } }
-    AND = { var:wj_ty_topic = 16 scope:wj_ty_target = { is_landless_adventurer = yes is_imprisoned = no top_liege = this
+    AND = { scope:wj_ty_penalty_topic = 16 scope:wj_ty_penalty_tier = 2 scope:wj_ty_target = { is_alive = no } }
+    AND = { var:wj_ty_topic = 16 scope:wj_ty_penalty_tier = 1 scope:wj_ty_target = { is_landless_adventurer = yes is_imprisoned = no top_liege = this
      has_opinion_modifier = { target = scope:wj_ty_emperor modifier = demanded_eviction_opinion }
      var:adventurer_expeller = scope:wj_ty_emperor
     } }
    } }
-    if = { limit = { OR = { var:wj_ty_topic = 15 NOT = { scope:wj_ty_proposer = scope:wj_ty_emperor } } }
+    if = { limit = { scope:wj_ty_target = { is_alive = yes } OR = { var:wj_ty_topic = 15 NOT = { scope:wj_ty_proposer = scope:wj_ty_emperor } } }
      WJ_ty_grant_grievance = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer }
     }
     save_scope_value_as = { name = wj_ty_penalty_success value = 1 }
     WJ_ty_penalty_notice = { RESULT = granted }
-    if = { limit = { var:wj_ty_topic = 15 OR = { scope:wj_ty_confiscated_gold > 0 scope:wj_ty_confiscated_artifacts > 0 } }
+    if = { limit = { scope:wj_ty_penalty_topic = 15 OR = { scope:wj_ty_confiscated_gold > 0 scope:wj_ty_confiscated_artifacts > 0 } }
      scope:wj_ty_emperor = { if = { limit = { is_ai = no } WJ_ty_confiscation_result_toast = { TYPE = event_generic_neutral OTHER = scope:wj_ty_target } } }
      scope:wj_ty_target = { if = { limit = { is_ai = no } WJ_ty_confiscation_result_toast = { TYPE = event_generic_bad OTHER = scope:wj_ty_emperor } } }
     }
@@ -853,30 +864,12 @@ WJ_ty_arrest_preview = {
  }
 }
 
-# Review each live case once. A failed stage leaves its normal eligibility for the next review.
+# One proposed sentence per subject and quarterly pulse.
 WJ_ty_fief_case_review = {
  save_scope_as = wj_ty_fief_case_subject
- if = {
-  limit = {
-   NOT = { AND = { exists = title:e_minister_of_justice.holder is_imprisoned_by = title:e_minister_of_justice.holder } }
-   title:h_china.holder = { NOT = { has_imprisonment_reason = scope:wj_ty_fief_case_subject } }
-  }
-  title:h_china.holder.capital_county.kingdom.holder ?= {
-   if = {
-    limit = {
-     is_ai = yes WJ_ci_is_censor = yes WJ_ci_officer_able = yes
-     is_character_interaction_valid = { interaction = WJ_capital_impeach_interaction recipient = scope:wj_ty_fief_case_subject }
-    }
-    run_interaction = {
-     interaction = WJ_capital_impeach_interaction
-     actor = this recipient = scope:wj_ty_fief_case_subject execute_threshold = accept
-    }
-   }
-  }
- }
+ clear_saved_scope = wj_ty_fief_case_proposer
  if = {
   limit = { exists = title:e_minister_of_justice.holder }
-  clear_saved_scope = wj_ty_fief_case_proposer
   title:h_china.holder = {
    if = {
     limit = { exists = cp:minister_grand_marshal cp:minister_grand_marshal = { WJ_ty_fief_case_may_propose = yes } }
@@ -888,7 +881,8 @@ WJ_ty_fief_case_review = {
    }
    else_if = { limit = { WJ_ty_fief_case_may_propose = yes } save_scope_as = wj_ty_fief_case_proposer }
   }
-  if = { limit = { exists = scope:wj_ty_fief_case_proposer }
+  if = {
+   limit = { exists = scope:wj_ty_fief_case_proposer }
    if = { limit = { WJ_ty_arrest_candidate_for = { ACTION = 2 } }
     scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_arrest_prepare PARAMETER = ACTION MODE = 2 } }
    }
@@ -899,29 +893,38 @@ WJ_ty_fief_case_review = {
     }
     scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_arrest_prepare PARAMETER = ACTION MODE = 1 } }
    }
-   if = {
-    limit = { WJ_fief_powerless = yes is_imprisoned_by = title:e_minister_of_justice.holder }
-    if = {
-     limit = {
-      NOT = { has_character_flag = wj_fief_penalty_seized }
-      WJ_ty_penalty_candidate_for = { OPERATOR = scope:wj_ty_fief_case_proposer TOPIC = 15 }
-     }
-     scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_penalty_prepare PARAMETER = TOPIC MODE = 15 } }
+   else_if = {
+    limit = {
+     NOT = { has_character_flag = wj_fief_penalty_seized }
+     WJ_ty_penalty_candidate_for = { OPERATOR = scope:wj_ty_fief_case_proposer TOPIC = 15 }
     }
-    if = {
-     limit = { OR = { has_character_flag = wj_fief_penalty_seized AND = { gold <= 0 NOT = { any_character_artifact = { WJ_ty_penalty_artifact = yes } } } } }
-     scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_penalty_prepare PARAMETER = TOPIC MODE = 16 } }
+    scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_penalty_prepare PARAMETER = TOPIC MODE = 15 } }
+   }
+   else_if = { limit = { WJ_ty_fief_execution_candidate = yes }
+    scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_fief_execution_prepare PARAMETER = TOPIC MODE = 16 } }
+   }
+   else_if = {
+    limit = {
+     is_adult = yes
+     is_imprisoned_by = title:e_minister_of_justice.holder
+     OR = { has_character_flag = wj_fief_penalty_seized AND = { gold <= 0 NOT = { any_character_artifact = { WJ_ty_penalty_artifact = yes } } } }
     }
+    scope:wj_ty_fief_case_proposer = { WJ_ty_fief_case_consider = { PREPARE = WJ_ty_penalty_prepare PARAMETER = TOPIC MODE = 16 } }
    }
   }
  }
+}
+
+WJ_ty_fief_execution_prepare = {
+ WJ_ty_penalty_prepare = { TOPIC = $TOPIC$ }
+ set_variable = { name = wj_ty_tier value = 2 }
 }
 
 WJ_ty_fief_case_consider = {
  if = {
   limit = {
    WJ_ty_fief_case_may_propose = yes
-   scope:wj_ty_fief_case_subject = { WJ_fief_powerless = yes }
+   scope:wj_ty_fief_case_subject = { has_character_flag = wj_fief_powerless_case WJ_fief_powerless = yes WJ_ty_fief_has_charge = yes }
   }
   WJ_ty_new_ai_open = yes
   if = { limit = { WJ_ty_new_ai_portfolio = { SEAT = 4 } }

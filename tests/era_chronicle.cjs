@@ -719,8 +719,11 @@ console.log('PASS compact HUD: independent flat query / pause, small year, Chine
  const depose=defs('common/scripted_effects/WJ_ty_official_matters_effects.txt').WJ_ty_depose_apply.children[0].children;
  const success=depose.find(n=>n.key==='if'&&n.children.some(x=>x.key==='set_primary_title_to')).children;
  const capture=depose.find(n=>n.key==='scope:wj_ab_old_emperor'&&n.children.some(x=>x.key==='save_scope_value_as'));
- const restore=success.find(n=>n.key==='if'&&n.children.some(x=>x.key==='set_diarchy_swing'));
- assert(depose.findIndex(n=>n.key==='WJ_era_capture_throne_handoff')<depose.findIndex(n=>n.key==='WJ_qin_try_abdication'));
+ const descendants=n=>[n,...(n.children||[]).flatMap(descendants)];
+ const restore=descendants(defs('common/scripted_effects/WJ_fief_power_succession_effects.txt').WJ_fief_restore_seat)
+  .find(n=>n.key==='if'&&n.children.some(x=>x.key==='save_scope_value_as'&&one(x,'name').value==='wj_restored_regency'));
+ assert(!success.some(n=>descendants(n).some(x=>x.key==='set_diarchy_swing')));
+ assert(depose.findIndex(n=>n.key==='WJ_era_capture_throne_handoff')<depose.findIndex(n=>descendants(n).some(x=>x.key==='WJ_qin_try_abdication')));
  assert(success.findIndex(n=>n.key==='WJ_era_finish_throne_handoff')>success.findIndex(n=>n.key==='set_primary_title_to'));
  const transfer=defs('common/scripted_effects/WJ_abdication_effects.txt').WJ_ab_transfer.children.find(n=>n.key==='else_if').children;
  assert(transfer.some(n=>n.key==='WJ_era_capture_throne_handoff'));
@@ -729,7 +732,7 @@ console.log('PASS compact HUD: independent flat query / pause, small year, Chine
  const inheritedLine=loc.split('\n').find(line=>line.includes('WJ_era_chronicle_inherited_name:'));
  const source=/\[SCOPE\.sC\('([^']+)'\)\.GetFirstNameBase\]/.exec(inheritedLine);
  assert(source,'the inherited name cannot assume a Character data context');
- for(const [oldSwing,newSwing,aiActor] of [[0,20,'regent'],[64,84,'minister'],[97,100,'new'],[100,100,'independent']]){
+ for(const [oldSwing,newSwing,aiActor] of [[0,20,'regent'],[64,84,'minister'],[85,100,'regent'],[97,100,'new'],[100,100,'independent']]){
   date={year:201,month:12,day:31};
   const era=oldSwing===97?'手写年号':'初平';
   const old=king('汉廷',era,6), title=old.primary_title;
@@ -755,6 +758,7 @@ console.log('PASS compact HUD: independent flat query / pause, small year, Chine
   if(e.check(one(actions.WJ_era_chronicle_title_transfer,'trigger').children,sovereign,early))
    e.execute(one(actions.WJ_era_chronicle_title_transfer,'effect').children,sovereign,early);
   Object.assign(sovereign,{primary_title:title,highest_held_title_tier:aiActor==='independent'?5:6});
+  scopes.wj_fief_successor=regent;
   e.execute([restore],sovereign,scopes);
   assert.equal(sovereign.diarchy_swing,newSwing);
   run('WJ_era_finish_throne_handoff',sovereign,scopes);

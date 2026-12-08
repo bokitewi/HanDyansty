@@ -38,6 +38,10 @@ for(const key of ['count','duke','count_plural','duke_plural','count_feudal_male
 const childDefs=defs('common/customizable_localization/WJ_native_names.txt');
 const child=defs('common/customizable_localization/WJ_name_offices.txt').WJ_NameChildPrefix;
 const nameTriggers=defs('common/scripted_triggers/WJ_name_triggers.txt');
+const fiefTriggers=defs('common/scripted_triggers/WJ_real_fief_triggers.txt');
+nameTriggers.WJ_fief_first_heir_of_rank=fiefTriggers.WJ_fief_first_heir_of_rank;
+nameTriggers.WJ_fief_qin_is_main=fiefTriggers.WJ_fief_qin_is_main;
+nameTriggers.WJ_has_crown_heir_trait=defs('common/scripted_triggers/WJ_tianjia_royal_triggers.txt').WJ_has_crown_heir_trait;
 const all=n=>[n,...(n.children||[]).flatMap(all)];
 let childEngine;
 delete nameTriggers.WJ_name_actual_emperor_trigger;
@@ -54,6 +58,7 @@ childEngine=runner({effects:{},triggers:nameTriggers,values:{},primitives:{
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
  has_dead_character_variable:(c,s,n)=>Object.hasOwn(c,'dead_var:'+n.value),
  WJ_qin_adopted_by:(c,s,n)=>c.adoptionMemory===s.wj_name_adoption_parent,
+ any_heir_title:(c,s,n,p)=>(c.heirTitles||[]).some(title=>childEngine.check(n.children,title,{...s,prev:c},p)),
  any_parent:(c,s,n,p)=>[c.father,c.mother].filter(Boolean).some(parent=>
   childEngine.check(n.children.filter(field=>field.key!=='even_if_dead'),parent,s,p))
 }});
@@ -71,7 +76,16 @@ for(const identity of ['WJ_name_basic_office_trigger','WJ_mufu_member_valid','WJ
  assert.equal(childName({...zhuFu,[identity]:true}),'WJ_name_empty',identity);
 }
 assert.equal(childName({...zhuFu,is_female:true,father:undefined,mother:governor}),'WJ_name_mothers_daughter');
-assert.equal(childName({...zhuFu,WJ_name_basic_office_trigger:true,father:emperor}),'WJ_name_emperor_son_prefix');
+const childLoc = read('localization/simp_chinese/custom_localization/WJ_names_l_simp_chinese.yml');
+for (const [parent,getter] of [['father','Father'],['mother','Mother']]) {
+ for (const [female,rank] of [[false,'皇子'],[true,'皇女']]) {
+  const person = {...zhuFu,father:undefined,[parent]:emperor,is_female:female,WJ_name_basic_office_trigger:true};
+  const label = key => childLoc.split('\n').find(line=>line.startsWith(' '+key+':0 "')).split('"')[1];
+  const actual = label(childName(person)).replace('[ROOT.Char.Get'+getter+'.GetPrimaryTitle.GetBaseNameNoTierNoTooltip]', '汉')
+    .replace(/\$(\w+)\$/g, (_,key)=>label(key)).trim();
+  assert.equal(actual,'汉'+rank);
+ }
+}
 assert.equal(childName({...zhuFu,father:{...governor,WJ_inner_emperor_trigger:true}}),'WJ_name_fathers_son');
 const luBu = {...zhuFu,vars:{wj_name_adoptive_father:governor}};
 assert.equal(childName(luBu),'WJ_name_fathers_adopted_son');

@@ -24,9 +24,6 @@ Object.assign(values,defs('common/script_values/WJ_ty_new_matters_values.txt'),d
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_abdication_effects.txt'),defs('common/scripted_effects/WJ_qin_succession_effects.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_abdication_triggers.txt'));
-for(const key of ['WJ_court_restore_inherited_cabinet','WJ_court_reseat_inherited_minister']){
- effects[key]=defs('common/scripted_effects/zz_hd_minister_handoff_effects.txt')[key];
-}
 const abdicationEvents=defs('events/WJ_abdication_events.txt');
 const fiefEffects=defs('common/scripted_effects/WJ_real_fief_effects.txt');
 for(const key of ['WJ_rf_dissolve_title','WJ_rf_restore_destroyed_fief'])effects[key]=fiefEffects[key];
