@@ -1,11 +1,12 @@
 ﻿# 天朝循环大修：战略区 AI 判定。
 # 需要的 saved scope：scope:hd_strat_actor（发动者）、scope:hd_strat_region（当前战略区，geographical_region）。
 
-# 2026-12-05 boki：战略 AI 总开关。现为关闭（always = no）：hd_strategic_ai_story 照常发放、立场与扩张/守成模式照常抽取、
-# 招降调度器照常重启，但不再选目标、不再脚本宣战/招降出手，导演层兜底也停，扩张型修正 hd_strat_expander_modifier 不加且会被清掉，
-# 宣战完全交给引擎自带 AI。改成 always = yes 即恢复战略 AI 的选目标/宣战/兜底与扩张修正（只改这一处）。Scope：任意
+# 2026-12-05 boki：战略 AI 总开关。
+# 2026-12-06 九项订正后重新打开：现为开启（always = yes），战略 AI 照常选目标、脚本宣战/招降、导演层兜底，扩张型加 hd_strat_expander_modifier。
+# 改成 always = no 即关闭：hd_strategic_ai_story 照常发放、立场与扩张/守成模式照常抽取、招降调度器照常重启，
+# 但不再选目标、不再脚本宣战/招降出手，导演层兜底也停，扩张型修正不加且会被清掉，宣战完全交给引擎自带 AI（只改这一处）。Scope：任意
 hd_strat_enabled_trigger = {
-	always = no
+	always = yes
 }
 
 # Scope：角色。被历史剧本引擎托管（剧本优先，结束后才接入战略 AI）
@@ -49,6 +50,8 @@ hd_strat_eligible_trigger = {
 	}
 	hd_strat_historical_managed_trigger = no
 	hd_strat_capital_in_any_region_trigger = yes
+	# 2026-12-06 战略 AI 订正第4项：首府在天下外的势力不再领战略 AI，留给四夷入寇和引擎 AI
+	hd_dc_in_china_trigger = yes
 	# 2026-12-01 用户：傀儡君主不再获得任何战略 AI 分配（已有 story 下次检查时结束并清掉扩张修正）
 	hd_strat_puppet_ruler_trigger = no
 }
@@ -87,6 +90,54 @@ hd_strat_capital_in_any_region_trigger = {
 hd_strat_base_target_trigger = {
 	is_independent_ruler = yes
 	NOT = { this = scope:hd_strat_actor }
+	# 2026-12-06 第三轮：宣战不再依赖引擎 can_declare_war（hd_strat_declare_war_effect 会强行开战），
+	# 引擎原本替我们挡掉的目标在这里明确排除：无地者、佣兵团/骑士团（cannot_be_vassal_or_liege）、牧民、无地冒险者
+	is_landed = yes
+	NOR = {
+		government_has_flag = cannot_be_vassal_or_liege
+		government_has_flag = government_is_herder
+		government_has_flag = government_is_landless_adventurer
+	}
+	# 复刻 herders_and_tributary_constraints（00_war_and_peace_triggers.txt）里对「独立君主打独立君主」有意义的限制：
+	# 双方不得有（含间接的）朝贡关系
+	NOT = { is_tributary_of_suzerain_or_above = scope:hd_strat_actor }
+	scope:hd_strat_actor = { NOT = { is_tributary_of_suzerain_or_above = prev } }
+	# 远征：宗主与远征将互不宣战（hd_yz_war_bond_trigger 的 actor/target 写法）
+	NOR = {
+		scope:hd_strat_actor.var:hd_yz_suzerain ?= this
+		var:hd_yz_suzerain ?= scope:hd_strat_actor
+		scope:hd_strat_actor.var:hd_yz_suzerain ?= top_liege
+	}
+	# 部落联盟：不打本联盟成员的朝贡国
+	trigger_if = {
+		limit = {
+			exists = suzerain
+			suzerain != this
+			scope:hd_strat_actor = { is_confederation_member = yes }
+			suzerain = { is_confederation_member = yes }
+		}
+		NOT = { scope:hd_strat_actor.confederation = suzerain.confederation }
+	}
+	# 部落联盟：朝贡国不打其宗主所在联盟的成员
+	trigger_if = {
+		limit = {
+			is_confederation_member = yes
+			scope:hd_strat_actor = {
+				exists = suzerain
+				suzerain != this
+				suzerain = { is_confederation_member = yes }
+			}
+		}
+		NOT = { confederation = scope:hd_strat_actor.suzerain.confederation }
+	}
+	# 部落联盟：同一联盟的成员之间互不攻伐（原版由引擎/联盟规则挡，不在上述触发器里；不走 can_declare_war 后补上）
+	trigger_if = {
+		limit = {
+			is_confederation_member = yes
+			scope:hd_strat_actor = { is_confederation_member = yes }
+		}
+		NOT = { confederation = scope:hd_strat_actor.confederation }
+	}
 	hdn_war_pair_allowed_trigger = { ACTOR = scope:hd_strat_actor }	# 2026-11-30：历史节点护栏
 	hd_strat_wushu_pact_ok_trigger = yes	# 2026-12-01：吴蜀复盟后吴、蜀互不为目标
 	NOT = { is_allied_to = scope:hd_strat_actor }
@@ -114,6 +165,68 @@ hd_strat_base_target_trigger = {
 		current_military_strength <= scope:hd_strat_actor.hd_strat_strength_ceiling_value
 	}
 	scope:hd_strat_actor = { NOT = { has_truce = prev } }
+	# 2026-12-06 战略 AI 订正第4项预筛：守方首府在天下内，或至少有一个法理在 h_china 内的县；
+	# 否则逐郡夺地也选不出郡，根本不选，省得白试（放在最后，便宜条件先短路）
+	OR = {
+		hd_dc_in_china_trigger = yes
+		any_realm_county = { target_is_de_jure_liege_or_above = title:h_china }
+	}
+}
+
+# 2026-12-06 战略 AI 订正第3/4/7项：逐郡夺地与逐鹿中原的选郡口径。Scope：守方疆域内的县；需 scope:hd_strat_actor
+# 与发动者疆域接壤、法理在天下（h_china）之内、有法理郡
+hd_strat_border_county_trigger = {
+	exists = duchy
+	target_is_de_jure_liege_or_above = title:h_china
+	any_neighboring_county = { holder.top_liege ?= scope:hd_strat_actor }
+}
+
+# 2026-12-06 战略 AI 订正第5项：够八成就停手。Scope：角色（发动者）
+# 照抄「终结乱世」决议（common/decisions/dlc_decisions/tgp/tgp_dynastic_cycle_decisions.txt，
+# situation_dynastic_cycle_claim_mandate_decision）is_valid 里除「和平/成年」以外的硬条件。改决议条件须同步这里。
+# 为 yes 时战略 AI 脉冲与导演层兜底不再出手（不选目标、不宣战、不招降），好让 AI 停战后去点决议（决议 ai_potential 要求 is_at_war = no）。
+# 决议的 5 年冷却无法在触发器里判，未照抄。
+hd_strat_unify_ready_trigger = {
+	# 便宜条件先短路：决议的 AI 检查只对王国级以上（ai_check_interval_by_tier 的 duchy = 0）
+	highest_held_title_tier >= tier_kingdom
+	hd_cycle_is_divided_trigger = yes
+	NOT = { exists = global_var:hd_304_mandate_lock }
+	NOT = { exists = global_var:hd_531_mandate_lock }
+	NOT = { exists = global_var:hd_22_mandate_lock }
+	NOT = { exists = global_var:hd_617_mandate_lock }
+	OR = {
+		NOT = { exists = title:h_china.holder }
+		has_title = title:h_china
+		hd_court_is_regent_trigger = yes
+	}
+	OR = {
+		has_realm_law = crowned_king
+		has_realm_law = crowned_emperor
+		hd_court_is_regent_trigger = yes
+	}
+	OR = {
+		legitimacy_level >= dynastic_cycle_legitimacy_expectation
+		prestige_level >= 3
+	}
+	OR = {
+		hd_dc_can_receive_mandate_reward_trigger = yes
+		NOT = { has_title = title:h_china }
+	}
+	# 决议里的 root 即点决议的人；这里 root 随调用方而变（story / 导演层事件），先存发动者再引用
+	save_temporary_scope_as = hd_strat_unify_actor
+	title:h_china = {
+		any_de_jure_county = {
+			percent >= claim_mandate_china_county_percentage_value
+			holder ?= {
+				OR = {
+					this = scope:hd_strat_unify_actor
+					any_liege_or_above = { this = scope:hd_strat_unify_actor }
+					is_tributary_of_suzerain_or_above = scope:hd_strat_unify_actor
+					top_liege = { is_tributary_of_suzerain_or_above = scope:hd_strat_unify_actor }
+				}
+			}
+		}
+	}
 }
 
 # Scope：候选目标。在当前战略区拥有领土
@@ -121,6 +234,51 @@ hd_strat_region_target_trigger = {
 	hd_strat_base_target_trigger = yes
 	any_realm_county = {
 		title_province = { geographical_region = scope:hd_strat_region }
+	}
+}
+
+# 2026-12-07 boki：法理/宣称优先。Scope：县；需 scope:hd_strat_actor。
+# 本县的法理郡、法理州或法理帝国由发动者本人持有（不含 h_ 霸权级，否则持天下者人人都算法理目标）
+hd_strat_actor_dejure_county_trigger = {
+	OR = {
+		duchy ?= { holder ?= scope:hd_strat_actor }
+		kingdom ?= { holder ?= scope:hd_strat_actor }
+		empire ?= { holder ?= scope:hd_strat_actor }
+	}
+}
+
+# 2026-12-07 boki：法理/宣称优先——第一档「法理目标」。Scope：候选目标；需 scope:hd_strat_actor。
+# 候选目标疆域内（含其封臣的县）有县落在发动者所持郡/州/帝国的法理范围内
+hd_strat_dejure_target_trigger = {
+	any_realm_county = { hd_strat_actor_dejure_county_trigger = yes }
+}
+
+# 2026-12-07 boki：法理/宣称优先——第二档「宣称目标」。Scope：候选目标；需 scope:hd_strat_actor。
+# 发动者对候选目标本人或其疆域内封臣所持的任一头衔有显性宣称（explicit = yes：隐性宣称由法理而来，已归第一档）。
+# 进了 scope:hd_strat_actor / any_claim 之后 prev 不再指候选目标，故先存临时作用域
+hd_strat_claim_target_trigger = {
+	save_temporary_scope_as = hd_strat_claim_cand
+	scope:hd_strat_actor = {
+		any_claim = {
+			explicit = yes
+			exists = holder
+			holder.top_liege = scope:hd_strat_claim_cand
+		}
+	}
+}
+
+# 2026-12-07 boki：法理/宣称优先——换区时的法理区判定。Scope：发动者（= scope:hd_strat_actor）。
+# $REGION$ 战略区里有「接壤、合法、一年内未试过」的邻国，且它在该区的县里有落在发动者法理范围内的（即被别人占着的法理县）。
+# 只看接壤邻国的县而不扫全区：换过去后下次脉冲要靠 hd_strat_region_target_trigger 选目标，法理县若被不接壤/不合法者占着，换了也白换
+hd_strat_region_dejure_open_trigger = {
+	any_neighboring_top_liege_realm_owner = {
+		# 便宜且筛得狠的先判：法理县在本区，再判合法性
+		any_realm_county = {
+			hd_strat_actor_dejure_county_trigger = yes
+			title_province = { geographical_region = $REGION$ }
+		}
+		hd_strat_target_tried_trigger = no
+		hd_strat_base_target_trigger = yes
 	}
 }
 

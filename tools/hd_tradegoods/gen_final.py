@@ -420,6 +420,13 @@ print('terrain fix emptied then refilled:', terr_filled)
 json.dump(dict(removed=terr_removed, locked=terr_locked, empty=terr_empty, filled=terr_filled),
           open('terrain_fix_log.json', 'w', encoding='utf-8'), ensure_ascii=False)
 
+# ---- 手工补宝石产地（2026-12-07 拍板）：只加副产、排副产第一位，不动主产 ----
+#   煤精：汉代珠饰、小件雕刻常见，主产辽东（今辽宁抚顺一带）→ 辽东郡高阿那县（含侯城，EU5 抚顺区占比最大）
+GEMS_ADD = {'c_uuii_p_3850': '煤精，辽东抚顺一带'}
+for ck in GEMS_ADD:
+    r = res[ck]
+    if r['main'] != 'gems' and 'gems' not in r['sec']: r['sec'].insert(0, 'gems')
+
 for ck, r in res.items():
     goods = {r['main'], *r['sec']}
     assert not any(terrain_banned(g, ck) for g in goods if g), ('地形修正后仍有禁产', ck)

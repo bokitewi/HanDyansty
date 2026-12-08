@@ -480,7 +480,7 @@ def save_scope(ref, name, ind):
     if kind == 'char':
         return f'{ind}character:{i} ?= {{ save_scope_as = {name} }}\n'
     return (f'{ind}if = {{ limit = {{ has_global_variable = {P}_p_{i} }} '
-            f'global_var:{P}_p_{i} = {{ save_scope_as = {name} }} }}\n')
+            f'global_var:{P}_p_{i} ?= {{ save_scope_as = {name} }} }}\n')
 
 
 # ---------------------------------------------------------------- 模板
@@ -630,7 +630,7 @@ for c in order:
     for ch, role in late_children.get(cid, []):
         setter = 'set_father' if role == 'father' else 'set_mother'
         post.append(f'\t\tif = {{ limit = {{ has_global_variable = {P}_p_{ch} }} '
-                    f'global_var:{P}_p_{ch} = {{ {setter} = scope:{P}_person }} }}\n')
+                    f'global_var:{P}_p_{ch} ?= {{ if = {{ limit = {{ age < scope:{P}_person.age }} }} {setter} = scope:{P}_person }} }} }}\n')
     for ref in spouse_refs(cid, spawn_year(c)):
         post.append(save_scope(ref, f'{P}_spouse', '\t\t'))
         post.append(f'\t\t{P}_try_marry_effect = yes\n')
@@ -660,7 +660,7 @@ for c in order:
             if ch in need_ptr and spawn_year(L[ch]) <= y16:
                 # 旧档里先于此人出场、没接上父母链的子女；已有父母的不动
                 setter, who = ('set_father', 'father') if role == 'father' else ('set_mother', 'mother')
-                fpost.append(f'\t\tif = {{ limit = {{ has_global_variable = {P}_p_{ch} }} global_var:{P}_p_{ch} = {{ '
+                fpost.append(f'\t\tif = {{ limit = {{ has_global_variable = {P}_p_{ch} }} global_var:{P}_p_{ch} ?= {{ '
                              f'if = {{ limit = {{ NOT = {{ exists = {who} }} }} {setter} = scope:{P}_person }} }} }}\n')
         for ref in spouse_refs(cid, y16):
             fpost.append(save_scope(ref, f'{P}_spouse', '\t\t'))

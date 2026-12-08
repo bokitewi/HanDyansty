@@ -1,0 +1,1964 @@
+﻿# 263「钟会伐蜀」剧本史实主线（boki 10-16：做到魏晋禅代、吴蜀不结盟）。计划第 10、15、16 节。
+# 只由 common/on_action/zz_hd_263_startup.txt 调用（带 263.9.20 闸门）。事件在 events/zz_hd_263_events.txt。
+# 惯例：电脑照史实，玩家当事人可拒绝；条件不合先等，到截止日才跳过（日志记原因）；替电脑结束战争才判 is_ai；
+# 转头衔一律先结束战争 → 一个 change 里先转头衔后改投封臣 → 设主头衔 → 最后才死亡或囚禁。
+# 依赖：S2–S4 依赖 S1；S5–S8 只看"现任司马氏权臣、在位魏帝"（2026-12-01 按位置认人，不写死曹奂、司马昭、司马炎），与伐蜀成败无关。
+# 2026-12-01 第一期修断点：S5、S7、S8 成功才记、失败下次心跳重试；S3 被拒不再连带 S4；起兵改用要求独立 CB；计时改排期 on_action 或心跳计数。
+# 伐蜀战争复用 hd253_history_war_cb 与 hd253_start_history_war_effect（KIND = fashu），结局标记 hd253_fashu_*（253 的心跳只在 253 闸门下跑）。
+# 253 局接力（hd263_relay_trigger，zz_hd_263_relay.txt，2026-10-18）：伐蜀由 253 发兵（含重试），S1 不跑；出降起走 S2–S8，253 自带的出降由预设 hd253_fashu_surrender_done 关掉。
+
+############################################################
+# 心跳（每 30 天）
+############################################################
+hd263_pulse_effect = {
+	hd263_s1_watch_effect = yes
+	hd263_s1_try_effect = yes
+	hd263_s2_check_effect = yes
+	hd263_s3_check_effect = yes
+	hd263_s4_check_effect = yes
+	hd263_s5_check_effect = yes
+	hd263_s6_check_effect = yes
+	hd263_s7_check_effect = yes
+	hd263_s7_retry_effect = yes
+	hd263_s8_check_effect = yes
+	hd263_tenure_renew_effect = yes
+}
+
+# 找到进行中的伐蜀之战，存为 scope:hd263_war
+hd263_find_war_effect = {
+	title:h_china.holder ?= {
+		random_character_war = {
+			limit = {
+				using_cb = hd253_history_war_cb
+				var:hd253_war_kind ?= flag:fashu
+			}
+			save_scope_as = hd263_war
+		}
+	}
+}
+
+# 世界通报（两人）
+hd263_news_effect = {
+	$A$ = { save_scope_as = hd_news_a }
+	$B$ = { save_scope_as = hd_news_b }
+	hd_world_news_send_effect = { EVENT = $EVENT$ }
+}
+
+# 起兵：以郡国制「要求独立」CB 攻其主君（2026-12-01：原 independence_war 排除郡国制政体，改照魏延举兵 hd_zgl_weiyan_rebel_effect），
+# 挂议和专用标记 hd_peace_scripted_war（同 hd253_rebel_effect），另给 $LEVIES$ 事件兵。Root：起兵者
+hd263_rebel_effect = {
+	save_scope_as = hd263_rebel
+	liege ?= { save_scope_as = hd263_rebel_target }
+	if = {
+		limit = { is_landed = yes exists = scope:hd263_rebel_target scope:hd263_rebel_target = { is_alive = yes } }
+		start_war = {
+			cb = hd_dc_demand_independence_war
+			target = scope:hd263_rebel_target
+		}
+		random_character_war = {
+			limit = {
+				primary_attacker = scope:hd263_rebel
+				primary_defender = scope:hd263_rebel_target
+				using_cb = hd_dc_demand_independence_war
+			}
+			set_variable = { name = hd_peace_scripted_war value = 1 }
+			save_scope_as = hd263_rebel_war
+		}
+	}
+	if = {
+		limit = { exists = scope:hd263_rebel_war }
+		spawn_army = {
+			levies = $LEVIES$
+			location = capital_province
+			origin = capital_province
+			inheritable = yes
+			uses_supply = yes
+			war = scope:hd263_rebel_war
+			name = hd263_rebel_army_name
+		}
+		debug_log = "HD263 REBEL_WAR OK"
+	}
+	else = { debug_log = "HD263 REBEL_WAR FAILED" }
+}
+
+############################################################
+# S1 伐蜀（after_lobby 起；失败或白和、战败、失效后 264.1.16 前可再宣一次）
+############################################################
+hd263_s1_try_effect = {
+	if = {
+		limit = {
+			hd_history_events_enabled_trigger = yes # 史实度规则「关闭」档不宣战（开局 after_lobby 也走这里）
+			NOT = { hd263_relay_trigger = yes } # 接力时伐蜀由 253 发兵
+			NOT = { exists = global_var:hd263_s1_cancel }
+			NOT = { exists = global_var:hd263_s2_fight_on } # 背城一战期间（战争仍在打）
+			NOT = { exists = global_var:hd263_s1_asked }
+			NOT = { exists = global_var:hd263_s2_done }
+			NOT = { exists = global_var:hd253_fashu_active }
+			NOT = { exists = global_var:hd253_fashu_won }
+			current_date < 264.1.16
+			OR = {
+				NOT = { exists = global_var:hd263_s1_tries }
+				global_var:hd263_s1_tries < 2
+			}
+			exists = title:h_china.holder
+			title:e_bashu.holder ?= {
+				is_alive = yes
+				is_independent_ruler = yes
+				NOT = { is_at_war_with = title:h_china.holder }
+			}
+		}
+		set_global_variable = hd263_s1_asked
+		# 按位置认人：玩家扮演的现任司马氏权臣（不限司马昭）先议
+		if = {
+			limit = {
+				title:h_china.var:hd_court_regent ?= {
+					is_ai = no
+					hd263_sima_regent_trigger = yes
+				}
+			}
+			title:h_china.var:hd_court_regent = { trigger_event = hd263.0100 }
+		}
+		else = { hd263_s1_ask_emperor_effect = yes }
+	}
+}
+
+# 天子是玩家时先问天子（大将军请伐蜀），否则直接宣战
+hd263_s1_ask_emperor_effect = {
+	if = {
+		limit = { title:h_china.holder ?= { is_ai = no } }
+		title:h_china.holder = { trigger_event = hd263.0105 }
+	}
+	else = { hd263_s1_war_effect = yes }
+}
+
+# 宣战：魏天子对汉帝，目标益州（全国之战）；钟会、邓艾、诸葛绪加入攻方并各给事件兵
+hd263_s1_war_effect = {
+	title:h_china.holder = {
+		save_scope_as = hd263_att
+		add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 }
+	}
+	title:e_bashu.holder = { save_scope_as = hd263_def }
+	# 目标：益州；益州已不在蜀主手里（背城一战后魏胜、蜀保残土）则改取蜀主首府所在的州
+	if = {
+		limit = { title:k_uuii_yizhou.holder ?= scope:hd263_def }
+		title:k_uuii_yizhou = { save_scope_as = hd263_s1_target }
+	}
+	else = {
+		scope:hd263_def.capital_county.kingdom ?= { save_scope_as = hd263_s1_target }
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd263_s1_target } }
+		title:k_uuii_yizhou = { save_scope_as = hd263_s1_target }
+	}
+	hd253_start_history_war_effect = { ATTACKER = scope:hd263_att DEFENDER = scope:hd263_def TARGET = scope:hd263_s1_target KIND = fashu }
+	if = {
+		limit = { exists = scope:hd253_war_fashu }
+		if = {
+			limit = { exists = global_var:hd263_s1_tries }
+			change_global_variable = { name = hd263_s1_tries add = 1 }
+		}
+		else = { set_global_variable = { name = hd263_s1_tries value = 1 } }
+		set_global_variable = { name = hd263_s1_pulses value = 0 }
+		hd263_clear_ss_failed_effect = yes # 新仗已开：清上一场「阴平与绵竹」留下的伐蜀失败
+		# 「伐蜀」决议（hdn_sd.0301）可能在心跳已停后重宣：补点心跳，出降判定才跑得到
+		if = {
+			limit = { NOT = { exists = global_var:hd263_pulse_running } }
+			set_global_variable = hd263_pulse_running
+			title:h_china = { trigger_event = { on_action = hd263_pulse days = 30 } }
+			debug_log = "HD263 S1 PULSE_RESTARTED"
+		}
+		hd263_s1_general_effect = { WHO = yingchuan_zhong_024 }
+		hd263_s1_general_effect = { WHO = deng_ai }
+		hd263_s1_general_effect = { WHO = zhu_ge_xu }
+		hd263_news_effect = { A = scope:hd263_att B = scope:hd263_def EVENT = hd263.0900 }
+		debug_log = "HD263 S1 WAR OK"
+	}
+	else = {
+		remove_global_variable = hd263_s1_asked   # 下个月重试
+		debug_log = "HD263 S1 WAR_START_FAILED"
+	}
+}
+
+# 三路将领：玩家先问"受命／称疾"，电脑直接加入
+hd263_s1_general_effect = {
+	global_var:hd_sg_$WHO$ ?= {
+		if = {
+			limit = { is_alive = yes is_ai = no }
+			trigger_event = hd263.0110
+		}
+		else = { hd263_s1_join_effect = yes }
+	}
+}
+
+# 加入攻方并在首府给事件兵：钟会二万五千、邓艾一万、诸葛绪一万；加入失败则兵给天子。Scope：将领
+hd263_s1_join_effect = {
+	save_scope_as = hd263_gen
+	hd263_find_war_effect = yes
+	if = {
+		limit = {
+			exists = scope:hd263_war
+			is_alive = yes
+			is_landed = yes
+			is_independent_ruler = no
+			NOT = { is_attacker_in_war = scope:hd263_war }
+		}
+		scope:hd263_war = { add_attacker = scope:hd263_gen }
+	}
+	if = {
+		limit = { exists = scope:hd263_war is_attacker_in_war = scope:hd263_war }
+		hd263_s1_spawn_effect = { WHO = scope:hd263_gen }
+		debug_log = "HD263 S1 JOIN_OK"
+	}
+	else_if = {
+		limit = { exists = scope:hd263_war }
+		hd263_s1_spawn_effect = { WHO = title:h_china.holder }
+		debug_log = "HD263 S1 JOIN_FAILED_LEVIES_TO_EMPEROR"
+	}
+}
+# 称疾：兵给天子。Scope：将领
+hd263_s1_decline_effect = {
+	save_scope_as = hd263_gen
+	hd263_find_war_effect = yes
+	if = {
+		limit = { exists = scope:hd263_war }
+		hd263_s1_spawn_effect = { WHO = title:h_china.holder }
+	}
+	debug_log = "HD263 S1 GENERAL_DECLINED"
+}
+# 按 scope:hd263_gen 是谁定兵数，在 $WHO$ 的首府生成
+hd263_s1_spawn_effect = {
+	$WHO$ = {
+		if = {
+			limit = { scope:hd263_gen = { global_var:hd_sg_yingchuan_zhong_024 ?= this } }
+			spawn_army = { levies = 25000 location = capital_province origin = capital_province inheritable = yes uses_supply = yes war = scope:hd263_war name = hd263_zhonghui_army_name }
+		}
+		else_if = {
+			limit = { scope:hd263_gen = { this = character:deng_ai } }
+			spawn_army = { levies = 10000 location = capital_province origin = capital_province inheritable = yes uses_supply = yes war = scope:hd263_war name = hd263_dengai_army_name }
+		}
+		else = {
+			spawn_army = { levies = 10000 location = capital_province origin = capital_province inheritable = yes uses_supply = yes war = scope:hd263_war name = hd263_zhugexu_army_name }
+		}
+	}
+}
+
+# 战争计数与结局：白和、战败、失效后允许重宣（264.1.16 前），过期则 S1–S4 作罢
+hd263_s1_watch_effect = {
+	# 背城一战（hd263.0200.b）之后：战争已了而魏未胜（蜀守住，或白和、失效），撤去标记；s2_done 从未设，S1 的重试照常放开（接力局由 253 重发）
+	if = {
+		limit = {
+			exists = global_var:hd263_s2_fight_on
+			NOT = { exists = global_var:hd253_fashu_won }
+			NOT = { hd263_s1_war_active_trigger = yes }
+		}
+		remove_global_variable = hd263_s2_fight_on
+		debug_log = "HD263 S2 FIGHT_ON ENDED_SHU_HELD"
+	}
+	# 接力：只给 S2 计战期（不在打就归零）；不删 hd253_fashu_white/lost/invalid（253 的冷却与重试要读），不设 s1_cancel
+	if = {
+		limit = { hd263_relay_trigger = yes }
+		if = {
+			limit = { hd263_s1_war_active_trigger = yes }
+			change_global_variable = { name = hd263_s1_pulses add = 1 }
+		}
+		else = { set_global_variable = { name = hd263_s1_pulses value = 0 } }
+	}
+	else = {
+		hd263_s1_watch_main_effect = yes
+	}
+}
+hd263_s1_watch_main_effect = {
+	if = {
+		limit = { hd263_s1_war_active_trigger = yes }
+		change_global_variable = { name = hd263_s1_pulses add = 1 }
+	}
+	hd263_s1_end_kind_effect = { RESULT = white }
+	hd263_s1_end_kind_effect = { RESULT = lost }
+	hd263_s1_end_kind_effect = { RESULT = invalid }
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s1_cancel }
+			NOT = { exists = global_var:hd263_s2_done }
+			NOT = { exists = global_var:hd253_fashu_won }
+			NOT = { hd263_s1_war_active_trigger = yes }
+			current_date >= 264.1.16
+		}
+		set_global_variable = hd263_s1_cancel
+		debug_log = "HD263 S1 GIVEN_UP"
+	}
+}
+hd263_s1_end_kind_effect = {
+	if = {
+		limit = { exists = global_var:hd253_fashu_$RESULT$ }
+		remove_global_variable = hd253_fashu_$RESULT$
+		if = {
+			limit = { exists = global_var:hd263_s1_asked }
+			remove_global_variable = hd263_s1_asked
+		}
+		debug_log = "HD263 S1 ENDED_$RESULT$"
+	}
+}
+
+############################################################
+# S2 刘禅出降：S1 打满 60 天后攻方战分 ≥ 50 或占涪、绵竹、雒、成都任一县；或 S1 已胜；264.1.16 兜底
+############################################################
+# 2026-12-01：背城一战（hd263_s2_fight_on）期间不出降（用户定「允许保残土」）：魏胜只取战争目标（CB 自己的结算），
+# 蜀主保住其余领地，伐蜀记作未竟、重试照旧（hd263_fight_on_won_effect）；「阴平与绵竹」裁定蜀存（global_var:hdn_ss_fashu_failed，魏蜀块写、清）时也不出降
+# 2026-12-01 第三批：「阴平与绵竹」四拍判定进行中（global_var:hdn_ss_yp_on）一律避让，由魏蜀块自己结算出降／背城／蜀存；
+# 新一场伐蜀已开而上一场的 hdn_ss_fashu_failed 未清（魏蜀心跳尚未跑到）时，这里先清，免得新仗的出降被旧值挡住
+hd263_s2_check_effect = {
+	hd263_fight_on_won_effect = yes
+	hd263_clear_ss_failed_effect = yes
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s2_done }
+			NOT = { exists = global_var:hd263_s1_cancel }
+			NOT = { exists = global_var:hdn_ss_fashu_failed }
+			NOT = { exists = global_var:hdn_ss_yp_on }
+			OR = {
+				exists = global_var:hd253_fashu_won
+				AND = {
+					NOT = { exists = global_var:hd263_s2_fight_on }
+					hd263_s1_war_active_trigger = yes
+					OR = {
+						AND = { NOT = { hd263_relay_trigger = yes } current_date >= 264.1.16 global_var:hd263_s1_pulses >= 4 } # 决议在截止后重宣时，也要本场打满约 120 天
+						AND = { hd263_relay_trigger = yes global_var:hd263_s1_pulses >= 4 } # 接力：打满约 120 天兜底
+						AND = {
+							global_var:hd263_s1_pulses >= 2
+							OR = {
+								title:c_uuii_p_3629.title_province = { is_occupied = yes }
+								title:c_uuii_p_3295.title_province = { is_occupied = yes }
+								title:c_uuii_p_3282.title_province = { is_occupied = yes }
+								title:c_uuii_p_4282.title_province = { is_occupied = yes }
+								title:h_china.holder = {
+									any_character_war = {
+										using_cb = hd253_history_war_cb
+										var:hd253_war_kind ?= flag:fashu
+										attacker_war_score >= 50
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		set_global_variable = hd263_s2_done
+		if = {
+			limit = { title:e_bashu.holder ?= { is_alive = yes is_ai = no } }
+			title:e_bashu.holder = { trigger_event = hd263.0200 }
+		}
+		else = { hd263_s2_surrender_effect = yes }
+	}
+}
+
+# 伐蜀之战魏方获胜时由 CB（hd253_history_war_cb 的 on_victory，「修253」负责加调用）调用：排 1 天后立即跑一次出降判定，
+# 不必等下一次心跳（最长 30 天）；不在 on_victory 里同步转头衔、结束战争。无作用域要求，非 263 主线时不做事
+hd263_fashu_victory_effect = {
+	if = {
+		limit = { hd263_chain_on_trigger = yes }
+		hd263_fight_on_won_effect = yes # 背城一战之后的魏胜：保残土，不排出降
+		# 魏方胜的必是新一场伐蜀（hdn_ss_fashu_failed 那场以守方胜结束）：战争已了、魏蜀心跳再也清不到，这里清掉
+		if = {
+			limit = {
+				exists = global_var:hdn_ss_fashu_failed
+				NOT = { exists = global_var:hdn_ss_yp_on }
+			}
+			remove_global_variable = hdn_ss_fashu_failed
+			debug_log = "HD263 S2 SS_FASHU_FAILED_CLEARED wei_won"
+		}
+	}
+	if = {
+		limit = {
+			hd263_chain_on_trigger = yes
+			NOT = { exists = global_var:hd263_s2_done }
+			exists = global_var:hd253_fashu_won
+		}
+		title:h_china = { trigger_event = { on_action = hd263_fashu_settle days = 1 } }
+		debug_log = "HD263 S2 FASHU_VICTORY SETTLE_SCHEDULED"
+	}
+}
+
+# 新一场伐蜀在打（且阴平判定不在进行）时清掉上一场的「伐蜀失败」（魏蜀块 hdn_ss_yp_pulse_effect 同样会清，这里补其心跳未到的空窗）。无作用域要求
+hd263_clear_ss_failed_effect = {
+	if = {
+		limit = {
+			exists = global_var:hdn_ss_fashu_failed
+			NOT = { exists = global_var:hdn_ss_yp_on }
+			hd263_s1_war_active_trigger = yes
+		}
+		remove_global_variable = hdn_ss_fashu_failed
+		debug_log = "HD263 SS_FASHU_FAILED_CLEARED new_war"
+	}
+}
+
+# 背城一战之后魏胜（用户 2026-12-01 定「允许保残土」）：不出降。撤去 hd253_fashu_won、改记 hd253_fashu_white，
+# 交给原有的未竟处理——263 开局由 hd263_s1_end_kind_effect 清掉并放开 S1 重试（264.1.16 前、至多两次），
+# 接力局由 253 的 hd253_check_fashu_result_effect 冷却后按 hd253_fashu_tries 重试。不发安乐公；S2 未完成，收邓艾、钟会之乱不触发。
+# 另记 hd263_s2_spared（蜀保残土次数）供日志与后续批次读取。无作用域要求
+hd263_fight_on_won_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd263_s2_fight_on
+			exists = global_var:hd253_fashu_won
+		}
+		remove_global_variable = hd263_s2_fight_on
+		remove_global_variable = hd253_fashu_won
+		set_global_variable = hd253_fashu_white
+		if = {
+			limit = { exists = global_var:hd263_s2_spared }
+			change_global_variable = { name = hd263_s2_spared add = 1 }
+		}
+		else = { set_global_variable = { name = hd263_s2_spared value = 1 } }
+		debug_log = "HD263 S2 FIGHT_ON WEI_WON SHU_KEEPS_REMAINDER"
+	}
+}
+
+# 背城一战（hd263.0200.b）：不设 s2_done，仗照打；魏胜只取战争目标、蜀主保残土，蜀守住则撤标记；两种情形 S1 都可重试
+hd263_s2_fight_on_effect = {
+	remove_global_variable = hd263_s2_done
+	set_global_variable = hd263_s2_fight_on
+	debug_log = "HD263 S2 FIGHT_ON"
+}
+
+# 出降：①以攻方胜结束 S1（on_victory 把益州交天子）②汉帝头衔归天子、封臣改投（姜维降钟会）③益州与蜀郡、蜀地郡守交邓艾 ④绵竹诸将与刘谌之死（只限电脑）
+hd263_s2_surrender_effect = {
+	# 接力：钟会、邓艾无实地时先授郡；S3、S4 的窗口从出降起算（出降后 150、240 天，排期 on_action 关窗；2026-12-01 改：不用限时全局变量）
+	if = {
+		limit = { hd263_relay_trigger = yes }
+		hd263_relay_land_generals_effect = yes
+		if = {
+			limit = { NOT = { exists = global_var:hd263_relay_windows_set } }
+			set_global_variable = hd263_relay_windows_set
+			title:h_china = { trigger_event = { on_action = hd263_relay_s3_close days = 150 } }
+			title:h_china = { trigger_event = { on_action = hd263_relay_s4_close days = 240 } }
+		}
+	}
+	# 接力：结束战争、转移头衔之前，先给真在蜀汉治下的姜维与绵竹诸将记标记（之后分不出原属），④ 与姜维降钟会只认有标记的人
+	if = {
+		limit = { hd263_relay_trigger = yes exists = title:e_bashu.holder }
+		title:e_bashu.holder = { save_scope_as = hd263_shu }
+		hd263_relay_mark_shu_effect = { WHO = jiang_wei }
+		hd263_relay_mark_shu_effect = { WHO = zhu_ge_zhan }
+		hd263_relay_mark_shu_effect = { WHO = zhu_ge_shang }
+		hd263_relay_mark_shu_effect = { WHO = huang_chong }
+		hd263_relay_mark_shu_effect = { WHO = li_qiu }
+		hd263_relay_mark_shu_effect = { WHO = zhang_zun_2 }
+		hd263_relay_mark_shu_effect = { WHO = fu_qian }
+		hd263_relay_mark_shu_effect = { WHO = liu_chen }
+	}
+	hd263_find_war_effect = yes
+	if = {
+		limit = { exists = scope:hd263_war }
+		scope:hd263_war = { end_war = attacker }
+	}
+	title:e_bashu.holder ?= { save_scope_as = hd263_shu }
+	title:h_china.holder ?= { save_scope_as = hd263_wei }
+	if = {
+		limit = { exists = scope:hd263_shu exists = scope:hd263_wei }
+		# ② 汉帝的头衔与封臣
+		create_title_and_vassal_change = { type = conquest save_scope_as = hd263_s2_change add_claim_on_loss = no }
+		scope:hd263_shu = {
+			every_held_title = {
+				limit = { is_noble_family_title = no is_landless_type_title = no }
+				change_title_holder = { holder = scope:hd263_wei change = scope:hd263_s2_change take_baronies = yes }
+			}
+			every_vassal = {
+				change_liege = { liege = scope:hd263_wei change = scope:hd263_s2_change }
+			}
+		}
+		resolve_title_and_vassal_change = scope:hd263_s2_change
+		# 守护（照 10-25 魏国 hd_sg218_destroy_wei_effect）：汉帝国落到天子手里会被电脑封出去，出降即销毁
+		hd263_destroy_bashu_effect = yes
+		# 刘禅仍持本族世族头衔时仍是统治者，不能 set_employer：改为向魏帝称臣（安乐公，同 253 的出降）
+		scope:hd263_shu = {
+			if = {
+				limit = { is_alive = yes is_ruler = no NOT = { is_courtier_of = scope:hd263_wei } }
+				set_employer = scope:hd263_wei
+			}
+			else_if = {
+				limit = { is_alive = yes is_ruler = yes NOT = { liege ?= scope:hd263_wei } }
+				create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_s2_fealty add_claim_on_loss = no }
+				change_liege = { liege = scope:hd263_wei change = scope:hd263_s2_fealty }
+				resolve_title_and_vassal_change = scope:hd263_s2_fealty
+			}
+		}
+		# 姜维（上一步已随众改投天子）：电脑再降钟会；玩家先问（hd263.0210：降钟会／拒命）
+		character:jiang_wei ?= {
+			if = {
+				limit = {
+					is_alive = yes is_landed = yes is_ai = no
+					OR = { NOT = { hd263_relay_trigger = yes } has_character_flag = hd263_relay_shu }
+				}
+				trigger_event = hd263.0210
+			}
+			else_if = {
+				limit = {
+					is_alive = yes is_landed = yes
+					OR = { NOT = { hd263_relay_trigger = yes } has_character_flag = hd263_relay_shu }
+				}
+				hd263_jiang_wei_submit_effect = yes
+			}
+		}
+		# ③ 益州交邓艾
+		hd263_s2_dengai_yizhou_effect = yes
+		# ④ 绵竹之战与刘谌（只限电脑）
+		hd263_die_effect = { WHO = zhu_ge_zhan REASON = death_battle }
+		hd263_die_effect = { WHO = zhu_ge_shang REASON = death_battle }
+		hd263_die_effect = { WHO = huang_chong REASON = death_battle }
+		hd263_die_effect = { WHO = li_qiu REASON = death_battle }
+		hd263_die_effect = { WHO = zhang_zun_2 REASON = death_battle }
+		hd263_die_effect = { WHO = fu_qian REASON = death_battle }
+		hd263_die_effect = { WHO = liu_chen REASON = death_suicide }
+		set_global_variable = hd_hev_263_surrender
+		hd263_news_effect = { A = scope:hd263_shu B = scope:hd263_wei EVENT = hd263.0910 }
+		# 安乐公（boki 10-31，zz_hd_263_aftermath_effects.txt）：约三个月后天子册封，子女迁洛阳
+		set_global_variable = { name = hd263_shu_lord value = scope:hd263_shu }
+		title:h_china = { trigger_event = { on_action = hd263_anle_grant days = 90 } }
+		if = {
+			limit = {
+				scope:hd263_shu = {
+					is_landed = no
+					OR = { is_courtier_of = scope:hd263_wei liege ?= scope:hd263_wei }
+				}
+				title:k_uuii_yizhou.holder ?= { NOT = { this = scope:hd263_shu } }
+			}
+			debug_log = "HD263 S2 TRANSFER_OK"
+		}
+		else = { debug_log = "HD263 S2 TRANSFER_BAD" }
+	}
+	else = { debug_log = "HD263 S2 SKIPPED_NO_RULER" }
+}
+
+# 出降后销毁汉帝国（e_bashu）：只在它落到天子手里时动（玩家或别人持有不动）。先清实封变量与开局改名，
+# 成都（c_uuii_p_4282）若记着它的国都标记一并去掉（照 hd_sg218_destroy_wei_effect）。益州等州法理仍挂 e_bashu 名下。需 scope:hd263_wei
+hd263_destroy_bashu_effect = {
+	if = {
+		limit = {
+			exists = title:e_bashu.holder
+			title:e_bashu.holder = scope:hd263_wei
+		}
+		title:e_bashu = {
+			remove_variable = wj_rf_rank
+			remove_variable = wj_rf_name_code
+			remove_variable = wj_rf_stem_capital
+			reset_title_name = yes
+		}
+		scope:hd263_wei = { destroy_title = title:e_bashu }
+		set_global_variable = hd263_bashu_destroyed # 蜀亡标记：01_landed_titles.txt 的 e_bashu can_create 读它，蜀亡之后不得重建
+		title:c_uuii_p_4282 = {
+			if = {
+				limit = { var:wj_rf_capital_of ?= title:e_bashu }
+				remove_variable = wj_rf_capital_of
+				remove_title_law = noble_family_succession_law
+			}
+		}
+		scope:hd263_wei = {
+			if = {
+				limit = { has_title = title:h_china }
+				set_primary_title_to = title:h_china
+			}
+			WJ_rf_refresh_holder = yes
+		}
+		debug_log = "HD263 S2 BASHU_DESTROYED"
+	}
+	else = { debug_log = "HD263 S2 BASHU_NOT_WITH_EMPEROR" }
+}
+
+# 只杀电脑角色；玩家角色不杀，只记日志。接力时只杀出降前在蜀汉治下（有 hd263_relay_shu 标记）、东家与主君都不是玩家的人
+hd263_die_effect = {
+	global_var:hd_sg_$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				OR = {
+					NOT = { hd263_relay_trigger = yes }
+					AND = {
+						has_character_flag = hd263_relay_shu
+						NOT = { employer ?= { is_ai = no } }
+						NOT = { liege ?= { is_ai = no } }
+					}
+				}
+			}
+			death = { death_reason = $REASON$ }
+		}
+		else_if = {
+			limit = { is_alive = yes is_ai = no }
+			debug_log = "HD263 PLAYER_SPARED $WHO$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD263 RELAY SPARED $WHO$"
+		}
+	}
+}
+
+# 姜维降钟会（史实降于涪）；钟会不在或不是天子封臣则降天子。Scope：任意
+hd263_jiang_wei_submit_effect = {
+	# 汉已亡，姜维的都督区（开局建在梁州上）先解散
+	title:k_liaozhou = {
+		if = {
+			limit = { has_variable = wj_dd_core }
+			WJ_dd_dissolve_core_effect = yes
+			debug_log = "HD263 S2 DISTRICT_DISSOLVED"
+		}
+	}
+	character:jiang_wei ?= {
+		if = {
+			limit = { is_alive = yes is_landed = yes }
+			if = {
+				limit = {
+					global_var:hd_sg_yingchuan_zhong_024 ?= {
+						is_alive = yes
+						is_landed = yes
+						liege ?= title:h_china.holder
+					}
+				}
+				# 封臣须低于主君：梁州（王国）先交钟会，再让姜维、张翼、廖化改投钟会（执行后复核必改 1）
+				global_var:hd_sg_yingchuan_zhong_024 ?= { save_scope_as = hd263_zh }
+				create_title_and_vassal_change = { type = granted save_scope_as = hd263_jw_change add_claim_on_loss = no }
+				title:k_liaozhou = {
+					if = {
+						limit = { holder ?= character:jiang_wei }
+						change_title_holder = { holder = scope:hd263_zh change = scope:hd263_jw_change }
+					}
+				}
+				character:zhang_yi_4 ?= {
+					if = {
+						limit = { is_alive = yes is_landed = yes liege ?= character:jiang_wei }
+						change_liege = { liege = scope:hd263_zh change = scope:hd263_jw_change }
+					}
+				}
+				character:liao_hua ?= {
+					if = {
+						limit = { is_alive = yes is_landed = yes liege ?= character:jiang_wei }
+						change_liege = { liege = scope:hd263_zh change = scope:hd263_jw_change }
+					}
+				}
+				change_liege = { liege = scope:hd263_zh change = scope:hd263_jw_change }
+				resolve_title_and_vassal_change = scope:hd263_jw_change
+				if = {
+					limit = { has_title = title:d_hanzhong }
+					set_primary_title_to = title:d_hanzhong
+				}
+				scope:hd263_zh = {
+					if = {
+						limit = { has_title = title:k_liaozhou NOT = { has_title = title:k_uuii_yizhou } }
+						set_primary_title_to = title:k_liaozhou
+					}
+				}
+				if = {
+					limit = {
+						liege ?= scope:hd263_zh
+						highest_held_title_tier <= tier_duchy
+						scope:hd263_zh = { highest_held_title_tier >= tier_kingdom }
+					}
+					debug_log = "HD263 S2 TIER_OK"
+				}
+				else = { debug_log = "HD263 S2 TIER_BAD" }
+				debug_log = "HD263 S2 JIANG_WEI -> ZHONG_HUI"
+			}
+			else_if = {
+				limit = { NOT = { liege ?= title:h_china.holder } }
+				create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_jw_change add_claim_on_loss = no }
+				change_liege = { liege = title:h_china.holder change = scope:hd263_jw_change }
+				resolve_title_and_vassal_change = scope:hd263_jw_change
+				debug_log = "HD263 S2 JIANG_WEI -> EMPEROR"
+			}
+		}
+	}
+}
+
+# 益州州头衔、蜀郡（成都）与益州法理诸郡的郡守交邓艾；罗宪、霍弋与宁州诸郡守留天子
+hd263_s2_dengai_yizhou_effect = {
+	if = {
+		limit = {
+			character:deng_ai ?= { is_alive = yes is_landed = yes liege ?= title:h_china.holder }
+			title:k_uuii_yizhou.holder ?= title:h_china.holder
+		}
+		title:h_china.holder = { save_scope_as = hd263_wei }
+		character:deng_ai = { save_scope_as = hd263_ai }
+		create_title_and_vassal_change = { type = granted save_scope_as = hd263_s2b_change add_claim_on_loss = no }
+		title:k_uuii_yizhou = { change_title_holder = { holder = scope:hd263_ai change = scope:hd263_s2b_change } }
+		title:d_shujun = {
+			if = {
+				limit = { holder ?= scope:hd263_wei }
+				change_title_holder = { holder = scope:hd263_ai change = scope:hd263_s2b_change }
+			}
+			every_in_de_jure_hierarchy = {
+				limit = { tier = tier_county holder ?= scope:hd263_wei }
+				change_title_holder = { holder = scope:hd263_ai change = scope:hd263_s2b_change take_baronies = yes }
+			}
+		}
+		scope:hd263_wei = {
+			every_vassal = {
+				limit = {
+					NOT = { this = scope:hd263_ai }
+					NOT = { global_var:hd_sg_luo_xian ?= this }
+					primary_title = { hd263_yizhou_duchy_trigger = yes }
+				}
+				change_liege = { liege = scope:hd263_ai change = scope:hd263_s2b_change }
+			}
+		}
+		resolve_title_and_vassal_change = scope:hd263_s2b_change
+		# 校正：罗宪、霍弋若随益州被引擎改投邓艾，改回天子（第 16.3 节要求留天子名下）
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_s2_fix add_claim_on_loss = no }
+		hd263_s2_unpull_effect = { WHO = luo_xian }
+		hd263_s2_unpull_effect = { WHO = huo_yi }
+		resolve_title_and_vassal_change = scope:hd263_s2_fix
+		if = {
+			limit = { character:deng_ai = { has_title = title:k_uuii_yizhou } }
+			debug_log = "HD263 S2 DENG_AI YIZHOU OK"
+		}
+		else = { debug_log = "HD263 S2 DENG_AI YIZHOU BAD" }
+	}
+	else = { debug_log = "HD263 S2 DENG_AI YIZHOU SKIPPED" }
+}
+
+############################################################
+# S3 邓艾被收（S2 后满 30 天，邓艾仍持益州、钟会在世有地；截止 264.6.1）。被拒、过期、人亡只设 hd263_s3_skip，不再连带 S4
+############################################################
+hd263_s3_check_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd263_s2_done
+			NOT = { exists = global_var:hd263_s34_skip }
+			NOT = { exists = global_var:hd263_s3_done }
+		}
+		if = {
+			limit = { exists = global_var:hd263_s3_pending }
+			# 等玩家选择；到期仍未选则作罢（执行后复核建议 5）
+			if = {
+				limit = { hd263_s3_expired_trigger = yes }
+				set_global_variable = hd263_s3_done
+				set_global_variable = hd263_s3_skip
+				debug_log = "HD263 S3 EXPIRED_PENDING"
+			}
+		}
+		else_if = {
+			limit = { NOT = { exists = global_var:hd263_s3_wait } }
+			set_global_variable = hd263_s3_wait   # 先等一个心跳（约 30 天）
+		}
+		else_if = {
+			limit = { hd263_s3_expired_trigger = yes }
+			set_global_variable = hd263_s3_done
+			set_global_variable = hd263_s3_skip
+			debug_log = "HD263 S3 EXPIRED"
+		}
+		else_if = {
+			limit = {
+				character:deng_ai ?= { is_alive = yes has_title = title:k_uuii_yizhou liege ?= title:h_china.holder }
+				global_var:hd_sg_yingchuan_zhong_024 ?= { is_alive = yes is_landed = yes liege ?= title:h_china.holder NOT = { is_at_war_with = title:h_china.holder } }
+				character:deng_ai ?= { NOT = { is_at_war_with = title:h_china.holder } }
+				NOT = { exists = global_var:hd263_s4_done } # 「据蜀自立」决议已由钟会起兵（hdn_sd.0302 设 s4_done）
+			}
+			set_global_variable = hd263_s3_pending
+			hd263_s3_route_effect = yes
+		}
+		else_if = {
+			limit = {
+				OR = {
+					character:deng_ai ?= { is_alive = no }
+					global_var:hd_sg_yingchuan_zhong_024 ?= { is_alive = no }
+				}
+			}
+			set_global_variable = hd263_s3_done
+			set_global_variable = hd263_s3_skip
+			debug_log = "HD263 S3 SKIPPED_DEAD"
+		}
+	}
+}
+
+# 依次问玩家钟会（密告）、玩家司马氏权臣（准）、玩家邓艾（束手），都过了才执行
+hd263_s3_route_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s3_ok_zh }
+			global_var:hd_sg_yingchuan_zhong_024 ?= { is_ai = no }
+		}
+		global_var:hd_sg_yingchuan_zhong_024 ?= { trigger_event = hd263.0300 }
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s3_ok_sm }
+			title:h_china.var:hd_court_regent ?= { is_ai = no hd263_sima_regent_trigger = yes }
+		}
+		title:h_china.var:hd_court_regent = { trigger_event = hd263.0305 }
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s3_ok_da }
+			character:deng_ai ?= { is_ai = no }
+		}
+		character:deng_ai = { trigger_event = hd263.0310 }
+	}
+	# 等玩家回话期间钟会可能已用「据蜀自立」起兵：执行前再判一次，已与天子交战或 S4 已了则只跳过收邓艾
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s4_done }
+			global_var:hd_sg_yingchuan_zhong_024 ?= { is_alive = yes liege ?= title:h_china.holder NOT = { is_at_war_with = title:h_china.holder } }
+			character:deng_ai ?= { is_alive = yes has_title = title:k_uuii_yizhou NOT = { is_at_war_with = title:h_china.holder } }
+		}
+		hd263_s3_effect = yes
+	}
+	else = {
+		set_global_variable = hd263_s3_done
+		set_global_variable = hd263_s3_skip
+		debug_log = "HD263 S3 SKIPPED_ZHONG_HUI_REBELLED"
+	}
+}
+
+# 收邓艾：益州与蜀地封臣交钟会，陇右、凉州与其余封臣交天子；邓艾、邓忠交出头衔后囚于钟会
+hd263_s3_effect = {
+	set_global_variable = hd263_s3_done
+	title:h_china.holder = { save_scope_as = hd263_wei }
+	character:deng_ai = { save_scope_as = hd263_ai }
+	global_var:hd_sg_yingchuan_zhong_024 ?= { save_scope_as = hd263_zh }
+	create_title_and_vassal_change = { type = revoked save_scope_as = hd263_s3_change add_claim_on_loss = no }
+	scope:hd263_ai = {
+		every_held_title = {
+			limit = { is_noble_family_title = no is_landless_type_title = no }
+			if = {
+				limit = {
+					OR = {
+						this = title:k_uuii_yizhou
+						hd263_yizhou_duchy_trigger = yes
+						duchy ?= { hd263_yizhou_duchy_trigger = yes }
+					}
+				}
+				change_title_holder = { holder = scope:hd263_zh change = scope:hd263_s3_change take_baronies = yes }
+			}
+			else = {
+				change_title_holder = { holder = scope:hd263_wei change = scope:hd263_s3_change take_baronies = yes }
+			}
+		}
+		every_vassal = {
+			if = {
+				limit = { primary_title = { hd263_yizhou_duchy_trigger = yes } }
+				change_liege = { liege = scope:hd263_zh change = scope:hd263_s3_change }
+			}
+			else = {
+				change_liege = { liege = scope:hd263_wei change = scope:hd263_s3_change }
+			}
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd263_s3_change
+	# 邓艾仍持本族世族头衔时仍是统治者，不能 set_employer：改为钟会的封臣，钟会才能囚他
+	scope:hd263_ai = {
+		if = {
+			limit = { is_ruler = no NOT = { is_courtier_of = scope:hd263_zh } }
+			set_employer = scope:hd263_zh
+		}
+		else_if = {
+			limit = { is_ruler = yes NOT = { liege ?= scope:hd263_zh } }
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_s3_fealty add_claim_on_loss = no }
+			change_liege = { liege = scope:hd263_zh change = scope:hd263_s3_fealty }
+			resolve_title_and_vassal_change = scope:hd263_s3_fealty
+		}
+	}
+	scope:hd263_zh = {
+		if = {
+			limit = { scope:hd263_ai = { is_alive = yes is_imprisoned = no } }
+			imprison = { target = scope:hd263_ai type = dungeon }
+		}
+		global_var:hd_sg_deng_zhong ?= {
+			if = {
+				limit = { is_alive = yes is_imprisoned = no is_ruler = no }
+				if = {
+					limit = { NOT = { is_courtier_of = scope:hd263_zh } }
+					set_employer = scope:hd263_zh
+				}
+				scope:hd263_zh = { imprison = { target = global_var:hd_sg_deng_zhong type = dungeon } }
+			}
+		}
+	}
+	scope:hd263_zh = {
+		if = {
+			limit = { has_title = title:k_uuii_yizhou }
+			set_primary_title_to = title:k_uuii_yizhou
+		}
+	}
+	# 姜维（郡级）须低于钟会（王国）
+	character:jiang_wei ?= {
+		if = {
+			limit = { is_alive = yes liege ?= scope:hd263_zh }
+			if = {
+				limit = { highest_held_title_tier <= tier_duchy }
+				debug_log = "HD263 S3 TIER_OK"
+			}
+			else = { debug_log = "HD263 S3 TIER_BAD" }
+		}
+	}
+	hd263_news_effect = { A = scope:hd263_zh B = scope:hd263_ai EVENT = hd263.0920 }
+	if = {
+		limit = { scope:hd263_zh = { has_title = title:k_uuii_yizhou } scope:hd263_ai = { is_landed = no is_imprisoned = yes } }
+		debug_log = "HD263 S3 TRANSFER_OK"
+	}
+	else = { debug_log = "HD263 S3 TRANSFER_BAD" }
+}
+
+############################################################
+# S4 钟会之乱（S3 了结后满 30 天，钟会持益州；截止 264.9.1。S3 被拒只跳过收邓艾，S4 仍按此条件另判）
+############################################################
+hd263_s4_check_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd263_s3_done
+			NOT = { exists = global_var:hd263_s34_skip }
+			NOT = { exists = global_var:hd263_s4_done }
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hd263_s4_wait } }
+			set_global_variable = hd263_s4_wait
+		}
+		else_if = {
+			limit = { hd263_s4_expired_trigger = yes }
+			set_global_variable = hd263_s4_done
+			debug_log = "HD263 S4 EXPIRED"
+		}
+		else_if = {
+			# 2026-12-01：去掉「不在战中」门槛（篡位、兵变类检查不加此门槛，10-24 约定）；S3 被拒时只要钟会持益州照样触发
+			limit = {
+				global_var:hd_sg_yingchuan_zhong_024 ?= {
+					is_alive = yes
+					has_title = title:k_uuii_yizhou
+					is_independent_ruler = no
+				}
+			}
+			set_global_variable = hd263_s4_done
+			if = {
+				limit = { global_var:hd_sg_yingchuan_zhong_024 ?= { is_ai = no } }
+				global_var:hd_sg_yingchuan_zhong_024 ?= { trigger_event = hd263.0400 }
+			}
+			else_if = {
+				limit = { character:jiang_wei ?= { is_alive = yes is_ai = no } }
+				character:jiang_wei = { trigger_event = hd263.0410 }
+			}
+			else = { hd263_s4_mutiny_effect = yes }
+		}
+		else_if = {
+			limit = { global_var:hd_sg_yingchuan_zhong_024 ?= { is_alive = no } }
+			set_global_variable = hd263_s4_done
+			debug_log = "HD263 S4 SKIPPED_DEAD"
+		}
+	}
+}
+
+# 电脑钟会起兵即败：胡烈、丘建兵变。先把钟会、姜维（电脑）、邓艾（若仍有地）的头衔交天子、封臣改投天子，再杀
+hd263_s4_mutiny_effect = {
+	title:h_china.holder = { save_scope_as = hd263_wei }
+	# 接力：交出头衔前先记下该杀的人（在魏境内的钟会、姜维、邓艾，钟会帐下的姜斌、刘璿，被钟会囚禁的邓忠）
+	if = {
+		limit = { hd263_relay_trigger = yes }
+		global_var:hd_sg_yingchuan_zhong_024 ?= { save_scope_as = hd263_zh }
+		hd263_relay_mark_s4_effect = { WHO = yingchuan_zhong_024 CORE = yes }
+		hd263_relay_mark_s4_effect = { WHO = jiang_wei CORE = yes }
+		hd263_relay_mark_s4_effect = { WHO = deng_ai CORE = yes }
+		hd263_relay_mark_s4_effect = { WHO = jiang_bin CORE = no }
+		hd263_relay_mark_s4_effect = { WHO = zhuojun_liu_005 CORE = no }
+		global_var:hd_sg_deng_zhong ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					exists = scope:hd263_zh
+					is_imprisoned_by = scope:hd263_zh
+				}
+				add_character_flag = { flag = hd263_relay_s4_kill days = 1 }
+			}
+		}
+	}
+	set_global_variable = hd_hev_263_zhonghui
+	create_title_and_vassal_change = { type = revoked save_scope_as = hd263_s4_change add_claim_on_loss = no }
+	hd263_s4_strip_effect = { WHO = yingchuan_zhong_024 }
+	character:jiang_wei ?= {
+		if = {
+			limit = { is_ai = yes }
+			hd263_s4_strip_effect = { WHO = jiang_wei }
+		}
+	}
+	hd263_s4_strip_effect = { WHO = deng_ai }
+	resolve_title_and_vassal_change = scope:hd263_s4_change
+	if = {
+		limit = { global_var:hd_sg_yingchuan_zhong_024 ?= { is_landed = no } }
+		debug_log = "HD263 S4 TRANSFER_OK"
+	}
+	else = { debug_log = "HD263 S4 TRANSFER_BAD" }
+	global_var:hd_sg_anding_hu_018 ?= { save_scope_as = hd263_killer }
+	global_var:hd_sg_tian_xu ?= { save_scope_as = hd263_killer_tx }
+	hd263_s4_kill_effect = { WHO = yingchuan_zhong_024 KILLER = hd263_killer }
+	hd263_s4_kill_effect = { WHO = jiang_wei KILLER = hd263_killer }
+	hd263_s4_kill_effect = { WHO = jiang_bin KILLER = hd263_killer }
+	hd263_s4_kill_effect = { WHO = zhuojun_liu_005 KILLER = hd263_killer }
+	hd263_s4_kill_effect = { WHO = deng_ai KILLER = hd263_killer_tx }
+	hd263_s4_kill_effect = { WHO = deng_zhong KILLER = hd263_killer_tx }
+	global_var:hd_sg_yingchuan_zhong_024 ?= { save_scope_as = hd_news_b }
+	scope:hd263_wei = { save_scope_as = hd_news_a }
+	hd_world_news_send_effect = { EVENT = hd263.0930 }
+	debug_log = "HD263 S4 MUTINY DONE"
+}
+# 在 scope:hd263_s4_change 里：$WHO$ 的头衔交天子，封臣改投天子
+hd263_s4_strip_effect = {
+	global_var:hd_sg_$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes is_landed = yes NOT = { this = scope:hd263_wei }
+				OR = { NOT = { hd263_relay_trigger = yes } top_liege ?= scope:hd263_wei } # 接力：不收外国的地
+			}
+			every_held_title = {
+				limit = { is_noble_family_title = no is_landless_type_title = no }
+				change_title_holder = { holder = scope:hd263_wei change = scope:hd263_s4_change take_baronies = yes }
+			}
+			every_vassal = {
+				change_liege = { liege = scope:hd263_wei change = scope:hd263_s4_change }
+			}
+		}
+	}
+}
+# 电脑才杀（被杀者有凶手时记凶手）；接力时只杀有 hd263_relay_s4_kill 标记的人
+hd263_s4_kill_effect = {
+	global_var:hd_sg_$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				OR = {
+					NOT = { hd263_relay_trigger = yes }
+					has_character_flag = hd263_relay_s4_kill
+				}
+			}
+			if = {
+				limit = { exists = scope:$KILLER$ scope:$KILLER$ = { is_alive = yes } }
+				death = { death_reason = death_murder_known killer = scope:$KILLER$ }
+			}
+			else = { death = { death_reason = death_murder } }
+		}
+	}
+}
+
+# 玩家钟会起兵：独立战争（二万），姜维（电脑、在其帐下）随之
+hd263_s4_zhonghui_rebel_effect = {
+	global_var:hd_sg_yingchuan_zhong_024 ?= {
+		hd263_rebel_effect = { LEVIES = 20000 }
+	}
+	if = { limit = { exists = scope:hd263_rebel_war } set_global_variable = hd_hev_263_zhonghui }
+	hd263_news_effect = { A = global_var:hd_sg_yingchuan_zhong_024 B = title:h_china.holder EVENT = hd263.0935 }
+}
+
+############################################################
+# S5 晋公（263.11.18 十月朔起；现任司马氏权臣、在位魏帝——按位置认人，2026-12-01）
+# 成功才记（hd263_s5_ok，在 hd263_s5_effect 里设）；执行失败下次心跳再试，直到禅代完成或心跳截止。
+# 等玩家回话时设 hd263_s5_pending；玩家拒绝第一次一年（12 次心跳）后再问，第二次作罢（hd263_s5_refused）
+############################################################
+hd263_s5_check_effect = {
+	hd263_cooldown_tick_effect = { KEY = s5 }
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s5_ok }
+			NOT = { exists = global_var:hd263_s5_pending }
+			NOT = { exists = global_var:hd263_s5_refused }
+			NOT = { exists = global_var:hd263_s5_cooldown }
+			NOT = { exists = global_var:hd263_s8_done }
+			current_date >= 263.11.18
+			hd263_has_sima_regent_trigger = yes
+		}
+		hd263_save_sima_regent_effect = { NAME = hd263_s5_target }
+		if = {
+			# 玩家已同意过（0500.a 或 0505.a）而上次执行失败：不再发事件，直接重试
+			limit = { exists = global_var:hd263_s5_accepted }
+			hd263_s5_effect = yes
+		}
+		else_if = {
+			limit = { global_var:hd263_s5_target ?= { is_ai = no } }
+			set_global_variable = hd263_s5_pending
+			global_var:hd263_s5_target = { trigger_event = hd263.0500 }
+		}
+		else = { hd263_s5_ask_emperor_effect = yes }
+	}
+}
+hd263_s5_ask_emperor_effect = {
+	if = {
+		limit = { title:h_china.holder ?= { is_ai = no } }
+		set_global_variable = hd263_s5_pending
+		title:h_china.holder = { trigger_event = hd263.0505 }
+	}
+	else = { hd263_s5_effect = yes }
+}
+
+# 现任司马氏权臣存进全局变量 $NAME$（权臣记录优先，接力局再认司马氏丞相）
+hd263_save_sima_regent_effect = {
+	if = {
+		limit = { title:h_china.var:hd_court_regent ?= { hd263_sima_regent_trigger = yes } }
+		set_global_variable = { name = $NAME$ value = title:h_china.var:hd_court_regent }
+	}
+	else_if = {
+		limit = { title:e_WJ_minister_cheng_xiang.holder ?= { hd263_sima_regent_trigger = yes } }
+		set_global_variable = { name = $NAME$ value = title:e_WJ_minister_cheng_xiang.holder }
+	}
+}
+
+# 冷却计数（按心跳）：每次心跳减 1，到 0 撤去
+hd263_cooldown_tick_effect = {
+	if = {
+		limit = { exists = global_var:hd263_$KEY$_cooldown }
+		change_global_variable = { name = hd263_$KEY$_cooldown add = -1 }
+		if = {
+			limit = { global_var:hd263_$KEY$_cooldown <= 0 }
+			remove_global_variable = hd263_$KEY$_cooldown
+		}
+	}
+}
+
+# 玩家拒绝（S5、S7、S8 共用）：撤等待锁；第一次冷却 $PULSES$ 次心跳后再问，第二次作罢（hd263_$KEY$_refused）
+# 整体包 hidden_effect：选项提示是模拟执行，先设后读的全局变量会每帧报错
+hd263_refusal_effect = {
+	hidden_effect = {
+		if = {
+			limit = { exists = global_var:hd263_$KEY$_pending }
+			remove_global_variable = hd263_$KEY$_pending
+		}
+		if = {
+			limit = { exists = global_var:hd263_$KEY$_accepted }
+			remove_global_variable = hd263_$KEY$_accepted
+		}
+		if = {
+			limit = { exists = global_var:hd263_$KEY$_refusals }
+			change_global_variable = { name = hd263_$KEY$_refusals add = 1 }
+		}
+		else = { set_global_variable = { name = hd263_$KEY$_refusals value = 1 } }
+		if = {
+			limit = {
+				exists = global_var:hd263_$KEY$_refusals
+				global_var:hd263_$KEY$_refusals >= 2
+			}
+			set_global_variable = hd263_$KEY$_refused
+			debug_log = "HD263 $KEY$ REFUSED_TWICE"
+		}
+		else = {
+			set_global_variable = { name = hd263_$KEY$_cooldown value = $PULSES$ }
+			debug_log = "HD263 $KEY$ REFUSED_RETRY_LATER"
+		}
+	}
+}
+
+# 封晋公：照实封公（WJ_rf_commit）新建王国级"晋国"（wj_rf_rank = 1、世家继承），国都晋阳（太原郡治）；
+# 并州本部七郡逐郡走 WJ_rf_transfer_duchy 并入晋国（boki 10-20 选"照实封新建、剧本固定七郡"）；冯翊、安定、新平、平凉与刘豹不动。
+# 不走选郡界面、不调 WJ_rf_release_outside_offices（司马昭的河内等领地和丞相照留）、不扣天子正统
+hd263_s5_effect = {
+	hidden_effect = { # 选项预览解析不了执行时才建的头衔（同 WJ_rf_promote）
+		# 受封者：hd263_s5_check_effect 存下的现任司马氏权臣（2026-12-01 按位置认人，不写死司马昭）
+		global_var:hd263_s5_target ?= { save_scope_as = hd263_zhao save_scope_as = wj_rf_beneficiary }
+		title:h_china.holder = { save_scope_as = hd263_wei save_scope_as = wj_rf_sovereign }
+		if = {
+			limit = {
+				exists = scope:hd263_wei
+				scope:hd263_wei = { hd263_wei_emperor_trigger = yes }
+				scope:hd263_zhao ?= {
+					is_alive = yes
+					is_landed = yes
+					hd263_is_sima_trigger = yes
+					NOT = { this = top_liege }
+					top_liege = scope:hd263_wei
+				}
+			}
+			title:d_taiyuan = { save_scope_as = wj_rf_capital_duchy title_capital_county = { save_scope_as = wj_rf_capital_county } }
+			# 重试时不重建：上次已建好晋国（转移失败）就沿用
+			if = {
+				limit = { NOT = { exists = global_var:hd263_jin_fief } }
+				create_dynamic_title = { tier = kingdom name = hd263_jin_fief_name }
+				scope:new_title = {
+					set_variable = { name = wj_rf_rank value = 1 }
+					set_variable = { name = wj_rf_name_source value = title:k_uuii_bingzhou }
+					set_definitive_form = yes
+					set_variable = { name = wj_rf_stem_capital value = title:d_taiyuan }
+					set_variable = { name = wj_rf_name_code value = 13 } # 并州 → "晋"（WJ_rf_name_bingzhou）
+					set_capital_county = scope:wj_rf_capital_county
+					set_coa = title:d_taiyuan hd_keep_realm_color_effect = { WHO = scope:wj_rf_beneficiary FALLBACK = title:d_taiyuan }
+				}
+				set_global_variable = { name = hd263_jin_fief value = scope:new_title }
+			}
+			global_var:hd263_jin_fief = { save_scope_as = wj_rf_new_fief }
+			create_title_and_vassal_change = { type = granted save_scope_as = wj_rf_change add_claim_on_loss = no }
+			scope:wj_rf_new_fief = { change_title_holder = { holder = scope:hd263_zhao change = scope:wj_rf_change government_base = scope:hd263_wei } }
+			hd263_s5_duchy_effect = { DUCHY = d_taiyuan }
+			hd263_s5_duchy_effect = { DUCHY = d_shangdang }
+			hd263_s5_duchy_effect = { DUCHY = d_shangdang_sili }
+			hd263_s5_duchy_effect = { DUCHY = d_xinxing }
+			hd263_s5_duchy_effect = { DUCHY = d_yanmen_youzhou }
+			hd263_s5_duchy_effect = { DUCHY = d_wuxiang }
+			hd263_s5_duchy_effect = { DUCHY = d_jianxing }
+			# 国都晋阳交司马昭（照 WJ_rf_commit；接力局玩家持有不夺）
+			scope:wj_rf_capital_county = {
+				if = {
+					limit = {
+						NOT = { holder ?= scope:hd263_zhao }
+						OR = {
+							NOT = { exists = holder }
+							holder ?= { top_liege = scope:hd263_wei OR = { NOT = { hd263_relay_trigger = yes } is_ai = yes } }
+						}
+					}
+					change_title_holder = { holder = scope:hd263_zhao change = scope:wj_rf_change government_base = scope:hd263_wei }
+				}
+				set_variable = { name = wj_rf_capital_of value = scope:wj_rf_new_fief }
+			}
+			resolve_title_and_vassal_change = scope:wj_rf_change
+			# 校正（执行后复核必改 2）：冯翊、安定、新平、平凉郡守与刘豹若随并州被引擎改投司马昭，改回天子
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_s5_fix add_claim_on_loss = no }
+			hd263_s5_unpull_effect = { WHO = title:d_fengyi.holder TAG = d_fengyi }
+			hd263_s5_unpull_effect = { WHO = title:d_anding.holder TAG = d_anding }
+			hd263_s5_unpull_effect = { WHO = title:d_xinping.holder TAG = d_xinping }
+			hd263_s5_unpull_effect = { WHO = title:d_pingliang.holder TAG = d_pingliang }
+			hd263_s5_unpull_effect = { WHO = character:xiongnu_liu_010 TAG = liu_bao }
+			resolve_title_and_vassal_change = scope:hd263_s5_fix
+			scope:hd263_zhao = {
+				if = {
+					limit = { scope:wj_rf_new_fief.holder ?= scope:hd263_zhao }
+					if = { limit = { has_variable = wj_peer_rank } WJ_peer_clear = yes } # 照 WJ_rf_commit：实封公取代原爵
+					if = {
+						limit = { scope:wj_rf_capital_county.holder ?= scope:hd263_zhao }
+						set_realm_capital = scope:wj_rf_capital_county
+					}
+					set_primary_title_to = scope:wj_rf_new_fief
+					set_variable = { name = wj_rf_cooldown value = yes years = 3 }
+					WJ_rf_refresh_holder = yes
+					scope:wj_rf_new_fief = { save_scope_as = wj_rf_law_title }
+					trigger_event = WJ_rf.4 # 晋国、晋阳设世家继承
+					title:h_china = { set_variable = { name = hd_court_regent_title value = scope:hd263_zhao.primary_title } }
+					add_prestige = 500
+					set_global_variable = hd263_s5_ok
+					debug_log = "HD263 S5 JIN_GONG OK"
+				}
+				else = { debug_log = "HD263 S5 JIN_GONG BAD_RETRY" } # 未记 s5_ok，下次心跳再试
+			}
+			if = {
+				limit = { exists = global_var:hd263_s5_ok }
+				hd263_news_effect = { A = scope:hd263_zhao B = scope:hd263_wei EVENT = hd263.0950 }
+			}
+		}
+		else = { debug_log = "HD263 S5 JIN_GONG SKIPPED_RETRY" } # 受封者已死、失地、独立或不再是天子封臣：不建晋国，下次心跳再试
+	}
+	if = {
+		limit = { exists = global_var:hd263_s5_pending }
+		remove_global_variable = hd263_s5_pending
+	}
+}
+# 一郡并入晋国：郡在魏境内才动；郡守是接力局玩家的只改法理、不改投（玩家郡守不强行改投）
+hd263_s5_duchy_effect = {
+	title:$DUCHY$ = {
+		if = {
+			limit = {
+				any_de_jure_county = { exists = holder holder.top_liege = scope:hd263_wei }
+				OR = {
+					NOT = { exists = holder }
+					holder ?= { top_liege = scope:hd263_wei }
+				}
+			}
+			if = {
+				limit = {
+					hd263_relay_trigger = yes
+					holder ?= { is_ai = no NOT = { this = scope:hd263_zhao } }
+				}
+				if = { limit = { NOT = { has_variable = wj_rf_original_liege } exists = de_jure_liege }
+					set_variable = { name = wj_rf_original_liege value = de_jure_liege }
+				}
+				scope:wj_rf_new_fief = { add_to_variable_list = { name = wj_rf_duchies target = title:$DUCHY$ } }
+				set_de_jure_liege_title = scope:wj_rf_new_fief
+			}
+			else = { WJ_rf_transfer_duchy = yes }
+		}
+	}
+}
+
+############################################################
+# S6 晋王（264.5.2 起，咸熙元年三月己卯；S5 已封）：称谓改王，魏改元咸熙
+############################################################
+hd263_s6_check_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd263_s5_ok
+			NOT = { exists = global_var:hd263_s6_done }
+			NOT = { exists = global_var:hd263_s8_done }
+			current_date >= 264.5.2
+			exists = global_var:hd263_jin_fief
+			global_var:hd263_jin_fief.holder ?= { is_alive = yes hd263_is_sima_trigger = yes }
+			title:h_china.holder ?= { hd263_wei_emperor_trigger = yes }
+		}
+		set_global_variable = hd263_s6_done
+		global_var:hd263_jin_fief.holder = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = hd263.0600
+			}
+			else = { hd263_s6_effect = yes }
+		}
+	}
+}
+# 进爵晋王：照 WJ_rf_promote 新建帝国级"晋国"（wj_rf_rank = 2）套住晋公国（boki 10-20）；
+# 剧本跳过 WJ_rf_can_promote 的玩家/百县/录尚书事门槛，天子须持霸权级（h_china）
+hd263_s6_effect = {
+	hidden_effect = { # 选项预览解析不了执行时才建的头衔（同 WJ_rf_promote）
+		# 进爵者：晋国（公国级实封）的现任持有者（2026-12-01 按位置认人，不写死司马昭）
+		global_var:hd263_jin_fief ?= { holder ?= { save_scope_as = hd263_s6_who } }
+		scope:hd263_s6_who ?= {
+			# 玩家已用「请求晋封为王」决议进过王：认那个王国，不再另建
+			if = {
+				limit = {
+					NOT = { exists = global_var:hd263_jin_wang }
+					any_held_title = { has_variable = wj_rf_rank var:wj_rf_rank = 2 }
+				}
+				random_held_title = {
+					limit = { has_variable = wj_rf_rank var:wj_rf_rank = 2 }
+					set_global_variable = { name = hd263_jin_wang value = this }
+				}
+				debug_log = "HD263 S6 JIN_WANG_TITLE ADOPTED"
+			}
+			if = {
+				limit = {
+					is_alive = yes
+					has_title = global_var:hd263_jin_fief
+					NOT = { exists = global_var:hd263_jin_wang }
+					NOT = { any_held_title = { has_variable = wj_rf_rank var:wj_rf_rank = 2 } }
+					top_liege = { has_title = title:h_china NOT = { this = scope:hd263_s6_who } }
+				}
+				save_scope_as = wj_rf_beneficiary
+				top_liege = { save_scope_as = wj_rf_sovereign }
+				global_var:hd263_jin_fief = { save_scope_as = wj_rf_new_fief }
+				create_dynamic_title = { tier = empire name = hd263_jin_fief_name }
+				scope:new_title = {
+					save_scope_as = wj_rf_new_kingdom
+					set_variable = { name = wj_rf_rank value = 2 }
+					set_variable = { name = wj_rf_constituent_fief value = scope:wj_rf_new_fief }
+					set_definitive_form = yes
+					set_variable = { name = wj_rf_name_code value = scope:wj_rf_new_fief.var:wj_rf_name_code }
+					set_variable = { name = wj_rf_stem_capital value = scope:wj_rf_new_fief.var:wj_rf_stem_capital }
+					set_capital_county = scope:wj_rf_new_fief.title_capital_county
+					set_coa = scope:wj_rf_new_fief set_color_from_title = scope:wj_rf_new_fief
+				}
+				create_title_and_vassal_change = { type = granted save_scope_as = wj_rf_change add_claim_on_loss = no }
+				scope:wj_rf_new_kingdom = { change_title_holder = { holder = scope:wj_rf_beneficiary change = scope:wj_rf_change } }
+				change_liege = { liege = scope:wj_rf_sovereign change = scope:wj_rf_change }
+				resolve_title_and_vassal_change = scope:wj_rf_change
+				if = {
+					limit = { scope:wj_rf_new_kingdom.holder ?= scope:wj_rf_beneficiary }
+					set_global_variable = { name = hd263_jin_wang value = scope:wj_rf_new_kingdom }
+					scope:wj_rf_new_fief = { set_de_jure_liege_title = scope:wj_rf_new_kingdom }
+					set_primary_title_to = scope:wj_rf_new_kingdom
+					WJ_rf_refresh_holder = yes
+					scope:wj_rf_new_kingdom = { save_scope_as = wj_rf_law_title }
+					scope:wj_rf_new_fief.title_capital_county = { save_scope_as = wj_rf_capital_county }
+					trigger_event = WJ_rf.4 # 晋王国设世家继承
+					title:h_china = { set_variable = { name = hd_court_regent_title value = scope:wj_rf_new_kingdom } }
+					debug_log = "HD263 S6 JIN_WANG_TITLE OK"
+				}
+				else = { debug_log = "HD263 S6 JIN_WANG_TITLE BAD" }
+			}
+			add_prestige = 500
+		}
+		title:h_china.holder ?= {
+			if = {
+				limit = { is_independent_ruler = yes }
+				hd_22_change_era_effect = { KEY = xianxi YEAR = 1 }
+			}
+		}
+		if = {
+			limit = { exists = scope:hd263_s6_who }
+			hd263_news_effect = { A = scope:hd263_s6_who B = title:h_china.holder EVENT = hd263.0960 }
+		}
+		set_global_variable = hd_hev_263_jinwang
+		debug_log = "HD263 S6 JIN_WANG"
+	}
+}
+
+############################################################
+# S7 司马昭病逝（265.9.6，咸熙二年八月辛卯；只对电脑到日去世，现有定时病逝保留不动）。任何司马氏权臣死都由 on_death 交接给接任者
+############################################################
+hd263_s7_check_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd263_zhao_dead }
+			current_date >= 265.9.6
+			character:si_ma_zhao ?= { is_alive = yes is_ai = yes }
+			global_var:hd_sg_si_ma_yan ?= { is_alive = yes }
+			# 253 局接力：司马昭须是天子封臣兼权臣；伐蜀了结后才病逝（269.1.1 硬上限）
+			OR = {
+				NOT = { hd263_relay_trigger = yes }
+				AND = {
+					title:h_china.var:hd_court_regent ?= character:si_ma_zhao
+					character:si_ma_zhao = { liege ?= title:h_china.holder }
+					OR = {
+						hd263_relay_fashu_settled_trigger = yes
+						current_date >= 269.1.1
+					}
+				}
+			}
+		}
+		hd263_s7_pass_effect = yes
+		# 接力：交地后司马昭已无地，on_death 不一定认得他，由 S7 自己记死并排司马炎接任
+		if = {
+			limit = { hd263_relay_trigger = yes }
+			set_global_variable = hd263_zhao_dead
+			character:si_ma_zhao = { hd263_succession_open_effect = yes }
+		}
+		character:si_ma_zhao = { death = { death_reason = death_natural_causes } }
+	}
+}
+
+############################################################
+# 司马氏权臣身后接任（2026-12-01 按位置认人）：死者是现任司马氏权臣（或晋国、晋王国持有者）即开接任，
+# 接任者依次取司马炎、死者的司马氏继承人、魏境内司马懿一支子孙中最年长的成年男丁（总控 2026-12-01 全库统一），存 global_var:hd263_jin_heir。
+# 成功装上权臣才记 hd263_s7_ok；失败由心跳（hd263_s7_retry_effect）重试，直到禅代完成或心跳截止
+############################################################
+
+# 开接任。Scope：死者（on_death 里，或 S7 接力分支里即将病逝的司马昭）
+hd263_succession_open_effect = {
+	set_global_variable = { name = hd263_succ_dead value = this }
+	set_global_variable = hd263_succ_open
+	if = { limit = { exists = global_var:hd263_s7_ok } remove_global_variable = hd263_s7_ok }
+	if = { limit = { exists = global_var:hd263_s7_pending } remove_global_variable = hd263_s7_pending }
+	if = { limit = { exists = global_var:hd263_s7_refused } remove_global_variable = hd263_s7_refused }
+	if = { limit = { exists = global_var:hd263_s7_refusals } remove_global_variable = hd263_s7_refusals }
+	if = { limit = { exists = global_var:hd263_s7_cooldown } remove_global_variable = hd263_s7_cooldown }
+	if = { limit = { exists = global_var:hd263_s7_accepted } remove_global_variable = hd263_s7_accepted }
+	set_global_variable = hd263_s7_first_wait # 第 3 天的 hd263_yan_succession 撤去；之前心跳不重试（挟天子系统第 2 天先立继承人）
+	hd263_pick_heir_effect = yes
+	title:h_china = { trigger_event = { on_action = hd263_yan_succession days = 3 } }
+}
+
+# 选接任者。Scope：死者
+hd263_pick_heir_effect = {
+	save_scope_as = hd263_heir_of
+	if = { limit = { exists = global_var:hd263_jin_heir } remove_global_variable = hd263_jin_heir }
+	if = {
+		limit = {
+			global_var:hd_sg_si_ma_yan ?= {
+				is_alive = yes
+				is_imprisoned = no
+				NOT = { this = scope:hd263_heir_of }
+			}
+		}
+		set_global_variable = { name = hd263_jin_heir value = global_var:hd_sg_si_ma_yan }
+	}
+	else_if = {
+		limit = {
+			primary_heir ?= {
+				is_alive = yes
+				is_imprisoned = no
+				is_adult = yes
+				hd263_is_sima_trigger = yes
+				NOT = { this = scope:hd263_heir_of }
+			}
+		}
+		set_global_variable = { name = hd263_jin_heir value = primary_heir }
+	}
+	# 第三顺位（总控 2026-12-01 全库统一）：司马懿一支子孙中最年长的成年男丁（不取司马孚等旁支）。
+	# 218 局司马懿一支在分家 hd218_house_si_ma_yi，先在分家里找；找不到再在 henei_sima 里按血缘（hd263_sima_yi_line_trigger）找
+	else = {
+		house:hd218_house_si_ma_yi ?= {
+			ordered_house_member = {
+				limit = { hd263_heir_candidate_trigger = yes }
+				order_by = age
+				set_global_variable = { name = hd263_jin_heir value = this }
+			}
+		}
+		if = {
+			limit = { NOT = { exists = global_var:hd263_jin_heir } }
+			house:henei_sima ?= {
+				ordered_house_member = {
+					limit = { hd263_heir_candidate_trigger = yes }
+					order_by = age
+					set_global_variable = { name = hd263_jin_heir value = this }
+				}
+			}
+		}
+	}
+	if = {
+		limit = { exists = global_var:hd263_jin_heir }
+		debug_log = "HD263 S7 HEIR_PICKED"
+	}
+	else = { debug_log = "HD263 S7 NO_HEIR" }
+}
+
+# 心跳重试：接任已开、未成功、未在等玩家、禅代未完成；接任者没了就重选
+hd263_s7_retry_effect = {
+	hd263_cooldown_tick_effect = { KEY = s7 }
+	if = {
+		limit = {
+			exists = global_var:hd263_succ_open
+			NOT = { exists = global_var:hd263_s7_ok }
+			NOT = { exists = global_var:hd263_s7_pending }
+			NOT = { exists = global_var:hd263_s7_refused }
+			NOT = { exists = global_var:hd263_s7_cooldown }
+			NOT = { exists = global_var:hd263_s7_first_wait }
+			NOT = { exists = global_var:hd263_s8_done }
+		}
+		if = {
+			limit = { NOT = { global_var:hd263_jin_heir ?= { is_alive = yes } } }
+			global_var:hd263_succ_dead ?= { hd263_pick_heir_effect = yes }
+		}
+		debug_log = "HD263 S7 RETRY"
+		hd263_yan_succession_route_effect = yes
+	}
+}
+
+# 生前交接：晋（并州）、河内与其余领地、封臣交司马炎
+hd263_s7_pass_effect = {
+	global_var:hd_sg_si_ma_yan ?= { save_scope_as = hd263_yan }
+	# 先把辅政锁指向司马炎（免得转移中拜官把晋国郡守收归天子）；丞相官职不随领地转，接任时再授
+	title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = scope:hd263_yan } }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd263_s7_change add_claim_on_loss = no }
+	character:si_ma_zhao = {
+		every_held_title = {
+			limit = {
+				is_noble_family_title = no
+				is_landless_type_title = no
+				NOT = { this = title:e_WJ_minister_cheng_xiang }
+			}
+			change_title_holder = { holder = scope:hd263_yan change = scope:hd263_s7_change take_baronies = yes }
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd263_yan } }
+			change_liege = { liege = scope:hd263_yan change = scope:hd263_s7_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd263_s7_change
+	scope:hd263_yan = {
+		if = {
+			limit = { NOT = { liege ?= title:h_china.holder } is_independent_ruler = no }
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_s7_fix add_claim_on_loss = no }
+			change_liege = { liege = title:h_china.holder change = scope:hd263_s7_fix }
+			resolve_title_and_vassal_change = scope:hd263_s7_fix
+		}
+		hd263_jin_primary_effect = yes
+	}
+	debug_log = "HD263 S7 PASS_TO_YAN"
+}
+
+# 司马昭死后第 3 天：头衔若已被任命给别人就收回交司马炎，再走接任（天子是玩家问天子，司马炎是玩家问他）
+hd263_yan_succession_route_effect = {
+	if = {
+		limit = {
+			global_var:hd263_jin_heir ?= { is_alive = yes }
+			NOT = { exists = global_var:hd263_s7_ok }
+			NOT = { exists = global_var:hd263_s7_pending }
+		}
+		global_var:hd263_jin_heir ?= { save_scope_as = hd263_yan }
+		title:h_china.holder ?= { save_scope_as = hd263_wei }
+		create_title_and_vassal_change = { type = granted save_scope_as = hd263_s7r_change add_claim_on_loss = no }
+		# 晋公国、晋王国（实封头衔）
+		global_var:hd263_jin_fief ?= {
+			if = {
+				limit = { exists = global_var:hd263_s5_ok exists = holder NOT = { holder ?= scope:hd263_yan } NOT = { holder ?= { is_ai = no } } }   # 玩家继承人的头衔不收（执行后复核建议 8）
+				change_title_holder = { holder = scope:hd263_yan change = scope:hd263_s7r_change }
+			}
+		}
+		global_var:hd263_jin_wang ?= {
+			if = {
+				limit = { exists = holder NOT = { holder ?= scope:hd263_yan } NOT = { holder ?= { is_ai = no } } }
+				change_title_holder = { holder = scope:hd263_yan change = scope:hd263_s7r_change }
+			}
+		}
+		title:d_henei = {
+			if = {
+				limit = {
+					exists = holder
+					NOT = { holder ?= scope:hd263_yan }
+					NOT = { holder ?= { is_ai = no } }
+					OR = {
+						NOT = { hd263_relay_trigger = yes }
+						holder ?= { OR = { this = scope:hd263_wei dynasty ?= scope:hd263_yan.dynasty } } # 接力：只从天子或司马氏手里收
+					}
+				}
+				holder = { save_scope_as = hd263_henei_old }
+				every_in_de_jure_hierarchy = {
+					limit = { tier = tier_county holder ?= scope:hd263_henei_old }
+					change_title_holder = { holder = scope:hd263_yan change = scope:hd263_s7r_change take_baronies = yes }
+				}
+				change_title_holder = { holder = scope:hd263_yan change = scope:hd263_s7r_change }
+			}
+		}
+		resolve_title_and_vassal_change = scope:hd263_s7r_change
+		# 晋国郡守改投司马炎
+		if = {
+			limit = { exists = global_var:hd263_s5_ok }
+			create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd263_s7v_change add_claim_on_loss = no }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_taiyuan }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_shangdang }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_shangdang_sili }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_xinxing }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_yanmen_youzhou }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_wuxiang }
+			hd263_s7_duchy_liege_effect = { DUCHY = d_jianxing }
+			resolve_title_and_vassal_change = scope:hd263_s7v_change
+		}
+		scope:hd263_yan = {
+			hd263_jin_primary_effect = yes # 晋公/晋王称谓由实封头衔的 wj_rf_rank 显示
+		}
+		if = {
+			limit = { scope:hd263_yan = { is_landed = yes } }
+			debug_log = "HD263 S7 YAN_LANDED OK"
+		}
+		else = { debug_log = "HD263 S7 YAN_LANDED BAD" }
+		# 接任（等玩家回话时设 hd263_s7_pending；玩家已同意过而上次失败则直接重试）
+		if = {
+			limit = { exists = global_var:hd263_s7_accepted }
+			hd263_yan_regency_effect = yes
+		}
+		else_if = {
+			limit = { title:h_china.holder ?= { is_ai = no } }
+			set_global_variable = hd263_s7_pending
+			title:h_china.holder = { trigger_event = hd263.0700 }
+		}
+		else_if = {
+			limit = { scope:hd263_yan = { is_ai = no } }
+			set_global_variable = hd263_s7_pending
+			scope:hd263_yan = { trigger_event = hd263.0710 }
+		}
+		else = { hd263_yan_regency_effect = yes }
+	}
+	else = { debug_log = "HD263 S7 NO_YAN" }
+}
+hd263_s7_duchy_liege_effect = {
+	title:$DUCHY$.holder ?= {
+		if = {
+			limit = {
+				NOT = { this = scope:hd263_yan }
+				NOT = { this = scope:hd263_wei }
+				NOT = { liege ?= scope:hd263_yan }
+				top_liege ?= scope:hd263_wei
+			}
+			change_liege = { liege = scope:hd263_yan change = scope:hd263_s7v_change }
+		}
+	}
+}
+
+# 司马炎接任权臣：先设辅政锁（免得授丞相时晋国郡守被收归天子），再授丞相、秘书省、装权臣
+hd263_yan_regency_effect = {
+	if = {
+		limit = { exists = global_var:hd263_s7_pending }
+		remove_global_variable = hd263_s7_pending
+	}
+	global_var:hd263_jin_heir ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				title:h_china.holder ?= { NOT = { global_var:hd263_jin_heir ?= this } }
+				liege ?= title:h_china.holder
+			}
+			title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = global_var:hd263_jin_heir } }
+			hd218_grant_chengxiang_effect = yes
+			WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
+			hd_court_install_regency_effect = yes
+			set_global_variable = hd_hev_263_yan_regency
+			hd_court_set_stance_effect = { STANCE = moni }
+			# 权臣任期到 266.3.1
+			if = {
+				limit = { current_date < 265.3.1 }
+				add_character_flag = { flag = hd_court_regent_tenure days = 365 }
+			}
+			else_if = {
+				limit = { current_date < 266.3.1 }
+				add_character_flag = { flag = hd_court_regent_tenure days = 180 }
+			}
+			if = {
+				limit = { title:h_china.var:hd_court_regent ?= this }
+				set_global_variable = hd263_s7_ok
+				debug_log = "HD263 S7 YAN_REGENCY OK"
+			}
+			else = { debug_log = "HD263 S7 YAN_REGENCY BAD_RETRY" }
+			if = {
+				limit = {
+					OR = {
+						NOT = { exists = global_var:hd263_s5_ok }
+						title:d_taiyuan.holder ?= { OR = { global_var:hd263_jin_heir ?= this liege ?= global_var:hd263_jin_heir } }
+					}
+				}
+				debug_log = "HD263 S7 JIN_VASSALS OK"
+			}
+			else = { debug_log = "HD263 S7 JIN_VASSALS BAD" }
+		}
+		else = { debug_log = "HD263 S7 YAN_REGENCY SKIPPED_RETRY" }
+	}
+}
+
+############################################################
+# S8 魏晋禅代（266.2.8 起，泰始元年十二月丙寅；现任司马氏权臣受禅、在位魏帝禅位——按位置认人，2026-12-01）
+# 仪式（WJ_ab_history_begin 三辞三让）走完、进 hd263_shandai_effect_after_ritual 才记 hd263_s8_done。
+# 仪式进行中设 hd263_s8_ritual、受禅者存 hd263_s8_receiver；心跳见受禅者身上已无 wj_ab_history（中止）或受禅者已死，
+# 即撤锁、半年（6 次心跳）后再议。玩家不受、不禅：第一次半年后再议，第二次作罢（hd263_s8_refused）
+############################################################
+hd263_s8_check_effect = {
+	hd263_cooldown_tick_effect = { KEY = s8 }
+	if = {
+		limit = {
+			exists = global_var:hd263_s8_ritual
+			NOT = { exists = global_var:hd263_s8_done }
+		}
+		if = {
+			limit = {
+				NOT = { global_var:hd263_s8_receiver ?= { is_alive = yes has_variable = wj_ab_history } }
+			}
+			remove_global_variable = hd263_s8_ritual
+			set_global_variable = { name = hd263_s8_cooldown value = 6 }
+			debug_log = "HD263 S8 RITUAL_ABORTED RETRY_IN_HALF_YEAR"
+		}
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = global_var:hd263_s8_done }
+			NOT = { exists = global_var:hd263_s8_pending }
+			NOT = { exists = global_var:hd263_s8_refused }
+			NOT = { exists = global_var:hd263_s8_cooldown }
+			current_date >= 266.2.8
+			# 253 局接力：伐蜀了结（且不在伐蜀战中）后才禅代；269.6.1 硬上限
+			OR = {
+				NOT = { hd263_relay_trigger = yes }
+				hd263_relay_fashu_settled_trigger = yes
+				current_date >= 269.6.1 # 硬上限：到期不再等伐蜀
+			}
+			hd263_has_sima_regent_trigger = yes
+		}
+		hd263_save_sima_regent_effect = { NAME = hd263_s8_receiver }
+		if = {
+			# 史实：电脑司马昭不受禅；司马炎在世时等 S7 交接（司马炎不在则由在任的司马氏权臣受禅）
+			limit = {
+				global_var:hd263_s8_receiver ?= {
+					this = character:si_ma_zhao
+					is_ai = yes
+				}
+				global_var:hd_sg_si_ma_yan ?= { is_alive = yes }
+			}
+			debug_log = "HD263 S8 WAIT_AI_ZHAO"
+		}
+		else_if = {
+			limit = { global_var:hd263_s8_receiver ?= { is_ai = no } }
+			set_global_variable = hd263_s8_pending
+			global_var:hd263_s8_receiver = { trigger_event = hd263.0800 }
+		}
+		else_if = {
+			limit = { title:h_china.holder ?= { is_ai = no } }
+			set_global_variable = hd263_s8_pending
+			title:h_china.holder = { trigger_event = hd263.0805 }
+		}
+		else = { global_var:hd263_s8_receiver ?= { hd263_s8_begin_effect = yes } }
+	}
+}
+
+# 开仪式：记锁与受禅者，再进三辞三让。Scope：受禅者
+hd263_s8_begin_effect = {
+	if = {
+		limit = { exists = global_var:hd263_s8_pending }
+		remove_global_variable = hd263_s8_pending
+	}
+	set_global_variable = hd263_s8_ritual
+	set_global_variable = { name = hd263_s8_receiver value = this }
+	debug_log = "HD263 S8 RITUAL_BEGIN"
+	hd263_shandai_effect = yes
+}
+
+# 禅代。Root：受禅者（现任司马氏权臣）
+hd263_shandai_effect = {
+ WJ_ab_history_begin = { KIND = jin THRONE = title:h_china }
+}
+# Private historical settlement: invoked only after the common abdication ritual.
+hd263_shandai_effect_after_ritual = {
+	# 仪式走完才记禅代完成（2026-12-01 甲）
+	set_global_variable = hd263_s8_done
+	if = {
+		limit = { exists = global_var:hd263_s8_ritual }
+		remove_global_variable = hd263_s8_ritual
+	}
+	save_scope_as = hd263_new
+	title:h_china.holder = { save_scope_as = hd263_old }
+	# ① 结束二元统治、清权臣记录与立场
+	scope:hd263_old = {
+		if = {
+			limit = { has_active_diarchy = yes }
+			end_diarchy = yes
+		}
+	}
+	hd_court_release_effect = yes
+	title:h_china = { remove_variable = hd_dc_ten_qjc_regent }
+	scope:hd263_new = {
+		remove_variable = hd_court_stance
+		remove_character_modifier = hd_court_stance_zunhan_modifier
+		remove_character_modifier = hd_court_stance_moni_modifier
+		remove_character_flag = hd_court_regent_tenure
+	}
+	# ② 受禅者先脱离曹奂独立
+	scope:hd263_new = {
+		if = {
+			limit = { exists = liege }
+			create_title_and_vassal_change = { type = independency save_scope_as = hd263_s8_free add_claim_on_loss = no }
+			becomes_independent = { change = scope:hd263_s8_free }
+			resolve_title_and_vassal_change = scope:hd263_s8_free
+		}
+	}
+	# ③ 曹奂的头衔（不含世族）与封臣尽归新帝
+	create_title_and_vassal_change = { type = usurped save_scope_as = hd263_s8_change add_claim_on_loss = no }
+	scope:hd263_old = {
+		every_held_title = {
+			limit = { is_noble_family_title = no }
+			change_title_holder = { holder = scope:hd263_new change = scope:hd263_s8_change take_baronies = yes }
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd263_new } }
+			change_liege = { liege = scope:hd263_new change = scope:hd263_s8_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd263_s8_change
+	# ④ 新帝主头衔、政体、京城
+	scope:hd263_new = {
+		if = {
+			limit = { has_title = title:h_china }
+			set_primary_title_to = title:h_china
+			if = {
+				limit = { NOT = { has_government = celestial_government } }
+				change_government = celestial_government
+			}
+			if = {
+				limit = { title:c_luoyang.holder ?= this }
+				set_realm_capital = title:c_luoyang
+			}
+		}
+	}
+	title:h_china = {
+		set_capital_county = title:c_luoyang
+		set_variable = { name = hd_court_capital_county value = title:c_luoyang }
+	}
+	# ⑤ 玉玺；曹奂为陈留王，入新帝宫中
+	scope:hd263_old = {
+		every_character_artifact = {
+			limit = { has_variable = han_artifact_imperial_seal }
+			set_owner = { target = scope:hd263_new }
+		}
+		if = {
+			limit = { is_alive = yes is_ruler = no NOT = { is_courtier_of = scope:hd263_new } }
+			set_employer = scope:hd263_new
+		}
+	}
+	# ⑥ 晋王国、晋公国销毁并入；旧档并州"晋"名清掉；国号"晋"（记到王朝上）；第 2 天复查
+	hd263_jin_dissolve_effect = yes
+	title:k_uuii_bingzhou = { reset_title_name = yes } # 本次改版前的存档 S5 曾把并州改名"晋"
+	hd263_jin_name_effect = yes
+	title:h_china = { trigger_event = { on_action = hd263_jin_name_recheck days = 2 } }
+	# ⑦ 年号泰始元年；正统统一由三辞三让结算
+	scope:hd263_new = {
+		hd_22_change_era_effect = { KEY = taishi YEAR = 1 }
+		add_prestige = 1000
+	}
+	# 丞相：天子不能兼任（218 实测会被引擎辞掉销毁），交贾充；贾充不在就交引擎处理
+	scope:hd263_new = {
+		if = {
+			limit = { has_title = title:e_WJ_minister_cheng_xiang }
+			if = {
+				limit = { character:jia_chong ?= { is_alive = yes NOT = { this = scope:hd263_new } } }
+				character:jia_chong = { hd218_grant_chengxiang_effect = yes }
+				debug_log = "HD263 S8 CHENGXIANG -> JIA_CHONG"
+			}
+			else = { debug_log = "HD263 S8 CHENGXIANG LEFT_TO_ENGINE" }
+		}
+	}
+	set_global_variable = hd_hev_263_shandai
+	hd263_news_effect = { A = scope:hd263_new B = scope:hd263_old EVENT = hd263.0980 }
+	if = {
+		limit = {
+			scope:hd263_new = { has_title = title:h_china is_independent_ruler = yes }
+			scope:hd263_old = { is_landed = no }
+		}
+		debug_log = "HD263 S8 OK"
+	}
+	else = { debug_log = "HD263 S8 BAD" }
+}
+
+# 国号"晋"：h_china 持有者是司马氏时设名并记到王朝上（照 hd_nbc_realm_name_effect，FIXED = yes）
+hd263_jin_name_effect = {
+	title:h_china.holder ?= {
+		if = {
+			limit = { hd263_is_sima_trigger = yes }
+			primary_title = { set_title_name = dynn_title_jin }
+			dynasty ?= {
+				remove_variable = hd_fixed_realm_title
+				set_variable = { name = hd_fixed_realm_name value = flag:dynn_title_jin }
+			}
+		}
+	}
+}
+
+# 主头衔设为晋王国（有则）或晋公国，刷新实封称谓显示。Scope：持有人
+hd263_jin_primary_effect = {
+	if = {
+		limit = { exists = global_var:hd263_jin_wang global_var:hd263_jin_wang.holder ?= this }
+		set_primary_title_to = global_var:hd263_jin_wang
+	}
+	else_if = {
+		limit = { exists = global_var:hd263_jin_fief global_var:hd263_jin_fief.holder ?= this }
+		set_primary_title_to = global_var:hd263_jin_fief
+	}
+	WJ_rf_refresh_holder = yes
+}
+
+# 禅代：晋王国、晋公国并入天子直辖后销毁（boki 10-20）。先销毁王国级，再销毁公国级；
+# 七郡法理由实封销毁钩子 WJ_rf_destroyed → WJ_rf_restore_destroyed_fief 还原到并州等原上级。Scope：受禅者
+hd263_jin_dissolve_effect = {
+	save_scope_as = hd263_jin_dissolver
+	global_var:hd263_jin_wang ?= {
+		if = {
+			limit = { holder ?= scope:hd263_jin_dissolver }
+			scope:hd263_jin_dissolver = { destroy_title = global_var:hd263_jin_wang }
+		}
+	}
+	global_var:hd263_jin_fief ?= {
+		if = {
+			limit = { holder ?= scope:hd263_jin_dissolver }
+			scope:hd263_jin_dissolver = { destroy_title = global_var:hd263_jin_fief }
+		}
+	}
+	if = {
+		limit = { has_title = title:h_china }
+		set_primary_title_to = title:h_china
+	}
+	WJ_rf_refresh_holder = yes
+	remove_global_variable = hd263_jin_wang
+	remove_global_variable = hd263_jin_fief
+	debug_log = "HD263 S8 JIN_FIEF_DISSOLVED"
+}
+
+# S5 校正：$WHO$ 若已改投司马昭，改回天子
+hd263_s5_unpull_effect = {
+	$WHO$ ?= {
+		if = {
+			limit = { liege ?= scope:hd263_zhao }
+			change_liege = { liege = scope:hd263_wei change = scope:hd263_s5_fix }
+			debug_log = "HD263 S5 DEJURE_PULL_FIXED $TAG$"
+		}
+	}
+}
+# S2 校正：$WHO$ 若已改投邓艾，改回天子
+hd263_s2_unpull_effect = {
+	global_var:hd_sg_$WHO$ ?= {
+		if = {
+			limit = { is_alive = yes liege ?= scope:hd263_ai }
+			change_liege = { liege = scope:hd263_wei change = scope:hd263_s2_fix }
+			debug_log = "HD263 S2 DEJURE_PULL_FIXED $WHO$"
+		}
+	}
+}
+
+# 权臣任期续期（执行后复核建议 1）：禅代前（心跳截止 270.1.1 前），每次心跳给当前司马氏权臣补 60 天任期，免得废立决议抢在禅代之前
+# 2026-12-01：禅代可能因仪式中止、拒绝而推迟，263 开局也续到禅代为止；按位置认司马氏，不写死司马昭、司马炎
+hd263_tenure_renew_effect = {
+	if = {
+		limit = {
+			current_date < 270.1.1
+			NOT = { exists = global_var:hd263_s8_done }
+			exists = title:h_china.var:hd_court_regent
+		}
+		title:h_china.var:hd_court_regent = {
+			if = {
+				limit = { is_alive = yes hd263_is_sima_trigger = yes }
+				add_character_flag = { flag = hd_court_regent_tenure days = 60 }
+			}
+		}
+	}
+}

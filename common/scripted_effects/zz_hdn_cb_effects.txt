@@ -146,9 +146,114 @@ hdn_cb_jing_dispatch_effect = {
 	}
 }
 
+# 清掉连片判定的结果（作答之后、或重算之前）
+hdn_cb_cao_core_clear_effect = {
+	character:cao_cao ?= {
+		if = { limit = { has_variable = hdn_cb_conn_nanyang } remove_variable = hdn_cb_conn_nanyang }
+		if = { limit = { has_variable = hdn_cb_conn_adjacent } remove_variable = hdn_cb_conn_adjacent }
+	}
+}
+
+# 曹操本土连片判定（2026-12-06）。不用 is_connected_to：它寻路时按谁的领地走查不实，曹操挟天子时
+# 若按顶层领主（天子）的整个领地算就不对。这里自己生长：从曹操都城县起，每圈把已标记县的陆路相邻县
+# （any_neighboring_county）中、持有者是曹操或曹操之下的人的县标进来，直到某圈无新增。
+# 曹操有领主时（挟天子），领主本人直辖的县也可标进来当通路（2026-12-06 用户定），但不算宛县、不算接壤点。
+# 结果：曹操身上 hdn_cb_conn_nanyang（宛县在本土内）、hdn_cb_conn_adjacent（本土有县与荆州之主或其封臣的县相邻）。
+# 只在 hdn_cb.0120 发出与作答时调用；县上的标记和名单用完即清，结果由 hdn_cb_cao_core_clear_effect 清。
+hdn_cb_cao_core_compute_effect = {
+	hdn_cb_cao_core_clear_effect = yes
+	character:cao_cao ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				exists = capital_county
+				exists = title:k_uuii_jingzhou.holder
+			}
+			save_scope_as = hdn_cb_cc
+			title:k_uuii_jingzhou.holder = { save_scope_as = hdn_cb_cc_foe }
+			capital_county = {
+				set_variable = hdn_cb_core_mark
+				save_scope_as = hdn_cb_cc_add
+			}
+			add_to_variable_list = { name = hdn_cb_core target = scope:hdn_cb_cc_add }
+			add_to_variable_list = { name = hdn_cb_core_front target = scope:hdn_cb_cc_add }
+			# 每圈只从上一圈新标的县（前沿）往外长一层，每县只扫一次；前沿为空即停。上限 120 圈，远超中原到南阳的县距
+			while = {
+				count = 120
+				if = {
+					limit = {
+						any_in_list = { variable = hdn_cb_core_front }
+					}
+					every_in_list = {
+						variable = hdn_cb_core_front
+						every_neighboring_county = {
+							limit = { hdn_cb_core_grow_ok_trigger = yes }
+							set_variable = hdn_cb_core_mark
+							save_scope_as = hdn_cb_cc_add
+							scope:hdn_cb_cc = { add_to_variable_list = { name = hdn_cb_core_new target = scope:hdn_cb_cc_add } }
+						}
+					}
+					clear_variable_list = hdn_cb_core_front
+					every_in_list = {
+						variable = hdn_cb_core_new
+						save_scope_as = hdn_cb_cc_add
+						scope:hdn_cb_cc = {
+							add_to_variable_list = { name = hdn_cb_core target = scope:hdn_cb_cc_add }
+							add_to_variable_list = { name = hdn_cb_core_front target = scope:hdn_cb_cc_add }
+						}
+					}
+					clear_variable_list = hdn_cb_core_new
+				}
+			}
+			if = {
+				limit = {
+					title:d_nanyang.title_capital_county ?= {
+						has_variable = hdn_cb_core_mark
+						holder ?= { hdn_cb_in_cao_realm_trigger = yes }	# 天子的县只当通路，宛须在曹操治下
+					}
+				}
+				set_variable = hdn_cb_conn_nanyang
+			}
+			if = {
+				limit = {
+					any_in_list = {
+						variable = hdn_cb_core
+						holder ?= { hdn_cb_in_cao_realm_trigger = yes }	# 接壤点只算曹操治下的县，不算天子直辖县
+						any_neighboring_county = {
+							holder ?= {
+								OR = {
+									this = scope:hdn_cb_cc_foe
+									is_vassal_or_below_of = scope:hdn_cb_cc_foe
+								}
+							}
+						}
+					}
+				}
+				set_variable = hdn_cb_conn_adjacent
+			}
+			# 清县上标记与名单
+			every_in_list = {
+				variable = hdn_cb_core
+				remove_variable = hdn_cb_core_mark
+			}
+			clear_variable_list = hdn_cb_core
+			clear_variable_list = hdn_cb_core_front
+		}
+	}
+}
+
 # 荆州之主举州降曹。Scope：荆州之主
 hdn_cb_jing_surrender_effect = {
 	save_scope_as = hdn_cb_jl_s
+	# 护栏：作答时按此刻局面重算本土连片；降曹两前提（本土含宛县、本土与荆州接壤）不成立则改走抗
+	hdn_cb_cao_core_compute_effect = yes
+	if = {
+		limit = { hdn_cb_jing_can_surrender_trigger = no }
+		debug_log = "HDN CB JING_SURRENDER_BLOCK AT_EFFECT"
+		hdn_cb_cao_core_clear_effect = yes
+		hdn_cb_jing_resist_effect = yes
+	}
+	else = {
 	# 第二拍的资格在转移之前判；刘备若在其下，先让他脱身，不随荆州一并归曹
 	if = {
 		limit = { hdn_cb_lb_south_ok_trigger = yes }
@@ -170,6 +275,8 @@ hdn_cb_jing_surrender_effect = {
 		hdn_cb_after_jing_effect = yes
 	}
 	debug_log = "HDN CB JING_SURRENDERED"
+	hdn_cb_cao_core_clear_effect = yes
+	}
 }
 
 # 某人连同封臣成为曹操的封臣。曹操最高只到王国级时，先把此人的王国级头衔交给曹操

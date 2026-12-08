@@ -1,0 +1,322 @@
+﻿# 2026-12-07 土地法（hd_land_law）效果
+# 法律在 common/laws/zz_hd_land_laws.txt；年脉冲、开局兜底、头衔易手钩子在 common/on_action/zz_hd_land_law_on_actions.txt
+
+############################################################
+# 县修正（写法同税法 zz_hd_tax_law_effects.txt：永久修正，改法时立即挂，每年补挂/清除）
+############################################################
+
+# Scope：县头衔。清掉两档土地法县修正
+hd_land_law_clear_county_effect = {
+	if = { limit = { has_county_modifier = hd_land_law_jingtian_county_modifier } remove_county_modifier = hd_land_law_jingtian_county_modifier }
+	if = { limit = { has_county_modifier = hd_land_law_guli_county_modifier } remove_county_modifier = hd_land_law_guli_county_modifier }
+}
+
+# Scope：独立君主。全境各县挂 $MODIFIER$；已挂着正确档的县不动，其余先清再挂
+hd_land_law_apply_realm_effect = {
+	every_realm_county = {
+		limit = { NOT = { has_county_modifier = $MODIFIER$ } }
+		hd_land_law_clear_county_effect = yes
+		add_county_modifier = $MODIFIER$
+	}
+}
+
+# Scope：独立君主。全境各县清空（合法私田 / 非郡国制）
+hd_land_law_clear_realm_effect = {
+	every_realm_county = {
+		limit = {
+			OR = {
+				has_county_modifier = hd_land_law_jingtian_county_modifier
+				has_county_modifier = hd_land_law_guli_county_modifier
+			}
+		}
+		hd_land_law_clear_county_effect = yes
+	}
+}
+
+############################################################
+# 世族头衔持有者对君主的好感
+############################################################
+# 发放对象：君主 every_noble_family（原版 06_ep3_interactions.txt、game_start.txt 在最高领主身上用）的持有者，君主本人除外
+# 记账：君主的人物变量列表 hd_land_law_op_holders 记下发过好感的人，改法、年脉冲、头衔易手时先按列表逐个移除再重发，
+#   所以离开国境、失去世族头衔的人会在下一次重发时被清掉；好感本身另带 400 天时限兜底（列表随君主死亡消失时也会自然到期）
+
+# Scope：君主。按列表移除已发的两种好感并清空列表
+hd_land_law_opinion_clear_effect = {
+	save_scope_as = hd_land_op_ruler
+	if = {
+		limit = { has_variable_list = hd_land_law_op_holders }
+		every_in_list = {
+			variable = hd_land_law_op_holders
+			limit = { is_alive = yes }
+			if = {
+				limit = {
+					has_opinion_modifier = {
+						target = scope:hd_land_op_ruler
+						modifier = hd_land_law_jingtian_opinion
+					}
+				}
+				remove_opinion = {
+					target = scope:hd_land_op_ruler
+					modifier = hd_land_law_jingtian_opinion
+				}
+			}
+			if = {
+				limit = {
+					has_opinion_modifier = {
+						target = scope:hd_land_op_ruler
+						modifier = hd_land_law_guli_opinion
+					}
+				}
+				remove_opinion = {
+					target = scope:hd_land_op_ruler
+					modifier = hd_land_law_guli_opinion
+				}
+			}
+		}
+		clear_variable_list = hd_land_law_op_holders
+	}
+}
+
+# Scope：君主。给境内全部世族头衔持有者发 $OPINION$（先调 hd_land_law_opinion_clear_effect）
+hd_land_law_opinion_grant_effect = {
+	save_scope_as = hd_land_op_ruler
+	every_noble_family = {
+		limit = {
+			exists = holder
+			NOT = { holder = scope:hd_land_op_ruler }
+		}
+		holder = {
+			save_temporary_scope_as = hd_land_op_tgt
+			if = {
+				limit = {
+					is_alive = yes
+					scope:hd_land_op_ruler = {
+						NOT = {
+							is_target_in_variable_list = {
+								name = hd_land_law_op_holders
+								target = scope:hd_land_op_tgt
+							}
+						}
+					}
+				}
+				add_opinion = {
+					target = scope:hd_land_op_ruler
+					modifier = $OPINION$
+					days = 400
+				}
+				scope:hd_land_op_ruler = {
+					add_to_variable_list = {
+						name = hd_land_law_op_holders
+						target = scope:hd_land_op_tgt
+					}
+				}
+			}
+		}
+	}
+}
+
+# Scope：君主。按现行法律重发好感（年脉冲、头衔易手用；不是郡国制独立君主则只清不发）
+hd_land_law_opinion_sync_effect = {
+	hd_land_law_opinion_clear_effect = yes
+	if = {
+		limit = {
+			is_independent_ruler = yes
+			government_has_flag = government_is_celestial
+		}
+		if = {
+			limit = { has_realm_law = hd_land_law_jingtian }
+			hd_land_law_opinion_grant_effect = { OPINION = hd_land_law_jingtian_opinion }
+		}
+		else_if = {
+			limit = { has_realm_law = hd_land_law_guli }
+			hd_land_law_opinion_grant_effect = { OPINION = hd_land_law_guli_opinion }
+		}
+	}
+}
+
+############################################################
+# 坞堡联动：改法后给境内坞堡主与世族头衔持有者延后一天刷新（启用坞堡数缓存、上限、停用、部曲），并按需通知
+############################################################
+# 坞堡的启用与县效果、坞堡主加成由 hd_wubao_province_enabled_trigger 实时判定，这里只为刷新缓存和通知
+# $NOTIFY$：suspended（改行井田制）/ restored（从井田制改回）/ none
+
+# Scope：君主
+hd_land_law_wubao_refresh_realm_effect = {
+	save_scope_as = hd_land_wb_ruler
+	if = {
+		limit = { has_global_variable_list = hd_wubao_provinces }
+		every_in_global_list = {
+			variable = hd_wubao_provinces
+			limit = {
+				county.holder.top_liege ?= scope:hd_land_wb_ruler
+				trade_post_district ?= { district_type = district_type:hd_wubao_district }
+			}
+			trade_post_owner ?= {
+				if = {
+					limit = { NOT = { is_in_list = hd_land_wb_owners } }
+					add_to_temporary_list = hd_land_wb_owners
+				}
+			}
+		}
+	}
+	every_noble_family = {
+		limit = { exists = holder }
+		holder = {
+			if = {
+				limit = {
+					hd_wubao_is_estate_lord_trigger = yes
+					NOT = { is_in_list = hd_land_wb_owners }
+					NOT = { is_in_list = hd_land_wb_nf_holders }
+				}
+				add_to_temporary_list = hd_land_wb_nf_holders
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_land_wb_owners
+		limit = { is_alive = yes }
+		hd_land_law_wubao_notify_$NOTIFY$_effect = yes
+		hd_wubao_refresh_later_effect = yes
+	}
+	every_in_list = {
+		list = hd_land_wb_nf_holders
+		limit = { is_alive = yes }
+		hd_wubao_refresh_later_effect = yes
+	}
+}
+
+# Scope：坞堡主。需 scope:hd_land_wb_ruler
+hd_land_law_wubao_notify_suspended_effect = {
+	if = {
+		limit = { is_ai = no }
+		send_interface_message = {
+			type = event_generic_bad
+			title = hd_land_law_wubao_suspended_msg_title
+			desc = hd_land_law_wubao_suspended_msg_desc
+			left_icon = scope:hd_land_wb_ruler
+		}
+	}
+}
+hd_land_law_wubao_notify_restored_effect = {
+	if = {
+		limit = { is_ai = no }
+		send_interface_message = {
+			type = event_generic_good
+			title = hd_land_law_wubao_restored_msg_title
+			desc = hd_land_law_wubao_restored_msg_desc
+			left_icon = scope:hd_land_wb_ruler
+		}
+	}
+}
+hd_land_law_wubao_notify_none_effect = {
+}
+
+############################################################
+# 改法（各档 on_pass 的 hidden_effect 调用；root = 君主）
+############################################################
+
+hd_land_law_on_pass_effect = {
+	hd_land_law_pass_$LAW$_effect = yes
+	# 次日按新法律重算朝中世族、寒门满意度（朝廷年结算之外只写这两个变量，不动衰减）
+	trigger_event = {
+		on_action = hd_land_law_pass_delayed
+		days = 1
+	}
+}
+
+# Scope：君主。按现行法律立即重写世族、寒门满意度（只在朋党朝廷已建立时）
+hd_land_law_party_sat_refresh_effect = {
+	if = {
+		limit = { hd_party_court_initialized_trigger = yes }
+		set_variable = { name = hd_party_shizu_satisfaction value = hd_party_satisfaction_shizu_value }
+		set_variable = { name = hd_party_hanmen_satisfaction value = hd_party_satisfaction_hanmen_value }
+	}
+}
+
+hd_land_law_pass_jingtian_effect = {
+	hd_land_law_apply_realm_effect = { MODIFIER = hd_land_law_jingtian_county_modifier }
+	hd_land_law_opinion_clear_effect = yes
+	hd_land_law_opinion_grant_effect = { OPINION = hd_land_law_jingtian_opinion }
+	if = {
+		limit = { NOT = { has_variable = hd_land_law_was_jingtian } }
+		hd_land_law_wubao_refresh_realm_effect = { NOTIFY = suspended }
+	}
+	else = {
+		hd_land_law_wubao_refresh_realm_effect = { NOTIFY = none }
+	}
+	set_variable = hd_land_law_was_jingtian
+}
+
+hd_land_law_pass_sitian_effect = {
+	hd_land_law_clear_realm_effect = yes
+	hd_land_law_opinion_clear_effect = yes
+	hd_land_law_pass_leave_jingtian_effect = yes
+}
+
+hd_land_law_pass_guli_effect = {
+	hd_land_law_apply_realm_effect = { MODIFIER = hd_land_law_guli_county_modifier }
+	hd_land_law_opinion_clear_effect = yes
+	hd_land_law_opinion_grant_effect = { OPINION = hd_land_law_guli_opinion }
+	hd_land_law_pass_leave_jingtian_effect = yes
+}
+
+# 改为合法私田/鼓励私田：原先是井田制则通知坞堡主恢复
+hd_land_law_pass_leave_jingtian_effect = {
+	if = {
+		limit = { has_variable = hd_land_law_was_jingtian }
+		remove_variable = hd_land_law_was_jingtian
+		hd_land_law_wubao_refresh_realm_effect = { NOTIFY = restored }
+	}
+	else = {
+		hd_land_law_wubao_refresh_realm_effect = { NOTIFY = none }
+	}
+}
+
+############################################################
+# 全境按现行法律刷新（年脉冲、新君主即位用；root = 独立君主）
+############################################################
+hd_land_law_refresh_realm_effect = {
+	if = {
+		limit = { government_has_flag = government_is_celestial }
+		# 兜底：没有任何一档（新独立者没拿到默认档等）就落在合法私田
+		if = {
+			limit = {
+				NOT = { has_realm_law = hd_land_law_jingtian }
+				NOT = { has_realm_law = hd_land_law_sitian }
+				NOT = { has_realm_law = hd_land_law_guli }
+			}
+			add_realm_law_skip_effects = hd_land_law_sitian
+		}
+		if = {
+			limit = { has_realm_law = hd_land_law_jingtian }
+			hd_land_law_apply_realm_effect = { MODIFIER = hd_land_law_jingtian_county_modifier }
+			if = {
+				limit = { NOT = { has_variable = hd_land_law_was_jingtian } }
+				set_variable = hd_land_law_was_jingtian
+			}
+		}
+		else_if = {
+			limit = { has_realm_law = hd_land_law_guli }
+			hd_land_law_apply_realm_effect = { MODIFIER = hd_land_law_guli_county_modifier }
+			if = {
+				limit = { has_variable = hd_land_law_was_jingtian }
+				remove_variable = hd_land_law_was_jingtian
+			}
+		}
+		else = {
+			hd_land_law_clear_realm_effect = yes
+			if = {
+				limit = { has_variable = hd_land_law_was_jingtian }
+				remove_variable = hd_land_law_was_jingtian
+			}
+		}
+	}
+	else = {
+		hd_land_law_clear_realm_effect = yes
+		if = {
+			limit = { has_variable = hd_land_law_was_jingtian }
+			remove_variable = hd_land_law_was_jingtian
+		}
+	}
+	hd_land_law_opinion_sync_effect = yes
+}

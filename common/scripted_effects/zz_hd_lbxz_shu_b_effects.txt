@@ -48,6 +48,8 @@ hd_lbxz_shu_b_request_effect = {
 		limit = { hd_lbxz_shu_b_ready_trigger = yes }
 		set_global_variable = { name = hd_lbxz_shu_b_pending value = title:c_uuii_p_4282.holder.top_liege days = 90 }
 		set_global_variable = hd_lbxz_shu_b_asked
+		# 2026-12-06：先选定驻地（葭萌在益州之主治下就用葭萌，否则治下另取一县），事件正文据此取名
+		hdn_lb_shu_pick_camp_effect = { HOST = global_var:hd_lbxz_shu_b_pending }
 		debug_log = "HD_LBXZ2 RUSHU_B REQUEST"
 		if = { limit = { is_ai = no } trigger_event = hd_lbxz.0700 }
 		global_var:hd_lbxz_shu_b_pending ?= {
@@ -116,6 +118,28 @@ hd_lbxz_jing_choose_regent_effect = {
 			save_temporary_scope_as = hd_lbxz_regent
 		}
 	}
+	# 2026-12-06：以上都没有时放宽一级——刘备的任一成年、未被囚、电脑的封臣（先）或廷臣（后），按军事能力挑
+	if = {
+		limit = { NOT = { exists = scope:hd_lbxz_regent } }
+		ordered_vassal = {
+			limit = { hdn_lb_regent_fallback_trigger = yes }
+			order_by = martial
+			max = 1
+			save_temporary_scope_as = hd_lbxz_regent
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_lbxz_regent } }
+		ordered_courtier = {
+			limit = {
+				hdn_lb_regent_fallback_trigger = yes
+				is_ruler = no
+			}
+			order_by = martial
+			max = 1
+			save_temporary_scope_as = hd_lbxz_regent
+		}
+	}
 }
 
 # Scope：益州之主。
@@ -143,13 +167,12 @@ hd_lbxz_shu_b_accept_effect = {
 			exists = scope:hd_lbxz_regent
 			character:liu_bei ?= {
 				hd_lbxz_rushu_actor_trigger = yes
-				any_held_title = { tier = tier_county hd_lbxz_shu_b_jing_title_trigger = yes }
-				NOT = { any_held_title = { tier >= tier_kingdom hd_lbxz_shu_b_jing_title_trigger = no } }
+				is_landed = yes
 			}
 		}
 		character:liu_bei = { hd_lbxz_shu_b_transfer_effect = yes }
 	}
-	# 2026-12-01 入蜀走错路修正：电脑刘备直接求驻而没有合格留守者（或没有荆州的县）时，不留守，带着现有领地入蜀（zz_hdn_lb_rushu_effects.txt）
+	# 2026-12-06：放宽后仍一个可留守的人都没有，才带着现有领地入蜀（zz_hdn_lb_rushu_effects.txt），并记日志
 	else_if = {
 		limit = {
 			this = global_var:hd_lbxz_shu_b_pending
@@ -177,18 +200,36 @@ hd_lbxz_shu_b_transfer_effect = {
 			set_global_variable = { name = hd_lbxz_jing_old_seat value = this }
 		}
 	}
-	create_title_and_vassal_change = { type = granted save_scope_as = hd_lbxz_shu_guest_grant add_claim_on_loss = no }
-	title:d_zitong = { hd_lbxz_shu_b_grant_duchy_effect = yes }
-	title:d_wenshan = { hd_lbxz_shu_b_grant_duchy_effect = yes }
-	resolve_title_and_vassal_change = scope:hd_lbxz_shu_guest_grant
-	if = {
-		limit = { has_title = title:c_uuii_p_3617 }
-		set_global_variable = { name = hd_lbxz_jing_regent value = scope:hd_lbxz_regent }
-		every_held_title = {
-			limit = { hd_lbxz_shu_b_jing_title_trigger = yes }
-			add_to_global_variable_list = { name = hd_lbxz_regent_estate target = this }
+	# 2026-12-06：交割前先记下刘备原有的全部头衔（不分是否法理属荆州）与直属封臣；随后拨给的驻地不在其中
+	clear_global_variable_list = hd_lbxz_regent_estate
+	clear_global_variable_list = hdn_lb_regent_vassals
+	every_held_title = {
+		limit = {
+			tier >= tier_county
+			is_noble_family_title = no
+			is_landless_type_title = no
 		}
+		add_to_global_variable_list = { name = hd_lbxz_regent_estate target = this }
+	}
+	every_vassal = {
+		limit = {
+			is_alive = yes
+			NOT = { this = scope:hd_lbxz_regent }
+		}
+		add_to_global_variable_list = { name = hdn_lb_regent_vassals target = this }
+	}
+	# 驻地读实际选定的县（global_var:hdn_lb_shu_camp）
+	hdn_lb_shu_b_grant_camp_effect = yes
+	if = {
+		limit = {
+			exists = global_var:hdn_lb_shu_camp
+			has_title = global_var:hdn_lb_shu_camp
+		}
+		set_global_variable = { name = hd_lbxz_jing_regent value = scope:hd_lbxz_regent }
 		hd_lbxz_jing_estate_transfer_effect = { HEIR = scope:hd_lbxz_regent ESTATE = hd_lbxz_regent_estate }
+		hdn_lb_shu_b_hand_vassals_effect = yes
+		hdn_lb_shu_b_sweep_baronies_effect = yes
+		hdn_lb_shu_b_handover_log_effect = yes
 		scope:hd_lbxz_regent = {
 			if = {
 				limit = { is_independent_ruler = no }
@@ -209,7 +250,7 @@ hd_lbxz_shu_b_transfer_effect = {
 			change_liege = { liege = scope:hd_lbxz_guest_host change = scope:hd_lbxz_guest_oath }
 			resolve_title_and_vassal_change = scope:hd_lbxz_guest_oath
 		}
-		set_realm_capital = title:c_uuii_p_3617
+		set_realm_capital = global_var:hdn_lb_shu_camp
 		if = {
 			limit = {
 				liege ?= scope:hd_lbxz_guest_host
@@ -519,7 +560,7 @@ hd_lbxz_shu_b_return_effect = {
 			variable = hd_lbxz_regent_estate
 			limit = {
 				holder ?= scope:hd_lbxz_returning_land_from
-				NOT = { this ?= scope:hd_lbxz_regent_vassal_seat }
+				NOT = { AND = { exists = scope:hd_lbxz_regent_vassal_seat this = scope:hd_lbxz_regent_vassal_seat } } # HD：右侧作用域可能未设，?= 只护左侧
 			}
 			change_title_holder_include_vassals = {
 				holder = character:liu_bei
@@ -528,6 +569,8 @@ hd_lbxz_shu_b_return_effect = {
 			}
 		}
 		resolve_title_and_vassal_change = scope:hd_lbxz_return_jing
+		# 2026-12-06：入蜀时交给留守者的直属封臣，原样收回
+		hdn_lb_shu_b_return_vassals_effect = yes
 		hd_lbxz_regent_join_effect = yes
 		character:liu_bei = {
 			if = {
@@ -577,6 +620,7 @@ hd_lbxz_regent_join_effect = {
 
 hd_lbxz_shu_b_regent_cleanup_effect = {
 	clear_global_variable_list = hd_lbxz_regent_estate
+	clear_global_variable_list = hdn_lb_regent_vassals
 	clear_global_variable_list = hd_lbxz_regent_retinue
 	remove_global_variable = hd_lbxz_jing_regent
 	remove_global_variable = hd_lbxz_jing_regent_heir
