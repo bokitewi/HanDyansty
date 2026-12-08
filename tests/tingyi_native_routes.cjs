@@ -107,6 +107,21 @@ const check=(name,w)=>r.check(triggers[name].children,w.op,w.s);
 const action=(id,w)=>r.execute(one(sg[id],'effect').children,w.op,w.s);
 const identity=w=>[...Object.values(offices).map(p=>w.emp['council_task:'+p].councillor),...Object.values(court).map(p=>w.emp.holders[p]),...w.a.map(c=>c.titles.slice())];
 let cases=0;function test(name,fn){fn();cases++;}
+test('ordinary native seats remain routable before the chancellery exists',()=>{
+ for(const id of [2,13])for(const occupied of [false,true]){
+  const w=world(id,occupied);
+  delete w.emp['council_task:WJ_minister_cheng_xiang'];
+  assert(check('WJ_ty_native_covered',w));
+  assert(check('WJ_ty_native_appoint_valid',w));
+  action('WJ_ty_native_appoint',w);
+  assert.equal(w.op.vars.wj_ty_office,id);
+ }
+ const w=world(1,false);
+ delete w.emp['council_task:WJ_minister_cheng_xiang'];
+ delete w.s.wj_ty_native_task;
+ assert(!check('WJ_ty_native_council_slot',w));
+});
+
 test('all central offices map accurately; assignment and swapping only prepare drafts',()=>{
  for(const id of [...Object.keys(offices),...Object.keys(court)].map(Number).filter(i=>i!==1))for(const occupied of [false,true]){
   const w=world(id,occupied),before=identity(w);w.op.vars={wj_ty_confirmed:1,wj_ty_appointment_ty38:1,wj_ty_catalog:1,wj_ty_picker:1,wj_ty_target:w.holder,wj_ty_dismiss_kind:2};
@@ -574,13 +589,12 @@ test('palace vacancies cannot nominate an heir; the same living grand marshal ma
  assert(!walk(reconcile).some(({n})=>/heir|ordered_court_position_candidate/.test(n.key)));
 });
 test('nine minister title holders and the designated hereditary chancellor retain their title-gain paths',()=>{
- const normal=defs('common/on_action/WJ_court_ministry_on_actions.txt').WJ_court_minister_title_gain;
- assert.equal(one(one(normal,'trigger'),'scope:title.holder').value,'root');
- const appointments=walk(one(normal,'effect')).filter(({n})=>n.key==='got_minister_position_effect').map(({n})=>one(n,'MINISTER_POSITION').value);
+ const normal=walk(defs('common/on_action/title_on_actions.txt').on_title_gain).find(({n})=>n.key==='else_if'&&n.children.some(child=>child.key==='switch'&&child.children.some(arm=>arm.key==='title:e_minister_chancellor'))).n;
+ const appointments=walk(one(normal,'switch')).filter(({n})=>n.key==='got_minister_position_effect').map(({n})=>one(n,'MINISTER_POSITION').value);
  assert.deepEqual(appointments.sort(),Object.entries(offices).filter(([id])=>id!=='1').map(([,office])=>office).sort());
  const special=defs('common/on_action/WJ_chengxiang_ministry_on_actions.txt').WJ_cheng_xiang_title_gain;
  assert.equal(one(one(special,'trigger'),'scope:title.holder').value,'root');
- assert(walk(special).some(({n})=>n.key==='scope:title.var:wj_cx_successor'&&n.value==='root'));
+ assert(walk(special).some(({n})=>n.key==='has_character_flag'&&n.value==='wj_cx_formal_grant'));
  assert(walk(special).some(({n})=>n.key==='got_minister_position_effect'&&one(n,'MINISTER_POSITION').value===offices[1]));
  for(const hook of [normal,special])assert(!walk(hook).some(({n})=>n.key.startsWith('WJ_ty_native_')||n.key==='WJ_ty_managed_appointment_employer'));
 });

@@ -17,6 +17,8 @@ for(const key of ['WJ_ty_finish_case','WJ_ty_return_idle','WJ_ty_leave_law'])eff
 effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_gratitude;
 effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const triggers={...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt'),...defs('common/scripted_triggers/WJ_peerage_triggers.txt')};
+triggers.WJ_life_uses_han_calendar=defs('common/scripted_triggers/WJ_tianjia_era_triggers.txt').WJ_life_uses_han_calendar;
+triggers.WJ_has_crown_heir_trait=defs('common/scripted_triggers/WJ_tianjia_royal_triggers.txt').WJ_has_crown_heir_trait;
 triggers.WJ_ty_no_attached_self=defs('common/scripted_triggers/WJ_ty_military_matters_triggers.txt').WJ_ty_no_attached_self;
 triggers.WJ_ty_memorial_session=defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt').WJ_ty_memorial_session;
 // Native office qualification is tested independently in tingyi_ai_boundaries.
@@ -188,6 +190,15 @@ for(const memorial of [false,true]){
  const f=fixture({memorial}),a=f.author;a.is_ai=true;a.vars.wj_ty_peer_ai=1;a.vars.wj_ty_seat_5=a;
  assert.equal(r.number(values.WJ_ty_ai_reward_supervision,a,f.s),memorial?0:50,'AI bonus only actual seated supervisor');
 }
+const namingFlags = one(effects.WJ_ty_peer_workflow_result, 'if').children
+ .find(branch => branch.key === 'if' && one(branch, 'limit').children.some(term => term.value === 'wj_ty_award_naming_office'));
+assert.deepEqual(namingFlags.children.filter(branch => ['if','else_if'].includes(branch.key)).map(branch => {
+ const flag = one(one(branch, 'limit'), 'var:wj_ty_award_naming_office').value;
+ const save = one(branch, 'save_scope_value_as');
+ assert.equal(one(save, 'name').value, 'wj_ty_peer_decider_office');
+ assert.equal(one(save, 'value').value, flag);
+ return flag;
+}), ['flag:situ','flag:taichang','flag:emperor']);
 // Post-approval naming is rooted on Situ, Taichang, then the emperor. Authority and assets stay with the emperor.
 for(const mode of ['situ','taichang','emperor','jailed-situ','busy-taichang']){
  const f=fixture(),situ={...f.crown,name:'司徒',vars:{},lists:{},titles:[],events:[],is_ai:false},rites={...f.crown,name:'太常',vars:{},lists:{},titles:[],events:[],is_ai:false};

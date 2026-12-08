@@ -8,6 +8,7 @@ const actions = defs('common/on_action/WJ_tianjia_miaoshi_on_actions.txt');
 const events = defs('events/WJ_tianjia_miaoshi_events.txt');
 const effects = {
   ...defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt'),
+  ...defs('common/scripted_effects/WJ_abdication_effects.txt'),
   ...defs('common/scripted_effects/WJ_realm_memorial_effects.txt'),
 };
 const triggers = defs('common/scripted_triggers/WJ_tianjia_miaoshi_triggers.txt');
@@ -15,8 +16,17 @@ const names = defs('common/customizable_localization/WJ_tianjia_miaoshi_names.tx
 const is = property => (person, scopes, node) => Boolean(person[property]) === (node.value === 'yes');
 
 const engine = runner({
-  effects, triggers, values: {},
+  effects, triggers, values: defs('common/script_values/WJ_tianjia_miaoshi_values.txt'),
   primitives: {
+    is_target_in_variable_list: (target, scopes, node, args) =>
+      target.lists?.[one(node, 'name').value]?.includes(engine.resolve(one(node, 'target').value, target, scopes, args)) ?? false,
+    has_variable_list: (target, scopes, node) => Object.hasOwn(target.lists || {}, node.value),
+    any_in_list: (target, scopes, node) => {
+      assert.equal(one(node, 'always').value, 'yes');
+      assert(Object.hasOwn(target.lists || {}, one(node, 'variable').value), 'engine reports reads of undefined lists');
+      return (target.lists?.[one(node, 'variable').value]?.length || 0) > 0;
+    },
+    WJ_fief_qin_is_main: is('mainFief'),
     WJ_inner_emperor_trigger: is('emperor'),
     WJ_name_actual_emperor_trigger: is('emperor'),
     WJ_rf_has_fief: is('fief'),
@@ -28,7 +38,40 @@ const engine = runner({
     'dead_var:wj_miaoshi_custom_ending': (person, scopes, node) => person.dead.wj_miaoshi_custom_ending === Number(node.value),
   },
   onEffect(node, target, scopes, args) {
-    if (['WJ_name_before_death', 'WJ_miaoshi_initialize_effect', 'WJ_name_store_memorial_field', 'debug_log', 'debug_log_scopes'].includes(node.key)) return true;
+    if (['WJ_name_save_memorial_value', 'WJ_name_save_memorial_field', 'WJ_name_before_death', 'WJ_miaoshi_initialize_effect', 'WJ_name_store_memorial_field', 'debug_log', 'debug_log_scopes'].includes(node.key)) return true;
+    if (['add_to_variable_list', 'remove_list_variable'].includes(node.key)) {
+      const name = one(node, 'name').value;
+      const items = ((target.lists ||= {})[name] ||= []);
+      const item = engine.resolve(one(node, 'target').value, target, scopes, args);
+      if (node.key === 'add_to_variable_list') items.push(item);
+      else target.lists[name] = items.filter(existing => existing !== item);
+      return true;
+    }
+    if (node.key === 'add_character_modifier') {
+      (target.modifiers ||= []).push(one(node, 'modifier').value);
+      return true;
+    }
+    if (node.key === 'remove_character_modifier') {
+      target.modifiers = target.modifiers.filter(modifier => modifier !== node.value);
+      return true;
+    }
+    if (node.key === 'every_held_title') {
+      const limit = one(node, 'limit');
+      for (const title of target.titles) {
+        if (engine.check(limit.children, title, scopes, args))
+          engine.execute(node.children.filter(n => n !== limit), title, scopes, args);
+      }
+      return true;
+    }
+    if (node.key === 'every_in_list' && node.children.some(n => n.key === 'variable')) {
+      for (const item of target.lists?.[one(node, 'variable').value] || []) {
+        const local = { ...scopes, prev: target };
+        const limit = node.children.find(n => n.key === 'limit');
+        if (!limit || engine.check(limit.children, item, local, args))
+          engine.execute(node.children.filter(n => n.key !== 'variable' && n !== limit), item, local, args);
+      }
+      return true;
+    }
     if (node.key === 'add_trait') target.traits.push(node.value);
     else if (node.key === 'create_character') scopes[one(node, 'save_scope_as').value] = { is_alive: true, vars: {} };
     else if (node.key === 'give_nickname') {
@@ -55,6 +98,11 @@ const engine = runner({
       target.proceedsToShihao = true;
     } else if (node.key === 'trigger_event') {
       const payload = key => node.children?.find(entry => entry.key === key)?.value;
+      const timer = payload('on_action');
+      if (timer && timer.startsWith('WJ_health_')) {
+        (target.timers ||= []).push({ id: timer, days: engine.number(one(node, 'days'), target, scopes, args), scopes: { ...scopes } });
+        return true;
+      }
       target.events.push({
         id: node.value ?? payload('on_action') ?? payload('id'),
         days: Number(payload('days') ?? 0),
@@ -96,6 +144,9 @@ accession('flag:created');
 assert.equal(ruler.vars.wj_miaoshi_founded_throne, throne);
 assert.equal(ruler.traits.includes('SanGong_KaiGuo'), false, 'Founder classification waits for death');
 
+assert.equal(engine.check(one(actions.WJ_health_on_memorial_gain, 'trigger').children, ruler,
+  { root: ruler, title: throne }), false, 'ordinary title gains never enumerate an absent memorial list');
+
 const funeral = actions.WJ_miaoshi_death;
 const queue = person => {
   const scopes = { root: person };
@@ -124,10 +175,12 @@ delete throne.current_heir;
 throne.holder = secondRuler;
 throne.name = '后汉';
 ruler.is_alive = false;
+ruler.days_since_death = 3;
 const second = queue(secondRuler);
 assert.deepEqual(secondRuler.traits, ['SanGong_ShouCheng']);
 
 secondRuler.is_alive = false;
+secondRuler.days_since_death = 3;
 throne.holder = actualHeir;
 throne.name = '改元后';
 deliver(first);
@@ -141,6 +194,7 @@ assert.equal(secondRuler.dead.wj_realm_frozen_label.nickname, '后汉');
 const foreign = { emperor: true, dynasty: {}, is_alive: true, events: [] };
 for (const holder of [foreign, undefined]) {
   const deceased = { ...secondRuler, is_alive: true, traits: [], dead: {}, events: [] };
+  throne.holder = deceased;
   const relay = queue(deceased);
   deceased.is_alive = false;
   throne.holder = holder;
@@ -148,6 +202,68 @@ for (const holder of [foreign, undefined]) {
   assert.equal(deceased.dead.wj_realm_frozen_label.nickname, '改元后');
 }
 assert.deepEqual(foreign.events, [], 'different dynasty never receives the old court case');
+
+// Two deceased emperors can be adjudicated by the same living successor.
+assert.deepEqual(actualHeir.lists.wj_health_cases, [ruler, secondRuler]);
+assert.deepEqual(actualHeir.modifiers, ['WJ_handoff_health']);
+assert.deepEqual(actualHeir.timers.map(timer => timer.days), [57, 57]);
+const close = deceased => engine.run('WJ_health_close_memorial', actualHeir,
+  { root: actualHeir, XianDi: deceased, wj_health_memorial_title: throne });
+close(ruler);
+close(ruler);
+assert.deepEqual(actualHeir.modifiers, ['WJ_handoff_health']);
+const due = defs('common/on_action/WJ_abdication_on_actions.txt');
+for (const timer of actualHeir.timers)
+  engine.execute(one(due[timer.id], 'effect').children, actualHeir, timer.scopes);
+assert.deepEqual(actualHeir.modifiers, []);
+assert.equal(actualHeir.events.length, 2, 'expiry does not choose a posthumous name');
+secondRuler.days_since_death = 60;
+engine.run('WJ_health_open_memorial', actualHeir, { root: actualHeir, XianDi: secondRuler });
+assert.equal(actualHeir.timers.length, 2, 'a late dispatch cannot re-arm an expired case');
+
+// Fief actually transfers to another person than the predicted heir. The office check and funeral share health once.
+const fief = { mainFief: true, events: [], vars: {} };
+const lateDuke = { ...ruler, emperor: false, fief: true, traits: [], events: [], is_alive: true,
+  vars: { ...ruler.vars, wj_rf_owned_title: fief, wj_rf_miaoshi_rank: 1 }, titles: [fief] };
+const successor = { dynasty, is_alive: true, events: [] };
+fief.holder = lateDuke;
+fief.current_heir = otherHeir;
+engine.execute(one(funeral, 'effect').children, lateDuke, { root: lateDuke });
+const fiefRelay = fief.events.at(-1);
+assert.equal(fiefRelay.id, 'WJ_miaoshi_dispatch_fief');
+lateDuke.is_alive = false;
+lateDuke.days_since_death = 0;
+fief.holder = successor;
+engine.execute(one(actions.WJ_health_on_memorial_gain, 'effect').children, successor, { root: successor, title: fief });
+assert.deepEqual(successor.timers.map(timer => timer.days), [60]);
+const caseScopes = { root: successor, wj_health_case: 19 };
+engine.run('WJ_health_begin', successor, caseScopes, { KEY: 'scope:wj_health_case', DAYS: 3, TIMEOUT: 'WJ_health_power_due' });
+engine.run('WJ_health_end', successor, caseScopes, { KEY: 'scope:wj_health_case' });
+assert.deepEqual(successor.modifiers, ['WJ_handoff_health']);
+lateDuke.days_since_death = 3;
+deliver(fiefRelay);
+assert.equal(successor.events.at(-1).id, 'WJ_rf_shihao.1');
+assert.deepEqual(successor.timers.map(timer => timer.days), [60, 3], 'day three does not restart the funeral timer');
+engine.run('WJ_health_close_memorial', successor, successor.events.at(-1).scopes);
+assert.deepEqual(successor.modifiers, []);
+
+// Publication releases the regent and the new monarch. Placement still protects the previous emperor.
+const regent = { is_alive: true }, monarch = { is_alive: true }, retired = { is_alive: true };
+const crown = { vars: { wj_deposition_health_case: 31, wj_deposition_health_regent: regent,
+  wj_deposition_health_monarch: monarch } };
+regent['title:h_china'] = crown;
+for (const actor of [regent, monarch, retired])
+  engine.run('WJ_health_begin', actor, { root: actor, wj_health_case: 31 },
+    { KEY: 'scope:wj_health_case', DAYS: 60, TIMEOUT: 'WJ_health_power_due' });
+engine.run('WJ_health_finish_deposition', regent, { root: regent, wj_health_case: 30 });
+assert.deepEqual(regent.modifiers, ['WJ_handoff_health'], 'superseded proclamation');
+engine.run('WJ_health_finish_deposition', regent, { root: regent, wj_health_case: 31 });
+assert.deepEqual(regent.modifiers, []);
+assert.deepEqual(monarch.modifiers, []);
+assert.deepEqual(retired.modifiers, ['WJ_handoff_health']);
+assert.deepEqual(crown.vars, {});
+engine.run('WJ_health_end', retired, { root: retired, wj_health_case: 31 }, { KEY: 'scope:wj_health_case' });
+assert.deepEqual(retired.modifiers, []);
 
 const inputPage = events['HuangDi_miaoshi.008'];
 const widget = one(inputPage, 'widget');
@@ -181,5 +297,5 @@ for (const { deceased, key, suffix, stem } of cases) {
 }
 assert.notEqual(cases[0].deceased.dead.wj_miaoshi_custom_name_label, cases[1].deceased.dead.wj_miaoshi_custom_name_label);
 
-console.log('PASS: created throne, inheritance exclusions, same-dynasty crown routing at day 3, and both custom temple endings.');
+console.log('PASS: created throne, inheritance exclusions, same-dynasty crown routing at day 3, both custom temple endings, fief/office overlap, the 60-day memorial deadline and separate deposition/placement cleanup.');
 

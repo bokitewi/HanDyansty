@@ -32,6 +32,31 @@ e=runner({effects:{},triggers,values:defs('common/script_values/WJ_edict_values.
 }});
 const options=interaction.children.filter(n=>n.key==='send_option');
 const make=(emperor=true)=>({emperor,is_ai:false,is_alive:true,traits:[],gold:10000,influence:10000,toasts:0,prestige_level:4,laws:["celestial_bureaucracy_3"]});
+// The engine asks option visibility and eligibility before redirect runs.
+for (const proxy of [false, true]) {
+ const crown=make(); crown.top_liege=crown;
+ const actor=proxy?make(false):crown;
+ if(proxy){crown.puppeteer=actor; actor.top_liege=crown;}
+ const recipient={...make(false),top_liege:crown,is_landed:true,merit:3000};
+ const scopes={actor,recipient,root:actor,puppet_or_actor:crown,is_puppet_action:proxy};
+ assert(e.check(one(interaction,'is_valid_showing_failures_only').children,actor,scopes),'entry works before redirect');
+ for(const option of options){
+  for(const key of ['is_shown','is_valid']){
+   const gate=option.children.find(n=>n.key===key);
+   if(!gate)continue;
+   delete scopes.wj_edict_emperor;
+   assert.equal(gate.children[0].key,'WJ_edict_actor_valid');
+   assert(e.check(gate.children.slice(0,1),actor,scopes),'option entry validates its crown before specific conditions');
+   assert.equal(scopes.wj_edict_emperor,crown,'each option binds its actual crown before reading it');
+  }
+ }
+ if(proxy){
+  crown.puppeteer={};
+  delete scopes.wj_edict_emperor;
+  assert(!e.check(one(interaction,'is_valid_showing_failures_only').children,actor,scopes),'lost proxy control cannot open an order');
+ }
+}
+
 for(const kind of ['independent-hegemony','crowned-independent','uncrowned-king','chancellor','puppeteer']){
  const actor=make(['independent-hegemony','crowned-independent'].includes(kind)),recipient=make(false);
  const s={actor,recipient,puppet_or_actor:actor};

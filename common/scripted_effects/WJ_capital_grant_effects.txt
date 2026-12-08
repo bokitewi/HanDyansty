@@ -75,6 +75,21 @@ WJ_ty_capital_commit = {
   WJ_ty_capital_collect_jurisdiction = yes
   # Consume approval before any native resignation callbacks can re-enter.
   WJ_ty_invalidate = yes remove_variable = wj_ty_appointment_snapshot
+  # Release the unique office while the former holder still has its land.
+  # Title-loss cleanup runs too late when it waits until after the transaction.
+  save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:release_old_capital_contract }
+  scope:wj_ty_emperor = {
+   every_vassal_or_below = {
+    limit = { this != scope:wj_ty_target vassal_contract_has_flag = WJ_celestial_province_sili }
+    WJ_sili_release_capital_contract_effect = yes
+   }
+  }
+  # A refused release stops before stripping the nominee's job or transferring land.
+  if = { limit = {
+   scope:wj_ty_emperor = {
+    NOT = { any_vassal_or_below = { this != scope:wj_ty_target vassal_contract_has_flag = WJ_celestial_province_sili } }
+   }
+  }
   # The existing exact ministry exit retains its native job/title callbacks.
   save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:release_old_job }
   WJ_ty_removal_release_outer = yes
@@ -98,8 +113,8 @@ WJ_ty_capital_commit = {
   resolve_title_and_vassal_change = scope:WJ_capital_title_change
   if = { limit = { WJ_ty_capital_handoff_reached = yes }
    save_scope_value_as = { name = wj_ty_capital_failure_stage value = flag:capital_contract }
-   # Title-loss reconciliation normally waits one day. Release its stale unique
-   # capital slot now, then grant the real current holder through that same helper.
+   # The former slot was released before the title transaction. Reconcile
+   # against the actual holder and grant the new capital contract now.
    scope:wj_ty_emperor = { WJ_sili_reconcile_subrealm_effect = yes }
    if = { limit = { scope:wj_ty_target = { vassal_contract_has_flag = WJ_celestial_province_sili } }
     var:wj_ty_capital_kingdom = { save_scope_as = wj_ty_field_new_jurisdiction }
@@ -112,8 +127,13 @@ WJ_ty_capital_commit = {
    }
   }
   }
+  }
  }
  if = { limit = { scope:wj_ty_appointment_success = no }
+  # If the native title handoff was refused, its actual holder keeps the contract.
+  if = { limit = { NOT = { scope:wj_ty_capital_failure_stage = flag:preflight } }
+   var:wj_ty_emperor ?= { WJ_sili_reconcile_subrealm_effect = yes }
+  }
   set_variable = { name = wj_ty_appointment_failed value = 1 }
   set_variable = { name = wj_ty_capital_failed_stage value = scope:wj_ty_capital_failure_stage }
   # One failure report, with actual people/titles and the last reached native stage.
@@ -121,6 +141,37 @@ WJ_ty_capital_commit = {
   var:wj_ty_capital_kingdom.holder ?= { save_scope_as = wj_ty_capital_actual_kingdom_holder }
   var:wj_ty_capital_duchy.holder ?= { save_scope_as = wj_ty_capital_actual_duchy_holder }
   var:wj_ty_target.liege ?= { save_scope_as = wj_ty_capital_actual_nominee_liege }
+  if = {
+   limit = { scope:wj_ty_capital_failure_stage = flag:capital_contract }
+   # Report the actual post-transfer state; candidate identity can change on taking office.
+   if = { limit = { scope:wj_ty_target = { NOT = { government_has_flag = government_is_celestial } } }
+    error_log = "WJ_TY_CAPITAL CONTRACT: subject government is not celestial"
+   }
+   else_if = { limit = { scope:wj_ty_target = { WJ_has_celestial_province_contract_trigger = no } }
+    error_log = "WJ_TY_CAPITAL CONTRACT: subject has no celestial province contract group"
+   }
+   else_if = { limit = { scope:wj_ty_target = { hd_warlord_trigger = yes } }
+    error_log = "WJ_TY_CAPITAL CONTRACT: subject still holds the warlord primary title"
+   }
+   else_if = { limit = { scope:wj_ty_target = { WJ_sili_eligible_trigger = no } }
+    error_log = "WJ_TY_CAPITAL CONTRACT: subject no longer meets the actual capital-holder identity"
+   }
+   else = {
+    clear_saved_scope = wj_ty_capital_other_sili
+    scope:wj_ty_target.top_liege = {
+     every_vassal_or_below = {
+      limit = { this != scope:wj_ty_target vassal_contract_has_flag = WJ_celestial_province_sili }
+      save_scope_as = wj_ty_capital_other_sili
+     }
+    }
+    if = { limit = { exists = scope:wj_ty_capital_other_sili }
+     error_log = "WJ_TY_CAPITAL CONTRACT: another subject still occupies the unique capital slot"
+    }
+    else = {
+     error_log = "WJ_TY_CAPITAL CONTRACT: subject passed script prerequisites but native obligation write did not take effect"
+    }
+   }
+  }
   error_log_scopes = yes
  }
 }

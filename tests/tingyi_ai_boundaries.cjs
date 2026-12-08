@@ -7,6 +7,7 @@ const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
 const merge=(dir,names)=>Object.assign({},...names.map(n=>defs('common/'+dir+'/'+n+'.txt')));
 const triggers=merge('scripted_triggers',['WJ_ty_peerage_triggers','WJ_ty_peerage_land_triggers','WJ_ty_justice_triggers','WJ_ty_military_matters_triggers','WJ_ty_support_triggers','WJ_regency_manual_triggers']);
+for(const name of ['WJ_ty_era_ai_can_propose','WJ_ty_era_emperor_reluctant'])triggers[name]=defs('common/scripted_triggers/WJ_tianjia_era_triggers.txt')[name];
 const native=defs('common/scripted_triggers/10_tgp_triggers.txt');
 for(const key of ['tgp_is_any_minister','tgp_has_minister_title','tgp_has_access_to_ministry_trigger'])triggers[key]=native[key];
 triggers.WJ_pr_can_petition=defs('common/scripted_triggers/WJ_regent_petition_triggers.txt').WJ_pr_can_petition;
@@ -70,10 +71,10 @@ r=runner({effects,triggers,values:{},primitives:{
   const chosen=c.drawCrime?entries.find(x=>x.children.some(v=>v.key==='set_variable'&&one(v,'value').value===String(c.drawCrime))):entries[0];
   r.execute(chosen.children,c,s,p);return true;
  }
- if(['random_vassal_or_below','ordered_child','ordered_house_member','random_consort'].includes(n.key)){
-  const xs=n.key==='random_vassal_or_below'?c.vassals:n.key==='ordered_child'?c.children:n.key==='ordered_house_member'?c.members:[];
+ if(['random_vassal_or_below','ordered_child','ordered_house_member','random_consort','random_courtier'].includes(n.key)){
+  const xs=n.key==='random_vassal_or_below'?c.vassals:n.key==='ordered_child'?c.children:n.key==='ordered_house_member'?c.members:n.key==='random_courtier'?(c.courtiers||[]):[];
   const selected=xs.filter(x=>r.check(one(n,'limit').children,x,{...s,prev:c},p)).sort((a,b)=>(b.heirScore||0)-(a.heirScore||0))[0];
-  if(selected){const prev=s.prev;s.prev=c;r.execute(n.children.filter(x=>!['limit','order_by','max','check_range_bounds'].includes(x.key)),selected,s,p);s.prev=prev;}
+  if(selected){const prev=s.prev;s.prev=c;r.execute(n.children.filter(x=>!['limit','order_by','max','check_range_bounds','weight'].includes(x.key)),selected,s,p);s.prev=prev;}
   return true;
  }
  return false;
@@ -87,7 +88,7 @@ for(const ai of [false,true])for(const kind of ['none','honor','minister','chanc
  if(kind==='title-only'){w.actor.positions=[];delete w.actor.councilOwner;}
  if(kind==='honor')w.actor.positions=['WJ_dasima_court_position'];
  w.actor.titles.push({tier:4,vars:{wj_rf_rank:1}});
- if(kind!=='title-only')Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law:'WJ_grand_chengxiang_law',diarchy_swing:60});
+ if(kind!=='title-only')Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law:'WJ_grand_chengxiang_law',diarchy_swing:80});
  assert.equal(r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),kind==='chancellor',ai+' '+kind);
 }
 for(const [title,law] of [
@@ -98,34 +99,28 @@ for(const [title,law] of [
  ['e_minister_of_war','WJ_grand_taiwei_law'],
 ]){
  const w=world();office(w,title);
- Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law,diarchy_swing:59});
- assert(!r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),title+' at level 3');
- w.crown.diarchy_swing=60;
- assert(r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),title+' at level 4');
+ Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law,diarchy_swing:79});
+ assert(!r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),title+' below 80 swing');
+ w.crown.diarchy_swing=80;
+ assert(r.check(triggers.WJ_ty_peer_advance_actor.children,w.actor,w.s),title+' at 80 swing');
 }
 for(const action of [4,5,6]){
  const w=world();office(w,'e_WJ_minister_cheng_xiang');w.actor.vars.wj_ty_topic=5;w.actor.vars.wj_ty_tier=action;
- Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law:'WJ_grand_chengxiang_law',diarchy_swing:60});
+ Object.assign(w.crown,{diarch:w.actor,has_active_diarchy:true,diarchy:'grand_secretariat',law:'WJ_grand_chengxiang_law',diarchy_swing:80});
  assert(r.check(triggers.WJ_ty_peer_advance_allowed.children,w.actor,w.s));
  w.actor.vars.wj_ty_memorial=1;assert(!r.check(triggers.WJ_ty_peer_advance_allowed.children,w.actor,w.s));delete w.actor.vars.wj_ty_memorial;
- w.crown.diarchy_swing=59;assert(!r.check(triggers.WJ_ty_peer_ai_session.children,w.actor,w.s),'loss of regency power blocks an already prepared advanced case');
+ w.crown.diarchy_swing=79;assert(!r.check(triggers.WJ_ty_peer_ai_session.children,w.actor,w.s),'loss of regency power blocks an already prepared advanced case');
  Object.assign(w.crown.vars,{wj_ty_award_author:w.actor,wj_ty_award_target:w.actor,wj_ty_award_action:action,wj_ty_award_form:0});
  const final=action===4?'WJ_ty_duke_workflow_authorized':action===5?'WJ_ty_expand_workflow_authorized':'WJ_ty_king_workflow_authorized';
  assert(!r.check(triggers[final].children,action===6?w.actor:w.crown,{root:action===6?w.actor:w.crown}),'role loss blocks final native authorization '+action);
 
 }
 
-// Old quarterly dispatch and shared old grant cannot silently process a new fief.
-{
- const w=world();trace=[];
- for(const kind of ['duke','king','abdicate','hereditary'])assert.equal(r.check(triggers.WJ_pr_can_petition.children,w.actor,w.s,{KIND:kind}),kind==='hereditary','shared legacy eligibility '+kind);
- r.execute(one(petition,'immediate').children,w.actor,w.s);assert.deepEqual(trace,[]);
- for(const kind of ['duke','king','abdicate']){
-  r.run('WJ_pr_begin',w.actor,w.s,{KIND:kind});assert(!w.actor.vars.wj_pr_recent_emperor);assert(!w.crown.vars.wj_pr_petitioner);
- }
- w.actor.hereditaryReady=true;r.execute(one(petition,'immediate').children,w.actor,w.s);
- assert.deepEqual(trace,['WJ_regent_petition.2']);assert.equal(w.actor.vars.wj_pr_kind,'flag:hereditary');
-}
+// The retired quarterly petition and its old direct grant have no active definitions.
+assert.equal(triggers.WJ_pr_can_petition,undefined);
+assert.equal(petition,undefined);
+assert.equal(effects.WJ_pr_begin,undefined);
+assert.equal(effects.WJ_pr_grant,undefined);
 // The retired standalone decisions have no entry points.
 assert.equal(decisions.WJ_rf_request_decision,undefined);
 assert.equal(decisions.WJ_rf_promote_decision,undefined);
@@ -152,7 +147,9 @@ for(const [file,key,current] of [
 ]){
  const original=byName(parse(execFileSync('git',['show','HEAD:'+file],{encoding:'utf8',maxBuffer:8e6})))[key];
  const guarded=one(one(current,'on_accept'),'if').children.filter(n=>n.key!=='limit');
- assert.deepEqual(guarded.map(shape),one(original,'on_accept').children.map(shape),'native settlement retained '+key);
+ const baseline=one(original,'on_accept').children;
+ const wrapped=baseline.length===1&&baseline[0].key==='if'&&one(baseline[0],'limit').children.some(n=>JSON.stringify(n).includes('WJ_ty_'));
+ assert.deepEqual(guarded.map(shape),(wrapped?baseline[0].children.filter(n=>n.key!=='limit'):baseline).map(shape),'tracked settlement retained '+key);
 }
 
 // Same native pulse, court-vs-memorial split, then common deliberation for topic 24.

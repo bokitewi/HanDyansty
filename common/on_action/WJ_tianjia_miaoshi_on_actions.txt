@@ -1,6 +1,6 @@
 ﻿# Record the reign before native death cleanup; the imperial recipient is resolved three days later.
 on_game_start_after_lobby = { on_actions = { WJ_miaoshi_living_start } }
-on_title_gain = { on_actions = { WJ_miaoshi_accession } }
+on_title_gain = { on_actions = { WJ_miaoshi_accession WJ_health_on_memorial_gain } }
 WJ_miaoshi_living_start = {
  effect = { every_ruler = { limit = { OR = { WJ_inner_emperor_trigger = yes WJ_rf_has_fief = yes WJ_cr_crowned_king = yes } } WJ_miaoshi_initialize_effect = yes } }
 }
@@ -42,6 +42,7 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
     trigger = {
         OR = {
             WJ_name_actual_emperor_trigger = yes
+            any_held_title = { WJ_fief_qin_is_main = yes }
             AND = { WJ_name_actual_emperor_trigger = no any_held_title = { has_variable = wj_rf_rank current_heir = { dynasty = root.dynasty } } }
             AND = { WJ_name_actual_emperor_trigger = no OR = { WJ_cr_crowned_king = yes AND = { has_variable = wj_rf_miaoshi_rank var:wj_rf_miaoshi_rank = 2 WJ_rf_has_fief = no } } exists = primary_title.current_heir primary_title.current_heir = { dynasty = root.dynasty } }
         }
@@ -51,6 +52,7 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
         WJ_name_before_death = yes
         clear_saved_scope = wj_miaoshi_throne
         clear_saved_scope = wj_rf_shihao_heir
+        clear_saved_scope = wj_health_memorial_title
         if = {
             limit = { WJ_name_actual_emperor_trigger = yes }
             if = { limit = { primary_title = { WJ_miaoshi_imperial_title = yes } }
@@ -69,6 +71,13 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
                     var:wj_miaoshi_founded_throne = scope:wj_miaoshi_throne
                 }
                 add_trait = SanGong_KaiGuo
+            }
+        }
+        else_if = {
+            limit = { any_held_title = { WJ_fief_qin_is_main = yes } }
+            every_held_title = {
+                limit = { WJ_fief_qin_is_main = yes NOT = { exists = scope:wj_health_memorial_title } }
+                save_scope_as = wj_health_memorial_title
             }
         }
         else_if = {
@@ -152,8 +161,17 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
             save_scope_value_as = { name = wj_realm_source_is_fief value = 0 }
             WJ_realm_capture_name_label = yes
             scope:wj_miaoshi_throne = {
+                save_scope_as = wj_health_memorial_title
+                WJ_health_queue_memorial = yes
                 debug_log = "WJ_MIAOSHI_QUEUED"
                 trigger_event = { on_action = WJ_miaoshi_dispatch_imperial days = 3 }
+            }
+        }
+        else_if = { limit = { exists = scope:wj_health_memorial_title has_variable = wj_rf_miaoshi_rank }
+            WJ_rf_shihao_snapshot = yes
+            scope:wj_health_memorial_title = {
+                WJ_health_queue_memorial = yes
+                trigger_event = { on_action = WJ_miaoshi_dispatch_fief days = 3 }
             }
         }
         else = { scope:wj_rf_shihao_heir ?= { WJ_miaoshi_queue_effect = yes } }
@@ -163,6 +181,7 @@ WJ_miaoshi_death = { # Emperor or eligible duke/king; capture before native deat
 # The throne carries the timer. Each callback retains its own deceased ruler and country name.
 WJ_miaoshi_dispatch_imperial = {
     effect = {
+        remove_list_variable = { name = wj_health_memorial_waiting target = scope:XianDi }
         debug_log = "WJ_MIAOSHI_DUE"
         if = {
             limit = {
@@ -178,11 +197,55 @@ WJ_miaoshi_dispatch_imperial = {
                         dynasty = scope:XianDi.dynasty
                         WJ_name_actual_emperor_trigger = yes
                     }
+                    WJ_health_open_memorial = yes
                     debug_log = "WJ_MIAOSHI_DISPATCH"
                     debug_log_scopes = yes
                     trigger_event = HuangDi_miaoshi.009
                 }
+                else = { WJ_health_close_memorial = yes }
             }
         }
     }
+}
+
+WJ_miaoshi_dispatch_fief = {
+ effect = {
+  remove_list_variable = { name = wj_health_memorial_waiting target = scope:XianDi }
+  holder ?= {
+   if = { limit = {
+    is_alive = yes exists = dynasty dynasty = scope:XianDi.dynasty scope:XianDi = { is_alive = no }
+    scope:wj_health_memorial_title = { WJ_fief_qin_is_main = yes }
+   }
+    WJ_health_open_memorial = yes
+    trigger_event = WJ_rf_shihao.1
+   }
+   else = { WJ_health_close_memorial = yes }
+  }
+ }
+}
+
+WJ_health_on_memorial_gain = {
+ trigger = { scope:title = { has_variable_list = wj_health_memorial_waiting any_in_list = { variable = wj_health_memorial_waiting always = yes } } }
+ effect = {
+  scope:title = { every_in_list = {
+   variable = wj_health_memorial_waiting
+   limit = { this != root exists = dynasty dynasty = root.dynasty }
+   save_scope_as = XianDi
+   root = { WJ_health_open_memorial = yes }
+  } }
+ }
+}
+on_title_lost = { on_actions = { WJ_health_on_memorial_loss } }
+WJ_health_on_memorial_loss = {
+ trigger = {
+  has_character_modifier = WJ_handoff_health
+  scope:title = { has_variable_list = wj_health_memorial_open any_in_list = { variable = wj_health_memorial_open always = yes } }
+ }
+ effect = {
+  scope:title = { every_in_list = {
+   variable = wj_health_memorial_open
+   save_scope_as = XianDi
+   root = { WJ_health_end = { KEY = scope:XianDi } }
+  } }
+ }
 }

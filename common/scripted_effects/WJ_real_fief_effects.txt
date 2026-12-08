@@ -1,4 +1,4 @@
-﻿# Picker ROOT stays the chooser, not necessarily the emperor.
+# Picker ROOT stays the chooser, not necessarily the emperor.
 WJ_rf_end = {
  if = { limit = { has_variable = wj_ty_award_author OR = { var:wj_ty_award_action = 4 var:wj_ty_award_action = 5 } } WJ_ty_peer_workflow_result = { RESULT = incomplete } }
  remove_variable = wj_ty_peer_drafting
@@ -414,6 +414,10 @@ WJ_rf_expand = {
     }
    }
    scope:wj_rf_beneficiary = {
+    if = { limit = { game_start_date = 190.1.1 scope:wj_rf_reseat = no }
+     scope:wj_rf_new_fief = { save_scope_as = wj_rf_law_title }
+     trigger_event = WJ_rf.4
+    }
     set_variable = { name = wj_rf_cooldown value = yes years = 3 }
     create_character_memory = { type = wj_life_fief_expanded }
     scope:new_memory = {
@@ -472,6 +476,7 @@ WJ_rf_refresh_holder = {
  remove_variable = wj_rf_owned_title
  every_held_title = { limit = { has_variable = wj_rf_rank var:wj_rf_rank = 1 } set_landless_title = yes prev = { set_variable = { name = wj_rf_owned_title value = prev } } }
  every_held_title = { limit = { has_variable = wj_rf_rank var:wj_rf_rank = 2 } set_landless_title = yes prev = { set_variable = { name = wj_rf_owned_title value = prev } } }
+ if = { limit = { OR = { has_variable = wj_rf_owned_title has_character_flag = wj_fief_powerless_case } } WJ_fief_sync_powerless_case = yes }
  WJ_title_style_reconcile = yes
 }
 
@@ -521,7 +526,7 @@ WJ_rf_release_outside_offices = {
  }
 }
 
-# The highest fief leads a promoted fief and its current capital.
+# Install the same title law on the fief and its holder’s own de jure lands.
 WJ_fief_qin_install = {
  scope:wj_rf_law_title = { save_scope_as = wj_rf_qin_fief }
  every_held_title = {
@@ -530,32 +535,13 @@ WJ_fief_qin_install = {
  }
  scope:wj_rf_qin_fief = {
   WJ_fief_qin_bind_title = yes
-  if = { limit = { has_title_law = WJ_fief_qin_succession_law }
-   set_destroy_if_invalid_heir = yes
-   title:h_china = {
-    if = { limit = { NOT = { is_target_in_variable_list = { name = wj_rf_registered_fiefs target = scope:wj_rf_qin_fief } } }
-     add_to_variable_list = { name = wj_rf_registered_fiefs target = scope:wj_rf_qin_fief }
-    }
-   }
-  }
+  if = { limit = { has_title_law = WJ_fief_qin_succession_law } set_destroy_if_invalid_heir = yes }
   var:wj_rf_constituent_fief ?= {
    if = {
     limit = {
      holder = root has_variable = wj_rf_rank
      scope:wj_rf_qin_fief = { has_title_law = WJ_fief_qin_succession_law }
     }
-    save_scope_as = wj_fief_previous_main
-    title:h_china = { remove_list_variable = { name = wj_rf_registered_fiefs target = scope:wj_fief_previous_main } }
-    if = {
-     limit = {
-      exists = var:wj_fief_designated_heir
-      var:wj_fief_designated_heir = { WJ_fief_qin_candidate = { LORD = root FIEF = scope:wj_rf_qin_fief } }
-     }
-     var:wj_fief_designated_heir = { save_scope_as = wj_fief_heir_candidate }
-     WJ_fief_clear_designation = yes
-     scope:wj_rf_qin_fief = { WJ_fief_install_designation = { TRAIT = WJ_fief_royal_heir } }
-    }
-    else = { WJ_fief_clear_designation = yes }
     WJ_fief_qin_bind_title = yes
    }
   }
@@ -579,11 +565,38 @@ WJ_fief_qin_install = {
    WJ_fief_qin_bind_title = yes
   }
  }
+ if = { limit = { scope:wj_rf_qin_fief = { WJ_fief_qin_is_main = yes } }
+  every_held_title = {
+   limit = { WJ_fief_is_personal_land = { FIEF = scope:wj_rf_qin_fief } }
+   WJ_fief_qin_bind_title = yes
+  }
+ }
+}
+
+# The acquiring holder's real fief decides whether this personal title keeps the law.
+WJ_fief_sync_land_law = {
+ if = {
+  limit = {
+   exists = holder.var:wj_rf_owned_title
+   holder.var:wj_rf_owned_title = { WJ_fief_qin_is_main = yes }
+   WJ_fief_is_personal_land = { FIEF = holder.var:wj_rf_owned_title }
+  }
+  holder.var:wj_rf_owned_title = { save_scope_as = wj_rf_qin_fief }
+  WJ_fief_qin_bind_title = yes
+ }
+ else_if = {
+  limit = { has_title_law = WJ_fief_qin_succession_law NOT = { has_variable = wj_rf_rank } }
+  remove_title_law = WJ_fief_qin_succession_law
+  remove_variable = wj_rf_qin_fief
+ }
 }
 
 WJ_fief_qin_bind_title = {
  if = { limit = { NOT = { has_title_law = WJ_fief_qin_succession_law } } add_title_law = WJ_fief_qin_succession_law }
- if = { limit = { has_title_law = WJ_fief_qin_succession_law }
+ if = { limit = {
+  has_title_law = WJ_fief_qin_succession_law
+  NOT = { AND = { exists = var:wj_rf_qin_fief var:wj_rf_qin_fief = scope:wj_rf_qin_fief } }
+ }
   set_variable = { name = wj_rf_qin_fief value = scope:wj_rf_qin_fief }
  }
 }
@@ -592,11 +605,11 @@ WJ_fief_qin_clear_capital = {
  remove_variable = wj_rf_capital_of
  remove_variable = wj_rf_qin_fief
  remove_title_law = noble_family_succession_law
+ remove_title_law = WJ_historical_fief_succession_law
  remove_title_law = WJ_fief_qin_succession_law
 }
 
-# Appointment exposes candidate scores rather than a scripted eligibility filter.
-# Validate the engine heir before inheritance. A fief with no valid heir lapses.
+# Snapshot the outgoing office; the inheritance callback identifies the actual successor.
 WJ_fief_qin_prepare_succession = {
  save_scope_as = wj_rf_qin_deceased
  every_held_title = {
@@ -607,36 +620,17 @@ WJ_fief_qin_prepare_succession = {
   remove_variable = wj_fief_handoff_office
   remove_variable = wj_fief_handoff_source
   remove_variable = wj_fief_handoff_court
-  remove_variable = wj_fief_inherit_regency
+  remove_variable = wj_fief_handoff_serial
   remove_variable = wj_fief_inherit_control
   set_variable = { name = wj_rf_qin_departing value = scope:wj_rf_qin_deceased days = 2 }
   if = {
-   limit = {
-    exists = current_heir
-    current_heir = { WJ_fief_qin_candidate = { LORD = scope:wj_rf_qin_deceased FIEF = scope:wj_rf_qin_opening_fief } }
-   }
-   set_variable = { name = wj_rf_qin_heir value = current_heir days = 2 }
-   if = {
-    limit = { exists = title:h_china.holder scope:wj_rf_qin_deceased != title:h_china.holder scope:wj_rf_qin_deceased.top_liege = title:h_china.holder }
-    scope:wj_rf_qin_deceased = { WJ_fief_capture_power = yes }
-   }
-  }
-  else = {
-   set_destroy_on_succession = yes
-   title_capital_county ?= {
-    if = {
-     limit = { holder = scope:wj_rf_qin_deceased exists = var:wj_rf_qin_fief var:wj_rf_qin_fief = scope:wj_rf_qin_opening_fief }
-     WJ_fief_qin_clear_capital = yes
-    }
-   }
-   var:wj_rf_constituent_fief ?= {
-    if = { limit = { holder = scope:wj_rf_qin_deceased } set_destroy_on_succession = yes }
-   }
+   limit = { exists = title:h_china.holder scope:wj_rf_qin_deceased != title:h_china.holder scope:wj_rf_qin_deceased.top_liege = title:h_china.holder }
+   scope:wj_rf_qin_deceased = { WJ_fief_capture_power = yes }
   }
  }
 }
 
-# Legacy family inheritance remains for historical fiefs without the appointment law.
+# Legacy family inheritance remains for historical fiefs without the 190 fief title law.
 WJ_family_prepare_inheritance = {
  clear_saved_scope = wj_family_anchor
  clear_saved_scope = wj_family_heir
@@ -680,7 +674,6 @@ WJ_family_mark_companion_title = {
  set_variable = { name = wj_family_departing value = scope:wj_family_departing days = 3 }
  set_variable = { name = wj_family_expected_heir value = scope:wj_family_heir days = 3 }
  remove_variable = wj_family_native_heir
- remove_variable = wj_family_stepdown_heir
 }
 
 # Both corrections use the normal fief grant transaction, outside native succession.
@@ -716,45 +709,6 @@ WJ_family_complete_inheritance = {
   WJ_family_reconcile_companions = { MATCH = WJ_family_title_needs_handoff }
  }
 
-#  title:e_WJ_minister_cheng_xiang = {
-#   if = {
-#    limit = {
-#     has_variable = wj_family_departing
-#     var:wj_family_departing = scope:wj_family_departing
-#     exists = holder
-#    }
-#    if = {
-#     limit = {
-#      exists = scope:wj_family_heir
-#      exists = scope:wj_family_anchor.holder
-#      scope:wj_family_anchor.holder = scope:wj_family_heir
-#      holder = scope:wj_family_heir
-#      holder = { is_alive = yes }
-#     }
-#     holder = { WJ_cx_install_inherited_office = { PREDECESSOR = scope:wj_family_departing } }
-#     remove_variable = wj_cx_successor
-#    }
-#    else_if = {
-#     limit = { has_variable = wj_family_native_heir holder = var:wj_family_native_heir }
-#     holder = { WJ_cx_abolish = yes }
-#    }
-#   }
-#  }
-#
-#  # When the office triggered a second native transfer, finish the real appointment first.
-#  if = {
-#   limit = {
-#    exists = scope:wj_family_anchor.holder
-#    scope:wj_family_anchor.holder = scope:wj_family_heir
-#    scope:wj_family_heir = {
-#     is_alive = yes
-#     has_title = title:e_WJ_minister_cheng_xiang
-#     has_council_position = WJ_minister_cheng_xiang
-#     is_councillor_of = title:h_china.holder
-#    }
-#   }
-#   WJ_family_reconcile_companions = { MATCH = WJ_family_title_needs_stepdown_repair }
-#  }
  every_in_list = {
   list = wj_family_titles
   limit = {
@@ -780,7 +734,6 @@ WJ_family_complete_inheritance = {
   }
   remove_variable = wj_family_native_heir
   remove_variable = wj_family_expected_heir
-  remove_variable = wj_family_stepdown_heir
   remove_variable = wj_family_departing
  }
  every_in_list = {
@@ -791,25 +744,20 @@ WJ_family_complete_inheritance = {
 }
 
 WJ_rf_inherit_effect = {
- WJ_rf_restore_succession_liege = { FIEF = scope:title }
  if = {
   limit = {
+   exists = scope:previous_holder
    scope:title = {
-    has_title_law = WJ_fief_qin_succession_law
-    exists = var:wj_rf_qin_fief var:wj_rf_qin_fief = this
-    exists = var:wj_rf_qin_heir var:wj_rf_qin_heir = root
+    WJ_fief_qin_is_main = yes
+    holder = root
+    exists = var:wj_rf_qin_departing
+    var:wj_rf_qin_departing = scope:previous_holder
+    NOR = { has_variable = wj_rf_qin_heir has_variable = wj_fief_handoff_done }
    }
-   exists = scope:previous_holder.house
-   house = scope:previous_holder.house
-   NOT = { house.house_head = this }
   }
-  house = { set_house_head = root }
- }
- if = { limit = { scope:title = { WJ_fief_qin_is_main = yes } }
-  scope:title = { WJ_fief_clear_designation = yes }
- }
- if = {
-  limit = { WJ_fief_handoff_ready = yes }
+  scope:title = { set_variable = { name = wj_rf_qin_heir value = root days = 2 } }
+  WJ_health_new_case = yes
+  WJ_health_begin = { KEY = scope:wj_health_case DAYS = 3 TIMEOUT = WJ_health_power_due }
   trigger_event = { id = WJ_rf.8 days = 1 }
  }
  WJ_rf_refresh_holder = yes
@@ -851,6 +799,119 @@ WJ_rf_restore_succession_liege = {
  scope:wj_rf_succession_fief = { remove_variable = wj_rf_previous_liege remove_variable = wj_rf_previous_liege_title }
 }
 
+# Title scope. Keep the origin on the title, so the return also works for a successor.
+WJ_rf_release_layer = {
+ set_variable = { name = wj_rf_former_seat value = scope:wj_rf_state_seat }
+ remove_variable = wj_rf_rank
+ remove_variable = wj_rf_qin_fief
+ set_destroy_if_invalid_heir = no
+ set_landless_title = no
+ if = { limit = { has_title_law = WJ_fief_qin_succession_law } remove_title_law = WJ_fief_qin_succession_law }
+ if = { limit = { has_title_law = WJ_historical_fief_succession_law } remove_title_law = WJ_historical_fief_succession_law }
+ if = { limit = { has_title_law = noble_family_succession_law } remove_title_law = noble_family_succession_law }
+ title_capital_county ?= {
+  if = { limit = { has_variable = wj_rf_capital_of var:wj_rf_capital_of = prev } WJ_fief_qin_clear_capital = yes }
+ }
+}
+
+# The title passed here is the duke's original fief or the king's upper title.
+WJ_rf_convert_seat = {
+ save_scope_as = wj_rf_state_seat
+ holder = { save_scope_as = wj_rf_state_ruler }
+ var:wj_rf_constituent_fief ?= {
+  if = { limit = { has_variable = wj_rf_rank var:wj_rf_rank = 1 }
+   WJ_rf_release_layer = yes
+  }
+ }
+ WJ_rf_release_layer = yes
+ scope:wj_rf_state_ruler = {
+  every_held_title = {
+   limit = {
+    is_noble_family_title = no
+    has_variable = wj_rf_qin_fief
+    OR = {
+     var:wj_rf_qin_fief = scope:wj_rf_state_seat
+     AND = { exists = scope:wj_rf_state_seat.var:wj_rf_constituent_fief var:wj_rf_qin_fief = scope:wj_rf_state_seat.var:wj_rf_constituent_fief }
+    }
+   }
+   if = { limit = { has_title_law = WJ_fief_qin_succession_law } remove_title_law = WJ_fief_qin_succession_law }
+   remove_variable = wj_rf_qin_fief
+  }
+  WJ_rf_refresh_holder = yes
+  if = { limit = { WJ_appointment_protected_holder = no appointment_timeout_days >= 36500 } clear_appointment_timeout = yes }
+ }
+}
+
+# An independent duke acquired a separate territorial empire. A king's constituent
+# duchy stays part of that pair, even when both layers are held by the same person.
+WJ_rf_duke_gained_empire = {
+ if = { limit = {
+  game_start_date = 190.1.1 WJ_cr_accession_ruler = yes
+  primary_title = { WJ_cr_local_empire_title = yes NOT = { has_variable = wj_rf_rank } }
+  NOT = { has_variable = wj_ab_emperor }
+ }
+  every_held_title = {
+   limit = {
+    has_variable = wj_rf_rank var:wj_rf_rank = 1
+    NOT = { AND = { exists = de_jure_liege.var:wj_rf_rank de_jure_liege.var:wj_rf_rank = 2 } }
+   }
+   WJ_rf_convert_seat = yes
+  }
+ }
+}
+
+WJ_rf_king_became_emperor = {
+ if = { limit = { game_start_date = 190.1.1 is_independent_ruler = yes primary_title = { has_variable = wj_rf_rank var:wj_rf_rank = 2 } }
+  primary_title = { WJ_rf_convert_seat = yes }
+ }
+}
+
+# Title scope. The original commanderies belong to the lower title. Unwind them
+# before retiring either title. No revocation, change of liege or judicial penalty.
+WJ_rf_return_layer = {
+ save_scope_as = wj_rf_returning_layer
+ WJ_rf_restore_destroyed_fief = yes
+ # A former constituent may already have been granted to a new ruler as an ordinary title.
+ if = { limit = { exists = holder holder = scope:wj_rf_returning_ruler }
+  holder = { destroy_title = scope:wj_rf_returning_layer }
+ }
+ if = { limit = { OR = { NOT = { exists = holder } holder != scope:wj_rf_returning_ruler } } remove_variable = wj_rf_former_seat }
+ clear_saved_scope = wj_rf_returning_layer
+}
+
+WJ_rf_return_seat = {
+ if = { limit = { has_variable = wj_rf_rank exists = holder } WJ_rf_convert_seat = yes }
+ if = { limit = { has_variable = wj_rf_former_seat var:wj_rf_former_seat = this }
+  save_scope_as = wj_rf_returning_seat
+  holder = { save_scope_as = wj_rf_returning_ruler }
+  var:wj_rf_constituent_fief ?= {
+   if = { limit = { has_variable = wj_rf_former_seat var:wj_rf_former_seat = scope:wj_rf_returning_seat } WJ_rf_return_layer = yes }
+  }
+  WJ_rf_return_layer = yes
+ }
+}
+
+WJ_rf_return_abdication_seats = {
+ every_in_list = { list = wj_rf_abdication_seats limit = { tier = tier_empire has_variable = wj_rf_rank } WJ_rf_return_seat = yes }
+ every_in_list = { list = wj_rf_abdication_seats limit = { tier = tier_kingdom has_variable = wj_rf_rank } WJ_rf_return_seat = yes }
+}
+
+WJ_rf_return_royal_seat = {
+ if = { limit = { game_start_date = 190.1.1 has_title = title:h_china }
+  every_held_title = {
+   limit = { WJ_rf_royal_seat_to_return = yes }
+   if = { limit = { has_custom_title_name = yes exists = holder.dynasty.var:hd_fixed_realm_title holder.dynasty.var:hd_fixed_realm_title = this }
+    move_title_name_to = title:h_china
+    holder.dynasty = { set_variable = { name = hd_fixed_realm_title value = title:h_china } }
+   }
+   else_if = { limit = { exists = holder.dynasty.var:hd_fixed_realm_name }
+    holder = { hd_apply_fixed_realm_name_effect = yes }
+   }
+   WJ_rf_return_seat = yes
+  }
+ }
+}
+
 # Called by the native destruction hook while the old title and its tracked duchies remain accessible.
 WJ_rf_restore_destroyed_fief = {
  save_scope_as = wj_rf_destroyed_fief
@@ -861,11 +922,15 @@ WJ_rf_restore_destroyed_fief = {
   if = { limit = {
    exists = var:wj_rf_original_liege
    var:wj_rf_original_liege = { tier = tier_kingdom NOT = { has_variable = wj_rf_rank } }
-   OR = { exists = var:wj_rf_original_liege.holder exists = scope:wj_rf_seizing_crown }
+   OR = {
+    exists = var:wj_rf_original_liege.holder
+    exists = scope:wj_rf_seizing_crown
+    AND = { exists = scope:wj_rf_returning_layer scope:wj_rf_returning_layer = scope:wj_rf_destroyed_fief }
+   }
   }
    var:wj_rf_original_liege = { save_scope_as = wj_rf_restored_parent }
   }
-  else = {
+  else_if = { limit = { NOT = { exists = scope:wj_rf_returning_layer } }
    clear_variable_list = wj_rf_restore_candidates
    every_de_jure_county = { every_county_province = { every_neighboring_province = {
     limit = {
@@ -996,29 +1061,5 @@ WJ_rf_forfeit = {
  if = { limit = { WJ_rf_has_fief = no }
   add_character_flag = { flag = wj_rf_forfeited years = 10 }
   if = { limit = { is_ai = no } trigger_event = WJ_rf.7 }
- }
-}
-
-# Title scope. Clear only the designation owned by this fief.
-WJ_fief_clear_designation = {
- if = { limit = { exists = var:wj_fief_designated_heir }
-  var:wj_fief_designated_heir = {
-   if = { limit = { exists = var:wj_fief_heir_of var:wj_fief_heir_of = prev }
-    remove_trait = WJ_fief_ducal_heir
-    remove_trait = WJ_fief_royal_heir
-    remove_variable = wj_fief_heir_of
-   }
-  }
-  remove_variable = wj_fief_designated_heir
- }
-}
-WJ_fief_install_designation = {
- WJ_fief_clear_designation = yes
- set_variable = { name = wj_fief_designated_heir value = scope:wj_fief_heir_candidate }
- scope:wj_fief_heir_candidate = {
-  remove_trait = WJ_fief_ducal_heir
-  remove_trait = WJ_fief_royal_heir
-  set_variable = { name = wj_fief_heir_of value = prev }
-  add_trait = $TRAIT$
  }
 }

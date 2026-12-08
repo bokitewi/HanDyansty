@@ -13,7 +13,6 @@ const gates = defs('common/scripted_triggers/WJ_regent_petition_triggers.txt');
 const chancellor = defs('common/scripted_triggers/WJ_chancellor_triggers.txt');
 const regency = defs('common/scripted_triggers/WJ_regency_manual_triggers.txt');
 const {WJ_cx_heir_can_serve: liveHeirRule,...chancellorGates} = chancellor;
-const {WJ_court_inheriting_from_trigger} = defs('common/scripted_triggers/WJ_court_context_triggers.txt');
 const {hd_dc_phase_is_luanshi_trigger} = defs('common/scripted_triggers/hd_dc_kit_triggers.txt');
 const phaseIs = (ctx,scopes,node) => ctx.phase===node.value;
 const cycle = 'situation:dynastic_cycle';
@@ -21,7 +20,7 @@ const phase = name => ({phase:'situation_dynastic_cycle_phase_'+name});
 const values = defs('common/script_values/WJ_regent_petition_values.txt');
 // Native court selection is separately covered by chancellor_zhongwai/office_boundaries.
 let e;
-e = runner({effects:{...life,...petition}, triggers:{...gates,...chancellorGates,...regency,hd_dc_phase_is_luanshi_trigger,WJ_court_inheriting_from_trigger}, values:{...values,WJ_pr_support_bonus:c=>c.bonus||0,WJ_ep_support_people:2}, primitives:{
+e = runner({effects:{...life,...petition}, triggers:{...gates,...chancellorGates,...regency,hd_dc_phase_is_luanshi_trigger}, values:{...values,WJ_pr_support_bonus:c=>c.bonus||0,WJ_ep_support_people:2}, primitives:{
  situation_current_phase:phaseIs,
  always:(_,s,n)=>n.value==='yes',
  game_start_date:(c,_,n)=>c.bookmark===n.value,
@@ -639,71 +638,8 @@ for(const[file,id,seat]of [['00_yuzhou','xun_shuang','councillor_spymaster'],['0
  assert(character.children.some(x=>x.key==='190.1.1'&&x.children.some(n=>n.key==='give_council_position'&&n.value===seat)),id+' has native historical seat');
 }
 const startup=defs('common/scripted_effects/zz_hd_190_startup_effects.txt');
-// Two heirs in succession share the same real ministry titles.
-{
- const effects=defs('common/scripted_effects/zz_hd_minister_handoff_effects.txt');
- const onDeath=one(defs('common/on_action/death.txt').on_death,'effect');
- assert.equal(onDeath.children[0].key,'WJ_court_before_inheritance');
- const action=defs('common/on_action/WJ_court_ministry_on_actions.txt');
- assert(one(one(action.on_title_gain_inheritance,'on_actions'),'WJ_court_inherit_ministry'));
- const event=defs('events/zz_hd_minister_handoff_events.txt')['hd_cp_handoff.0002'];
- const court=runner({effects,triggers:{WJ_court_inheriting_from_trigger},values:{},primitives:{
-  tgp_has_access_to_ministry_trigger:(c,s,n)=>(c['title:h_china'].holder===c)===(n.value==='yes'),
-  has_realm_law:(c,s,n)=>c.law===n.value,
-  WJ_chengxiang_court_active:(c,s,n)=>Boolean(c['cp:WJ_minister_cheng_xiang'])===(n.value==='yes'),
-  hd_dong_historical_regent_active_trigger:(c,s,n)=>Boolean(c.historical)===(n.value==='yes'),
-  can_be_councillor_basics_trigger:c=>!c.ineligible,
-  WJ_yinshi_not_hermit_trigger:()=>true
- }, onEffect(n,c,s,p){
-  if(n.key==='assign_councillor_type'){
-   assert.equal(one(n,'fire_on_actions').value,'no');
-   c['cp:'+one(n,'type').value]=court.resolve(one(n,'target').value,c,s,p);
-   return true;
-  }
-  if(n.key==='add_realm_law_skip_effects'){c.law=n.value;return true;}
-  if(n.key==='WJ_sync_grand_secretariat_effect'){c.regent=c['cp:WJ_minister_cheng_xiang'];return true;}
- }});
- const f=setup(),han=f.han,office=f.title,minister=f.c;
- const makeCrown=()=>({is_alive:true,law:'grand_chancellor_law','title:h_china':han,'title:e_WJ_minister_cheng_xiang':office});
- const first=makeCrown(),second=makeCrown(),third=makeCrown();
- const vacant={};
- const situ={is_alive:true},taichang={is_alive:true,ineligible:true};
- for(const crown of [first,second,third])Object.assign(crown,{
-  'title:e_minister_chancellor':{holder:situ},'title:e_minister_of_rites':{holder:taichang},
-  'title:e_minister_censor':vacant,'title:e_minister_grand_marshal':vacant,
-  'title:e_minister_of_personnel':vacant,'title:e_minister_of_revenue':vacant,
-  'title:e_minister_of_war':vacant,'title:e_minister_of_justice':vacant,'title:e_minister_of_works':vacant,
- });
- first['cp:WJ_minister_cheng_xiang']=minister;
- first.law='WJ_grand_chengxiang_law';
- Object.assign(minister,{is_alive:true,liege:first});
- han.holder=first;han.current_heir=second;
- court.run('WJ_court_before_inheritance',first,{root:first});
- assert.equal(han.vars.wj_court_inheriting_from,first);
- assert(court.check(WJ_court_inheriting_from_trigger.children,first));
- assert(!court.check(WJ_court_inheriting_from_trigger.children,second));
-
- first.is_alive=false;han.holder=second;han.current_heir=third;
- const firstEvent={title:han,previous_holder:first};
- assert(court.check(one(event,'trigger').children,second,firstEvent));
- // The second emperor dies before his queued handoff, with a fallback law.
- court.run('WJ_court_before_inheritance',second,{root:second});
- second.is_alive=false;han.holder=third;
- minister.liege=third;situ.liege=third;taichang.liege=third;
- assert(!court.check(one(event,'trigger').children,second,firstEvent));
- const latestEvent={title:han,previous_holder:second};
- assert(court.check(one(event,'trigger').children,third,latestEvent));
- court.execute(one(event,'immediate').children,third,latestEvent);
- assert.equal(third['cp:WJ_minister_cheng_xiang'],minister);
- assert.equal(third['cp:councillor_chancellor'],situ);
- assert.equal(third['cp:councillor_court_chaplain'],undefined);
- assert.equal(third['cp:councillor_spymaster'],undefined);
- assert.equal(third.law,'WJ_grand_chengxiang_law');
- assert.equal(third.regent,minister);
- assert.equal(office.holder,minister);
- assert.equal(han.vars.wj_court_inheriting_from,undefined);
- console.log('PASS: consecutive inheritance preserves eligible titled ministers and the same chancellor, with no appointments to true vacancies.');
-}
+const deathActions = read('common/on_action/death.txt');
+assert.doesNotMatch(deathActions, /WJ_court_before_inheritance/);
 // Fixed 190 state is loaded before character selection, not generated by a start event.
 assert.equal(startup.WJ_190_dong_domain,undefined);
 assert.equal(startup.hd190_ministers_effect,undefined);

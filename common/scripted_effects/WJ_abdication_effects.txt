@@ -71,10 +71,7 @@ WJ_ab_begin = {
   }
  }
  if = { limit = { exists = scope:wj_ab_advisor } set_variable = { name = wj_ab_advisor value = scope:wj_ab_advisor } }
- var:wj_ab_emperor = {
-  set_variable = { name = wj_ab_successor value = scope:wj_ab_successor }
-  add_character_modifier = { modifier = WJ_ab_protection }
- }
+ WJ_health_begin_placement = yes
  if = { limit = { has_variable = wj_ty_succ_kind var:wj_ty_succ_kind = 2 }
   # Deliver the first offer after the deliberation GUI has finished resetting its own draft.
   trigger_event = { id = WJ_ab.1 days = 1 }
@@ -98,7 +95,17 @@ WJ_ab_accept = {
  else = { WJ_ab_transfer = yes }
 }
 WJ_ab_cleanup = {
- var:wj_ab_emperor ?= { remove_character_modifier = WJ_ab_protection remove_variable = wj_ab_successor }
+ save_scope_as = wj_ab_cleanup_actor
+ var:wj_ab_emperor ?= {
+  if = { limit = { exists = scope:wj_ab_cleanup_actor.var:wj_ab_health_case }
+   WJ_health_end = { KEY = scope:wj_ab_cleanup_actor.var:wj_ab_health_case }
+  }
+  if = { limit = { exists = var:wj_ab_successor var:wj_ab_successor = scope:wj_ab_cleanup_actor }
+   remove_character_modifier = WJ_ab_protection
+   remove_variable = wj_ab_successor
+  }
+ }
+ remove_variable = wj_ab_health_case
  remove_variable = wj_ab_emperor remove_variable = wj_ab_throne remove_variable = wj_ab_round remove_variable = wj_ab_declines
  remove_variable = wj_ab_penalty remove_variable = wj_ab_transferred remove_variable = wj_ab_placement
  remove_variable = wj_ab_country_stem clear_variable_list = wj_ab_titles
@@ -117,6 +124,9 @@ WJ_ab_abort = {
  }
 }
 WJ_ab_transfer = {
+ if = { limit = { game_start_date = 190.1.1 is_independent_ruler = no }
+  every_held_title = { limit = { has_variable = wj_rf_rank } add_to_list = wj_rf_abdication_seats }
+ }
  if = { limit = { has_variable = wj_ab_history } WJ_ab_history_finish = yes }
  else_if = { limit = { WJ_ab_transfer_valid = yes }
   save_scope_as = wj_ab_successor
@@ -148,17 +158,18 @@ WJ_ab_transfer = {
    else_if = { limit = { exists = scope:wj_ab_imperial_capital } set_realm_capital = scope:wj_ab_imperial_capital }
    scope:wj_ab_throne = { set_title_name_dynamic = WJ_ab_new_country_name set_definitive_form = no }
    dynasty ?= { remove_variable = hd_fixed_realm_name set_variable = { name = hd_fixed_realm_title value = root.primary_title } }
-   every_held_title = { limit = { var:wj_rf_rank = 1 } WJ_rf_dissolve_title = { HOLDER = scope:wj_ab_successor } }
-   # Bashu and Jiangdong are reserved by their independent accession stories.
-   scope:wj_ab_old_kingdom ?= {
-    if = { limit = { var:wj_rf_rank = 2 NOR = { this = title:e_bashu this = title:e_jiangdong } }
-     WJ_rf_dissolve_title = { HOLDER = scope:wj_ab_successor }
+   if = { limit = { game_start_date = 190.1.1 } WJ_rf_return_abdication_seats = yes }
+   else = {
+    every_held_title = { limit = { var:wj_rf_rank = 1 } WJ_rf_dissolve_title = { HOLDER = scope:wj_ab_successor } }
+    # Bashu and Jiangdong are reserved by their independent accession stories.
+    scope:wj_ab_old_kingdom ?= {
+     if = { limit = { var:wj_rf_rank = 2 NOR = { this = title:e_bashu this = title:e_jiangdong } }
+      WJ_rf_dissolve_title = { HOLDER = scope:wj_ab_successor }
+     }
     }
    }
    set_variable = wj_cr_empire_settled
    add_realm_law = crowned_emperor set_variable = crowned_emperor_var remove_variable = crowned_king_var
-   # A living predecessor does not run the natural inheritance cabinet repair.
-   if = { limit = { scope:wj_ab_throne = title:h_china } WJ_court_restore_inherited_cabinet = yes }
    WJ_era_finish_throne_handoff = yes
    if = { limit = { scope:wj_ab_old_emperor = { NOT = { dynasty = root.dynasty } } }
     WJ_miaoshi_record_founder = yes
@@ -223,6 +234,7 @@ WJ_ab_history_finish = {
   if = { limit = { var:wj_ab_throne.holder = this }
    WJ_cx_abolish = yes
    set_primary_title_to = var:wj_ab_throne
+   if = { limit = { game_start_date = 190.1.1 } WJ_rf_return_abdication_seats = yes }
    set_variable = wj_cr_empire_settled
    add_realm_law = crowned_emperor set_variable = crowned_emperor_var remove_variable = crowned_king_var
    WJ_ab_reward = yes
@@ -331,5 +343,71 @@ WJ_ab_settle_families = {
    WJ_peer_get_family_for = { CROWN = scope:wj_ab_successor }
    clear_saved_scope = noble_family_suggested_liege
   }
+ }
+}
+
+WJ_health_begin_placement = {
+ WJ_health_new_case = yes
+ set_variable = { name = wj_ab_health_case value = scope:wj_health_case }
+ var:wj_ab_emperor = {
+  set_variable = { name = wj_ab_successor value = scope:wj_ab_successor }
+  WJ_health_begin = { KEY = scope:wj_health_case DAYS = 60 TIMEOUT = WJ_health_power_due }
+  add_character_modifier = { modifier = WJ_ab_protection days = 60 }
+ }
+}
+
+# Each delayed power handoff carries its own ticket. A memorial uses its deceased ruler instead.
+WJ_health_new_case = {
+ if = { limit = { NOT = { has_global_variable = wj_health_sequence } }
+  set_global_variable = { name = wj_health_sequence value = 0 }
+ }
+ change_global_variable = { name = wj_health_sequence add = 1 }
+ save_scope_value_as = { name = wj_health_case value = global_var:wj_health_sequence }
+}
+
+WJ_health_begin = {
+ if = {
+  limit = {
+   is_alive = yes
+   NOT = { AND = { has_variable_list = wj_health_cases is_target_in_variable_list = { name = wj_health_cases target = $KEY$ } } }
+  }
+  add_to_variable_list = { name = wj_health_cases target = $KEY$ days = $DAYS$ }
+  if = { limit = { has_character_modifier = WJ_handoff_health }
+   # A short office case must not shorten another, longer case. Its own timer clears only its ticket.
+   remove_character_modifier = WJ_handoff_health
+   add_character_modifier = { modifier = WJ_handoff_health days = 60 }
+  }
+  else = { add_character_modifier = { modifier = WJ_handoff_health days = $DAYS$ } }
+  trigger_event = { on_action = $TIMEOUT$ days = $DAYS$ }
+ }
+}
+
+WJ_health_end = {
+ if = { limit = { exists = $KEY$ has_variable_list = wj_health_cases is_target_in_variable_list = { name = wj_health_cases target = $KEY$ } }
+  remove_list_variable = { name = wj_health_cases target = $KEY$ }
+ }
+ if = { limit = {
+  has_character_modifier = WJ_handoff_health
+  NOT = { AND = { has_variable_list = wj_health_cases any_in_list = { variable = wj_health_cases always = yes } } }
+ } remove_character_modifier = WJ_handoff_health }
+}
+
+# The throne owns the active proclamation. An older event cannot close a later handoff.
+WJ_health_finish_deposition = {
+ title:h_china = {
+  if = { limit = { exists = scope:wj_health_case has_variable = wj_deposition_health_case var:wj_deposition_health_case = scope:wj_health_case }
+   WJ_health_cancel_deposition = yes
+  }
+ }
+}
+WJ_health_cancel_deposition = {
+ if = { limit = { has_variable = wj_deposition_health_case }
+  save_scope_value_as = { name = wj_health_cancel_case value = var:wj_deposition_health_case }
+  var:wj_deposition_health_regent ?= { WJ_health_end = { KEY = scope:wj_health_cancel_case } }
+  var:wj_deposition_health_monarch ?= { WJ_health_end = { KEY = scope:wj_health_cancel_case } }
+  remove_variable = wj_deposition_seal_ready
+  remove_variable = wj_deposition_health_case
+  remove_variable = wj_deposition_health_regent
+  remove_variable = wj_deposition_health_monarch
  }
 }

@@ -7,12 +7,17 @@ const effects=defs('common/scripted_effects/WJ_tenure_effects.txt');
 const triggers={...defs('common/scripted_triggers/WJ_tenure_triggers.txt'),...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt')};
 Object.assign(effects,defs('common/scripted_effects/WJ_ministry_refusal_effects.txt'));
 Object.assign(triggers,defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt'));
+triggers.WJ_rf_has_fief=defs('common/scripted_triggers/WJ_real_fief_triggers.txt').WJ_rf_has_fief;
+for(const k of ['WJ_ty_local_requires_deliberation','WJ_ty_local_official_title'])triggers[k]=defs('common/scripted_triggers/WJ_tingyi_removal_triggers.txt')[k];
+triggers.WJ_powerful_minister=defs('common/scripted_triggers/WJ_regency_manual_triggers.txt').WJ_powerful_minister;
 const values=defs('common/script_values/WJ_tenure_values.txt');
 const events=defs('events/WJ_tenure_events.txt');
 let now=1000, engine;
 engine=runner({effects,triggers,values,primitives:{
  always:(c,s,n)=>n.value==='yes',
  custom_tooltip:(c,s,n,p)=>engine.check(n.children.filter(x=>x.key!=='text'),c,s,p),
+ WJ_regency_recorded_at_swing:(c,s,n)=>!!c.regent && c.swing>=Number(one(n,'SWING').value),
+ WJ_ty_actual_seat:(c,s,n)=>Boolean(c.seat)===(n.value==='yes'),
  any_de_jure_county:c=>!!c.counties,
  tgp_is_minister_title:(c,s,n)=>!!c.minister===(n.value==='yes'),
  is_councillor_of:(c,s,n,p)=>c.employer===engine.resolve(n.value,c,s,p),
@@ -112,7 +117,8 @@ const removals=defs('common/character_interactions/06_ep3_interactions.txt');
 for(const k of ['governor_removal_interaction','force_governor_removal_interaction','force_step_down_interaction']){
  const f=fixture();run('WJ_tenure_lifetime',f);f.emperor.is_ai=true;
  const s={...f.scopes,actor:f.emperor,recipient:k==='force_governor_removal_interaction'?character():f.c,secondary_recipient:f.c};
- const validation=one(removals[k],'is_valid_showing_failures_only').children[0];
+ const validation=one(removals[k],'is_valid_showing_failures_only').children.find(node=>node.children?.some(child=>child.key==='WJ_tenure_can_dismiss'));
+ assert(validation,k);
  assert(!engine.check([validation],f.emperor,s));
  engine.execute(one(removals[k],'on_accept').children,f.emperor,s); // must not enter native payment/transfer
  assert.equal(f.c.titles[0],f.office);assert.equal(f.c.modifiers.length,1);

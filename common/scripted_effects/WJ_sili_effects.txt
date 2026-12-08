@@ -11,6 +11,23 @@ WJ_sili_grant_capital_holder_effect = {
 		vassal_contract_set_obligation_level = { type = celestial_provinces level = 5 }
 	}
 }
+# Release the unique office before its holder can lose the underlying land.
+# Military fallback obeys its native quota; use the standard contract if refused.
+WJ_sili_release_capital_contract_effect = {
+ if = { limit = { vassal_contract_has_flag = WJ_celestial_province_sili }
+  vassal_contract_set_obligation_level = { type = celestial_provinces level = 3 }
+  if = { limit = { vassal_contract_has_flag = WJ_celestial_province_sili }
+   vassal_contract_set_obligation_level = { type = celestial_provinces level = 0 }
+  }
+  if = { limit = {
+   government_has_flag = government_is_celestial
+   vassal_contract_has_flag = celestial_province_military
+   NOT = { has_realm_law = celestial_military_appointment_succession_law }
+  }
+   add_realm_law_skip_effects = celestial_military_appointment_succession_law
+  }
+ }
+}
 WJ_sili_reconcile_character_effect = {
 	if = {
 		limit = {
@@ -18,14 +35,7 @@ WJ_sili_reconcile_character_effect = {
 			vassal_contract_has_flag = WJ_celestial_province_sili
 			NOT = { WJ_sili_eligible_trigger = yes }
 		}
-		vassal_contract_set_obligation_level = { type = celestial_provinces level = 3 }
-		if = {
-			limit = {
-				government_has_flag = government_is_celestial
-				NOT = { has_realm_law = celestial_military_appointment_succession_law }
-			}
-			add_realm_law_skip_effects = celestial_military_appointment_succession_law
-		}
+		WJ_sili_release_capital_contract_effect = yes
 	}
 }
 
@@ -69,14 +79,17 @@ WJ_ci_pick_charge = {
   1 = { trigger = { WJ_ci_charge_new = { COURT = scope:wj_ci_court_owner TARGET = scope:wj_ci_subject CRIME = 9 } } save_scope_value_as = { name = wj_ci_crime value = 9 } }
  } }
 }
-# Player send-options are left intact. On the AI route, select only a live medium or heavy count.
+# Player send-options are left intact. AI and monthly cases share the same grades.
 WJ_ci_choose_powerless_grade = {
- if = { limit = { scope:actor = { is_ai = yes } WJ_ci_target_powerless = yes }
+ if = { limit = { scope:actor = { is_ai = yes } WJ_ci_target_powerless = yes } WJ_ci_pick_powerless_grade = yes }
+}
+
+WJ_ci_pick_powerless_grade = {
   save_scope_value_as = { name = wj_ci_light value = no }
   save_scope_value_as = { name = wj_ci_medium value = no }
   save_scope_value_as = { name = wj_ci_heavy value = no }
   random_list = {
-   1 = {
+   30 = {
     trigger = {
      OR = {
       WJ_ci_charge_new = { COURT = scope:wj_ci_court_owner TARGET = scope:wj_ci_subject CRIME = 4 }
@@ -85,7 +98,7 @@ WJ_ci_choose_powerless_grade = {
     }
     save_scope_value_as = { name = wj_ci_medium value = yes }
    }
-   1 = {
+   70 = {
     trigger = {
      OR = {
       WJ_ci_charge_new = { COURT = scope:wj_ci_court_owner TARGET = scope:wj_ci_subject CRIME = 6 }
@@ -97,7 +110,6 @@ WJ_ci_choose_powerless_grade = {
     save_scope_value_as = { name = wj_ci_heavy value = yes }
    }
   }
- }
 }
 WJ_ci_capture = {
  if = { limit = { WJ_ci_base_valid = yes } WJ_ci_bind_context = yes WJ_ci_choose_powerless_grade = yes }
@@ -225,8 +237,12 @@ WJ_ci_notify = {
     AND = {
      scope:wj_ci_fief_case = yes
      OR = {
-      this = scope:wj_ci_subject
-      this ?= scope:wj_ci_court_owner.capital_county.kingdom.holder
+      AND = { this = scope:wj_ci_subject NOT = { AND = { exists = scope:wj_ci_fief_monthly scope:wj_ci_fief_monthly = yes } } }
+      AND = {
+       exists = scope:wj_ci_court_owner.capital_county.kingdom.holder
+       this = scope:wj_ci_court_owner.capital_county.kingdom.holder
+       NOT = { AND = { this = scope:wj_ci_subject exists = scope:wj_ci_fief_monthly scope:wj_ci_fief_monthly = yes } }
+      }
      }
     }
     AND = {
@@ -263,4 +279,59 @@ WJ_ci_rebind_charge = {
    scope:wj_ci_new_ruler = { WJ_ty_charge_bind_prefix = { PREFIX = wj_ci_charge CRIME = $CRIME$ } }
   }
  } }
+}
+
+# One monthly check per actual Han fief holder, including those who still hold office.
+WJ_fief_sync_powerless_case = {
+ if = { limit = { WJ_fief_powerless = yes } add_character_flag = wj_fief_powerless_case }
+ else = { remove_character_flag = wj_fief_powerless_case }
+ if = {
+  limit = { NOT = { has_character_flag = wj_fief_impeachment_pending } WJ_fief_in_han_court = yes }
+  add_character_flag = wj_fief_impeachment_pending
+  trigger_event = { on_action = WJ_fief_powerless_monthly months = 1 }
+ }
+}
+
+WJ_fief_monthly_impeachment = {
+ save_scope_as = wj_ci_subject
+ clear_saved_scope = wj_ci_officer
+ title:h_china = { save_scope_as = wj_ci_court_title }
+ title:h_china.holder = {
+  save_scope_as = wj_ci_court_owner
+  if = {
+   limit = {
+    exists = capital_county.kingdom.holder
+    capital_county.kingdom.holder = { WJ_ci_is_censor = yes WJ_fief_impeachment_accuser = yes }
+   }
+   capital_county.kingdom.holder = { save_scope_as = wj_ci_officer }
+  }
+  else = {
+   random_councillor = {
+    limit = { WJ_fief_impeachment_accuser = yes }
+    save_scope_as = wj_ci_officer
+   }
+  }
+ }
+ if = {
+  limit = { exists = scope:wj_ci_officer }
+  scope:wj_ci_officer = { save_scope_as = wj_ci_author save_scope_as = actor }
+  save_scope_as = recipient
+  clear_saved_scope = secondary_recipient
+  save_scope_value_as = { name = wj_ci_fief_case value = yes }
+  save_scope_value_as = { name = wj_ci_fief_monthly value = yes }
+  clear_saved_scope = wj_ci_crime
+  WJ_ci_pick_powerless_grade = yes
+  if = {
+   limit = { OR = { scope:wj_ci_medium = yes scope:wj_ci_heavy = yes } }
+   WJ_ci_pick_charge = yes
+   save_scope_value_as = { name = wj_ci_grade value = WJ_ci_grade }
+   if = {
+    limit = { exists = scope:wj_ci_crime }
+    clear_saved_scope = wj_ci_applied
+    WJ_ci_grievance = yes
+    WJ_ci_apply_selected_charge = yes
+    if = { limit = { exists = scope:wj_ci_applied scope:wj_ci_applied = 1 is_ai = no } trigger_event = WJ_rf.12 }
+   }
+  }
+ }
 }
