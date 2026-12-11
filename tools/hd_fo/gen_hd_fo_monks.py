@@ -117,9 +117,22 @@ START = {
                  ('fa_xian', 'c_uuii_p_867', 33, None), ('dao_sheng', 'c_uuii_p_4389', 15, None)],
     '404.3.24': [('hui_yuan', 'c_uuii_p_6364', 70, None), ('jiu_mo_luo_shi', 'c_uuii_p_867', 60, None),
                  ('seng_zhao', 'c_uuii_p_867', 20, None), ('dao_sheng', 'c_uuii_p_6364', 49, None)],
-    '531.7.1': [('pu_ti_liu_zhi', 'c_luoyang', 61, None), ('pu_ti_da_mo', 'c_uuii_p_776', 91, None),
-                ('hui_ke', 'c_uuii_p_776', 44, None), ('tan_luan', 'c_uuii_p_1502', 55, None),
-                ('hui_si', 'c_uuii_p_1626', 16, None)],
+    # 466（2026-12-09 加，产物手工并入、未重跑：基线测试时简中人名 yml 与现文件换行不同）：出场年早于 466 的三人开局摆放，
+    # 年龄 = 出场年龄 + (466 - 出场年)；昙曜在平城（大同，云冈所在县），宝志、僧祐在建康
+    '466.1.9': [('tan_yao', 'c_uuii_p_1317', 56, None), ('bao_zhi', 'c_uuii_p_4389', 48, None),
+                ('seng_you', 'c_uuii_p_4389', 21, None)],
+    # 528（原 531 剧本，2026-12-09 改）：年龄各减 3；慧思 515 年生、530 年出家，528 开局不摆，由出场调度 530 年按 15 岁出场
+    '528.5.18': [('pu_ti_liu_zhi', 'c_luoyang', 58, None), ('pu_ti_da_mo', 'c_uuii_p_776', 88, None),
+                 ('hui_ke', 'c_uuii_p_776', 41, None), ('tan_luan', 'c_uuii_p_1502', 52, None)],
+    # 550（2026-12-09 加，产物手工并入、未重跑）：出场年早于 550 的三人开局摆放，年龄 = 出场年龄 + (550 - 出场年)；
+    # 慧可在邺（天平初北就邺都传法），慧思在上蔡（出场地，时在东魏境内游学），真谛在富春（侯景之乱中避地富春，陆元哲延之译经）
+    '550.2.2': [('hui_ke', 'c_uuii_p_1172', 63, None), ('hui_si', 'c_uuii_p_1626', 35, None),
+                ('zhen_di', 'c_uuii_p_4806', 51, None)],
+    # 580（2026-12-09 加，产物手工并入、未重跑）：年龄 = 出场年龄 + (580 - 出场年)。慧可在邺（同 550，灭佛后行踪不定，取其传法旧地）；
+    # 智顗在天台（575 年入天台山，取国清寺所在的章安县）；吉藏在建康（随法朗于兴皇寺）；信行在邺（相州）；杜顺在长安（出场地，雍州万年人）
+    '580.6.23': [('hui_ke', 'c_uuii_p_1172', 93, None), ('zhi_yi', 'c_uuii_p_5908', 42, None),
+                 ('ji_zang', 'c_uuii_p_4389', 31, None), ('xin_xing', 'c_uuii_p_1172', 40, None),
+                 ('du_shun', 'c_uuii_p_867', 23, None)],
     '617.6.23': [('ji_zang', 'c_uuii_p_867', 68, None), ('dao_xin', 'c_uuii_p_6364', 37, None),
                  ('du_shun', 'c_uuii_p_867', 60, None), ('dao_xuan', 'c_uuii_p_867', 21, None)],
 }

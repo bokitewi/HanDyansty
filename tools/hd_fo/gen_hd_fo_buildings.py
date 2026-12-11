@@ -62,12 +62,25 @@ START = {
     '346.12.10': {'baimasi': 1, 'futuci': 1, 'jianchusi': 1, 'famensi': 1},
     '370.2.13': {'baimasi': 1, 'futuci': 1, 'jianchusi': 1, 'famensi': 1, 'mogaoku': 1},
     '404.3.24': {'baimasi': 1, 'futuci': 1, 'jianchusi': 1, 'famensi': 1, 'mogaoku': 1, 'donglinsi': 1, 'xiaoyaoyuan': 1},
-    '531.7.1': {'baimasi': 1, 'xiaoyaoyuan': 1, 'futuci': 1, 'jianchusi': 1, 'tongtaisi': 1, 'donglinsi': 1, 'yungang': 1,
+    # 466（2026-12-09 手工并入产物，未重跑）：528 名单去掉 466 年以后才有的同泰寺（527）、少林（495）、永宁寺（516）、悬空寺（约 491）；
+    # 白马寺、逍遥园、法门寺 446 年灭佛被毁，沿推导表「452 年复法后重建（拟）」算作已建
+    '466.1.9': {'baimasi': 1, 'xiaoyaoyuan': 1, 'futuci': 1, 'jianchusi': 1, 'donglinsi': 1, 'yungang': 1,
+                'famensi': 1, 'mogaoku': 1, 'maijishan': 1},
+    '528.5.18': {'baimasi': 1, 'xiaoyaoyuan': 1, 'futuci': 1, 'jianchusi': 1, 'tongtaisi': 1, 'donglinsi': 1, 'yungang': 1,
                 'shaolin': 1, 'yongningsi': 1, 'famensi': 1, 'mogaoku': 1, 'maijishan': 1, 'xuankongsi': 1},
+    # 550（2026-12-09 手工并入产物，未重跑）：528 名单去掉同泰寺（546 年浮图焚毁、重建未成即遇侯景之乱，不放）；永宁寺 534 年焚毁，照 617 进已毁名单
+    '550.2.2': {'baimasi': 1, 'xiaoyaoyuan': 1, 'futuci': 1, 'jianchusi': 1, 'donglinsi': 1, 'yungang': 1,
+                'shaolin': 1, 'famensi': 1, 'mogaoku': 1, 'maijishan': 1, 'xuankongsi': 1},
+    # 580（2026-12-09 手工并入产物，未重跑）：周武帝灭佛（574）推及齐地（577）之后、复法（581）之前。周境寺院都进已毁名单（见 START_RUINED），
+    # 石窟保留一级；陈境建初寺、东林寺照常；同泰寺、国清寺不放
+    '580.6.23': {'jianchusi': 1, 'donglinsi': 1, 'yungang': 1, 'mogaoku': 1, 'maijishan': 1},
     '617.6.23': {'baimasi': 1, 'shaolin': 1, 'xiaoyaoyuan': 1, 'yungang': 1, 'futuci': 1, 'jianchusi': 1, 'tongtaisi': 1,
                  'donglinsi': 1, 'guoqingsi': 1, 'famensi': 2, 'mogaoku': 1, 'maijishan': 1, 'xuankongsi': 1},
 }
-START_RUINED = {'617.6.23': {'yongningsi': 1}}
+# 580：白马寺、逍遥园、法门寺、永宁寺按灭佛已毁；悬空寺、少林寺、浮屠祠史料拿不准，按「灭佛推及齐地」推定已毁
+START_RUINED = {'550.2.2': {'yongningsi': 1},
+                '580.6.23': {'baimasi': 1, 'xiaoyaoyuan': 1, 'futuci': 1, 'shaolin': 1, 'yongningsi': 1, 'famensi': 1, 'xuankongsi': 1},
+                '617.6.23': {'yongningsi': 1}}
 # 原版已放建筑位的三处：事件前锁住，不能正常建造（§10.1 R3）。key -> 建成事件年份
 PRESLOT = {'yungang': 460, 'shaolin': 495, 'maijishan': 405}
 REBUILD_YEARS = 6  # very_slow_construction_time = 2190 天

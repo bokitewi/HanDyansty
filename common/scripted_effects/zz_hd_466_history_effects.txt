@@ -1,0 +1,1703 @@
+﻿# 466 年剧本「义嘉之难」史实节点（docs/466义嘉剧本_计划.md 第 8、13 节定案，实施记录第 16 节）。
+# 本文件：工具、心跳、减寿表、南方主线 Y0–Y4、北方 W1–W2。萧道成线 X1–X4 在 zz_hd_466_xiao_effects.txt。
+# 只由 common/on_action/zz_hd_466_history_on_actions.txt 的心跳与结局钩子（带 466.1.9 闸门）、zz_hd_466_decisions.txt 的决议、
+# events/zz_hd_466_events.txt 的事件调用。写法照 528（zz_hd_528_bridge_effects.txt、zz_hd_528_history_effects.txt）：
+#   节点靠全局变量衔接，各自读状态；上一环断了，下游到截止跳数自己跳过并写日志，不卡死。
+#   时间一律按心跳跳数（每 30 天一跳）：global_var:hd_466_tick 从开局起数；某节点了结后 global_var:<变量>_age 从 0 起数。
+#     不用带 days 的全局变量（实测约一半时间到期）。改元效果里 SG_nianhao_<键> years = 100 是年号登记的原有惯例，不是计时。
+#   按位置认人：建康之主（天子 h_china 持有者）、寻阳之主（江州）、三吴之主（扬州，代东扬州）、徐州之主、魏之主（并代）、权臣（hd_court_regent）。
+#   战争用 hd_nbc_war_cb。胜负与 528 不同（自定，见实施记录）：寻阳之战、沈攸之起兵都是攻方输才算朝廷胜，守方胜、白和都不转地，
+#     按关键县分不出来，所以在战争上另设 466 自己的变量 hd_466_war_kind，由结局钩子（on_war_won_attacker 等）把胜方记进全局变量；
+#     钩子没记到时才退回按关键县判。已在交战（天意青睐先开了战）就接管那一场，只设 hd_466_war_kind，不设 hd_nbc_war_kind。
+#   电脑按史实走、不掷概率；玩家自己选。原持有者是玩家时只认战争本身转走的地，不整包夺地、不杀人。
+#   被杀、处死、赐死都是节点结果，不按日期杀人；死期不定的人走减寿表（hd_466_lifespan_effect）。
+#   scripted effect 里不写 root，人物用 character:ID、saved scope 或全局变量。
+
+############################################################
+# 工具
+############################################################
+
+# 心跳跳数：$VAR$ 一旦设上，下一跳起 $VAR$_age 从 0 起每跳 +1（到 240 停）
+hd_466_age_effect = {
+	if = {
+		limit = { has_global_variable = $VAR$ }
+		if = {
+			limit = { has_global_variable = $VAR$_age }
+			if = {
+				limit = { global_var:$VAR$_age < 240 }
+				change_global_variable = { name = $VAR$_age add = 1 }
+			}
+		}
+		else = {
+			set_global_variable = { name = $VAR$_age value = 0 }
+		}
+	}
+}
+
+# 被杀（有凶手，scope 版）。电脑角色直接死；玩家角色不杀，只记日志
+hd_466_kill_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ killer = $KILLER$ }
+			debug_log = "HD_466 KILLED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_466 KILL_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+# 被杀（无具名凶手：部下所杀、自尽，人物 ID 版）
+hd_466_die_id_effect = {
+	character:$ID$ ?= {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ }
+			debug_log = "HD_466 DIED $ID$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_466 DIE_SKIPPED_PLAYER $ID$"
+		}
+	}
+}
+# 被杀（无具名凶手，scope 版）
+hd_466_die_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ }
+			debug_log = "HD_466 DIED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_466 DIE_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+
+# 统治者（含只持庄园者）改投 $LIEGE$。Scope：该人
+hd_466_set_liege_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { this = $LIEGE$ }
+			NOT = { liege ?= $LIEGE$ }
+		}
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_466_sl_change add_claim_on_loss = no }
+		change_liege = { liege = $LIEGE$ change = scope:hd_466_sl_change }
+		resolve_title_and_vassal_change = scope:hd_466_sl_change
+	}
+}
+
+# 统治者（含只持庄园者）脱离领主独立。Scope：该人
+hd_466_independent_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			is_independent_ruler = no
+		}
+		create_title_and_vassal_change = { type = independency save_scope_as = hd_466_ind_change add_claim_on_loss = no }
+		becomes_independent = { change = scope:hd_466_ind_change }
+		resolve_title_and_vassal_change = scope:hd_466_ind_change
+	}
+}
+
+# $NEW$ 接收 $OLD$ 的全部头衔与封臣（不含世族、朝官、无地类型头衔），$OLD$ 不死。
+# 同一个 change 里先转头衔、后改投封臣（照 hd_528_take_realm_effect）
+hd_466_take_realm_effect = {
+	$NEW$ = { save_scope_as = hd_466_tr_new }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_466_tr_change add_claim_on_loss = no }
+	$OLD$ = {
+		every_held_title = {
+			limit = {
+				is_noble_family_title = no
+				tgp_is_minister_title = no
+				is_landless_type_title = no
+				tier >= tier_county
+			}
+			change_title_holder = {
+				holder = scope:hd_466_tr_new
+				change = scope:hd_466_tr_change
+				take_baronies = yes
+			}
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd_466_tr_new } }
+			change_liege = { liege = scope:hd_466_tr_new change = scope:hd_466_tr_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_466_tr_change
+}
+
+# 把郡 $DUCHY$（头衔与法理下各县）中「朝廷一系、电脑持有或天子本人持有」的部分交给 $TO$。玩家封臣持有的不动
+hd_466_give_duchy_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_466_gd_change add_claim_on_loss = no }
+	$DUCHY$ = {
+		if = {
+			limit = {
+				holder ?= {
+					hd_466_in_court_realm_trigger = yes
+					NOT = { this = $TO$ }
+					OR = {
+						is_ai = yes
+						this = title:h_china.holder
+					}
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_466_gd_change }
+		}
+		every_de_jure_county = {
+			limit = {
+				holder ?= {
+					hd_466_in_court_realm_trigger = yes
+					NOT = { this = $TO$ }
+					OR = {
+						is_ai = yes
+						this = title:h_china.holder
+					}
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_466_gd_change take_baronies = yes }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_466_gd_change
+}
+
+# 天子易位（照 hd_528_throne_take_effect）：$NEW$ 接收 $OLD$ 的 h_china 与全部头衔、封臣（不含世族、朝官、无地类型头衔），$OLD$ 不死。
+# $NEW$ 若是有地封臣，先脱离领主独立（受禅的权臣是旧天子的封臣）。随后补上主头衔、天朝政体、加冕法、京城建康、玉玺
+hd_466_throne_take_effect = {
+	$NEW$ = { save_scope_as = hd_466_tt_new }
+	$OLD$ = { save_scope_as = hd_466_tt_old }
+	scope:hd_466_tt_new = { hd_466_independent_effect = yes }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_466_tt_change add_claim_on_loss = no }
+	if = {
+		limit = { title:h_china.holder ?= scope:hd_466_tt_old }
+		title:h_china = { change_title_holder = { holder = scope:hd_466_tt_new change = scope:hd_466_tt_change } }
+	}
+	scope:hd_466_tt_old = {
+		every_held_title = {
+			limit = {
+				NOT = { this = title:h_china }
+				is_noble_family_title = no
+				tgp_is_minister_title = no
+				is_landless_type_title = no
+				tier >= tier_county
+			}
+			change_title_holder = {
+				holder = scope:hd_466_tt_new
+				change = scope:hd_466_tt_change
+				take_baronies = yes
+			}
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd_466_tt_new } }
+			change_liege = { liege = scope:hd_466_tt_new change = scope:hd_466_tt_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_466_tt_change
+	scope:hd_466_tt_new = {
+		if = {
+			limit = { has_title = title:h_china }
+			set_primary_title_to = title:h_china
+			if = {
+				limit = { NOT = { has_government = celestial_government } }
+				change_government = celestial_government
+			}
+			add_realm_law = crowned_emperor
+			set_variable = crowned_emperor_var
+			remove_variable = crowned_king_var
+			if = {
+				limit = { title:c_uuii_p_4389.holder ?= this }
+				set_realm_capital = title:c_uuii_p_4389
+			}
+			debug_log = "HD_466 THRONE_TAKE OK"
+		}
+		else = { debug_log = "HD_466 THRONE_TAKE CHECK_FAILED" }
+	}
+	scope:hd_466_tt_old = {
+		every_character_artifact = {
+			limit = { has_variable = han_artifact_imperial_seal }
+			set_owner = { target = scope:hd_466_tt_new }
+		}
+	}
+}
+
+# 改元（照 hd_528_change_era_effect：不要求原来没有年号）。Character scope
+hd_466_change_era_effect = {
+	remove_all_NianHao = yes
+	set_variable = data_nianhao_to_SG
+	set_variable = SG_nianhao_$KEY$
+	set_variable = { name = SG_NianHao_data value = $YEAR$ }
+	set_global_variable = { name = SG_nianhao_$KEY$ years = 100 value = yes }
+	add_character_flag = SanGong_NianHao_flag
+	WJ_era_chronicle_record = yes
+}
+
+# 称谓（照 hd_nbc_style_effect，scope 版）。Scope：人物
+hd_466_style_effect = {
+	if = {
+		limit = { is_alive = yes exists = primary_title }
+		primary_title = { set_variable = { name = hd_nbc_style value = flag:$STYLE$ } }
+		WJ_cr_initialize_scenario_king = yes
+	}
+}
+
+# 史实事件兵：有地放在本人治所，否则放在 $ALT$（县头衔）
+hd_466_spawn_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_landed = yes exists = capital_county }
+			capital_county = { save_scope_as = hd_466_sp_where }
+		}
+		else = {
+			$ALT$ = { save_scope_as = hd_466_sp_where }
+		}
+		hd_nbc_spawn_army_effect = { SIZE = $SIZE$ WHERE = scope:hd_466_sp_where NAME = $NAME$ }
+	}
+}
+
+# 开战。$ATT$ 对 $DEF$，目标 $T1$（另加 $T2$、$T3$，可重复），场次 $KIND$。
+# 两人已在交战、且有一场以两人为主攻主守的战争：接管那一场（ALREADY_AT_WAR），只设 hd_466_war_kind；
+# 否则经 hd_nbc_start_war_effect 宣战（目标经连通筛选），并在战争上另设 hd_466_war_kind。
+# 成功后存 scope:hd_466_war_$KIND$，设 global_var:hd_466_$KIND$_att / _foe / _decided
+hd_466_war_effect = {
+	$ATT$ = { save_scope_as = hd_466_w_att }
+	$DEF$ = { save_scope_as = hd_466_w_def }
+	if = {
+		limit = { scope:hd_466_w_att = { is_at_war_with = scope:hd_466_w_def } }
+		scope:hd_466_w_att = {
+			random_character_war = {
+				limit = {
+					NOT = { has_variable = hd_466_war_kind }
+					OR = {
+						AND = {
+							primary_attacker = scope:hd_466_w_att
+							primary_defender = scope:hd_466_w_def
+						}
+						AND = {
+							primary_attacker = scope:hd_466_w_def
+							primary_defender = scope:hd_466_w_att
+						}
+					}
+				}
+				save_scope_as = hd_466_war_$KIND$
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_466_war_$KIND$ }
+			debug_log = "HD_466 $KIND$ ALREADY_AT_WAR ADOPTED"
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_466_war_$KIND$ } }
+		scope:hd_466_w_att = { add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 } }
+		hd_wct_add_input_effect = { TARGET = $T2$ }
+		hd_wct_add_input_effect = { TARGET = $T3$ }
+		hd_nbc_start_war_effect = { ATTACKER = scope:hd_466_w_att DEFENDER = scope:hd_466_w_def TARGET = $T1$ KIND = $KIND$ }
+		scope:hd_nbc_war_$KIND$ ?= { save_scope_as = hd_466_war_$KIND$ }
+	}
+	if = {
+		limit = { exists = scope:hd_466_war_$KIND$ }
+		scope:hd_466_war_$KIND$ = { set_variable = { name = hd_466_war_kind value = flag:$KIND$ } }
+		set_global_variable = { name = hd_466_$KIND$_att value = scope:hd_466_w_att }
+		set_global_variable = { name = hd_466_$KIND$_foe value = scope:hd_466_w_def }
+		set_global_variable = hd_466_$KIND$_decided
+		debug_log = "HD_466 $KIND$ WAR_STARTED"
+	}
+}
+
+# 开战失败：两人已在交战（多半是作为盟友卷进了别的仗）只记日志、不计次；否则计一次，满三次设 hd_466_$NODE$_done 放弃
+hd_466_war_failed_effect = {
+	if = {
+		limit = { $ATT$ = { is_at_war_with = $DEF$ } }
+		debug_log = "HD_466 $NODE$ ALREADY_IN_WAR RETRY"
+	}
+	else = {
+		if = {
+			limit = { NOT = { has_global_variable = hd_466_$NODE$_fails } }
+			set_global_variable = { name = hd_466_$NODE$_fails value = 0 }
+		}
+		change_global_variable = { name = hd_466_$NODE$_fails add = 1 }
+		if = {
+			limit = { global_var:hd_466_$NODE$_fails >= 3 }
+			set_global_variable = hd_466_$NODE$_done
+			debug_log = "HD_466 $NODE$ SKIPPED WAR_START_FAILED_3X"
+		}
+		else = { debug_log = "HD_466 $NODE$ WAR_START_FAILED RETRY" }
+	}
+}
+
+# 结局钩子（on_war_won_attacker / _defender / on_war_white_peace / on_war_invalidated，见 zz_hd_466_history_on_actions.txt）。
+# 读 scope:war 上的 hd_466_war_kind，把结局与胜方记进 global_var:hd_466_<场次>_result / _winner（只记第一次）
+hd_466_war_end_effect = {
+	hd_466_war_end_kind_effect = { KIND = songyj R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_kind_effect = { KIND = songsw R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_kind_effect = { KIND = songll R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_kind_effect = { KIND = weiqq R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_kind_effect = { KIND = songsy R = $R$ WINNER = $WINNER$ }
+}
+hd_466_war_end_kind_effect = {
+	if = {
+		limit = {
+			scope:war.var:hd_466_war_kind ?= flag:$KIND$
+			NOT = { has_global_variable = hd_466_$KIND$_result }
+		}
+		set_global_variable = { name = hd_466_$KIND$_result value = flag:$R$ }
+		$WINNER$ ?= { set_global_variable = { name = hd_466_$KIND$_winner value = this } }
+		debug_log = "HD_466 WAR_RESULT $KIND$ $R$"
+	}
+}
+hd_466_war_draw_effect = {
+	hd_466_war_draw_kind_effect = { KIND = songyj R = $R$ }
+	hd_466_war_draw_kind_effect = { KIND = songsw R = $R$ }
+	hd_466_war_draw_kind_effect = { KIND = songll R = $R$ }
+	hd_466_war_draw_kind_effect = { KIND = weiqq R = $R$ }
+	hd_466_war_draw_kind_effect = { KIND = songsy R = $R$ }
+}
+hd_466_war_draw_kind_effect = {
+	if = {
+		limit = {
+			scope:war.var:hd_466_war_kind ?= flag:$KIND$
+			NOT = { has_global_variable = hd_466_$KIND$_result }
+		}
+		set_global_variable = { name = hd_466_$KIND$_result value = flag:$R$ }
+		debug_log = "HD_466 WAR_RESULT $KIND$ $R$"
+	}
+}
+
+# 退回办法：钩子里取不到 scope:war 时，按「主攻、主守恰是这一场次记下的两人」认场次（同一对人另有一场仗时会认错，首测看日志）。
+hd_466_war_end_party_effect = {
+	hd_466_war_end_party_kind_effect = { KIND = songyj R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_party_kind_effect = { KIND = songsw R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_party_kind_effect = { KIND = songll R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_party_kind_effect = { KIND = weiqq R = $R$ WINNER = $WINNER$ }
+	hd_466_war_end_party_kind_effect = { KIND = songsy R = $R$ WINNER = $WINNER$ }
+}
+hd_466_war_end_party_kind_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_466_$KIND$_decided
+			NOT = { has_global_variable = hd_466_$KIND$_result }
+			exists = global_var:hd_466_$KIND$_att
+			exists = global_var:hd_466_$KIND$_foe
+			scope:attacker ?= {
+				OR = {
+					this = global_var:hd_466_$KIND$_att
+					this = global_var:hd_466_$KIND$_foe
+				}
+			}
+			scope:defender ?= {
+				OR = {
+					this = global_var:hd_466_$KIND$_att
+					this = global_var:hd_466_$KIND$_foe
+				}
+			}
+		}
+		set_global_variable = { name = hd_466_$KIND$_result value = flag:$R$ }
+		$WINNER$ ?= { set_global_variable = { name = hd_466_$KIND$_winner value = this } }
+		debug_log = "HD_466 WAR_RESULT_BY_PARTY $KIND$ $R$"
+	}
+}
+# 白和、失效（不记胜方）
+hd_466_war_draw_party_effect = {
+	hd_466_war_draw_party_kind_effect = { KIND = songyj R = $R$ }
+	hd_466_war_draw_party_kind_effect = { KIND = songsw R = $R$ }
+	hd_466_war_draw_party_kind_effect = { KIND = songll R = $R$ }
+	hd_466_war_draw_party_kind_effect = { KIND = weiqq R = $R$ }
+	hd_466_war_draw_party_kind_effect = { KIND = songsy R = $R$ }
+}
+hd_466_war_draw_party_kind_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_466_$KIND$_decided
+			NOT = { has_global_variable = hd_466_$KIND$_result }
+			exists = global_var:hd_466_$KIND$_att
+			exists = global_var:hd_466_$KIND$_foe
+			scope:attacker ?= {
+				OR = {
+					this = global_var:hd_466_$KIND$_att
+					this = global_var:hd_466_$KIND$_foe
+				}
+			}
+			scope:defender ?= {
+				OR = {
+					this = global_var:hd_466_$KIND$_att
+					this = global_var:hd_466_$KIND$_foe
+				}
+			}
+		}
+		set_global_variable = { name = hd_466_$KIND$_result value = flag:$R$ }
+		debug_log = "HD_466 WAR_RESULT_BY_PARTY $KIND$ $R$"
+	}
+}
+
+# 结局已记、但带 hd_466_war_kind 的这一场仍在（退回办法把同一对人另一场仗的结局记到了这里）：清掉结局，等真正那场打完
+hd_466_stale_result_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd_466_$KIND$_result
+			NOT = { hd_466_war_over_trigger = { KIND = $KIND$ KEY = $KEY$ } }
+		}
+		remove_global_variable = hd_466_$KIND$_result
+		if = {
+			limit = { exists = global_var:hd_466_$KIND$_winner }
+			remove_global_variable = hd_466_$KIND$_winner
+		}
+		debug_log = "HD_466 $KIND$ STALE_RESULT_CLEARED"
+	}
+}
+
+# 寻阳称帝的国号、称谓留在江州头衔上：江州易主或寻阳之主归顺前清掉（照 hd_nbc_war_cb 胜利结算的清理）
+hd_466_xy_unstyle_effect = {
+	title:k_jiangzhou = {
+		if = {
+			limit = { has_variable = hd_nbc_style }
+			remove_variable = hd_nbc_style
+		}
+		reset_title_name = yes
+	}
+}
+
+# 线断了（只记一次日志；不像 528 有乱世锁要解，这里只作诊断）
+hd_466_break_line_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_line_broken } }
+		set_global_variable = hd_466_line_broken
+		debug_log = "HD_466 LINE_BROKEN $WHERE$"
+	}
+}
+
+# 君主 $LIEGE$ 换摄政为 $REGENT$（scope 版，照 zz_hd_466_startup_effects.txt 的 hd_466_regent_effect）：
+# 已有二元统治只换摄政者，没有就起尚书台摄政。$KEY$ 写进日志 HD_466 REGENT <KEY> OK|BAD|ALREADY|SKIPPED
+hd_466_set_regent_effect = {
+	$LIEGE$ = {
+		if = {
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				$REGENT$ = {
+					is_alive = yes
+					OR = {
+						employer ?= $LIEGE$
+						liege ?= $LIEGE$
+					}
+				}
+			}
+			if = {
+				limit = { diarch ?= $REGENT$ }
+				debug_log = "HD_466 REGENT $KEY$ ALREADY"
+			}
+			else = {
+				if = {
+					limit = { has_active_diarchy = no }
+					WJ_start_grand_secretariat_effect = yes
+				}
+				if = {
+					limit = {
+						has_active_diarchy = yes
+						$REGENT$ = { is_diarch_valid_trigger = yes }
+					}
+					set_diarch = $REGENT$
+				}
+				if = {
+					limit = { diarch ?= $REGENT$ }
+					set_diarchy_swing = $SWING$
+					debug_log = "HD_466 REGENT $KEY$ OK"
+				}
+				else = { debug_log = "HD_466 REGENT $KEY$ BAD" }
+			}
+		}
+		else = { debug_log = "HD_466 REGENT $KEY$ SKIPPED" }
+	}
+}
+
+############################################################
+# 心跳（root：title:h_china）
+############################################################
+hd_466_pulse_effect = {
+	# 跳数：开局后第一跳为 0，此后每跳 +1
+	if = {
+		limit = { has_global_variable = hd_466_tick }
+		change_global_variable = { name = hd_466_tick add = 1 }
+	}
+	else = {
+		set_global_variable = { name = hd_466_tick value = 0 }
+	}
+	# 各节点了结后的跳数（global_var:<变量>_age）
+	hd_466_age_effect = { VAR = hd_466_y0_started }
+	hd_466_age_effect = { VAR = hd_466_y0_proclaimed }
+	hd_466_age_effect = { VAR = hd_466_songyj_decided }
+	hd_466_age_effect = { VAR = hd_466_y2_done }
+	hd_466_age_effect = { VAR = hd_466_y4_started }
+	hd_466_age_effect = { VAR = hd_466_y4_done }
+	hd_466_age_effect = { VAR = hd_466_w1_started }
+	hd_466_age_effect = { VAR = hd_466_x1_done }
+	hd_466_age_effect = { VAR = hd_466_x2_started }
+	hd_466_age_effect = { VAR = hd_466_x2_done }
+	hd_466_age_effect = { VAR = hd_466_x3_done }
+	hd_466_age_effect = { VAR = hd_466_x4_started }
+	# 史实卒年（禁止强制死亡）：电脑到史实卒年挂「天年将尽」，满一年仍在世换「病笃」；玩家不挂
+	hd_466_lifespan_effect = yes
+	# 北方
+	hd_466_check_w1_effect = yes         # W1 诛乙浑
+	# 南方主线
+	hd_466_check_y0_effect = yes         # Y0 寻阳称帝
+	hd_466_check_y1_effect = yes         # Y1 东讨三吴（决议）
+	hd_466_check_y2_effect = yes         # Y2 浓湖钱溪
+	hd_466_check_y3_effect = yes         # Y3 诸镇归命
+	hd_466_check_y4_effect = yes         # Y4 淮北之失
+	hd_466_check_lvliang_effect = yes    # Y4 之后的吕梁之战
+	hd_466_check_w2_effect = yes         # W2 经略青齐（决议）
+	# 萧道成线（zz_hd_466_xiao_effects.txt）
+	hd_466_check_x1_effect = yes         # X1 顾命
+	hd_466_check_x2_effect = yes         # X2 废昏立明（决议）
+	hd_466_check_x3_effect = yes         # X3 沈攸之起兵（决议）
+	hd_466_check_x4_effect = yes         # X4 受禅建齐（决议）
+}
+
+# 减寿表：466 剧本里有地或有节点戏份、史实卒于 500 年以前且死于自然原因的人（日期取库值）。
+# 被杀、处死、赐死、战死、自尽、被毒杀的不进表（刘子勋、邓琬、袁顗、刘子顼、刘子绥、刘子房、孔觊、刘胡、何慧文、袁昙远、柳元怙、
+# 乙浑、刘休仁、刘休祐、刘休范、刘休若、王景文、刘勔、袁粲、刘秉、刘昱、刘准、沈攸之、慕容白曜、李䜣、拓跋弘、盖卤王）。
+# 常珍奇卒年三书不载（库值自拟），不进表。复用 hd_j16_lifespan_effect（DATE1 = 卒年后一年换「病笃」）
+hd_466_lifespan_effect = {
+	hd_j16_lifespan_effect = { ID = taiyuan_wang_350 DATE = 468.4.7 DATE1 = 469.4.7 }	# 王玄谟
+	hd_j16_lifespan_effect = { ID = nanzu_xue_100 DATE = 469.1.1 DATE1 = 470.1.1 }	# 薛安都
+	hd_j16_lifespan_effect = { ID = hd_466_kong_bogong DATE = 469.11.1 DATE1 = 470.11.1 }	# 孔伯恭（约数）
+	hd_j16_lifespan_effect = { ID = lanling_xiao_555 DATE = 471.1.1 DATE1 = 472.1.1 }	# 萧惠开
+	hd_j16_lifespan_effect = { ID = langya_wang_237 DATE = 471.1.1 DATE1 = 472.1.1 }	# 王昙生
+	hd_j16_lifespan_effect = { ID = 1800951 DATE = 472.5.10 DATE1 = 473.5.10 }	# 宋明帝刘彧
+	hd_j16_lifespan_effect = { ID = jiyang_cai_006 DATE = 472.9.9 DATE1 = 473.9.9 }	# 蔡兴宗
+	hd_j16_lifespan_effect = { ID = chenjun_yin_038 DATE = 473.1.1 DATE1 = 474.1.1 }	# 殷琰（库值）
+	hd_j16_lifespan_effect = { ID = hd_466_cui_daogu DATE = 474.1.1 DATE1 = 475.1.1 }	# 崔道固（延兴中，约数）
+	hd_j16_lifespan_effect = { ID = wujun_zhang_017 DATE = 475.1.1 DATE1 = 476.1.1 }	# 张永
+	hd_j16_lifespan_effect = { ID = wujun_gu_058 DATE = 475.1.1 DATE1 = 476.1.1 }	# 顾琛
+	hd_j16_lifespan_effect = { ID = oe_chenjun_yuan_060 DATE = 476.1.1 DATE1 = 477.1.1 }	# 袁标
+	hd_j16_lifespan_effect = { ID = han_bo_zhou DATE = 477.1.1 DATE1 = 478.1.1 }	# 高昌王阚伯周
+	hd_j16_lifespan_effect = { ID = hd_466_zhang_xingshi DATE = 478.1.1 DATE1 = 479.1.1 }	# 张兴世
+	hd_j16_lifespan_effect = { ID = 1900222 DATE = 479.3.12 DATE1 = 480.3.12 }	# 新罗慈悲麻立干
+	hd_j16_lifespan_effect = { ID = 1415837 DATE = 479.10.22 DATE1 = 480.10.22 }	# 源贺
+	hd_j16_lifespan_effect = { ID = chouchi_yang_060 DATE = 480.1.1 DATE1 = 481.1.1 }	# 仇池杨元和（库值）
+	hd_j16_lifespan_effect = { ID = 247368 DATE = 481.1.1 DATE1 = 482.1.1 }	# 吐谷浑拾寅
+	hd_j16_lifespan_effect = { ID = chu_yuan DATE = 482.1.1 DATE1 = 483.1.1 }	# 褚渊
+	hd_j16_lifespan_effect = { ID = 1402410 DATE = 482.4.11 DATE1 = 483.4.11 }	# 萧道成（齐高帝）
+	hd_j16_lifespan_effect = { ID = yujiulv_50001 DATE = 485.1.1 DATE1 = 486.1.1 }	# 柔然可汗予成
+	hd_j16_lifespan_effect = { ID = 1802172 DATE = 486.1.1 DATE1 = 487.1.1 }	# 沈文秀
+	hd_j16_lifespan_effect = { ID = hd_466_gao_yun DATE = 487.2.20 DATE1 = 488.2.20 }	# 高允
+	hd_j16_lifespan_effect = { ID = beiyan_0025 DATE = 490.1.1 DATE1 = 491.1.1 }	# 冯太后（库值）
+	hd_j16_lifespan_effect = { ID = dongping_bi_028 DATE = 491.11.17 DATE1 = 492.11.17 }	# 毕众敬
+	hd_j16_lifespan_effect = { ID = korean_go_goguryeo_12 DATE = 491.12.1 DATE1 = 492.12.1 }	# 高句丽长寿王
+	hd_j16_lifespan_effect = { ID = xifang_yuchi_043 DATE = 493.1.1 DATE1 = 494.1.1 }	# 尉元
+}
+
+############################################################
+# Y0 寻阳称帝（泰始二年正月乙未，466.2.7；开局后第 1 跳起）。
+# 寻阳之主仍独立：电脑称帝改元义嘉、国号宋；诸镇结盟并奉义嘉；随即对建康开战（目标宣城、丹阳，经连通筛选）。
+# 玩家寻阳之主可称帝或奉表归顺（0110）；玩家诸镇各弹一次（0120）
+############################################################
+hd_466_check_y0_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_y0_done } }
+		if = {
+			limit = { NOT = { has_global_variable = hd_466_y0_started } }
+			if = {
+				limit = { NOT = { hd_466_xunyang_master_trigger = yes } }
+				set_global_variable = hd_466_y0_done
+				hd_466_break_line_effect = { WHERE = y0_no_xunyang }
+				debug_log = "HD_466 Y0 SKIPPED NO_XUNYANG_MASTER"
+			}
+			else_if = {
+				limit = {
+					hd_466_tick_ge_trigger = { N = 1 }
+					exists = title:h_china.holder
+					title:k_jiangzhou.holder = { is_imprisoned = no }
+				}
+				set_global_variable = hd_466_y0_started
+				title:k_jiangzhou.holder = {
+					if = {
+						limit = { is_ai = yes }
+						hd_466_y0_proclaim_effect = yes
+					}
+					else = { trigger_event = hd_466.0110 }
+				}
+			}
+			else_if = {
+				limit = { hd_466_tick_ge_trigger = { N = 12 } }
+				set_global_variable = hd_466_y0_done
+				hd_466_break_line_effect = { WHERE = y0_deadline }
+				debug_log = "HD_466 Y0 SKIPPED_DEADLINE"
+			}
+		}
+		# 已称帝、开战未成：每跳重试，三次失败放弃；称帝后第 12 跳仍未开战即放弃
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y0_proclaimed
+				NOT = { has_global_variable = hd_466_songyj_decided }
+			}
+			if = {
+				limit = { hd_466_age_ge_trigger = { VAR = hd_466_y0_proclaimed N = 12 } }
+				set_global_variable = hd_466_y0_done
+				hd_466_break_line_effect = { WHERE = y0_war_deadline }
+				debug_log = "HD_466 Y0 WAR_SKIPPED_DEADLINE"
+			}
+			else = { hd_466_y0_war_effect = yes }
+		}
+		# 玩家事件迟迟不答：开始后 3 跳兜底
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_466_y0_proclaimed }
+				hd_466_age_ge_trigger = { VAR = hd_466_y0_started N = 3 }
+			}
+			set_global_variable = hd_466_y0_done
+			hd_466_break_line_effect = { WHERE = y0_stalled }
+			debug_log = "HD_466 Y0 STALLED"
+		}
+	}
+}
+
+# 称帝。Scope：寻阳之主
+hd_466_y0_proclaim_effect = {
+	save_scope_as = hd_466_xy
+	set_global_variable = hd_466_y0_proclaimed
+	hd_466_change_era_effect = { KEY = yijia YEAR = 1 }
+	if = {
+		limit = { exists = primary_title }
+		primary_title = { set_title_name = dynn_title_song }
+	}
+	hd_466_style_effect = { STYLE = huangdi }
+	add_prestige = medium_prestige_gain
+	# 三吴与诸镇（按头衔认人）
+	hd_466_y0_zhen_effect = { TITLE = title:k_uuii_yangzhou }    # 三吴：寻阳王刘子房
+	hd_466_y0_zhen_effect = { TITLE = title:k_uuii_xuzhou }      # 徐州：薛安都
+	hd_466_y0_zhen_effect = { TITLE = title:k_uuii_qingzhou }    # 青州：沈文秀
+	hd_466_y0_zhen_effect = { TITLE = title:d_jinan }            # 冀州：崔道固
+	hd_466_y0_zhen_effect = { TITLE = title:k_uuii_yuzhou }      # 豫州：殷琰
+	hd_466_y0_zhen_effect = { TITLE = title:d_ruyang }           # 司州：常珍奇
+	hd_466_y0_zhen_effect = { TITLE = title:k_uuii_yizhou }      # 益州：萧惠开
+	hd_466_y0_zhen_effect = { TITLE = title:k_uuii_jiaozhou }    # 广州：袁昙远
+	hd_466_y0_zhen_effect = { TITLE = title:d_hanzhong }         # 梁州：柳元怙
+	debug_log = "HD_466 Y0 PROCLAIMED"
+	hd_466_y0_war_effect = yes
+}
+
+# 诸镇：电脑奉义嘉，玩家弹 0120。只问一次
+hd_466_y0_zhen_effect = {
+	$TITLE$.holder ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_independent_ruler = yes
+				NOT = { this = scope:hd_466_xy }
+				NOT = { title:h_china.holder ?= this }
+				NOT = { title:e_bingzhou.holder ?= this }
+				NOT = { has_character_flag = hd_466_y0_asked }
+			}
+			add_character_flag = hd_466_y0_asked
+			if = {
+				limit = { is_ai = yes }
+				hd_466_fengyijia_effect = yes
+			}
+			else = { trigger_event = hd_466.0120 }
+		}
+	}
+}
+
+# 奉义嘉：与寻阳之主结盟，主头衔挂标记 hd_466_fengyijia（不显示）。Scope：该镇之主
+hd_466_fengyijia_effect = {
+	save_scope_as = hd_466_fy
+	title:k_jiangzhou.holder ?= { save_scope_as = hd_466_fy_xy }
+	if = {
+		limit = {
+			exists = scope:hd_466_fy_xy
+			NOT = { this = scope:hd_466_fy_xy }
+			NOT = { is_allied_to = scope:hd_466_fy_xy }
+		}
+		create_alliance = {
+			target = scope:hd_466_fy_xy
+			allied_through_owner = scope:hd_466_fy
+			allied_through_target = scope:hd_466_fy_xy
+		}
+	}
+	if = {
+		limit = { exists = primary_title }
+		primary_title = { set_variable = hd_466_fengyijia }
+	}
+	debug_log = "HD_466 Y0 FENGYIJIA"
+}
+
+# 寻阳对建康开战（宣城、丹阳一带，经连通筛选）。天意青睐若已先开了战，接管那一场
+hd_466_y0_war_effect = {
+	if = {
+		limit = {
+			hd_466_xunyang_master_trigger = yes
+			exists = title:h_china.holder
+		}
+		title:k_jiangzhou.holder = { save_scope_as = hd_466_y0_att }
+		title:h_china.holder = { save_scope_as = hd_466_y0_def }
+		hd_466_war_effect = { ATT = scope:hd_466_y0_att DEF = scope:hd_466_y0_def T1 = title:d_yicheng T2 = title:d_danyang T3 = title:d_danyang KIND = songyj }
+		if = {
+			limit = { has_global_variable = hd_466_songyj_decided }
+			set_global_variable = hd_466_y0_done
+		}
+		else = {
+			hd_466_war_failed_effect = { NODE = y0 ATT = scope:hd_466_y0_att DEF = scope:hd_466_y0_def }
+		}
+	}
+	else = {
+		set_global_variable = hd_466_y0_done
+		debug_log = "HD_466 Y0 WAR_SKIPPED NO_XUNYANG_MASTER"
+	}
+}
+
+# 玩家寻阳之主奉表归顺。Scope：寻阳之主
+hd_466_y0_submit_effect = {
+	if = {
+		limit = { exists = title:h_china.holder }
+		hd_466_set_liege_effect = { LIEGE = title:h_china.holder }
+	}
+	set_global_variable = hd_466_y0_done
+	set_global_variable = hd_466_y0_submitted
+	hd_466_break_line_effect = { WHERE = y0_submitted }
+	debug_log = "HD_466 Y0 SUBMITTED"
+}
+
+############################################################
+# Y1 东讨三吴（泰始二年二月–三月）。建康之主的决议，Y0 称帝后；目标吴、吴兴、会稽，吴喜所部给建康之主
+############################################################
+# Root：建康之主
+hd_466_y1_start_effect = {
+	set_global_variable = hd_466_y1_started
+	save_scope_as = hd_466_y1_dec
+	title:k_uuii_yangzhou.holder = { save_scope_as = hd_466_y1_foe }
+	hd_466_war_effect = { ATT = scope:hd_466_y1_dec DEF = scope:hd_466_y1_foe T1 = title:d_wujun T2 = title:d_wuxing T3 = title:d_kuaiji KIND = songsw }
+	if = {
+		limit = { has_global_variable = hd_466_songsw_decided }
+		# 史载吴喜以千余人东讨，所至皆下，众至数千；数值自拟
+		hd_466_spawn_effect = { WHO = scope:hd_466_y1_dec SIZE = 6000 ALT = title:c_uuii_p_4389 NAME = hd_466_wuxi_army_name }
+		debug_log = "HD_466 Y1 WAR_STARTED"
+	}
+	else = {
+		hd_466_war_failed_effect = { NODE = y1 ATT = scope:hd_466_y1_dec DEF = scope:hd_466_y1_foe }
+	}
+}
+
+hd_466_check_y1_effect = {
+	hd_466_stale_result_effect = { KIND = songsw KEY = title:c_uuii_p_6471 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_y1_done } }
+		if = {
+			limit = { has_global_variable = hd_466_songsw_decided }
+			if = {
+				limit = { hd_466_war_over_trigger = { KIND = songsw KEY = title:c_uuii_p_6471 } }
+				set_global_variable = hd_466_y1_done
+				if = {
+					limit = { hd_466_court_won_trigger = { KIND = songsw KEY = title:c_uuii_p_6471 } }
+					hd_466_y1_won_effect = yes
+				}
+				else = {
+					set_global_variable = hd_466_y1_lost
+					debug_log = "HD_466 Y1 SANWU LOST"
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y0_done
+				NOT = { has_global_variable = hd_466_y0_proclaimed }
+			}
+			set_global_variable = hd_466_y1_done
+			debug_log = "HD_466 Y1 SKIPPED NO_PROCLAMATION"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y0_proclaimed
+				title:c_uuii_p_6471.holder ?= { hd_466_in_court_realm_trigger = yes }
+			}
+			set_global_variable = hd_466_y1_done
+			debug_log = "HD_466 Y1 PREEMPTED KUAIJI_ALREADY_COURT"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y0_proclaimed
+				OR = {
+					NOT = { hd_466_sanwu_master_trigger = yes }
+					hd_466_age_ge_trigger = { VAR = hd_466_y0_proclaimed N = 24 }
+				}
+			}
+			set_global_variable = hd_466_y1_done
+			debug_log = "HD_466 Y1 SKIPPED"
+		}
+	}
+}
+
+# 建康胜：三吴归朝廷；孔觊处死（史实为王晏所斩）；电脑三吴之主废为庶人入建康宫廷，玩家三吴之主自选降或走（0160）
+hd_466_y1_won_effect = {
+	set_global_variable = hd_466_y1_won
+	title:h_china.holder ?= { save_scope_as = hd_466_y1_court }
+	global_var:hd_466_songsw_foe ?= { save_scope_as = hd_466_y1_sw }
+	if = {
+		limit = {
+			exists = scope:hd_466_y1_court
+			exists = scope:hd_466_y1_sw
+		}
+		scope:hd_466_y1_sw = {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					is_landed = yes
+					NOT = { this = scope:hd_466_y1_court }
+				}
+				hd_466_take_realm_effect = { NEW = scope:hd_466_y1_court OLD = scope:hd_466_y1_sw }
+				if = {
+					limit = { is_alive = yes is_ruler = no }
+					scope:hd_466_y1_court = { add_courtier = scope:hd_466_y1_sw }
+				}
+				debug_log = "HD_466 Y1 SANWU_TO_COURT"
+			}
+			else_if = {
+				limit = { is_alive = yes is_ai = no }
+				trigger_event = hd_466.0160
+			}
+		}
+	}
+	hd_466_die_id_effect = { ID = hd_466_kong_ji REASON = death_execution }
+	debug_log = "HD_466 Y1 SANWU WON"
+}
+
+############################################################
+# Y2 浓湖钱溪（泰始二年三月–八月）。Y0 开打的寻阳之战：开战满 4 跳、仍在打，弹一次「钱溪断粮」；胜负交系统。
+# 建康胜：寻阳本部诸州归朝廷，刘子勋、邓琬、袁顗处死，刘子顼、刘子绥赐死；萧道成、沈攸之受封
+############################################################
+hd_466_check_y2_effect = {
+	hd_466_stale_result_effect = { KIND = songyj KEY = title:c_uuii_p_6364 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_y2_done } }
+		if = {
+			limit = { has_global_variable = hd_466_songyj_decided }
+			# 钱溪断粮
+			if = {
+				limit = {
+					NOT = { has_global_variable = hd_466_qianxi_done }
+					hd_466_age_ge_trigger = { VAR = hd_466_songyj_decided N = 4 }
+					NOT = { hd_466_war_over_trigger = { KIND = songyj KEY = title:c_uuii_p_6364 } }
+				}
+				set_global_variable = hd_466_qianxi_done
+				hd_466_qianxi_start_effect = yes
+			}
+			# 战后
+			if = {
+				limit = { hd_466_war_over_trigger = { KIND = songyj KEY = title:c_uuii_p_6364 } }
+				set_global_variable = hd_466_y2_done
+				if = {
+					limit = { hd_466_court_won_trigger = { KIND = songyj KEY = title:c_uuii_p_6364 } }
+					hd_466_y2_won_effect = yes
+				}
+				else_if = {
+					limit = { hd_466_court_lost_trigger = { KIND = songyj KEY = title:c_uuii_p_4389 } }
+					set_global_variable = hd_466_y2_lost
+					hd_466_break_line_effect = { WHERE = y2_lost }
+					debug_log = "HD_466 Y2 XUNYANG WON"
+				}
+				else = {
+					set_global_variable = hd_466_y2_draw
+					hd_466_break_line_effect = { WHERE = y2_draw }
+					debug_log = "HD_466 Y2 DRAW"
+				}
+			}
+		}
+		else_if = {
+			limit = { has_global_variable = hd_466_y0_done }
+			set_global_variable = hd_466_y2_done
+			hd_466_break_line_effect = { WHERE = y2_no_war }
+			debug_log = "HD_466 Y2 SKIPPED NO_WAR"
+		}
+	}
+}
+
+# 钱溪断粮：统帅按位置取（张兴世、沈攸之在世在朝者优先，否则建康之主本人）。
+# 建康之主是玩家则弹给他（0210，判定用统帅的武艺）；统帅是玩家则弹给统帅；都是电脑则必成
+hd_466_qianxi_start_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_466_qx_court }
+	character:hd_466_zhang_xingshi ?= {
+		if = {
+			limit = { hd_466_serves_court_trigger = yes }
+			save_scope_as = hd_466_qx_cmd
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_466_qx_cmd } }
+		character:1802177 ?= {
+			if = {
+				limit = { hd_466_serves_court_trigger = yes }
+				save_scope_as = hd_466_qx_cmd
+			}
+		}
+	}
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_466_qx_cmd }
+			exists = scope:hd_466_qx_court
+		}
+		scope:hd_466_qx_court = { save_scope_as = hd_466_qx_cmd }
+	}
+	if = {
+		limit = { exists = scope:hd_466_qx_cmd }
+		set_global_variable = { name = hd_466_qx_cmd value = scope:hd_466_qx_cmd }
+		if = {
+			limit = { scope:hd_466_qx_court ?= { is_ai = no } }
+			scope:hd_466_qx_court = { trigger_event = hd_466.0210 }
+		}
+		else_if = {
+			limit = { scope:hd_466_qx_cmd = { is_ai = no } }
+			scope:hd_466_qx_cmd = { trigger_event = hd_466.0210 }
+		}
+		else = {
+			hd_466_qianxi_success_effect = yes
+		}
+	}
+	else = { debug_log = "HD_466 Y2 QIANXI SKIPPED NO_COMMANDER" }
+}
+
+# 钱溪得手：寻阳之主挂「钱溪断粮」一年
+hd_466_qianxi_success_effect = {
+	set_global_variable = hd_466_qianxi_success
+	title:k_jiangzhou.holder ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				NOT = { hd_466_in_court_realm_trigger = yes }
+			}
+			add_character_modifier = { modifier = hd_466_qianxi_modifier years = 1 }
+		}
+	}
+	debug_log = "HD_466 Y2 QIANXI SUCCESS"
+}
+
+# 建康胜
+hd_466_y2_won_effect = {
+	set_global_variable = hd_466_y2_won
+	title:h_china.holder ?= { save_scope_as = hd_466_y2_court }
+	title:k_jiangzhou.holder ?= {
+		if = {
+			limit = { NOT = { hd_466_in_court_realm_trigger = yes } }
+			save_scope_as = hd_466_y2_xy
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_466_y2_court }
+		if = {
+			limit = { exists = scope:hd_466_y2_xy }
+			# 寻阳的宋国号与皇帝称谓随江州头衔走，先清掉
+			hd_466_xy_unstyle_effect = yes
+			# 寻阳本部诸王、主事：先把郡收归建康，再处死、赐死（先转后杀，免得引擎把郡散出去）
+			hd_466_y2_sub_effect = { ID = 1800977 REASON = death_execution TAG = liu_zixu }           # 临海王刘子顼（江陵），赐死
+			hd_466_y2_sub_effect = { ID = 1800974 REASON = death_execution TAG = liu_zisui }          # 安陆王刘子绥（夏口），赐死
+			hd_466_y2_sub_effect = { ID = yuzhang_deng_004 REASON = death_execution TAG = deng_wan }  # 邓琬
+			hd_466_y2_sub_effect = { ID = chenjun_yuan_051 REASON = death_execution TAG = yuan_yi }   # 袁顗
+			# 寻阳之主：电脑整国归建康后处死；玩家只失去上面诸郡，弹 0250 自选去留
+			scope:hd_466_y2_xy = {
+				if = {
+					limit = { is_alive = yes is_ai = yes }
+					hd_466_take_realm_effect = { NEW = scope:hd_466_y2_court OLD = scope:hd_466_y2_xy }
+					debug_log = "HD_466 Y2 XUNYANG_TO_COURT"
+					hd_466_kill_effect = { WHO = scope:hd_466_y2_xy REASON = death_execution KILLER = scope:hd_466_y2_court TAG = xunyang_master }
+				}
+				else_if = {
+					limit = { is_alive = yes }
+					trigger_event = hd_466.0250
+				}
+			}
+		}
+		else = { debug_log = "HD_466 Y2 XUNYANG_MASTER_GONE" }
+		if = {
+			limit = { has_global_variable = hd_466_dengwan_regent }
+			remove_global_variable = hd_466_dengwan_regent
+		}
+		# 封赏：电脑按史实，玩家自选（0240）
+		scope:hd_466_y2_court = {
+			if = {
+				limit = { is_ai = yes }
+				hd_466_y2_reward_effect = { FIRST = yes }
+			}
+			else = { trigger_event = hd_466.0240 }
+		}
+	}
+	debug_log = "HD_466 Y2 COURT WON"
+}
+
+# 寻阳一方的某人：仍在寻阳之主一系（有地或在其宫廷）、是电脑，就先收地再处死
+hd_466_y2_sub_effect = {
+	character:$ID$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				NOT = { this = scope:hd_466_y2_xy }
+				OR = {
+					top_liege = scope:hd_466_y2_xy
+					employer ?= scope:hd_466_y2_xy
+					employer ?= { top_liege = scope:hd_466_y2_xy }
+				}
+			}
+			save_scope_as = hd_466_y2_sub
+			if = {
+				limit = { is_landed = yes }
+				hd_466_take_realm_effect = { NEW = scope:hd_466_y2_court OLD = scope:hd_466_y2_sub }
+			}
+			hd_466_kill_effect = { WHO = scope:hd_466_y2_sub REASON = $REASON$ KILLER = scope:hd_466_y2_court TAG = $TAG$ }
+		}
+	}
+}
+
+# 封赏。Scope：建康之主。$FIRST$ = yes：萧道成取淮阴（不在朝廷一系就取建康之主直辖的另一郡），沈攸之取江夏（同理）；
+# $FIRST$ = no（玩家改封）：两人都取建康之主直辖的另一郡。受封者作建康之主封臣
+hd_466_y2_reward_effect = {
+	save_scope_as = hd_466_rw_court
+	set_global_variable = hd_466_y2_rewarded
+	character:1402410 ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_imprisoned = no
+				hd_466_serves_court_trigger = yes
+				NOT = { this = scope:hd_466_rw_court }
+			}
+			save_scope_as = hd_466_rw_to
+			hd_466_reward_duchy_effect = { DUCHY = title:d_huaiyin AVOID = title:d_jiangxia TAG = xiao_daocheng FIRST = $FIRST$ }
+			clear_saved_scope = hd_466_rw_to
+		}
+	}
+	character:1802177 ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_imprisoned = no
+				hd_466_serves_court_trigger = yes
+				NOT = { this = scope:hd_466_rw_court }
+			}
+			save_scope_as = hd_466_rw_to
+			hd_466_reward_duchy_effect = { DUCHY = title:d_jiangxia AVOID = title:d_huaiyin TAG = shen_youzhi FIRST = $FIRST$ }
+			clear_saved_scope = hd_466_rw_to
+		}
+	}
+}
+# 给 scope:hd_466_rw_to 一郡：$FIRST$ = yes 且 $DUCHY$ 在朝廷一系就给它，否则取建康之主直辖的另一郡（不取丹阳、治所所在郡、$DUCHY$、$AVOID$）
+hd_466_reward_duchy_effect = {
+	if = {
+		limit = {
+			always = $FIRST$
+			$DUCHY$.holder ?= { hd_466_in_court_realm_trigger = yes }
+			NOT = { $DUCHY$.holder ?= scope:hd_466_rw_to }
+		}
+		hd_466_give_duchy_effect = { DUCHY = $DUCHY$ TO = scope:hd_466_rw_to }
+	}
+	if = {
+		limit = { NOT = { scope:hd_466_rw_to = { any_held_title = { tier = tier_duchy } } } }
+		scope:hd_466_rw_court = {
+			random_held_title = {
+				limit = {
+					tier = tier_duchy
+					NOT = { this = title:d_danyang }
+					NOT = { this = $AVOID$ }
+					NOT = { this = $DUCHY$ }
+					NOT = { scope:hd_466_rw_court.capital_county.duchy ?= this }
+				}
+				save_scope_as = hd_466_rw_alt
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_466_rw_alt }
+			hd_466_give_duchy_effect = { DUCHY = scope:hd_466_rw_alt TO = scope:hd_466_rw_to }
+			clear_saved_scope = hd_466_rw_alt
+		}
+	}
+	scope:hd_466_rw_to = {
+		if = {
+			limit = { is_landed = yes }
+			hd_466_set_liege_effect = { LIEGE = scope:hd_466_rw_court }
+			debug_log = "HD_466 Y2 REWARD $TAG$ OK"
+		}
+		else = { debug_log = "HD_466 Y2 REWARD $TAG$ NOTHING_TO_GRANT" }
+	}
+}
+
+############################################################
+# Y3 诸镇归命（泰始二年九月起）。Y2 建康胜后 1 跳，六镇各处理一次：
+# 电脑按史实——益州萧惠开、青州沈文秀、冀州崔道固、豫州殷琰归降留任；广州袁昙远、梁州柳元怙为部下所杀，其地归朝廷。玩家诸镇自选（0310）
+############################################################
+hd_466_check_y3_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_y3_done } }
+		if = {
+			limit = {
+				has_global_variable = hd_466_y2_won
+				hd_466_age_ge_trigger = { VAR = hd_466_y2_done N = 1 }
+			}
+			set_global_variable = hd_466_y3_done
+			if = {
+				limit = { exists = title:h_china.holder }
+				set_global_variable = hd_466_y3_ran
+				hd_466_y3_zhen_effect = { TITLE = title:k_uuii_yizhou WAY = submit TAG = yizhou }
+				hd_466_y3_zhen_effect = { TITLE = title:k_uuii_qingzhou WAY = submit TAG = qingzhou }
+				hd_466_y3_zhen_effect = { TITLE = title:d_jinan WAY = submit TAG = jizhou }
+				hd_466_y3_zhen_effect = { TITLE = title:k_uuii_yuzhou WAY = submit TAG = yuzhou }
+				hd_466_y3_zhen_effect = { TITLE = title:k_uuii_jiaozhou WAY = slain TAG = guangzhou }
+				hd_466_y3_zhen_effect = { TITLE = title:d_hanzhong WAY = slain TAG = liangzhou }
+			}
+			else = { debug_log = "HD_466 Y3 SKIPPED NO_EMPEROR" }
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y2_done
+				NOT = { has_global_variable = hd_466_y2_won }
+			}
+			set_global_variable = hd_466_y3_done
+			debug_log = "HD_466 Y3 SKIPPED NO_Y2_WIN"
+		}
+	}
+}
+hd_466_y3_zhen_effect = {
+	$TITLE$.holder ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_independent_ruler = yes
+				NOT = { hd_466_in_court_realm_trigger = yes }
+				NOT = { title:e_bingzhou.holder ?= this }
+			}
+			if = {
+				limit = { is_ai = yes }
+				hd_466_y3_$WAY$_effect = { TAG = $TAG$ }
+			}
+			else = { trigger_event = hd_466.0310 }
+		}
+		else = { debug_log = "HD_466 Y3 $TAG$ SKIPPED" }
+	}
+}
+# 归降留任。Scope：该镇之主
+hd_466_y3_submit_effect = {
+	hd_466_set_liege_effect = { LIEGE = title:h_china.holder }
+	debug_log = "HD_466 Y3 $TAG$ SUBMITTED"
+}
+# 为部下所杀，其地归朝廷（先转后杀）。Scope：该镇之主
+hd_466_y3_slain_effect = {
+	save_scope_as = hd_466_y3_v
+	title:h_china.holder = { save_scope_as = hd_466_y3_court }
+	hd_466_take_realm_effect = { NEW = scope:hd_466_y3_court OLD = scope:hd_466_y3_v }
+	hd_466_die_effect = { WHO = scope:hd_466_y3_v REASON = death_murdered_by_rebels TAG = $TAG$ }
+	debug_log = "HD_466 Y3 $TAG$ SLAIN_LAND_TO_COURT"
+}
+
+############################################################
+# Y4 淮北之失（泰始二年冬–三年正月）。Y2 建康胜满 3 跳、徐州之主仍据彭城且未归建康：
+# 电脑徐州之主请降，建康之主选单使抚纳或遣重兵迎接（电脑按史实选重兵 → 徐州、司州之主惧而降魏，魏得事件兵，建康对魏争彭城即吕梁之战）。
+# 玩家徐州之主自选归宋或降魏（0410）；玩家建康之主自选（0420）
+############################################################
+hd_466_check_y4_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_y4_done } }
+		if = {
+			limit = {
+				has_global_variable = hd_466_y2_won
+				NOT = { has_global_variable = hd_466_y4_started }
+			}
+			if = {
+				limit = {
+					hd_466_age_ge_trigger = { VAR = hd_466_y2_done N = 3 }
+					hd_466_xuzhou_holdout_trigger = yes
+					hd_466_wei_master_trigger = yes
+					exists = title:h_china.holder
+				}
+				set_global_variable = hd_466_y4_started
+				title:k_uuii_xuzhou.holder = {
+					if = {
+						limit = { is_ai = yes }
+						hd_466_y4_request_effect = yes
+					}
+					else = { trigger_event = hd_466.0410 }
+				}
+			}
+			else_if = {
+				limit = {
+					OR = {
+						AND = {
+							hd_466_age_ge_trigger = { VAR = hd_466_y2_done N = 3 }
+							NOT = { hd_466_xuzhou_holdout_trigger = yes }
+						}
+						hd_466_age_ge_trigger = { VAR = hd_466_y2_done N = 12 }
+					}
+				}
+				set_global_variable = hd_466_y4_done
+				debug_log = "HD_466 Y4 SKIPPED"
+			}
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y2_done
+				NOT = { has_global_variable = hd_466_y2_won }
+			}
+			set_global_variable = hd_466_y4_done
+			debug_log = "HD_466 Y4 SKIPPED NO_Y2_WIN"
+		}
+		# 玩家事件迟迟不答：开始后 4 跳兜底
+		else_if = {
+			limit = { hd_466_age_ge_trigger = { VAR = hd_466_y4_started N = 4 } }
+			set_global_variable = hd_466_y4_done
+			debug_log = "HD_466 Y4 STALLED"
+		}
+	}
+}
+
+# 徐州之主请降于宋：建康之主是电脑就按史实遣重兵（→降魏），是玩家弹 0420
+hd_466_y4_request_effect = {
+	title:h_china.holder ?= {
+		if = {
+			limit = { is_ai = yes }
+			hd_466_y4_to_wei_effect = yes
+		}
+		else = { trigger_event = hd_466.0420 }
+	}
+}
+
+# 淮北保住：徐州之主、电脑司州之主归宋为封臣
+hd_466_y4_keep_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_y4_done } }
+		set_global_variable = hd_466_y4_done
+		set_global_variable = hd_466_y4_kept
+		title:h_china.holder ?= { save_scope_as = hd_466_y4_court }
+		if = {
+			limit = { exists = scope:hd_466_y4_court }
+			title:k_uuii_xuzhou.holder ?= {
+				if = {
+					limit = { is_independent_ruler = yes NOT = { this = scope:hd_466_y4_court } }
+					hd_466_set_liege_effect = { LIEGE = scope:hd_466_y4_court }
+				}
+			}
+			title:d_ruyang.holder ?= {
+				if = {
+					limit = { is_ai = yes is_independent_ruler = yes NOT = { this = scope:hd_466_y4_court } }
+					hd_466_set_liege_effect = { LIEGE = scope:hd_466_y4_court }
+				}
+			}
+		}
+		debug_log = "HD_466 Y4 HUAIBEI KEPT"
+	}
+}
+
+# 淮北入魏：徐州之主、电脑司州之主整块改投魏之主（彭城、悬瓠随人入魏）；魏之主得事件兵；建康对魏争彭城（吕梁之战）
+hd_466_y4_to_wei_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_466_y4_done }
+			hd_466_wei_master_trigger = yes
+		}
+		set_global_variable = hd_466_y4_done
+		set_global_variable = hd_466_y4_to_wei
+		title:e_bingzhou.holder = { save_scope_as = hd_466_y4_wei }
+		title:k_uuii_xuzhou.holder ?= {
+			if = {
+				limit = {
+					is_independent_ruler = yes
+					NOT = { this = scope:hd_466_y4_wei }
+					NOT = { title:h_china.holder ?= this }
+				}
+				hd_466_set_liege_effect = { LIEGE = scope:hd_466_y4_wei }
+				debug_log = "HD_466 Y4 XUZHOU_TO_WEI"
+			}
+		}
+		title:d_ruyang.holder ?= {
+			if = {
+				limit = {
+					is_ai = yes
+					is_independent_ruler = yes
+					NOT = { this = scope:hd_466_y4_wei }
+					NOT = { title:h_china.holder ?= this }
+				}
+				hd_466_set_liege_effect = { LIEGE = scope:hd_466_y4_wei }
+				debug_log = "HD_466 Y4 SIZHOU_TO_WEI"
+			}
+		}
+		# 尉元、孔伯恭救彭城（数值自拟），兵放在彭城（已入魏时），否则放在魏之主治所
+		if = {
+			limit = { title:c_uuii_p_4430.holder ?= { hd_466_in_wei_realm_trigger = yes } }
+			scope:hd_466_y4_wei = { hd_nbc_spawn_army_effect = { SIZE = 10000 WHERE = title:c_uuii_p_4430 NAME = hd_466_weiyuan_army_name } }
+		}
+		else = {
+			hd_466_spawn_effect = { WHO = scope:hd_466_y4_wei SIZE = 10000 ALT = title:c_uuii_p_1317 NAME = hd_466_weiyuan_army_name }
+		}
+		hd_466_ll_war_effect = yes
+		debug_log = "HD_466 Y4 HUAIBEI TO_WEI"
+	}
+}
+
+# 吕梁之战：建康之主对魏之主开战，目标彭城郡（守方取彭城持有者的最高领主）
+hd_466_ll_war_effect = {
+	if = {
+		limit = {
+			exists = title:h_china.holder
+			title:c_uuii_p_4430.holder ?= { hd_466_in_wei_realm_trigger = yes }
+		}
+		title:h_china.holder = { save_scope_as = hd_466_ll_att }
+		title:c_uuii_p_4430.holder.top_liege = { save_scope_as = hd_466_ll_def }
+		hd_466_war_effect = { ATT = scope:hd_466_ll_att DEF = scope:hd_466_ll_def T1 = title:d_pencheng T2 = title:d_pencheng T3 = title:d_pencheng KIND = songll }
+		if = {
+			limit = { NOT = { has_global_variable = hd_466_songll_decided } }
+			hd_466_war_failed_effect = { NODE = ll ATT = scope:hd_466_ll_att DEF = scope:hd_466_ll_def }
+		}
+	}
+	else = {
+		set_global_variable = hd_466_ll_done
+		debug_log = "HD_466 LVLIANG SKIPPED PENGCHENG_NOT_WEI"
+	}
+}
+
+hd_466_check_lvliang_effect = {
+	hd_466_stale_result_effect = { KIND = songll KEY = title:c_uuii_p_4430 }
+	if = {
+		limit = {
+			has_global_variable = hd_466_y4_to_wei
+			NOT = { has_global_variable = hd_466_ll_done }
+		}
+		if = {
+			limit = { has_global_variable = hd_466_songll_decided }
+			if = {
+				limit = { hd_466_war_over_trigger = { KIND = songll KEY = title:c_uuii_p_4430 } }
+				set_global_variable = hd_466_ll_done
+				if = {
+					limit = { title:c_uuii_p_4430.holder ?= { hd_466_in_court_realm_trigger = yes } }
+					set_global_variable = hd_466_ll_song_won
+					debug_log = "HD_466 LVLIANG SONG_WON"
+				}
+				else = { debug_log = "HD_466 LVLIANG WEI_HELD" }
+			}
+		}
+		else = { hd_466_ll_war_effect = yes }
+	}
+}
+
+############################################################
+# W1 诛乙浑（魏天安元年二月，466.3.4；开局后第 1 跳起，两到三拍）。冯太后为主：定策（0510）→ 玩家拓跋弘站队（0515）→
+# 玩家乙浑先发制人或出奔（0520）→ 收乙浑（0530）。电脑必成：乙浑处死，冯太后代为魏之主的摄政，改元天安
+############################################################
+hd_466_check_w1_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_466_w1_done }
+			NOT = { has_global_variable = hd_466_w1_started }
+		}
+		if = {
+			limit = {
+				OR = {
+					NOT = { character:yifu_extra1 ?= { is_alive = yes } }
+					NOT = { character:beiyan_0025 ?= { is_alive = yes } }
+					NOT = { hd_466_wei_master_trigger = yes }
+				}
+			}
+			set_global_variable = hd_466_w1_done
+			debug_log = "HD_466 W1 SKIPPED_DEAD_OR_NO_WEI"
+		}
+		else_if = {
+			limit = {
+				hd_466_tick_ge_trigger = { N = 1 }
+				hd_466_yihun_regent_trigger = yes
+				character:beiyan_0025 = { is_imprisoned = no }
+				character:yifu_extra1 = { is_imprisoned = no }
+			}
+			set_global_variable = hd_466_w1_started
+			character:beiyan_0025 = { trigger_event = hd_466.0510 }
+			debug_log = "HD_466 W1 STARTED"
+		}
+		else_if = {
+			limit = { hd_466_tick_ge_trigger = { N = 12 } }
+			set_global_variable = hd_466_w1_done
+			debug_log = "HD_466 W1 SKIPPED_DEADLINE"
+		}
+	}
+	# 事件链中途断了：开始后 4 跳仍未了结按失败
+	else_if = {
+		limit = {
+			has_global_variable = hd_466_w1_started
+			NOT = { has_global_variable = hd_466_w1_done }
+			hd_466_age_ge_trigger = { VAR = hd_466_w1_started N = 4 }
+		}
+		hd_466_w1_fail_effect = { WHY = stalled }
+	}
+	# 改元天安：W1 了结（不论成败、跳过）后，魏之主改元（不然 467 年会显示「和平七年」）
+	if = {
+		limit = {
+			has_global_variable = hd_466_w1_done
+			NOT = { has_global_variable = hd_466_tianan_done }
+		}
+		set_global_variable = hd_466_tianan_done
+		title:e_bingzhou.holder ?= {
+			if = {
+				limit = { is_alive = yes is_independent_ruler = yes }
+				hd_466_change_era_effect = { KEY = tianan YEAR = 1 }
+				debug_log = "HD_466 W1 ERA_TIANAN"
+			}
+		}
+	}
+}
+
+# 定策之后：玩家魏之主先选站哪边，否则看乙浑
+hd_466_w1_after_plan_effect = {
+	if = {
+		limit = {
+			title:e_bingzhou.holder ?= {
+				is_alive = yes
+				is_ai = no
+				NOT = { this = character:beiyan_0025 }
+				NOT = { this = character:yifu_extra1 }
+			}
+		}
+		title:e_bingzhou.holder = { trigger_event = { id = hd_466.0515 days = 10 } }
+	}
+	else = { hd_466_w1_after_side_effect = yes }
+}
+# 站队之后：玩家乙浑可先发制人或出奔，否则冯太后收乙浑
+hd_466_w1_after_side_effect = {
+	if = {
+		limit = { character:yifu_extra1 ?= { is_alive = yes is_ai = no } }
+		character:yifu_extra1 = { trigger_event = { id = hd_466.0520 days = 10 } }
+	}
+	else = {
+		character:beiyan_0025 ?= { trigger_event = { id = hd_466.0530 days = 15 } }
+	}
+}
+
+# 收乙浑：先在乙浑在世时把摄政换成冯太后（魏之主是已成年的玩家则不换），再处置乙浑；清 hd_466_yihun_regent。
+# 电脑乙浑处死；玩家乙浑下狱，$KILL$ = no 时（玩家冯太后选黜而不诛）电脑乙浑也只下狱
+hd_466_w1_success_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_w1_done } }
+		set_global_variable = hd_466_w1_done
+		set_global_variable = hd_466_w1_success
+		title:e_bingzhou.holder ?= { save_scope_as = hd_466_w1_emp }
+		character:beiyan_0025 ?= { save_scope_as = hd_466_w1_feng }
+		character:yifu_extra1 ?= { save_scope_as = hd_466_w1_yh }
+		if = {
+			limit = {
+				exists = scope:hd_466_w1_emp
+				exists = scope:hd_466_w1_feng
+				scope:hd_466_w1_emp = {
+					NOR = {
+						AND = {
+							is_ai = no
+							is_adult = yes
+						}
+						this = scope:hd_466_w1_feng
+					}
+				}
+			}
+			hd_466_set_regent_effect = { LIEGE = scope:hd_466_w1_emp REGENT = scope:hd_466_w1_feng SWING = 100 KEY = FENG }
+			title:e_bingzhou = { trigger_event = { on_action = hd_466_w1_regent_recheck days = 2 } }
+		}
+		else = { debug_log = "HD_466 REGENT FENG SKIPPED_ADULT_PLAYER_OR_NONE" }
+		if = {
+			limit = { has_global_variable = hd_466_yihun_regent }
+			remove_global_variable = hd_466_yihun_regent
+		}
+		scope:hd_466_w1_yh ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_ai = yes
+					always = $KILL$
+				}
+				if = {
+					limit = { exists = scope:hd_466_w1_feng }
+					death = { death_reason = death_execution killer = scope:hd_466_w1_feng }
+				}
+				else = { death = { death_reason = death_execution } }
+				debug_log = "HD_466 KILLED yi_hun"
+			}
+			else_if = {
+				limit = {
+					is_alive = yes
+					is_imprisoned = no
+					exists = scope:hd_466_w1_emp
+					NOT = { this = scope:hd_466_w1_emp }
+				}
+				scope:hd_466_w1_emp = { imprison = { target = scope:hd_466_w1_yh type = dungeon } }
+				debug_log = "HD_466 W1 YIHUN IMPRISONED"
+			}
+		}
+		debug_log = "HD_466 W1 SUCCESS"
+	}
+}
+
+# 开局第 2 天式的复核：摄政不是冯太后就再设一次（玩家已成年的魏之主不动）
+hd_466_w1_recheck_effect = {
+	title:e_bingzhou.holder ?= { save_scope_as = hd_466_w1r_emp }
+	character:beiyan_0025 ?= { save_scope_as = hd_466_w1r_feng }
+	if = {
+		limit = {
+			has_global_variable = hd_466_w1_success
+			exists = scope:hd_466_w1r_emp
+			exists = scope:hd_466_w1r_feng
+			scope:hd_466_w1r_feng = { is_alive = yes }
+			scope:hd_466_w1r_emp = {
+				NOR = {
+					AND = {
+						is_ai = no
+						is_adult = yes
+					}
+					this = scope:hd_466_w1r_feng
+				}
+			}
+		}
+		hd_466_set_regent_effect = { LIEGE = scope:hd_466_w1r_emp REGENT = scope:hd_466_w1r_feng SWING = 100 KEY = FENG_RECHECK }
+	}
+}
+
+# 乙浑出奔（玩家乙浑）：摄政换成冯太后，乙浑离开平城
+hd_466_w1_flee_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_w1_done } }
+		set_global_variable = hd_466_w1_done
+		set_global_variable = hd_466_w1_success
+		title:e_bingzhou.holder ?= { save_scope_as = hd_466_w1_emp }
+		character:beiyan_0025 ?= { save_scope_as = hd_466_w1_feng }
+		if = {
+			limit = {
+				exists = scope:hd_466_w1_emp
+				scope:hd_466_w1_feng ?= { is_alive = yes }
+				scope:hd_466_w1_emp = {
+					NOR = {
+						AND = {
+							is_ai = no
+							is_adult = yes
+						}
+						this = scope:hd_466_w1_feng
+					}
+				}
+			}
+			hd_466_set_regent_effect = { LIEGE = scope:hd_466_w1_emp REGENT = scope:hd_466_w1_feng SWING = 100 KEY = FENG }
+		}
+		if = {
+			limit = { has_global_variable = hd_466_yihun_regent }
+			remove_global_variable = hd_466_yihun_regent
+		}
+		character:yifu_extra1 ?= {
+			if = {
+				limit = { is_alive = yes is_ruler = no }
+				move_to_pool = yes
+			}
+		}
+		debug_log = "HD_466 W1 YIHUN FLED"
+	}
+}
+
+# 失败：乙浑仍在
+hd_466_w1_fail_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_w1_done } }
+		set_global_variable = hd_466_w1_done
+		set_global_variable = hd_466_w1_failed
+		debug_log = "HD_466 W1 FAILED $WHY$"
+	}
+}
+
+# 玩家乙浑先发制人得手：冯太后被魏之主软禁，乙浑保住摄政
+hd_466_w1_strike_effect = {
+	hd_466_w1_fail_effect = { WHY = yihun_struck }
+	title:e_bingzhou.holder ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				NOT = { this = character:beiyan_0025 }
+				character:beiyan_0025 ?= { is_alive = yes is_imprisoned = no }
+			}
+			imprison = { target = character:beiyan_0025 type = house_arrest }
+		}
+	}
+}
+
+############################################################
+# W2 经略青齐（皇兴元年–三年，467–469）。魏之主的决议：淮北已入魏（Y4），青州或冀州仍不属魏；目标齐郡、济南郡，慕容白曜所部给魏之主
+############################################################
+# Root：魏之主。守方取齐郡广县（不属魏时）或济南历城持有者的最高领主
+hd_466_w2_start_effect = {
+	set_global_variable = hd_466_w2_started
+	save_scope_as = hd_466_w2_dec
+	if = {
+		limit = { title:c_uuii_p_2978.holder ?= { NOT = { hd_466_in_wei_realm_trigger = yes } } }
+		title:c_uuii_p_2978.holder.top_liege = { save_scope_as = hd_466_w2_foe }
+	}
+	else_if = {
+		limit = { title:c_uuii_p_3539.holder ?= { NOT = { hd_466_in_wei_realm_trigger = yes } } }
+		title:c_uuii_p_3539.holder.top_liege = { save_scope_as = hd_466_w2_foe }
+	}
+	if = {
+		limit = { exists = scope:hd_466_w2_foe }
+		hd_466_war_effect = { ATT = scope:hd_466_w2_dec DEF = scope:hd_466_w2_foe T1 = title:d_qiguo T2 = title:d_jinan T3 = title:d_jinan KIND = weiqq }
+		if = {
+			limit = { has_global_variable = hd_466_weiqq_decided }
+			# 慕容白曜率骑南下（数值自拟）：彭城已入魏就放在彭城，否则放在魏之主治所
+			if = {
+				limit = { title:c_uuii_p_4430.holder ?= { hd_466_in_wei_realm_trigger = yes } }
+				hd_nbc_spawn_army_effect = { SIZE = 12000 WHERE = title:c_uuii_p_4430 NAME = hd_466_baiyao_army_name }
+			}
+			else = {
+				hd_466_spawn_effect = { WHO = scope:hd_466_w2_dec SIZE = 12000 ALT = title:c_uuii_p_1317 NAME = hd_466_baiyao_army_name }
+			}
+			debug_log = "HD_466 W2 WAR_STARTED"
+		}
+		else = {
+			hd_466_war_failed_effect = { NODE = w2 ATT = scope:hd_466_w2_dec DEF = scope:hd_466_w2_foe }
+		}
+	}
+	else = {
+		set_global_variable = hd_466_w2_done
+		debug_log = "HD_466 W2 SKIPPED QINGQI_ALREADY_WEI"
+	}
+}
+
+hd_466_check_w2_effect = {
+	hd_466_stale_result_effect = { KIND = weiqq KEY = title:c_uuii_p_2978 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_466_w2_done } }
+		if = {
+			limit = { has_global_variable = hd_466_weiqq_decided }
+			if = {
+				limit = { hd_466_war_over_trigger = { KIND = weiqq KEY = title:c_uuii_p_2978 } }
+				set_global_variable = hd_466_w2_done
+				if = {
+					limit = { NOT = { hd_466_qingqi_not_wei_trigger = yes } }
+					set_global_variable = hd_466_w2_wei_won
+					debug_log = "HD_466 W2 WEI_WON"
+				}
+				else = { debug_log = "HD_466 W2 QINGQI_HELD" }
+			}
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y4_done
+				NOT = { has_global_variable = hd_466_y4_to_wei }
+			}
+			set_global_variable = hd_466_w2_done
+			debug_log = "HD_466 W2 SKIPPED HUAIBEI_NOT_WEI"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y4_to_wei
+				NOT = { hd_466_qingqi_not_wei_trigger = yes }
+			}
+			set_global_variable = hd_466_w2_done
+			debug_log = "HD_466 W2 PREEMPTED QINGQI_ALREADY_WEI"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_466_y4_to_wei
+				hd_466_age_ge_trigger = { VAR = hd_466_y4_done N = 48 }
+			}
+			set_global_variable = hd_466_w2_done
+			debug_log = "HD_466 W2 SKIPPED_DEADLINE"
+		}
+	}
+}

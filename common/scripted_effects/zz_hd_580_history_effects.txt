@@ -1,0 +1,1159 @@
+﻿# 580 年剧本「杨坚辅政」史实节点（docs/580三方之乱剧本_计划.md 第 8、12 节定案，实施记录第 15 节）。
+# 本文件：工具、心跳、减寿表、S1 尉迟迥起兵、S2 司马消难起兵、S3 王谦起兵、S4 诛五王。
+# S5 受禅建隋、S6 并后梁、S7 平陈、S8 杨广夺嫡在 zz_hd_580_late_effects.txt。
+# 只由 common/on_action/zz_hd_580_history_on_actions.txt 的心跳与钩子（带 580.6.23 闸门）、zz_hd_580_decisions.txt 的决议、
+# events/zz_hd_580_events.txt 的事件调用。写法照 550（zz_hd_550_history_effects.txt）与 466 X3（hd_466_x3_start_effect）：
+#   节点靠全局变量衔接，各自读状态；上一环断了，下游到截止跳数自己跳过并写日志，不卡死。
+#   时间一律按心跳跳数（每 30 天一跳）：global_var:hd_580_tick 从开局起数；某变量设上后 global_var:<变量>_age 从 0 起数。
+#     不用带 days 的全局变量。改元效果里 SG_nianhao_<键> years = 100 是年号登记的原有惯例，不是计时。
+#   按位置认人：天子（h_china 持有者）、天子的权臣、相州之主、郧州之主、益州之主、陈主、后梁之主、高凉之主。
+#   战争用 hd_nbc_war_cb；在战争上另设 hd_580_war_kind，由结局钩子把胜方记进全局变量。判胜负一律按「朝廷一系」（胜方是否以天子为最高领主）。
+#   电脑按史实走、不掷概率；玩家自己选。原持有者是玩家时只认战争本身转走的地，不整包夺地、不杀人。
+#   被杀、处死、战败自尽都是节点结果（先转地、后死），不按日期杀人；死期不定的人走减寿表（hd_580_lifespan_effect）。
+#   不新建头衔：天子易位用 hd_580_throne_take_effect，不调 hd_court_usurp_common_effect。
+
+############################################################
+# 工具
+############################################################
+
+# 心跳跳数：$VAR$ 一旦设上，下一跳起 $VAR$_age 从 0 起每跳 +1（到 300 停）
+hd_580_age_effect = {
+	if = {
+		limit = { has_global_variable = $VAR$ }
+		if = {
+			limit = { has_global_variable = $VAR$_age }
+			if = {
+				limit = { global_var:$VAR$_age < 300 }
+				change_global_variable = { name = $VAR$_age add = 1 }
+			}
+		}
+		else = {
+			set_global_variable = { name = $VAR$_age value = 0 }
+		}
+	}
+}
+
+# 被杀（有凶手）。电脑角色直接死；玩家角色不杀，只记日志
+hd_580_kill_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ killer = $KILLER$ }
+			debug_log = "HD_580 KILLED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_580 KILL_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+# 死（无具名凶手，如战败自尽）
+hd_580_die_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ }
+			debug_log = "HD_580 DIED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_580 DIE_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+
+# 统治者改投 $LIEGE$。Scope：该人
+hd_580_set_liege_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { this = $LIEGE$ }
+			NOT = { liege ?= $LIEGE$ }
+		}
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_580_sl_change add_claim_on_loss = no }
+		change_liege = { liege = $LIEGE$ change = scope:hd_580_sl_change }
+		resolve_title_and_vassal_change = scope:hd_580_sl_change
+	}
+}
+
+# 统治者脱离领主独立（连同自己的封臣）。Scope：该人
+hd_580_independent_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			is_independent_ruler = no
+		}
+		create_title_and_vassal_change = { type = independency save_scope_as = hd_580_ind_change add_claim_on_loss = no }
+		becomes_independent = { change = scope:hd_580_ind_change }
+		resolve_title_and_vassal_change = scope:hd_580_ind_change
+	}
+}
+
+# $NEW$ 接收 $OLD$ 的全部头衔与封臣（不含世族、朝官、无地类型头衔，不含 h_china），$OLD$ 不死。
+# 同一个 change 里先转头衔、后改投封臣（照 hd_550_take_realm_effect）
+hd_580_take_realm_effect = {
+	$NEW$ = { save_scope_as = hd_580_tr_new }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_580_tr_change add_claim_on_loss = no }
+	$OLD$ = {
+		every_held_title = {
+			limit = {
+				NOT = { this = title:h_china }
+				is_noble_family_title = no
+				tgp_is_minister_title = no
+				is_landless_type_title = no
+				tier >= tier_county
+			}
+			change_title_holder = {
+				holder = scope:hd_580_tr_new
+				change = scope:hd_580_tr_change
+				take_baronies = yes
+			}
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd_580_tr_new } }
+			change_liege = { liege = scope:hd_580_tr_new change = scope:hd_580_tr_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_580_tr_change
+}
+
+# 把郡 $DUCHY$（头衔与法理下各县）中「$LORD$ 本人持有、或 $LORD$ 一系的电脑持有」的部分交给 $TO$。玩家持有的不动（照 hd_550_give_duchy_effect）
+hd_580_give_duchy_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_580_gd_change add_claim_on_loss = no }
+	$DUCHY$ = {
+		if = {
+			limit = {
+				OR = {
+					NOT = { exists = holder }
+					holder ?= {
+						NOT = { this = $TO$ }
+						OR = {
+							this = $LORD$
+							AND = {
+								is_ai = yes
+								hd_580_in_realm_trigger = { WHO = $LORD$ }
+							}
+						}
+					}
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_580_gd_change }
+		}
+		every_de_jure_county = {
+			limit = {
+				holder ?= {
+					NOT = { this = $TO$ }
+					OR = {
+						this = $LORD$
+						AND = {
+							is_ai = yes
+							hd_580_in_realm_trigger = { WHO = $LORD$ }
+						}
+					}
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_580_gd_change take_baronies = yes }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_580_gd_change
+}
+
+# 天子易位（照 hd_550_throne_take_effect）：$NEW$ 接收 $OLD$ 的 h_china；$ALL$ = yes 时连同 $OLD$ 的全部头衔、封臣（不含世族、朝官、无地类型头衔），$OLD$ 不死。
+# $NEW$ 若是有地封臣，先脱离领主独立。随后补上主头衔、天朝政体、加冕法、玉玺；京城另由 hd_580_set_capital_effect 定
+hd_580_throne_take_effect = {
+	$NEW$ = { save_scope_as = hd_580_tt_new }
+	$OLD$ = { save_scope_as = hd_580_tt_old }
+	scope:hd_580_tt_new = { hd_580_independent_effect = yes }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_580_tt_change add_claim_on_loss = no }
+	if = {
+		limit = { title:h_china.holder ?= scope:hd_580_tt_old }
+		title:h_china = { change_title_holder = { holder = scope:hd_580_tt_new change = scope:hd_580_tt_change } }
+	}
+	if = {
+		limit = { always = $ALL$ }
+		scope:hd_580_tt_old = {
+			every_held_title = {
+				limit = {
+					NOT = { this = title:h_china }
+					is_noble_family_title = no
+					tgp_is_minister_title = no
+					is_landless_type_title = no
+					tier >= tier_county
+				}
+				change_title_holder = {
+					holder = scope:hd_580_tt_new
+					change = scope:hd_580_tt_change
+					take_baronies = yes
+				}
+			}
+			every_vassal = {
+				limit = { NOT = { this = scope:hd_580_tt_new } }
+				change_liege = { liege = scope:hd_580_tt_new change = scope:hd_580_tt_change }
+			}
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_580_tt_change
+	scope:hd_580_tt_new = {
+		if = {
+			limit = { has_title = title:h_china }
+			# 原主头衔（州、郡）上的称谓不再显示：天子永远显示天子
+			every_held_title = {
+				limit = {
+					NOT = { this = title:h_china }
+					has_variable = hd_nbc_style
+				}
+				remove_variable = hd_nbc_style
+			}
+			set_primary_title_to = title:h_china
+			if = {
+				limit = { NOT = { has_government = celestial_government } }
+				change_government = celestial_government
+			}
+			add_realm_law = crowned_emperor
+			set_variable = crowned_emperor_var
+			remove_variable = crowned_king_var
+			debug_log = "HD_580 THRONE_TAKE OK"
+		}
+		else = { debug_log = "HD_580 THRONE_TAKE CHECK_FAILED" }
+	}
+	scope:hd_580_tt_old = {
+		every_character_artifact = {
+			limit = { has_variable = han_artifact_imperial_seal }
+			set_owner = { target = scope:hd_580_tt_new }
+		}
+	}
+}
+
+# 京城：h_china 的京城县与 hd_court_capital_county 一并改为 $CAP$；天子直领该县时也把治所移过去
+hd_580_set_capital_effect = {
+	title:h_china = {
+		set_capital_county = $CAP$
+		set_variable = { name = hd_court_capital_county value = $CAP$ }
+	}
+	title:h_china.holder ?= {
+		if = {
+			limit = { $CAP$.holder ?= this }
+			set_realm_capital = $CAP$
+		}
+	}
+}
+
+# 撤下权臣 $WHO$：先在 hd_court_regent 还在时解除挟持（傀儡按它清），再删终身辅政锁、去任期旗标、结束天子的二元统治、
+# 清开局记下的杨坚变量 hd_580_yangjian_regent（照 hd_550_clear_regent_effect）
+hd_580_clear_regent_effect = {
+	$WHO$ = { save_scope_as = hd_580_cr }
+	if = {
+		limit = { title:h_china.var:hd_court_regent ?= scope:hd_580_cr }
+		hd_court_release_effect = yes
+	}
+	if = {
+		limit = { title:h_china.var:hd_dc_ten_qjc_regent ?= scope:hd_580_cr }
+		title:h_china = { remove_variable = hd_dc_ten_qjc_regent }
+	}
+	scope:hd_580_cr = {
+		if = {
+			limit = { is_alive = yes has_character_flag = hd_court_regent_tenure }
+			remove_character_flag = hd_court_regent_tenure
+		}
+	}
+	title:h_china.holder ?= {
+		if = {
+			limit = {
+				has_active_diarchy = yes
+				diarch ?= scope:hd_580_cr
+			}
+			end_diarchy = yes
+		}
+	}
+	if = {
+		limit = { global_var:hd_580_yangjian_regent ?= scope:hd_580_cr }
+		remove_global_variable = hd_580_yangjian_regent
+	}
+	debug_log = "HD_580 REGENT_CLEARED"
+}
+
+# 改元（照 hd_550_change_era_effect：不要求原来没有年号）。Character scope
+hd_580_change_era_effect = {
+	remove_all_NianHao = yes
+	set_variable = data_nianhao_to_SG
+	set_variable = SG_nianhao_$KEY$
+	set_variable = { name = SG_NianHao_data value = $YEAR$ }
+	set_global_variable = { name = SG_nianhao_$KEY$ years = 100 value = yes }
+	add_character_flag = SanGong_NianHao_flag
+	WJ_era_chronicle_record = yes
+}
+
+# 选刷兵的县：$A$ 在朝廷一系就用它，否则 $B$，再否则 $C$。结果存 scope:hd_580_where（先清旧的）
+hd_580_pick_where_effect = {
+	clear_saved_scope = hd_580_where
+	if = {
+		limit = { $A$.holder ?= { hd_580_in_court_realm_trigger = yes } }
+		$A$ = { save_scope_as = hd_580_where }
+	}
+	else_if = {
+		limit = { $B$.holder ?= { hd_580_in_court_realm_trigger = yes } }
+		$B$ = { save_scope_as = hd_580_where }
+	}
+	else = {
+		$C$ = { save_scope_as = hd_580_where }
+	}
+}
+
+# 史实事件兵（不可继承）。$WHO$ 是军队的主人，$WHERE$ 是县头衔；军队存为 scope:hd_580_sp_army（指派统帅用）
+hd_580_spawn_effect = {
+	clear_saved_scope = hd_580_sp_army
+	$WHO$ = {
+		spawn_army = {
+			levies = $SIZE$
+			location = $WHERE$.title_province
+			origin = $WHERE$.title_province
+			inheritable = no
+			uses_supply = yes
+			name = $NAME$
+			save_scope_as = hd_580_sp_army
+		}
+	}
+	debug_log = "HD_580 ARMY_SPAWNED $NAME$"
+}
+
+# 给刚刷出的事件兵指派统帅（照原版 07_ep3_wars.txt 农民起义军的写法）。$CMD$ 须是军队主人 $WHO$ 的成年廷臣、未被囚；有地的人不能统领别人的军队，只记日志
+hd_580_commander_effect = {
+	$CMD$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_adult = yes
+				is_imprisoned = no
+				is_ruler = no
+				employer ?= $WHO$
+				exists = scope:hd_580_sp_army
+			}
+			save_scope_as = hd_580_cmd
+			set_knight_status = force
+			scope:hd_580_sp_army = { assign_commander = scope:hd_580_cmd }
+			debug_log = "HD_580 COMMANDER_ASSIGNED $TAG$"
+		}
+		else = { debug_log = "HD_580 COMMANDER_SKIPPED $TAG$" }
+	}
+}
+
+# 开战。$ATT$ 对 $DEF$，目标 $T1$（另加 $T2$、$T3$，可重复），场次 $KIND$（照 hd_550_war_effect，去掉了「封臣宣战不成由领主代宣」一段：
+# 580 各节点的攻方都是独立君主或天子）。
+# 两人已在交战、且有一场以两人为主攻主守的战争：接管那一场（ALREADY_AT_WAR），只设 hd_580_war_kind；否则经 hd_nbc_start_war_effect 宣战（目标经连通筛选）。
+# 成功后在战争上设 hd_580_war_kind，存 scope:hd_580_war_$KIND$，设 global_var:hd_580_$KIND$_att / _foe / _side / _decided
+hd_580_war_effect = {
+	$ATT$ = { save_scope_as = hd_580_w_att }
+	$DEF$ = { save_scope_as = hd_580_w_def }
+	if = {
+		limit = { scope:hd_580_w_att = { is_at_war_with = scope:hd_580_w_def } }
+		scope:hd_580_w_att = {
+			random_character_war = {
+				limit = {
+					NOT = { has_variable = hd_580_war_kind }
+					OR = {
+						AND = {
+							primary_attacker = scope:hd_580_w_att
+							primary_defender = scope:hd_580_w_def
+						}
+						AND = {
+							primary_attacker = scope:hd_580_w_def
+							primary_defender = scope:hd_580_w_att
+						}
+					}
+				}
+				save_scope_as = hd_580_war_$KIND$
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_580_war_$KIND$ }
+			debug_log = "HD_580 $KIND$ ALREADY_AT_WAR ADOPTED"
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_war_$KIND$ } }
+		scope:hd_580_w_att = { add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 } }
+		hd_wct_add_input_effect = { TARGET = $T2$ }
+		hd_wct_add_input_effect = { TARGET = $T3$ }
+		hd_nbc_start_war_effect = { ATTACKER = scope:hd_580_w_att DEFENDER = scope:hd_580_w_def TARGET = $T1$ KIND = $KIND$ }
+		scope:hd_nbc_war_$KIND$ ?= { save_scope_as = hd_580_war_$KIND$ }
+	}
+	if = {
+		limit = { exists = scope:hd_580_war_$KIND$ }
+		scope:hd_580_war_$KIND$ = { set_variable = { name = hd_580_war_kind value = flag:$KIND$ } }
+		set_global_variable = { name = hd_580_$KIND$_att value = scope:hd_580_w_att }
+		set_global_variable = { name = hd_580_$KIND$_foe value = scope:hd_580_w_def }
+		set_global_variable = { name = hd_580_$KIND$_side value = scope:hd_580_w_att.top_liege }
+		set_global_variable = hd_580_$KIND$_decided
+		debug_log = "HD_580 $KIND$ WAR_STARTED"
+	}
+}
+
+# 开战失败：两人已在交战（多半是作为盟友卷进了别的仗）只记日志、不计次；否则计一次，满三次设 hd_580_$NODE$_done 放弃
+hd_580_war_failed_effect = {
+	if = {
+		limit = { $ATT$ = { is_at_war_with = $DEF$ } }
+		debug_log = "HD_580 $NODE$ ALREADY_IN_WAR RETRY"
+	}
+	else = {
+		if = {
+			limit = { NOT = { has_global_variable = hd_580_$NODE$_fails } }
+			set_global_variable = { name = hd_580_$NODE$_fails value = 0 }
+		}
+		change_global_variable = { name = hd_580_$NODE$_fails add = 1 }
+		if = {
+			limit = { global_var:hd_580_$NODE$_fails >= 3 }
+			set_global_variable = hd_580_$NODE$_done
+			debug_log = "HD_580 $NODE$ SKIPPED WAR_START_FAILED_3X"
+		}
+		else = { debug_log = "HD_580 $NODE$ WAR_START_FAILED RETRY" }
+	}
+}
+
+# 结局钩子（on_war_won_attacker / _defender / on_war_white_peace / on_war_invalidated，见 zz_hd_580_history_on_actions.txt）。
+# 读 scope:war 上的 hd_580_war_kind，把结局与胜方记进 global_var:hd_580_<场次>_result / _winner（只记第一次）
+hd_580_war_end_effect = {
+	hd_580_war_end_kind_effect = { KIND = xiang580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_kind_effect = { KIND = yun580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_kind_effect = { KIND = yi580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_kind_effect = { KIND = liang580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_kind_effect = { KIND = chen580 R = $R$ WINNER = $WINNER$ }
+}
+hd_580_war_end_kind_effect = {
+	if = {
+		limit = {
+			scope:war.var:hd_580_war_kind ?= flag:$KIND$
+			NOT = { has_global_variable = hd_580_$KIND$_result }
+		}
+		set_global_variable = { name = hd_580_$KIND$_result value = flag:$R$ }
+		$WINNER$ ?= { set_global_variable = { name = hd_580_$KIND$_winner value = this } }
+		debug_log = "HD_580 WAR_RESULT $KIND$ $R$"
+	}
+}
+hd_580_war_draw_effect = {
+	hd_580_war_draw_kind_effect = { KIND = xiang580 R = $R$ }
+	hd_580_war_draw_kind_effect = { KIND = yun580 R = $R$ }
+	hd_580_war_draw_kind_effect = { KIND = yi580 R = $R$ }
+	hd_580_war_draw_kind_effect = { KIND = liang580 R = $R$ }
+	hd_580_war_draw_kind_effect = { KIND = chen580 R = $R$ }
+}
+hd_580_war_draw_kind_effect = {
+	if = {
+		limit = {
+			scope:war.var:hd_580_war_kind ?= flag:$KIND$
+			NOT = { has_global_variable = hd_580_$KIND$_result }
+		}
+		set_global_variable = { name = hd_580_$KIND$_result value = flag:$R$ }
+		debug_log = "HD_580 WAR_RESULT $KIND$ $R$"
+	}
+}
+
+# 退回办法：钩子里取不到 scope:war 时，按「主攻、主守恰是这一场次记下的两人（主攻也可能是攻方的最高领主）」认场次
+hd_580_war_end_party_effect = {
+	hd_580_war_end_party_kind_effect = { KIND = xiang580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_party_kind_effect = { KIND = yun580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_party_kind_effect = { KIND = yi580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_party_kind_effect = { KIND = liang580 R = $R$ WINNER = $WINNER$ }
+	hd_580_war_end_party_kind_effect = { KIND = chen580 R = $R$ WINNER = $WINNER$ }
+}
+hd_580_war_end_party_kind_effect = {
+	if = {
+		limit = {
+			hd_580_war_party_match_trigger = { KIND = $KIND$ }
+		}
+		set_global_variable = { name = hd_580_$KIND$_result value = flag:$R$ }
+		$WINNER$ ?= { set_global_variable = { name = hd_580_$KIND$_winner value = this } }
+		debug_log = "HD_580 WAR_RESULT_BY_PARTY $KIND$ $R$"
+	}
+}
+hd_580_war_draw_party_effect = {
+	hd_580_war_draw_party_kind_effect = { KIND = xiang580 R = $R$ }
+	hd_580_war_draw_party_kind_effect = { KIND = yun580 R = $R$ }
+	hd_580_war_draw_party_kind_effect = { KIND = yi580 R = $R$ }
+	hd_580_war_draw_party_kind_effect = { KIND = liang580 R = $R$ }
+	hd_580_war_draw_party_kind_effect = { KIND = chen580 R = $R$ }
+}
+hd_580_war_draw_party_kind_effect = {
+	if = {
+		limit = {
+			hd_580_war_party_match_trigger = { KIND = $KIND$ }
+		}
+		set_global_variable = { name = hd_580_$KIND$_result value = flag:$R$ }
+		debug_log = "HD_580 WAR_RESULT_BY_PARTY $KIND$ $R$"
+	}
+}
+
+# 结局已记、但带 hd_580_war_kind 的这一场仍在（退回办法把同一对人另一场仗的结局记到了这里）：清掉结局，等真正那场打完
+hd_580_stale_result_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd_580_$KIND$_result
+			NOT = { hd_580_war_over_trigger = { KIND = $KIND$ KEY = $KEY$ } }
+		}
+		remove_global_variable = hd_580_$KIND$_result
+		if = {
+			limit = { exists = global_var:hd_580_$KIND$_winner }
+			remove_global_variable = hd_580_$KIND$_winner
+		}
+		debug_log = "HD_580 $KIND$ STALE_RESULT_CLEARED"
+	}
+}
+
+# hd_nbc_start_war_effect 开战时设的 hd_nbc_<场次>_active：hd_nbc_war_cb 的分发表不认 580 场次，不会自己清，这里在了结时清
+hd_580_clear_nbc_active_effect = {
+	if = {
+		limit = { has_global_variable = hd_nbc_$KIND$_active }
+		remove_global_variable = hd_nbc_$KIND$_active
+	}
+}
+
+############################################################
+# 心跳（root：title:h_china）
+############################################################
+hd_580_pulse_effect = {
+	# 跳数：开局后第一跳为 0，此后每跳 +1
+	if = {
+		limit = { has_global_variable = hd_580_tick }
+		change_global_variable = { name = hd_580_tick add = 1 }
+	}
+	else = {
+		set_global_variable = { name = hd_580_tick value = 0 }
+	}
+	# 各节点设上后的跳数（global_var:<变量>_age）
+	hd_580_age_effect = { VAR = hd_580_xiang580_decided }
+	hd_580_age_effect = { VAR = hd_580_s4_started }
+	hd_580_age_effect = { VAR = hd_580_sanfang_done }
+	hd_580_age_effect = { VAR = hd_580_s5_started }
+	hd_580_age_effect = { VAR = hd_580_sui_founded }
+	hd_580_age_effect = { VAR = hd_580_s6_started }
+	hd_580_age_effect = { VAR = hd_580_s7_done }
+	hd_580_age_effect = { VAR = hd_580_s8_started }
+	# 开局记下的杨坚已死：清掉，免得按位置认人时还认他
+	if = {
+		limit = { global_var:hd_580_yangjian_regent ?= { is_alive = no } }
+		remove_global_variable = hd_580_yangjian_regent
+		debug_log = "HD_580 YANGJIAN_REGENT_VAR_CLEARED DEAD"
+	}
+	# 史实卒年（禁止强制死亡）：电脑到史实卒年挂「天年将尽」，满一年仍在世换「病笃」；玩家不挂
+	hd_580_lifespan_effect = yes
+	# 三方之乱
+	hd_580_check_s1_effect = yes         # S1 尉迟迥起兵（决议）
+	hd_580_check_s2_effect = yes         # S2 司马消难起兵（决议）
+	hd_580_check_s3_effect = yes         # S3 王谦起兵（决议）
+	hd_580_check_sanfang_effect = yes    # 三方都了结
+	hd_580_check_s4_effect = yes         # S4 诛五王（事件链）
+	# 隋
+	hd_580_check_s5_effect = yes         # S5 受禅建隋（决议）
+	hd_580_check_s6_effect = yes         # S6 并后梁（决议）
+	hd_580_check_s7_effect = yes         # S7 平陈（决议）
+	hd_580_check_s8_effect = yes         # S8 杨广夺嫡（决议、事件链）
+	# 乱世锁：平陈了结（hd_580_s7_done）或 600 年以后解除
+	hd_580_lock_check_effect = yes
+}
+
+# 减寿表：580 剧本里有地或有节点戏份、史实卒于 617 年以前且死于自然原因的人（日期取库值）。复用 hd_j16_lifespan_effect（DATE1 = 卒年后一年换「病笃」）。
+# 不进表：被杀、处死、战败自尽、赐死、狱死、下落不明的（五王、宇文阐、尉迟迥、尉迟勤、王谦、宇文胄、梁士彦、刘昉、陈叔陵、高宝宁、王谊、
+# 于仲文、杨勇、高颎、贺若弼、大逻便、玷厥等）；摄图交给历史入侵系统（沙钵略），不进表；卒年无确证的庵罗、宁丛不进表；
+# 虚构郡守、首领（hd_580_gov_*、hd_580_chief_*）与生成的日本、日南、吐蕃填补人物（hd_jpfill_580_*）不进表
+hd_580_lifespan_effect = {
+	hd_j16_lifespan_effect = { ID = han_141 DATE = 580.12.17 DATE1 = 581.12.17 }	# 韦孝宽
+	hd_j16_lifespan_effect = { ID = ashina_007 DATE = 581.1.1 DATE1 = 582.1.1 }	# 佗钵可汗（库值）
+	hd_j16_lifespan_effect = { ID = han_150 DATE = 582.1.1 DATE1 = 583.1.1 }	# 于翼（库值）
+	hd_j16_lifespan_effect = { ID = 1406860 DATE = 582.2.17 DATE1 = 583.2.17 }	# 陈顼
+	hd_j16_lifespan_effect = { ID = gaoliang_feng_0005 DATE = 584.7.1 DATE1 = 585.7.1 }	# 冯仆（库值）
+	hd_j16_lifespan_effect = { ID = 1402608 DATE = 585.7.1 DATE1 = 586.7.1 }	# 萧岿（库值）
+	hd_j16_lifespan_effect = { ID = li_mu_2 DATE = 586.1.1 DATE1 = 587.1.1 }	# 李穆（库值）
+	hd_j16_lifespan_effect = { ID = 1415523 DATE = 586.10.26 DATE1 = 587.10.26 }	# 元景山
+	hd_j16_lifespan_effect = { ID = korean_go_goguryeo_3 DATE = 590.10.1 DATE1 = 591.10.1 }	# 高句丽平原王
+	hd_j16_lifespan_effect = { ID = hd_528_kualv DATE = 591.1.1 DATE1 = 592.1.1 }	# 吐谷浑夸吕（库值）
+	hd_j16_lifespan_effect = { ID = henei_sima_407 DATE = 591.1.1 DATE1 = 592.1.1 }	# 司马消难（库值）
+	hd_j16_lifespan_effect = { ID = dongyuan_han_004 DATE = 592.12.16 DATE1 = 593.12.16 }	# 韩擒虎
+	hd_j16_lifespan_effect = { ID = yingchuan_chen_268 DATE = 593.1.1 DATE1 = 594.1.1 }	# 陈慧纪（库值）
+	hd_j16_lifespan_effect = { ID = hd_580_liang_rui DATE = 595.1.1 DATE1 = 596.1.1 }	# 梁睿
+	hd_j16_lifespan_effect = { ID = korean_buyeo_19 DATE = 598.12.1 DATE1 = 599.12.1 }	# 百济威德王
+	hd_j16_lifespan_effect = { ID = Jincheng_qu_008 DATE = 601.1.1 DATE1 = 602.1.1 }	# 高昌麴乾固（库值）
+	hd_j16_lifespan_effect = { ID = gaoliang_xian_0001 DATE = 602.1.1 DATE1 = 603.1.1 }	# 冼夫人（库值）
+	hd_j16_lifespan_effect = { ID = 247742 DATE = 602.9.10 DATE1 = 603.9.10 }	# 独孤伽罗
+	hd_j16_lifespan_effect = { ID = hd_hi_yangjian DATE = 604.8.13 DATE1 = 605.8.13 }	# 杨坚（死因史书有疑，按自然死亡列入）
+	hd_j16_lifespan_effect = { ID = 1406894 DATE = 604.12.16 DATE1 = 605.12.16 }	# 陈叔宝
+	hd_j16_lifespan_effect = { ID = 1405031 DATE = 606.8.31 DATE1 = 607.8.31 }	# 杨素
+}
+
+############################################################
+# S1–S3 三方起兵（照 466 X3 沈攸之起兵）。起兵者是天子的有地封臣：先脱离朝廷独立（连同自己的封臣），再以天子为守方开战，
+# 目标是权臣治所所在郡与洛阳所在的河南郡（经连通筛选）；权臣加入守方。起兵者与朝廷一方各得事件兵。
+# 开战不成：改投回天子并记日志，下次点决议再起。了结按「朝廷一系」判：
+#   朝廷胜：各节点自己的处置（S1 尉迟迥自尽、子侄失地；S2 司马消难弃地奔陈；S3 王谦被杀），玩家起兵者只失战争转走的地；
+#   起兵者胜：权臣失位（撤权臣，不处死），记 hd_580_court_lost。
+############################################################
+# Root：起兵者。$NODE$ 节点名，$KIND$ 场次，$KEY$ 判胜负与刷兵兜底用的县，$SIZE$/$NAME$ 起兵者事件兵，
+# $CSIZE$/$CNAME$ 朝廷一方事件兵（给天子：他是主守，一定在战争里），$CMD$ 朝廷一方统帅（须是天子的廷臣才能指派）
+hd_580_rising_start_effect = {
+	save_scope_as = hd_580_rs_reb
+	clear_saved_scope = hd_580_rs_rg
+	title:h_china.var:hd_court_regent ?= {
+		if = {
+			limit = { hd_580_regent_trigger = yes }
+			save_scope_as = hd_580_rs_rg
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_rs_rg } }
+		global_var:hd_580_yangjian_regent ?= {
+			if = {
+				limit = { hd_580_regent_trigger = yes }
+				save_scope_as = hd_580_rs_rg
+			}
+		}
+	}
+	title:h_china.holder ?= { save_scope_as = hd_580_rs_emp }
+	if = {
+		limit = {
+			exists = scope:hd_580_rs_rg
+			exists = scope:hd_580_rs_emp
+			NOT = { scope:hd_580_rs_emp = scope:hd_580_rs_reb }
+			NOT = { scope:hd_580_rs_rg = scope:hd_580_rs_reb }
+		}
+		set_global_variable = { name = hd_580_$NODE$_rg value = scope:hd_580_rs_rg }
+		hd_580_independent_effect = yes
+		# 目标：权臣治所所在郡（杨坚治所未设上时多半仍取冯翊），不在就取冯翊；另加洛阳所在的河南郡
+		clear_saved_scope = hd_580_rs_t1
+		scope:hd_580_rs_rg = {
+			if = {
+				limit = { is_landed = yes exists = capital_county }
+				capital_county.duchy ?= { save_scope_as = hd_580_rs_t1 }
+			}
+		}
+		if = {
+			limit = { NOT = { exists = scope:hd_580_rs_t1 } }
+			title:d_fengyi = { save_scope_as = hd_580_rs_t1 }
+		}
+		hd_580_war_effect = { ATT = scope:hd_580_rs_reb DEF = scope:hd_580_rs_emp T1 = scope:hd_580_rs_t1 T2 = title:d_henan T3 = title:d_henan KIND = $KIND$ }
+		if = {
+			limit = { has_global_variable = hd_580_$KIND$_decided }
+			# 权臣加入守方（三场守方相同；只要他还没和这位起兵者交战就补进来）
+			scope:hd_580_war_$KIND$ ?= {
+				if = {
+					limit = {
+						scope:hd_580_rs_rg = {
+							is_alive = yes
+							is_landed = yes
+							NOT = { this = scope:hd_580_rs_emp }
+							NOT = { is_at_war_with = scope:hd_580_rs_reb }
+						}
+					}
+					add_defender = scope:hd_580_rs_rg
+					debug_log = "HD_580 $NODE$ REGENT_JOINED_DEFENCE"
+				}
+			}
+			# 起兵者事件兵：刷在本人治所，没有就刷在 $KEY$
+			clear_saved_scope = hd_580_rs_where
+			scope:hd_580_rs_reb = {
+				if = {
+					limit = { exists = capital_county }
+					capital_county = { save_scope_as = hd_580_rs_where }
+				}
+			}
+			if = {
+				limit = { NOT = { exists = scope:hd_580_rs_where } }
+				$KEY$ = { save_scope_as = hd_580_rs_where }
+			}
+			hd_580_spawn_effect = { WHO = scope:hd_580_rs_reb SIZE = $SIZE$ WHERE = scope:hd_580_rs_where NAME = $NAME$ }
+			# 朝廷一方事件兵：给天子，刷在 scope:hd_580_where（调用前由 hd_580_pick_where_effect 选好）
+			hd_580_spawn_effect = { WHO = scope:hd_580_rs_emp SIZE = $CSIZE$ WHERE = scope:hd_580_where NAME = $CNAME$ }
+			hd_580_commander_effect = { WHO = scope:hd_580_rs_emp CMD = $CMD$ TAG = $NODE$ }
+			debug_log = "HD_580 $NODE$ WAR_STARTED"
+		}
+		else = {
+			hd_580_war_failed_effect = { NODE = $NODE$ ATT = scope:hd_580_rs_reb DEF = scope:hd_580_rs_emp }
+			# 没打起来：改投回天子，免得留下一个不打仗的「叛臣」；下次点决议再自立
+			if = {
+				limit = { scope:hd_580_rs_reb = { is_at_war_with = scope:hd_580_rs_emp } }
+				debug_log = "HD_580 $NODE$ STAYS_INDEPENDENT ALREADY_IN_WAR"
+			}
+			else = {
+				scope:hd_580_rs_reb = { hd_580_set_liege_effect = { LIEGE = scope:hd_580_rs_emp } }
+				debug_log = "HD_580 $NODE$ REJOINED_COURT"
+			}
+		}
+	}
+	else = {
+		set_global_variable = hd_580_$NODE$_done
+		debug_log = "HD_580 $NODE$ NO_REGENT_OR_EMPEROR"
+	}
+}
+
+# 起兵者一方胜：权臣失位（不处死），记 hd_580_court_lost
+hd_580_rebel_won_effect = {
+	set_global_variable = hd_580_$NODE$_reb_won
+	set_global_variable = hd_580_court_lost
+	global_var:hd_580_$NODE$_rg ?= { save_scope_as = hd_580_rw_rg }
+	if = {
+		limit = { exists = scope:hd_580_rw_rg }
+		hd_580_clear_regent_effect = { WHO = scope:hd_580_rw_rg }
+	}
+	debug_log = "HD_580 $NODE$ REBEL_WON REGENT_REMOVED"
+}
+
+# 三方共用的了结判定。$NODE$ 节点名，$KIND$ 场次，$KEY$ 判胜负的关键县。朝廷胜时由调用方接着调本节点的处置效果；hd_nbc_<场次>_active 由调用方清
+hd_580_rising_end_effect = {
+	set_global_variable = hd_580_$NODE$_done
+	if = {
+		limit = { hd_580_court_lost_trigger = { KIND = $KIND$ } }
+		hd_580_rebel_won_effect = { NODE = $NODE$ }
+	}
+	else_if = {
+		limit = { hd_580_court_won_trigger = { KIND = $KIND$ KEY = $KEY$ } }
+		set_global_variable = hd_580_$NODE$_court_won
+		debug_log = "HD_580 $NODE$ COURT_WON"
+	}
+	else = { debug_log = "HD_580 $NODE$ DRAW" }
+}
+
+############################################################
+# S1 尉迟迥起兵（大象二年六月）。相州之主的决议「举兵匡周」；电脑开局第 1 跳起点。
+# 起兵者事件兵 15000（相州之众），朝廷一方韦孝宽所部 12000（给天子，刷在河内野王，野王不在朝廷一系则刷洛阳，再不然长安）。
+# 朝廷胜：电脑起兵者整包归天子，其在世有地的电脑子、孙、侄随之失地（地归天子），本人自尽（death_suicide）
+############################################################
+# Root：相州之主
+hd_580_s1_start_effect = {
+	hd_580_pick_where_effect = { A = title:c_uuii_p_1086 B = title:c_luoyang C = title:c_uuii_p_867 }
+	hd_580_rising_start_effect = { NODE = s1 KIND = xiang580 KEY = title:c_uuii_p_1172 SIZE = 15000 NAME = hd_580_xiang_army_name CSIZE = 12000 CNAME = hd_580_wei_army_name CMD = character:han_141 }
+}
+
+hd_580_check_s1_effect = {
+	hd_580_stale_result_effect = { KIND = xiang580 KEY = title:c_uuii_p_1172 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s1_done } }
+		if = {
+			limit = { has_global_variable = hd_580_xiang580_decided }
+			if = {
+				limit = { hd_580_war_over_trigger = { KIND = xiang580 KEY = title:c_uuii_p_1172 } }
+				hd_580_rising_end_effect = { NODE = s1 KIND = xiang580 KEY = title:c_uuii_p_1172 }
+				hd_580_clear_nbc_active_effect = { KIND = xiang580 }
+				if = {
+					limit = { has_global_variable = hd_580_s1_court_won }
+					hd_580_s1_won_effect = yes
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				hd_580_tick_ge_trigger = { N = 1 }
+				OR = {
+					NOT = { hd_580_has_regent_trigger = yes }
+					NOT = { hd_580_rising_master_exists_trigger = { MASTER = hd_580_xiang_master_trigger T1 = title:k_sizhou C1 = title:c_uuii_p_1172 } }
+				}
+			}
+			set_global_variable = hd_580_s1_done
+			debug_log = "HD_580 S1 SKIPPED NO_REGENT_OR_MASTER"
+		}
+		else_if = {
+			limit = { hd_580_tick_ge_trigger = { N = 24 } }
+			set_global_variable = hd_580_s1_done
+			debug_log = "HD_580 S1 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+# 朝廷胜：电脑起兵者先整包归天子，再收其子侄之地，最后自尽。玩家起兵者只失战争转走的地
+hd_580_s1_won_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_580_s1_emp }
+	global_var:hd_580_xiang580_att ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				exists = scope:hd_580_s1_emp
+				NOT = { this = scope:hd_580_s1_emp }
+			}
+			save_scope_as = hd_580_s1_reb
+			if = {
+				limit = {
+					is_landed = yes
+					NOT = { hd_580_in_court_realm_trigger = yes }
+				}
+				hd_580_take_realm_effect = { NEW = scope:hd_580_s1_emp OLD = scope:hd_580_s1_reb }
+				debug_log = "HD_580 S1 XIANGZHOU_TO_EMPEROR"
+			}
+			# 子侄随之失地：在世、有地的电脑子、孙、侄（同父兄弟之子）
+			every_child = {
+				hd_580_s1_kin_effect = yes
+				every_child = { hd_580_s1_kin_effect = yes }
+			}
+			every_sibling = {
+				every_child = { hd_580_s1_kin_effect = yes }
+			}
+			# 史载尉迟迥兵败邺城，登楼自杀
+			hd_580_die_effect = { WHO = scope:hd_580_s1_reb REASON = death_suicide TAG = yuchi_jiong }
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_580 S1 REBEL_PLAYER_KEEPS_REST"
+		}
+	}
+}
+# Scope：起兵者的子侄
+hd_580_s1_kin_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ai = yes
+			is_landed = yes
+			exists = scope:hd_580_s1_emp
+			NOT = { this = scope:hd_580_s1_emp }
+		}
+		save_scope_as = hd_580_s1_kin
+		hd_580_take_realm_effect = { NEW = scope:hd_580_s1_emp OLD = scope:hd_580_s1_kin }
+		debug_log = "HD_580 S1 KIN_LOST_LAND"
+	}
+}
+
+############################################################
+# S2 司马消难起兵（大象二年七月）。郧州之主的决议；条件：S1 已开战。电脑在 S1 开战后第 1 跳起点（S1 未了结时）。
+# 起兵者事件兵 5000（郧州之众），朝廷一方王谊所部 5000（给天子，刷在襄阳，不在朝廷一系则刷洛阳，再不然长安）。
+# 朝廷胜：电脑起兵者整包归天子后弃地奔陈（入陈主宫廷；陈主不在则无地漂泊）。不做「以郧州降陈、把陈拉进战争」
+############################################################
+# Root：郧州之主
+hd_580_s2_start_effect = {
+	hd_580_pick_where_effect = { A = title:c_uuii_p_1788 B = title:c_luoyang C = title:c_uuii_p_867 }
+	hd_580_rising_start_effect = { NODE = s2 KIND = yun580 KEY = title:c_uuii_p_1911 SIZE = 5000 NAME = hd_580_yun_army_name CSIZE = 5000 CNAME = hd_580_wangyi_army_name CMD = character:lelang_wang_016 }
+}
+
+hd_580_check_s2_effect = {
+	hd_580_stale_result_effect = { KIND = yun580 KEY = title:c_uuii_p_1911 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s2_done } }
+		if = {
+			limit = { has_global_variable = hd_580_yun580_decided }
+			if = {
+				limit = { hd_580_war_over_trigger = { KIND = yun580 KEY = title:c_uuii_p_1911 } }
+				hd_580_rising_end_effect = { NODE = s2 KIND = yun580 KEY = title:c_uuii_p_1911 }
+				hd_580_clear_nbc_active_effect = { KIND = yun580 }
+				if = {
+					limit = { has_global_variable = hd_580_s2_court_won }
+					hd_580_s2_won_effect = yes
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				hd_580_tick_ge_trigger = { N = 1 }
+				OR = {
+					NOT = { hd_580_has_regent_trigger = yes }
+					NOT = { hd_580_rising_master_exists_trigger = { MASTER = hd_580_yun_master_trigger T1 = title:d_anlu C1 = title:c_uuii_p_1911 } }
+					AND = {
+						has_global_variable = hd_580_s1_done
+						NOT = { has_global_variable = hd_580_xiang580_decided }
+					}
+				}
+			}
+			set_global_variable = hd_580_s2_done
+			debug_log = "HD_580 S2 SKIPPED NO_REGENT_MASTER_OR_S1"
+		}
+		# S1 已了结而郧州之主是电脑：电脑只在 S1 打着时起兵，不会再点
+		else_if = {
+			limit = {
+				has_global_variable = hd_580_s1_done
+				NOT = { hd_580_rising_master_player_trigger = { MASTER = hd_580_yun_master_trigger T1 = title:d_anlu C1 = title:c_uuii_p_1911 } }
+			}
+			set_global_variable = hd_580_s2_done
+			debug_log = "HD_580 S2 PREEMPTED S1_OVER"
+		}
+		else_if = {
+			limit = { hd_580_age_ge_trigger = { VAR = hd_580_xiang580_decided N = 24 } }
+			set_global_variable = hd_580_s2_done
+			debug_log = "HD_580 S2 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+# 朝廷胜：电脑起兵者整包归天子，再奔陈（陈主在则入其宫廷，否则无地漂泊）
+hd_580_s2_won_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_580_s2_emp }
+	global_var:hd_580_yun580_att ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				exists = scope:hd_580_s2_emp
+				NOT = { this = scope:hd_580_s2_emp }
+			}
+			save_scope_as = hd_580_s2_reb
+			if = {
+				limit = {
+					is_landed = yes
+					NOT = { hd_580_in_court_realm_trigger = yes }
+				}
+				hd_580_take_realm_effect = { NEW = scope:hd_580_s2_emp OLD = scope:hd_580_s2_reb }
+				debug_log = "HD_580 S2 YUNZHOU_TO_EMPEROR"
+			}
+			if = {
+				limit = {
+					is_ruler = no
+					hd_580_chen_master_trigger = yes
+				}
+				title:e_jiangdong.holder = { add_courtier = scope:hd_580_s2_reb }
+				debug_log = "HD_580 S2 FLED_TO_CHEN"
+			}
+			else_if = {
+				limit = { is_ruler = no }
+				move_to_pool = yes
+				debug_log = "HD_580 S2 FLED_TO_POOL"
+			}
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_580 S2 REBEL_PLAYER_KEEPS_REST"
+		}
+	}
+}
+
+############################################################
+# S3 王谦起兵（大象二年八月）。益州之主的决议；条件：S1 已开战。电脑在 S1 开战后第 2 跳起点（S1 未了结时）。
+# 起兵者事件兵 8000（益州之众），朝廷一方梁睿所部 10000（给天子，刷在汉中南郑，不在朝廷一系则刷梓潼，再不然长安；梁睿是天子廷臣时任统帅）。
+# 朝廷胜：电脑起兵者整包归天子后被杀（death_execution，凶手写权臣，不在则天子）
+############################################################
+# Root：益州之主
+hd_580_s3_start_effect = {
+	hd_580_pick_where_effect = { A = title:c_uuii_p_2165 B = title:c_uuii_p_3177 C = title:c_uuii_p_867 }
+	hd_580_rising_start_effect = { NODE = s3 KIND = yi580 KEY = title:c_uuii_p_4282 SIZE = 8000 NAME = hd_580_yi_army_name CSIZE = 10000 CNAME = hd_580_liangrui_army_name CMD = character:hd_580_liang_rui }
+}
+
+hd_580_check_s3_effect = {
+	hd_580_stale_result_effect = { KIND = yi580 KEY = title:c_uuii_p_4282 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s3_done } }
+		if = {
+			limit = { has_global_variable = hd_580_yi580_decided }
+			if = {
+				limit = { hd_580_war_over_trigger = { KIND = yi580 KEY = title:c_uuii_p_4282 } }
+				hd_580_rising_end_effect = { NODE = s3 KIND = yi580 KEY = title:c_uuii_p_4282 }
+				hd_580_clear_nbc_active_effect = { KIND = yi580 }
+				if = {
+					limit = { has_global_variable = hd_580_s3_court_won }
+					hd_580_s3_won_effect = yes
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				hd_580_tick_ge_trigger = { N = 1 }
+				OR = {
+					NOT = { hd_580_has_regent_trigger = yes }
+					NOT = { hd_580_rising_master_exists_trigger = { MASTER = hd_580_yi_master_trigger T1 = title:k_uuii_yizhou C1 = title:c_uuii_p_4282 } }
+					AND = {
+						has_global_variable = hd_580_s1_done
+						NOT = { has_global_variable = hd_580_xiang580_decided }
+					}
+				}
+			}
+			set_global_variable = hd_580_s3_done
+			debug_log = "HD_580 S3 SKIPPED NO_REGENT_MASTER_OR_S1"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_580_s1_done
+				NOT = { hd_580_rising_master_player_trigger = { MASTER = hd_580_yi_master_trigger T1 = title:k_uuii_yizhou C1 = title:c_uuii_p_4282 } }
+			}
+			set_global_variable = hd_580_s3_done
+			debug_log = "HD_580 S3 PREEMPTED S1_OVER"
+		}
+		else_if = {
+			limit = { hd_580_age_ge_trigger = { VAR = hd_580_xiang580_decided N = 24 } }
+			set_global_variable = hd_580_s3_done
+			debug_log = "HD_580 S3 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+# 朝廷胜：电脑起兵者整包归天子，随后被杀（凶手写这一场开战时记下的权臣，不在则天子）
+hd_580_s3_won_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_580_s3_emp }
+	global_var:hd_580_s3_rg ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hd_580_s3_killer
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_s3_killer } }
+		scope:hd_580_s3_emp ?= { save_scope_as = hd_580_s3_killer }
+	}
+	global_var:hd_580_yi580_att ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				exists = scope:hd_580_s3_emp
+				NOT = { this = scope:hd_580_s3_emp }
+			}
+			save_scope_as = hd_580_s3_reb
+			if = {
+				limit = {
+					is_landed = yes
+					NOT = { hd_580_in_court_realm_trigger = yes }
+				}
+				hd_580_take_realm_effect = { NEW = scope:hd_580_s3_emp OLD = scope:hd_580_s3_reb }
+				debug_log = "HD_580 S3 YIZHOU_TO_EMPEROR"
+			}
+			# 史载王谦兵败奔新都，为县令王宝所执，斩于市
+			hd_580_kill_effect = { WHO = scope:hd_580_s3_reb REASON = death_execution KILLER = scope:hd_580_s3_killer TAG = wang_qian }
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_580 S3 REBEL_PLAYER_KEEPS_REST"
+		}
+	}
+}
+
+# 三方都已了结（各自了结或跳过）：记 hd_580_sanfang_done，S5 从这里起算
+hd_580_check_sanfang_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_580_sanfang_done }
+			has_global_variable = hd_580_s1_done
+			has_global_variable = hd_580_s2_done
+			has_global_variable = hd_580_s3_done
+		}
+		set_global_variable = hd_580_sanfang_done
+		debug_log = "HD_580 SANFANG_DONE"
+	}
+}
+
+############################################################
+# S4 诛五王（大象二年六月–十二月）。入口：天子有权臣、五王至少一人在世在朝、开局满 2 跳。事件链三拍：
+#   0410 赵王（在世在朝的五王之首）邀权臣赴宴 → 20 天后 0420 宴中伏甲，权臣一方过判定脱身（电脑稳取必成；玩家可赌勇武或花钱稳取）
+#   → 20 天后 0430 权臣以谋反罪诛五王（在世在朝的电脑五王处死，凶手写权臣）。
+# 玩家权臣不赴宴：节点了结、五王不诛。玩家赌输：权臣不死，重伤并失权臣之位，记主线中断（hd_580_line_broken）
+############################################################
+hd_580_check_s4_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_580_s4_done }
+			NOT = { has_global_variable = hd_580_s4_started }
+		}
+		if = {
+			limit = {
+				hd_580_tick_ge_trigger = { N = 2 }
+				hd_580_has_regent_trigger = yes
+				hd_580_any_wang_present_trigger = yes
+			}
+			hd_580_s4_start_effect = yes
+		}
+		else_if = {
+			limit = {
+				hd_580_tick_ge_trigger = { N = 2 }
+				OR = {
+					NOT = { hd_580_has_regent_trigger = yes }
+					NOT = { hd_580_any_wang_present_trigger = yes }
+				}
+			}
+			set_global_variable = hd_580_s4_done
+			debug_log = "HD_580 S4 SKIPPED NO_REGENT_OR_PRINCES"
+		}
+	}
+	# 事件链中途断了（权臣死、失位，或玩家迟迟不答）：开始后 6 跳兜底
+	else_if = {
+		limit = {
+			has_global_variable = hd_580_s4_started
+			NOT = { has_global_variable = hd_580_s4_done }
+			hd_580_age_ge_trigger = { VAR = hd_580_s4_started N = 6 }
+		}
+		set_global_variable = hd_580_s4_done
+		debug_log = "HD_580 S4 STALLED"
+	}
+}
+
+# 起链：记下赵王（按 赵、陈、越、代、滕 的次序取第一位在世在朝者）与权臣，权臣收到请柬
+hd_580_s4_start_effect = {
+	set_global_variable = hd_580_s4_started
+	hd_580_s4_host_effect = { ID = henan_yuwen_073 }
+	hd_580_s4_host_effect = { ID = henan_yuwen_075 }
+	hd_580_s4_host_effect = { ID = henan_yuwen_076 }
+	hd_580_s4_host_effect = { ID = henan_yuwen_077 }
+	hd_580_s4_host_effect = { ID = henan_yuwen_079 }
+	title:h_china.var:hd_court_regent ?= {
+		if = {
+			limit = { hd_580_regent_trigger = yes }
+			save_scope_as = hd_580_s4_rg
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_s4_rg } }
+		global_var:hd_580_yangjian_regent ?= {
+			if = {
+				limit = { hd_580_regent_trigger = yes }
+				save_scope_as = hd_580_s4_rg
+			}
+		}
+	}
+	if = {
+		limit = {
+			exists = scope:hd_580_s4_rg
+			exists = global_var:hd_580_s4_host
+		}
+		scope:hd_580_s4_rg = { trigger_event = hd_580.0410 }
+		debug_log = "HD_580 S4 STARTED"
+	}
+	else = {
+		set_global_variable = hd_580_s4_done
+		debug_log = "HD_580 S4 SKIPPED NO_HOST_OR_REGENT"
+	}
+}
+hd_580_s4_host_effect = {
+	if = {
+		limit = {
+			NOT = { exists = global_var:hd_580_s4_host }
+			hd_580_wang_present_trigger = { ID = $ID$ }
+		}
+		set_global_variable = { name = hd_580_s4_host value = character:$ID$ }
+	}
+}
+
+# 不赴宴或玩家权臣宽宥：节点了结，五王不诛
+hd_580_s4_end_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s4_done } }
+		set_global_variable = hd_580_s4_done
+		debug_log = "HD_580 S4 ENDED $WHY$"
+	}
+}
+
+# 宴上遇刺失手（玩家赌输）：权臣不死，重伤并失权臣之位，记主线中断。Scope：权臣
+hd_580_s4_ambushed_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s4_done } }
+		set_global_variable = hd_580_s4_done
+		set_global_variable = hd_580_s4_ambushed
+		set_global_variable = hd_580_line_broken
+		save_scope_as = hd_580_s4a_rg
+		increase_wounds_no_death_effect = { REASON = fight }
+		increase_wounds_no_death_effect = { REASON = fight }
+		hd_580_clear_regent_effect = { WHO = scope:hd_580_s4a_rg }
+		debug_log = "HD_580 S4 AMBUSHED REGENT_REMOVED"
+	}
+}
+
+# 诛五王：在世在朝的电脑五王以谋反罪处死，凶手写权臣。Scope：权臣
+hd_580_s4_purge_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s4_done } }
+		set_global_variable = hd_580_s4_done
+		set_global_variable = hd_580_s4_killed
+		save_scope_as = hd_580_s4p_rg
+		hd_580_s4_purge_one_effect = { ID = henan_yuwen_073 TAG = zhao_wang }
+		hd_580_s4_purge_one_effect = { ID = henan_yuwen_075 TAG = chen_wang }
+		hd_580_s4_purge_one_effect = { ID = henan_yuwen_076 TAG = yue_wang }
+		hd_580_s4_purge_one_effect = { ID = henan_yuwen_077 TAG = dai_wang }
+		hd_580_s4_purge_one_effect = { ID = henan_yuwen_079 TAG = teng_wang }
+		debug_log = "HD_580 S4 PRINCES_EXECUTED"
+	}
+}
+hd_580_s4_purge_one_effect = {
+	if = {
+		limit = { hd_580_wang_present_trigger = { ID = $ID$ } }
+		hd_580_kill_effect = { WHO = character:$ID$ REASON = death_execution KILLER = scope:hd_580_s4p_rg TAG = $TAG$ }
+	}
+}

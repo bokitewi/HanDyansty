@@ -1,0 +1,307 @@
+﻿# hd_dt 度田案比：效果
+# 作用域约定（事件之间靠 save_scope_as 传递）：
+#	scope:hd_dt_project = 工程；scope:hd_dt_k = 范围王国（工程所在地块的法理王国）；scope:hd_dt_tz = 天子（工程所有者）
+# 阻力 = 工程变量 hd_dt_resist（0~100）；名单都是工程上的变量列表，工程移除时随之消失：
+#	hd_dt_asked 收到表态事件的家主、hd_dt_open 公开反对且未了结的家主、hd_dt_conceded 天子让步的家族、hd_dt_seen 已出过的风味事件
+
+############################################################
+# 存作用域
+############################################################
+
+# 工程作用域：存工程、王国、天子
+hd_dt_save_scopes_effect = {
+	save_scope_as = hd_dt_project
+	great_project_location.kingdom ?= { save_scope_as = hd_dt_k }
+	great_project_owner ?= { save_scope_as = hd_dt_tz }
+}
+
+# 角色作用域（天子）：找到本人名下施工中的度田案比并存作用域
+hd_dt_find_my_project_effect = {
+	random_great_project = {
+		limit = {
+			hd_dt_project_in_progress_trigger = yes
+			great_project_owner = root
+		}
+		hd_dt_save_scopes_effect = yes
+	}
+}
+
+############################################################
+# 阻力
+############################################################
+
+# 工程作用域：把阻力夹在 0~100
+hd_dt_clamp_resist_effect = {
+	if = {
+		limit = { var:hd_dt_resist > 100 }
+		set_variable = { name = hd_dt_resist value = 100 }
+	}
+	else_if = {
+		limit = { var:hd_dt_resist < 0 }
+		set_variable = { name = hd_dt_resist value = 0 }
+	}
+}
+
+# 任意作用域：阻力增加 $VALUE$（数字或存好的作用域值），显示一行提示，实际改动放 hidden_effect
+hd_dt_resist_up_effect = {
+	custom_description = {
+		text = hd_dt_resist_up
+		value = $VALUE$
+	}
+	hidden_effect = {
+		scope:hd_dt_project ?= {
+			change_variable = { name = hd_dt_resist add = $VALUE$ }
+			hd_dt_clamp_resist_effect = yes
+		}
+	}
+}
+
+# 任意作用域：阻力减少 $VALUE$
+hd_dt_resist_down_effect = {
+	custom_description = {
+		text = hd_dt_resist_down
+		value = $VALUE$
+	}
+	hidden_effect = {
+		scope:hd_dt_project ?= {
+			change_variable = { name = hd_dt_resist subtract = $VALUE$ }
+			hd_dt_clamp_resist_effect = yes
+		}
+	}
+}
+
+# 角色作用域（天子）：了结一家公开反对（安抚、强压、让步共用）：削去这家的阻力、移出未了结名单。需 scope:hd_dt_head、scope:hd_dt_share
+hd_dt_settle_opponent_effect = {
+	hd_dt_resist_down_effect = { VALUE = scope:hd_dt_share }
+	hidden_effect = {
+		scope:hd_dt_project ?= {
+			if = {
+				limit = { is_target_in_variable_list = { name = hd_dt_open target = scope:hd_dt_head } }
+				remove_list_variable = { name = hd_dt_open target = scope:hd_dt_head }
+			}
+		}
+	}
+}
+
+############################################################
+# 开工：向范围内有坞堡的世族家主发表态事件
+############################################################
+
+# 工程作用域（on_start_build）
+hd_dt_on_start_build_effect = {
+	hd_dt_save_scopes_effect = yes
+	scope:hd_dt_k ?= {
+		every_de_jure_county = {
+			limit = { hd_dt_county_in_range_trigger = { TZ = scope:hd_dt_tz } }
+			every_county_province = {
+				limit = { hd_dt_province_has_wubao_trigger = yes }
+				trade_post_owner ?= {
+					if = {
+						limit = {
+							is_alive = yes
+							NOT = { this = scope:hd_dt_tz }
+							NOT = { is_in_list = hd_dt_tmp_heads }
+						}
+						add_to_temporary_list = hd_dt_tmp_heads
+					}
+				}
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_dt_tmp_heads
+		save_temporary_scope_as = hd_dt_tmp_head
+		scope:hd_dt_project = {
+			add_to_variable_list = { name = hd_dt_asked target = scope:hd_dt_tmp_head }
+		}
+		trigger_event = hd_dt.0002
+	}
+	scope:hd_dt_tz ?= {
+		save_temporary_scope_as = hd_dt_tmp_tz
+		scope:hd_dt_project = {
+			set_variable = { name = hd_dt_pulse_holder value = scope:hd_dt_tmp_tz }
+		}
+		trigger_event = hd_dt.0001
+		trigger_event = { id = hd_dt.0090 days = 60 }
+		trigger_event = { id = hd_dt.0091 days = { 240 300 } }
+	}
+}
+
+############################################################
+# 结算（工程 on_complete，scope:province 存在时）
+############################################################
+
+# 工程作用域：判成败并执行；之后把结果事件发给天子
+hd_dt_on_complete_effect = {
+	hd_dt_save_scopes_effect = yes
+	if = {
+		limit = { var:hd_dt_resist < 50 }
+		hd_dt_apply_success_effect = yes
+		hd_dt_apply_census_success_effect = yes
+		scope:hd_dt_tz ?= {
+			if = {
+				limit = { is_alive = yes }
+				trigger_event = hd_dt.0005
+			}
+		}
+	}
+	else = {
+		hd_dt_apply_failure_effect = yes
+		scope:hd_dt_tz ?= {
+			if = {
+				limit = { is_alive = yes }
+				trigger_event = hd_dt.0006
+			}
+		}
+	}
+}
+
+# 成功：拆坞堡（让步的家族除外）、被拆者好感 -10（20 年）、各县加县修正（已有的刷新）、天子记成功年份
+hd_dt_apply_success_effect = {
+	scope:hd_dt_k ?= {
+		every_de_jure_county = {
+			limit = { hd_dt_county_in_range_trigger = { TZ = scope:hd_dt_tz } }
+			add_to_temporary_list = hd_dt_tmp_counties
+			every_county_province = {
+				limit = { hd_dt_province_has_wubao_trigger = yes }
+				add_to_temporary_list = hd_dt_tmp_wubao
+			}
+		}
+	}
+	every_in_list = {
+		list = hd_dt_tmp_wubao
+		if = {
+			limit = {
+				NOT = { trade_post_owner ?= { hd_dt_house_conceded_trigger = yes } }
+			}
+			trade_post_owner ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						NOT = { this = scope:hd_dt_tz }
+						NOT = { is_in_list = hd_dt_tmp_razed_heads }
+					}
+					add_to_temporary_list = hd_dt_tmp_razed_heads
+				}
+			}
+			hd_wubao_destroy_with_message_effect = { REASON = dutian }
+		}
+	}
+	every_in_list = {
+		list = hd_dt_tmp_razed_heads
+		add_opinion = {
+			target = scope:hd_dt_tz
+			modifier = hd_dt_razed_opinion
+			opinion = -10
+		}
+	}
+	every_in_list = {
+		list = hd_dt_tmp_counties
+		if = {
+			limit = { has_county_modifier = hd_dt_anbi_modifier }
+			remove_county_modifier = hd_dt_anbi_modifier
+		}
+		add_county_modifier = {
+			modifier = hd_dt_anbi_modifier
+			years = 20
+		}
+		# 原版人口普查的即时控制力（并入后只在成功时给）
+		change_county_control = hd_dt_control_gain_value
+	}
+	scope:hd_dt_tz ?= {
+		if = {
+			limit = { is_alive = yes }
+			set_variable = {
+				name = hd_dt_success_until
+				value = {
+					value = current_year
+					add = 20
+				}
+			}
+		}
+	}
+}
+
+# 成功（原版人口普查部分）：王朝循环诱因、大臣发起人得影响力。在工程 on_complete 里调用，scope:founder 由引擎提供
+hd_dt_apply_census_success_effect = {
+	situation:dynastic_cycle ?= {
+		if = {
+			limit = {
+				situation_top_has_catalyst = catalyst_minister_conduct_census
+				exists = scope:founder
+			}
+			trigger_situation_catalyst = {
+				catalyst = catalyst_minister_conduct_census
+				character = scope:founder
+			}
+		}
+	}
+	scope:founder ?= {
+		if = {
+			limit = {
+				tgp_is_any_minister = yes
+				is_alive = yes
+			}
+			change_influence = minister_influence_gain_value
+		}
+	}
+}
+
+# 失败：天子失去威望与正统性；该王国 10 年内不得再发起；通知范围内的世族家主（玩家）
+hd_dt_apply_failure_effect = {
+	scope:hd_dt_tz ?= {
+		if = {
+			limit = { is_alive = yes }
+			add_prestige = major_prestige_loss
+			add_legitimacy = medium_legitimacy_loss
+		}
+	}
+	scope:hd_dt_k ?= {
+		set_variable = {
+			name = hd_dt_ban_until
+			value = {
+				value = current_year
+				add = 10
+			}
+		}
+	}
+	scope:hd_dt_project = {
+		every_in_list = {
+			variable = hd_dt_asked
+			limit = {
+				is_alive = yes
+				is_ai = no
+			}
+			send_interface_message = {
+				type = event_generic_good
+				title = hd_dt_failed_msg_title
+				desc = hd_dt_failed_msg_desc
+				left_icon = scope:hd_dt_tz
+				right_icon = scope:hd_dt_k
+			}
+		}
+	}
+}
+
+############################################################
+# 风味事件
+############################################################
+
+# 记下本工程已出过编号 $ID$ 的风味事件
+hd_dt_flavor_mark_seen_effect = {
+	scope:hd_dt_project ?= {
+		add_to_variable_list = { name = hd_dt_seen target = flag:hd_dt_$ID$ }
+	}
+}
+
+# 角色作用域（县主）：存一个本人持有的范围内的县为 scope:hd_dt_county
+hd_dt_save_my_range_county_effect = {
+	random_held_title = {
+		limit = {
+			tier = tier_county
+			kingdom ?= scope:hd_dt_k
+			hd_dt_county_in_range_trigger = { TZ = scope:hd_dt_tz }
+		}
+		save_scope_as = hd_dt_county
+	}
+}

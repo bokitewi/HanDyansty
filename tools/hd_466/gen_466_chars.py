@@ -1,0 +1,147 @@
+# -*- coding: utf-8 -*-
+"""466 义嘉剧本人物文件生成器（2026-12-09）。
+
+输入：
+  tools/hd_466/hist_chars_466.txt        10 个史实新人物（手写，逐条注明依据），原样放在输出文件前半
+  history/titles/zz_hd_466_titles.txt    取全部 hd_466_gov_* / hd_466_chief_* 持有者
+  history/characters/*.txt               照抄同郡 528 或 404 虚构人物的文化、礼制；名字从同文化的虚构人物名字池里取
+输出：
+  history/characters/zz_hd_466_characters.txt
+
+虚构人物规则（docs/466义嘉剧本_计划.md 3.2）：生于 420–445（404.3.24 以后、466.1.9 已成年），卒于 470–510（528.5.18 以前），
+不漏进 404 与 528。文化、礼制优先照抄 hd_528_<同名>，其次 hd_nbc404_<同名>，再次 528 底稿里该郡持有者；
+种子只看人物 ID，重跑结果不变。
+用法：python -I -X utf8 tools/hd_466/gen_466_chars.py
+"""
+import os, re, sys, glob, hashlib, collections
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
+OUT = os.path.join(ROOT, 'history', 'characters', 'zz_hd_466_characters.txt')
+HIST = os.path.join(HERE, 'hist_chars_466.txt')
+TITLES = os.path.join(ROOT, 'history', 'titles', 'zz_hd_466_titles.txt')
+BASE528 = os.path.join(HERE, 'base_528_titles.txt')
+POOL_RE = re.compile(r'^hd_(nbc404|nbc346|370|304|528)_(gov|chief)_\w+$')
+
+
+def h(s, k=0):
+    return int(hashlib.md5(f'{s}#{k}'.encode('utf-8')).hexdigest(), 16)
+
+
+def blocks():
+    res = {}
+    for f in sorted(glob.glob(ROOT + '/history/characters/*.txt')):
+        if os.path.basename(f) == os.path.basename(OUT):
+            continue
+        txt = open(f, encoding='utf-8-sig', errors='replace').read()
+        for m in re.finditer(r'^(\w+) = \{\n(.*?)\n\}', txt, re.M | re.S):
+            body = m.group(2)
+            d = {}
+            for k in ('name', 'culture', 'rite', 'religion'):
+                mm = re.search(r'^\s*' + k + r'\s*=\s*"?([\w.]+)"?', body, re.M)
+                if mm:
+                    d[k] = mm.group(1)
+            res[m.group(1)] = d
+    return res
+
+
+def main():
+    sys.path.insert(0, HERE)
+    from geo import load_zh
+    zh = load_zh()
+    chars = blocks()
+    sys.path.insert(0, HERE)
+    from geo import load_titles
+    parent, _tier, capital, _ll = load_titles(ROOT + '/common/landed_titles')
+    import pdx
+    cprov = {}
+    def walk(items, cur):
+        for k, o, v in items:
+            if not isinstance(v, list):
+                if k == 'province' and cur and v.isdigit():
+                    cprov.setdefault(cur, v)
+                continue
+            walk(v, k if (k and k.startswith('c_')) else cur)
+    for f in sorted(glob.glob(ROOT + '/common/landed_titles/*.txt')):
+        walk(pdx.load(f), None)
+    pcul = {}
+    for f in sorted(glob.glob(ROOT + '/history/provinces/*.txt')):
+        txt = re.sub(r'#[^\n]*', '', open(f, encoding='utf-8-sig', errors='replace').read())
+        for m in re.finditer(r'^(\d+)\s*=\s*\{(.*?)^\}', txt, re.M | re.S):
+            cu = re.search(r'\bculture\s*=\s*(\w+)', m.group(2))
+            ri = re.search(r'\b(?:rite|religion)\s*=\s*(\w+)', m.group(2))
+            if cu and ri:
+                pcul[m.group(1)] = {'culture': cu.group(1), 'rite': ri.group(1)}
+    # 底稿与 404 里各郡的持有者
+    base_holder = {}
+    for p in (BASE528, os.path.join(ROOT, 'history', 'titles', 'zz_hd_404_titles.txt')):
+        for line in open(p, encoding='utf-8-sig'):
+            m = re.match(r'^(d_\w+) = \{ [\d.]+ = \{ holder = (\S+)', line)
+            if m and m.group(2) != '0':
+                base_holder.setdefault(m.group(1), []).append(m.group(2))
+    ids = sorted(set(re.findall(r'holder = (hd_466_(?:gov|chief)_\w+)', open(TITLES, encoding='utf-8-sig').read())))
+    pool = collections.defaultdict(list)
+    for cid, d in chars.items():
+        if POOL_RE.match(cid) and d.get('culture') and d.get('name'):
+            pool[d['culture']].append(d['name'])
+    for k in pool:
+        pool[k] = sorted(set(pool[k]))
+    out = [open(HIST, encoding='utf-8').read().rstrip('\n'), '',
+           '# ======== 虚构郡守、首领（tools/hd_466/gen_466_chars.py 生成，勿手改） ========',
+           '# 生于 420–445、卒于 470–510：只在 466 开局在世，不漏进 404（404.3.24）与 528（528.5.18）。',
+           '']
+    src_rep = collections.Counter()
+    used = collections.defaultdict(set)
+    for cid in ids:
+        m = re.match(r'^hd_466_(gov|chief)_(\w+)$', cid)
+        kind, key = m.group(1), m.group(2)
+        src = None
+        for cand in (f'hd_528_{kind}_{key}', f'hd_528_gov_{key}', f'hd_528_chief_{key}',
+                     f'hd_nbc404_{kind}_{key}', f'hd_nbc404_gov_{key}', f'hd_nbc404_chief_{key}'):
+            if cand in chars and chars[cand].get('culture'):
+                src = cand
+                break
+        if not src:
+            # 本郡首府县县治省份的文化、礼制（history/provinces）
+            cap = capital.get('d_' + key)
+            pv = cprov.get(cap)
+            if pv in pcul:
+                src = 'prov:%s' % pv
+                chars[src] = dict(pcul[pv], name=None)
+        if not src:
+            for hh in base_holder.get('d_' + key, []):
+                if hh in chars and chars[hh].get('culture'):
+                    src = hh
+                    break
+        if not src:
+            raise SystemExit('找不到文化来源: ' + cid)
+        src_rep['同郡虚构人物' if src.endswith('_' + key) else '首府省份' if src.startswith('prov:') else '其他'] += 1
+        c = chars[src]
+        cul = c['culture']
+        rite = c.get('rite') or c.get('religion')
+        names = pool.get(cul) or ([c['name']] if c.get('name') else pool['han'])   # 无同文化名字池（如滇）时取汉名池
+        nm = names[h(cid) % len(names)]
+        k = 1
+        while nm in used[cul] and k < 50 and len(names) > len(used[cul]):
+            nm = names[h(cid, k) % len(names)]
+            k += 1
+        used[cul].add(nm)
+        by = 420 + h(cid, 101) % 26
+        bm, bd = 1 + h(cid, 102) % 12, 1 + h(cid, 103) % 28
+        dy = 470 + h(cid, 104) % 41
+        dm, dd = 1 + h(cid, 105) % 12, 1 + h(cid, 106) % 28
+        label = zh.get('d_' + key, key)
+        how = f'照本郡首府省份 {src[5:]}' if src.startswith('prov:') else f'照 {src}'
+        out.append(f'# {label}{"首领" if kind == "chief" else "郡守"}（虚构；文化、礼制{how}）')
+        out.append(f'{cid} = {{')
+        out.append(f'\tname = "{nm}"')
+        out.append(f'\tculture = {cul}')
+        out.append(f'\trite = {rite}')
+        out.append(f'\t{by}.{bm}.{bd} = {{ birth = yes }}')
+        out.append(f'\t{dy}.{dm}.{dd} = {{ death = yes }}')
+        out.append('}')
+        out.append('')
+    open(OUT, 'w', encoding='utf-8-sig', newline='\n').write('\n'.join(out).rstrip('\n') + '\n')
+    print('written', OUT, len(ids), 'fictional;', dict(src_rep))
+
+
+main()

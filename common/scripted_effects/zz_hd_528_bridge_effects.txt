@@ -1,0 +1,1636 @@
+﻿# 528 年剧本「河阴之变」528–531 桥接节点 B1–B7（docs/528河阴剧本_计划.md 第 8、13 节定案，实施记录第 16 节）。
+# 只由 zz_hd_528_history_effects.txt 的心跳（带 528.5.18 闸门）、zz_hd_528_decisions.txt 的决议、events/zz_hd_528_events.txt 的事件调用。
+#
+# 写法约定：
+#   节点靠全局变量衔接，各自读状态；上一环断了，下游到截止跳数自己跳过并写日志，不卡死。
+#   时间一律按心跳跳数（每 30 天一跳）：global_var:hd_528_tick 从开局起数；某节点了结后 global_var:<变量>_age 从 0 起数（hd_528_age_effect）。
+#     不用带 days 的全局变量（实测约一半时间到期）。
+#   按位置认人：朝廷之主（天子或其权臣）、河北之主（冀州持有者）、关陇之主（雍州持有者）、梁之主（收留元颢的独立君主）。
+#   战争用 hd_nbc_war_cb（KIND 存在战争变量 hd_nbc_war_kind 上）。该 CB 的结局分发表冻结、不认本剧本场次，
+#     所以一律照 S2、S3：确认「双方与关键县持有人都已没有这一场次的战争」后，按关键县归谁定胜负。
+#   电脑按史实走、不掷概率；玩家自己选。原持有者是玩家时，结算只认战争本身转走的地，不再整包夺地、不杀人。
+#   被杀、处死都是节点结果，不按日期杀人。
+#   scripted effect 里不写 root，人物用 character:ID、saved scope 或全局变量。
+
+############################################################
+# 工具
+############################################################
+
+# 心跳跳数：$VAR$ 一旦设上，下一跳起 $VAR$_age 从 0 起每跳 +1（到 240 停）
+hd_528_age_effect = {
+	if = {
+		limit = { has_global_variable = $VAR$ }
+		if = {
+			limit = { has_global_variable = $VAR$_age }
+			if = {
+				limit = { global_var:$VAR$_age < 240 }
+				change_global_variable = { name = $VAR$_age add = 1 }
+			}
+		}
+		else = {
+			set_global_variable = { name = $VAR$_age value = 0 }
+		}
+	}
+}
+
+# 被杀（scope 版）。电脑角色直接死；玩家角色不杀，只记日志
+hd_528_kill_scope_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ killer = $KILLER$ }
+			debug_log = "HD_528 KILLED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_528 KILL_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+
+# 统治者（含只持庄园者）改投 $LIEGE$。Scope：该人
+hd_528_set_liege_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { this = $LIEGE$ }
+			NOT = { liege ?= $LIEGE$ }
+		}
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_528_sl_change add_claim_on_loss = no }
+		change_liege = { liege = $LIEGE$ change = scope:hd_528_sl_change }
+		resolve_title_and_vassal_change = scope:hd_528_sl_change
+	}
+}
+
+# 统治者（含只持庄园者）脱离领主独立。Scope：该人
+hd_528_independent_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			is_independent_ruler = no
+		}
+		create_title_and_vassal_change = { type = independency save_scope_as = hd_528_ind_change add_claim_on_loss = no }
+		becomes_independent = { change = scope:hd_528_ind_change }
+		resolve_title_and_vassal_change = scope:hd_528_ind_change
+	}
+}
+
+# 把郡 $DUCHY$（头衔与法理下各县）中「朝廷一系、电脑持有」的部分交给 $TO$。玩家持有的不动
+hd_528_give_duchy_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_528_gd_change add_claim_on_loss = no }
+	$DUCHY$ = {
+		if = {
+			limit = {
+				holder ?= {
+					is_ai = yes
+					hd_528_in_court_realm_trigger = yes
+					NOT = { this = $TO$ }
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_528_gd_change }
+		}
+		every_de_jure_county = {
+			limit = {
+				holder ?= {
+					is_ai = yes
+					hd_528_in_court_realm_trigger = yes
+					NOT = { this = $TO$ }
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_528_gd_change take_baronies = yes }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_528_gd_change
+}
+
+# 把郡 $DUCHY$ 中由 $FROM$ 本人持有的部分交给 $TO$
+hd_528_give_duchy_from_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_528_gf_change add_claim_on_loss = no }
+	$DUCHY$ = {
+		if = {
+			limit = { holder ?= $FROM$ }
+			change_title_holder = { holder = $TO$ change = scope:hd_528_gf_change }
+		}
+		every_de_jure_county = {
+			limit = { holder ?= $FROM$ }
+			change_title_holder = { holder = $TO$ change = scope:hd_528_gf_change take_baronies = yes }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_528_gf_change
+}
+
+# 把州 $KINGDOM$ 的头衔连同其法理下的封臣交给 $TO$，只在持有者是朝廷一系的电脑时
+hd_528_give_kingdom_effect = {
+	if = {
+		limit = {
+			$KINGDOM$.holder ?= {
+				is_ai = yes
+				hd_528_in_court_realm_trigger = yes
+				NOT = { this = $TO$ }
+			}
+		}
+		create_title_and_vassal_change = { type = granted save_scope_as = hd_528_gk_change add_claim_on_loss = no }
+		$KINGDOM$ = { change_title_holder_include_vassals = { holder = $TO$ change = scope:hd_528_gk_change } }
+		resolve_title_and_vassal_change = scope:hd_528_gk_change
+	}
+}
+
+# 天子易位（不走禅让仪式）：$NEW$ 接收 $OLD$ 的 h_china 与全部头衔、封臣（不含世族、朝官、无地类型头衔），$OLD$ 不死。
+# h_china 单独显式转一次（分裂期霸权可能被改成无地类型，见 WJ_ab_transfer_court 的注释）。随后补上 WJ_ab_history_finish 结尾的几步：
+# 主头衔、天朝政体、加冕法、京城、玉玺。
+hd_528_throne_take_effect = {
+	$NEW$ = { save_scope_as = hd_528_tt_new }
+	$OLD$ = { save_scope_as = hd_528_tt_old }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_528_tt_change add_claim_on_loss = no }
+	if = {
+		limit = { title:h_china.holder ?= scope:hd_528_tt_old }
+		title:h_china = { change_title_holder = { holder = scope:hd_528_tt_new change = scope:hd_528_tt_change } }
+	}
+	scope:hd_528_tt_old = {
+		every_held_title = {
+			limit = {
+				NOT = { this = title:h_china }
+				is_noble_family_title = no
+				tgp_is_minister_title = no
+				is_landless_type_title = no
+				tier >= tier_county
+			}
+			change_title_holder = {
+				holder = scope:hd_528_tt_new
+				change = scope:hd_528_tt_change
+				take_baronies = yes
+			}
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd_528_tt_new } }
+			change_liege = { liege = scope:hd_528_tt_new change = scope:hd_528_tt_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_528_tt_change
+	scope:hd_528_tt_new = {
+		if = {
+			limit = { has_title = title:h_china }
+			set_primary_title_to = title:h_china
+			if = {
+				limit = { NOT = { has_government = celestial_government } }
+				change_government = celestial_government
+			}
+			add_realm_law = crowned_emperor
+			set_variable = crowned_emperor_var
+			remove_variable = crowned_king_var
+			if = {
+				limit = { title:c_luoyang.holder ?= this }
+				set_realm_capital = title:c_luoyang
+			}
+			debug_log = "HD_528 THRONE_TAKE OK"
+		}
+		else = { debug_log = "HD_528 THRONE_TAKE CHECK_FAILED" }
+	}
+	scope:hd_528_tt_old = {
+		every_character_artifact = {
+			limit = { has_variable = han_artifact_imperial_seal }
+			set_owner = { target = scope:hd_528_tt_new }
+		}
+	}
+}
+
+# 朝廷出兵：决策者是天子本人就由天子宣战；是权臣就先由权臣宣战，不成且天子是电脑，再由天子宣战、权臣参战。
+# 天子是玩家而权臣宣战不成时，不把玩家拉成主攻方，只记日志（调用方按失败处理）。目标 $T1$、$T2$ 经连通筛选
+hd_528_court_war_effect = {
+	$DECIDER$ = { add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 } }
+	hd_wct_add_input_effect = { TARGET = $T2$ }
+	hd_nbc_start_war_effect = { ATTACKER = $DECIDER$ DEFENDER = $DEFENDER$ TARGET = $T1$ KIND = $KIND$ }
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_nbc_war_$KIND$ }
+			title:h_china.holder ?= {
+				is_ai = yes
+				NOT = { this = $DECIDER$ }
+			}
+		}
+		title:h_china.holder = {
+			save_scope_as = hd_528_cw_liege
+			add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 }
+		}
+		hd_wct_add_input_effect = { TARGET = $T2$ }
+		hd_nbc_start_war_effect = { ATTACKER = scope:hd_528_cw_liege DEFENDER = $DEFENDER$ TARGET = $T1$ KIND = $KIND$ }
+		scope:hd_nbc_war_$KIND$ ?= {
+			if = {
+				limit = { $DECIDER$ = { is_landed = yes is_at_war = no } }
+				add_attacker = $DECIDER$
+			}
+		}
+		debug_log = "HD_528 COURT_WAR FALLBACK_TO_EMPEROR $KIND$"
+	}
+	else_if = {
+		limit = { NOT = { exists = scope:hd_nbc_war_$KIND$ } }
+		debug_log = "HD_528 COURT_WAR FAILED $KIND$"
+	}
+}
+
+# 某场次的战争已在指定人物与关键县持有人身上全部结束（照 S2、S3 的判法）
+# （写成效果内条件，见 hd_528_war_over_trigger，在 zz_hd_528_triggers.txt）
+
+# 战争发动失败：清掉 started 下次可再点；累计三次就放弃
+hd_528_war_failed_effect = {
+	remove_global_variable = hd_528_$NODE$_started
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_$NODE$_fails } }
+		set_global_variable = { name = hd_528_$NODE$_fails value = 0 }
+	}
+	change_global_variable = { name = hd_528_$NODE$_fails add = 1 }
+	if = {
+		limit = { global_var:hd_528_$NODE$_fails >= 3 }
+		set_global_variable = hd_528_$NODE$_done
+		debug_log = "HD_528 $NODE$ SKIPPED WAR_START_FAILED_3X"
+	}
+	else = { debug_log = "HD_528 $NODE$ WAR_START_FAILED RETRY" }
+}
+
+# 史实事件兵：有地放在本人治所，否则放在 $ALT$（县头衔）
+hd_528_spawn_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_landed = yes exists = capital_county }
+			capital_county = { save_scope_as = hd_528_sp_where }
+		}
+		else = {
+			$ALT$ = { save_scope_as = hd_528_sp_where }
+		}
+		hd_nbc_spawn_army_effect = { SIZE = $SIZE$ WHERE = scope:hd_528_sp_where NAME = $NAME$ }
+	}
+}
+
+# 线断了：终结乱世锁随之解除（hd_528_lock_check_effect 读）
+hd_528_break_line_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_line_broken } }
+		set_global_variable = hd_528_line_broken
+		debug_log = "HD_528 LINE_BROKEN $WHERE$"
+	}
+}
+
+# 尔朱诸人奉天子为宗主（天朝朝贡合同：只有纳贡、册封，无参战义务）。
+# 原 531 开局的 hd_531_tributary_effect（第二步删）取回：不调 start_tributary_interaction_effect，它结尾会给双方加 25 年停战
+hd_528_tributary_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_independent_ruler = yes
+				is_tributary = no
+				NOT = { this = title:h_china.holder }
+			}
+			start_tributary = {
+				contract_group = tributary_celestial
+				suzerain = title:h_china.holder
+			}
+			if = {
+				limit = { is_tributary = yes }
+				hidden_effect = {
+					tributary_contract_set_obligation_level = { type = celestial_tribute_gold level = 1 }
+					tributary_contract_set_obligation_level = { type = celestial_tribute_prestige level = 1 }
+				}
+				add_subject_standing = 10
+			}
+			debug_log = "HD_528 TRIBUTARY $WHO$"
+		}
+	}
+}
+
+# 围邺之战白和（开局葛荣围邺，hd_528_weiye_war_effect）。B1 开战前先了结它：守方胜引擎不转地、结局不进分发表，分不出胜负
+hd_528_end_weiye_effect = {
+	title:k_uuii_jizhou.holder ?= {
+		every_character_war = {
+			limit = { var:hd_nbc_war_kind ?= flag:weiye }
+			hd_peace_route_script_end_effect = { RESULT = white_peace }
+			set_global_variable = hd_528_weiye_ended
+		}
+	}
+	character:hd_528_ge_rong ?= {
+		every_character_war = {
+			limit = { var:hd_nbc_war_kind ?= flag:weiye }
+			hd_peace_route_script_end_effect = { RESULT = white_peace }
+			set_global_variable = hd_528_weiye_ended
+		}
+	}
+	title:h_china.holder ?= {
+		every_character_war = {
+			limit = { var:hd_nbc_war_kind ?= flag:weiye }
+			hd_peace_route_script_end_effect = { RESULT = white_peace }
+			set_global_variable = hd_528_weiye_ended
+		}
+	}
+}
+
+############################################################
+# B1 滏口之战（建义元年九月，528.10）。入口：朝廷之主的决议「东讨葛荣」
+############################################################
+# Root：决策者
+hd_528_b1_start_effect = {
+	set_global_variable = hd_528_b1_started
+	save_scope_as = hd_528_b1_decider
+	set_global_variable = { name = hd_528_fukou_att value = scope:hd_528_b1_decider }
+	title:k_uuii_jizhou.holder = { save_scope_as = hd_528_b1_foe }
+	set_global_variable = { name = hd_528_fukou_foe value = scope:hd_528_b1_foe }
+	hd_528_end_weiye_effect = yes
+	hd_528_court_war_effect = { DECIDER = scope:hd_528_b1_decider DEFENDER = scope:hd_528_b1_foe T1 = title:d_julu T2 = title:d_anping KIND = fukou }
+	if = {
+		limit = { exists = scope:hd_nbc_war_fukou }
+		set_global_variable = hd_528_b1_decided
+		# 史载尔朱荣率精骑七千东出滏口
+		if = {
+			limit = { scope:hd_528_b1_decider = { is_at_war_with = scope:hd_528_b1_foe } }
+			hd_528_spawn_effect = { WHO = scope:hd_528_b1_decider SIZE = 7000 ALT = title:c_uuii_p_351 NAME = hd_528_qihu_army_name }
+		}
+		else = {
+			scope:hd_nbc_war_fukou.primary_attacker = { save_scope_as = hd_528_b1_pa }
+			hd_528_spawn_effect = { WHO = scope:hd_528_b1_pa SIZE = 7000 ALT = title:c_uuii_p_351 NAME = hd_528_qihu_army_name }
+		}
+		debug_log = "HD_528 B1 FUKOU WAR_STARTED"
+	}
+	else = {
+		hd_528_war_failed_effect = { NODE = b1 }
+	}
+}
+
+# 心跳
+hd_528_check_b1_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b1_done } }
+		if = {
+			limit = { has_global_variable = hd_528_b1_decided }
+			if = {
+				limit = { hd_528_war_over_trigger = { KIND = fukou KEY = title:c_uuii_p_4226 } }
+				set_global_variable = hd_528_b1_done
+				if = {
+					limit = { hd_528_xindu_court_trigger = yes }
+					hd_528_b1_won_effect = yes
+				}
+				else = {
+					set_global_variable = hd_528_b1_lost
+					debug_log = "HD_528 B1 FUKOU LOST"
+					global_var:hd_528_fukou_att ?= { trigger_event = hd_528.0210 }
+				}
+			}
+		}
+		else_if = {
+			limit = { NOT = { has_global_variable = hd_528_b1_started } }
+			if = {
+				limit = { hd_528_xindu_court_trigger = yes }
+				set_global_variable = hd_528_b1_done
+				debug_log = "HD_528 B1 PREEMPTED XINDU_ALREADY_COURT"
+			}
+			else_if = {
+				limit = { hd_528_tick_ge_trigger = { N = 24 } }
+				set_global_variable = hd_528_b1_done
+				debug_log = "HD_528 B1 SKIPPED_DEADLINE"
+			}
+		}
+	}
+}
+
+# 尔朱荣一方胜：围邺了结；韩楼自立据幽州；宇文泰改投贺拔岳一系；葛荣余部归朝廷，葛荣被擒处死；改元永安
+hd_528_b1_won_effect = {
+	set_global_variable = hd_528_b1_won
+	hd_528_end_weiye_effect = yes
+	global_var:hd_528_fukou_foe ?= { save_scope_as = hd_528_gr }
+	global_var:hd_528_fukou_att ?= { save_scope_as = hd_528_b1_killer }
+	if = {
+		limit = {
+			exists = scope:hd_528_gr
+			scope:hd_528_gr = { is_alive = yes is_ai = yes is_landed = yes }
+			exists = title:h_china.holder
+		}
+		hd_528_hanlou_effect = yes
+		hd_528_ywt_to_heba_effect = yes
+		title:h_china.holder = { save_scope_as = hd_528_b1_court }
+		hd_528_take_realm_effect = { NEW = scope:hd_528_b1_court OLD = scope:hd_528_gr }
+		hd_528_kill_scope_effect = { WHO = scope:hd_528_gr REASON = death_execution KILLER = scope:hd_528_b1_killer TAG = hebei_master }
+		debug_log = "HD_528 B1 HEBEI_TO_COURT"
+	}
+	else = { debug_log = "HD_528 B1 FOE_PLAYER_OR_GONE TAKE_SKIPPED" }
+	title:h_china.holder ?= {
+		hd_528_change_era_effect = { KEY = yongan YEAR = 1 }
+	}
+	global_var:hd_528_fukou_att ?= { trigger_event = hd_528.0210 }
+	debug_log = "HD_528 B1 FUKOU WON"
+}
+
+# 韩楼自立：先独立，再接幽州名号与葛荣在幽州直领的郡县。韩楼须仍在河北之主一系
+hd_528_hanlou_effect = {
+	character:hd_528_han_lou ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				OR = {
+					liege ?= scope:hd_528_gr
+					top_liege = scope:hd_528_gr
+				}
+			}
+			save_scope_as = hd_528_hl
+			hd_528_independent_effect = yes
+			create_title_and_vassal_change = { type = granted save_scope_as = hd_528_hl_change add_claim_on_loss = no }
+			title:k_uuii_youzhou = {
+				if = {
+					limit = { holder ?= scope:hd_528_gr }
+					change_title_holder = { holder = scope:hd_528_hl change = scope:hd_528_hl_change }
+				}
+				every_in_de_jure_hierarchy = {
+					limit = {
+						OR = {
+							tier = tier_duchy
+							tier = tier_county
+						}
+						holder ?= scope:hd_528_gr
+					}
+					change_title_holder = { holder = scope:hd_528_hl change = scope:hd_528_hl_change take_baronies = yes }
+				}
+			}
+			resolve_title_and_vassal_change = scope:hd_528_hl_change
+			set_global_variable = hd_528_hanlou_independent
+			debug_log = "HD_528 B1 HANLOU INDEPENDENT"
+		}
+	}
+}
+
+# 宇文泰改投贺拔岳的主君（两人都只持县级庄园，同级不能为封臣；B4 贺拔岳得郡后再归其帐下）
+hd_528_ywt_to_heba_effect = {
+	character:heba_004 ?= {
+		if = {
+			limit = { is_alive = yes exists = liege }
+			liege = { save_scope_as = hd_528_heba_liege }
+		}
+	}
+	character:han_135 ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ruler = yes
+				exists = scope:hd_528_heba_liege
+				NOT = { this = scope:hd_528_heba_liege }
+				OR = {
+					liege ?= scope:hd_528_gr
+					top_liege = scope:hd_528_gr
+				}
+			}
+			hd_528_set_liege_effect = { LIEGE = scope:hd_528_heba_liege }
+			debug_log = "HD_528 B1 YUWENTAI TO_HEBA_LIEGE"
+		}
+	}
+}
+
+############################################################
+# B3 元颢北还（大通二年十月起，528.11）。入口：梁之主的决议「送元颢北还」。只打一场
+############################################################
+# Root：梁之主
+hd_528_b3_start_effect = {
+	set_global_variable = hd_528_b3_started
+	save_scope_as = hd_528_b3_liang
+	set_global_variable = { name = hd_528_beihuan_att value = scope:hd_528_b3_liang }
+	title:h_china.holder = { save_scope_as = hd_528_b3_wei }
+	set_global_variable = { name = hd_528_beihuan_foe value = scope:hd_528_b3_wei }
+	add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 }
+	# 梁、魏只在汝南、新野一线接壤，梁国、荥阳、河南三郡都不接壤；取由汝南经颍川至荥阳一路（史载陈庆之下荥阳、虎牢后入洛）
+	hd_wct_add_input_effect = { TARGET = title:d_yingchuan_jingzhou }
+	hd_wct_add_input_effect = { TARGET = title:d_yinchuan }
+	hd_wct_add_input_effect = { TARGET = title:d_rongyang }
+	hd_nbc_start_war_effect = { ATTACKER = scope:hd_528_b3_liang DEFENDER = scope:hd_528_b3_wei TARGET = title:d_runan KIND = beihuan }
+	if = {
+		limit = { exists = scope:hd_nbc_war_beihuan }
+		set_global_variable = hd_528_b3_decided
+		# 陈庆之持庄园、多半进不了战争，白袍七千给主攻方
+		hd_528_spawn_effect = { WHO = scope:hd_528_b3_liang SIZE = 7000 ALT = title:c_uuii_p_1715 NAME = hd_528_baipao_army_name }
+		debug_log = "HD_528 B3 BEIHUAN WAR_STARTED"
+	}
+	else = {
+		hd_528_war_failed_effect = { NODE = b3 }
+	}
+}
+
+hd_528_check_b3_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b3_done } }
+		if = {
+			limit = { has_global_variable = hd_528_b3_decided }
+			if = {
+				limit = { hd_528_war_over_trigger = { KIND = beihuan KEY = title:c_uuii_p_1715 } }
+				set_global_variable = hd_528_b3_done
+				global_var:hd_528_beihuan_att ?= { save_scope_as = hd_528_b3_lg }
+				if = {
+					limit = { hd_528_b3_liang_gained_trigger = yes }
+					set_global_variable = hd_528_b3_liang_won
+					global_var:hd_528_beihuan_att ?= {
+						if = {
+							limit = { is_ai = yes }
+							hd_528_b3_grant_effect = yes
+						}
+						else = { trigger_event = hd_528.0310 }
+					}
+					debug_log = "HD_528 B3 BEIHUAN LIANG_WON"
+				}
+				else = {
+					set_global_variable = hd_528_b3_liang_lost
+					# 元颢兵败，为临颍县卒所杀
+					character:1415649 ?= {
+						if = {
+							limit = { is_alive = yes is_landed = no is_ai = yes }
+							death = { death_reason = death_murder }
+							debug_log = "HD_528 KILLED yuan_hao"
+						}
+					}
+					debug_log = "HD_528 B3 BEIHUAN LIANG_LOST"
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_528_b3_started }
+				OR = {
+					hd_528_tick_ge_trigger = { N = 30 }
+					NOT = { character:1415649 ?= { is_alive = yes } }
+				}
+			}
+			set_global_variable = hd_528_b3_done
+			debug_log = "HD_528 B3 SKIPPED"
+		}
+	}
+}
+
+# 梁胜：梁之主把四郡里本人所得交给元颢，元颢作其封臣
+hd_528_b3_grant_effect = {
+	global_var:hd_528_beihuan_att ?= { save_scope_as = hd_528_b3_liang }
+	character:1415649 ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				exists = scope:hd_528_b3_liang
+			}
+			save_scope_as = hd_528_yh
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_runan FROM = scope:hd_528_b3_liang TO = scope:hd_528_yh }
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_yingchuan_jingzhou FROM = scope:hd_528_b3_liang TO = scope:hd_528_yh }
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_yinchuan FROM = scope:hd_528_b3_liang TO = scope:hd_528_yh }
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_rongyang FROM = scope:hd_528_b3_liang TO = scope:hd_528_yh }
+			if = {
+				limit = { is_landed = yes }
+				hd_528_set_liege_effect = { LIEGE = scope:hd_528_b3_liang }
+				debug_log = "HD_528 B3 YUANHAO GRANTED"
+			}
+			else = { debug_log = "HD_528 B3 YUANHAO NOTHING_TO_GRANT" }
+		}
+	}
+}
+
+############################################################
+# B4 平定关陇（永安三年，530）。入口：朝廷之主的决议「西讨万俟丑奴」
+############################################################
+# Root：决策者
+hd_528_b4_start_effect = {
+	set_global_variable = hd_528_b4_started
+	save_scope_as = hd_528_b4_decider
+	set_global_variable = { name = hd_528_xitao_att value = scope:hd_528_b4_decider }
+	title:k_yongzhou.holder = { save_scope_as = hd_528_b4_foe }
+	set_global_variable = { name = hd_528_xitao_foe value = scope:hd_528_b4_foe }
+	hd_wct_add_input_effect = { TARGET = title:d_xinping }
+	hd_528_court_war_effect = { DECIDER = scope:hd_528_b4_decider DEFENDER = scope:hd_528_b4_foe T1 = title:d_anding T2 = title:d_pingliang KIND = xitao }
+	if = {
+		limit = { exists = scope:hd_nbc_war_xitao }
+		set_global_variable = hd_528_b4_decided
+		# 尔朱天光为帅，贺拔岳、侯莫陈悦从之；天光入关所部（数值自拟）放在长安
+		character:erzhu_017 ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_landed = yes
+					is_at_war = no
+				}
+				scope:hd_nbc_war_xitao = { add_attacker = character:erzhu_017 }
+			}
+		}
+		if = {
+			limit = { character:erzhu_017 ?= { is_at_war_with = scope:hd_528_b4_foe } }
+			hd_528_spawn_effect = { WHO = character:erzhu_017 SIZE = 8000 ALT = title:c_uuii_p_867 NAME = hd_528_tianguang_army_name }
+		}
+		else = {
+			scope:hd_nbc_war_xitao.primary_attacker = { save_scope_as = hd_528_b4_pa }
+			hd_528_spawn_effect = { WHO = scope:hd_528_b4_pa SIZE = 8000 ALT = title:c_uuii_p_867 NAME = hd_528_tianguang_army_name }
+		}
+		debug_log = "HD_528 B4 XITAO WAR_STARTED"
+	}
+	else = {
+		hd_528_war_failed_effect = { NODE = b4 }
+	}
+}
+
+hd_528_check_b4_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b4_done } }
+		if = {
+			limit = { has_global_variable = hd_528_b4_decided }
+			if = {
+				limit = { hd_528_war_over_trigger = { KIND = xitao KEY = title:c_uuii_p_3004 } }
+				set_global_variable = hd_528_b4_done
+				if = {
+					limit = { title:c_uuii_p_3004.holder ?= { hd_528_in_court_realm_trigger = yes } }
+					set_global_variable = hd_528_b4_won
+					title:h_china.holder ?= {
+						if = {
+							limit = { is_ai = yes }
+							hd_528_b4_settle_effect = { GRANT = yes }
+						}
+						else = { trigger_event = hd_528.0410 }
+					}
+					debug_log = "HD_528 B4 XITAO WON"
+				}
+				else = {
+					set_global_variable = hd_528_b4_lost
+					debug_log = "HD_528 B4 XITAO LOST"
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_528_b4_started }
+				OR = {
+					hd_528_tick_ge_trigger = { N = 46 }
+					hd_528_guanlong_master_trigger = no
+				}
+			}
+			set_global_variable = hd_528_b4_done
+			debug_log = "HD_528 B4 SKIPPED"
+		}
+	}
+}
+
+# 平定后：万俟丑奴、萧宝夤处死；天光改作天子封臣，接丑奴余部；$GRANT$ = yes 时（天子是电脑或玩家天子选按史实分封）再把关中、所得诸郡分给
+# 天光、贺拔岳、侯莫陈悦、宇文泰，与原 531 线「宇文泰接掌关中」的前提对齐
+hd_528_b4_settle_effect = {
+	global_var:hd_528_xitao_foe ?= { save_scope_as = hd_528_cn }
+	title:h_china.holder ?= { save_scope_as = hd_528_b4_emp }
+	character:erzhu_017 ?= {
+		if = {
+			limit = { is_alive = yes is_landed = yes is_imprisoned = no }
+			save_scope_as = hd_528_tg
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_528_tg exists = scope:hd_528_b4_emp }
+		scope:hd_528_tg = { hd_528_set_liege_effect = { LIEGE = scope:hd_528_b4_emp } }
+		scope:hd_528_cn ?= {
+			if = {
+				limit = { is_alive = yes is_ai = yes is_landed = yes }
+				hd_528_take_realm_effect = { NEW = scope:hd_528_tg OLD = scope:hd_528_cn }
+			}
+		}
+		if = {
+			limit = { always = $GRANT$ }
+			hd_528_b4_grant_effect = yes
+		}
+	}
+	else_if = {
+		limit = { exists = scope:hd_528_b4_emp }
+		scope:hd_528_cn ?= {
+			if = {
+				limit = { is_alive = yes is_ai = yes is_landed = yes }
+				hd_528_take_realm_effect = { NEW = scope:hd_528_b4_emp OLD = scope:hd_528_cn }
+			}
+		}
+		debug_log = "HD_528 B4 TIANGUANG_MISSING REALM_TO_COURT"
+	}
+	if = {
+		limit = { exists = scope:hd_528_tg }
+		scope:hd_528_tg = { save_scope_as = hd_528_b4_killer }
+	}
+	else = {
+		scope:hd_528_b4_emp ?= { save_scope_as = hd_528_b4_killer }
+	}
+	if = {
+		limit = { exists = scope:hd_528_b4_killer }
+		scope:hd_528_cn ?= {
+			hd_528_kill_scope_effect = { WHO = scope:hd_528_cn REASON = death_execution KILLER = scope:hd_528_b4_killer TAG = guanlong_master }
+		}
+		character:1402442 ?= {
+			if = {
+				limit = { is_landed = no }
+				hd_528_kill_scope_effect = { WHO = character:1402442 REASON = death_execution KILLER = scope:hd_528_b4_killer TAG = xiao_baoyin }
+			}
+		}
+	}
+	set_global_variable = hd_528_b4_settled
+}
+
+# Scope 无关。scope:hd_528_tg 已是天子封臣
+hd_528_b4_grant_effect = {
+	# 天光：雍州（连所得安定、平凉、新平诸郡）与司隶关中
+	hd_528_give_kingdom_effect = { KINGDOM = title:k_yongzhou TO = scope:hd_528_tg }
+	hd_528_give_kingdom_effect = { KINGDOM = title:k_uuii_sili TO = scope:hd_528_tg }
+	hd_528_give_duchy_effect = { DUCHY = title:d_anding TO = scope:hd_528_tg }
+	hd_528_give_duchy_effect = { DUCHY = title:d_pingliang TO = scope:hd_528_tg }
+	hd_528_give_duchy_effect = { DUCHY = title:d_xinping TO = scope:hd_528_tg }
+	# 贺拔岳：安定、平凉、新平，作天光封臣
+	character:heba_004 ?= {
+		if = {
+			limit = { is_alive = yes is_imprisoned = no }
+			save_scope_as = hd_528_hb
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_anding FROM = scope:hd_528_tg TO = scope:hd_528_hb }
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_pingliang FROM = scope:hd_528_tg TO = scope:hd_528_hb }
+			hd_528_give_duchy_from_effect = { DUCHY = title:d_xinping FROM = scope:hd_528_tg TO = scope:hd_528_hb }
+			hd_528_set_liege_effect = { LIEGE = scope:hd_528_tg }
+		}
+	}
+	# 侯莫陈悦：天水、汉阳、陇山、襄武中届时归朝廷一系的郡（杜粲独据的不动），作天光封臣
+	character:houmochen_001 ?= {
+		if = {
+			limit = { is_alive = yes is_imprisoned = no }
+			save_scope_as = hd_528_hmc
+			hd_528_give_duchy_effect = { DUCHY = title:d_tianshui TO = scope:hd_528_hmc }
+			hd_528_give_duchy_effect = { DUCHY = title:d_guangwei TO = scope:hd_528_hmc }
+			hd_528_give_duchy_effect = { DUCHY = title:d_long1 TO = scope:hd_528_hmc }
+			hd_528_give_duchy_effect = { DUCHY = title:d_xiangwu1 TO = scope:hd_528_hmc }
+			if = {
+				limit = { is_landed = yes }
+				hd_528_set_liege_effect = { LIEGE = scope:hd_528_tg }
+			}
+			else = { debug_log = "HD_528 B4 HOUMOCHEN NOTHING_TO_GRANT" }
+		}
+	}
+	# 宇文泰：朝那县，作贺拔岳封臣
+	character:han_135 ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_imprisoned = no
+				exists = scope:hd_528_hb
+				scope:hd_528_hb = { is_landed = yes }
+			}
+			save_scope_as = hd_528_ywt
+			if = {
+				limit = { title:c_uuii_p_3004.holder ?= scope:hd_528_hb }
+				create_title_and_vassal_change = { type = granted save_scope_as = hd_528_ywt_change add_claim_on_loss = no }
+				title:c_uuii_p_3004 = { change_title_holder = { holder = scope:hd_528_ywt change = scope:hd_528_ywt_change take_baronies = yes } }
+				resolve_title_and_vassal_change = scope:hd_528_ywt_change
+			}
+			hd_528_set_liege_effect = { LIEGE = scope:hd_528_hb }
+			debug_log = "HD_528 B4 YUWENTAI UNDER_HEBA"
+		}
+	}
+	debug_log = "HD_528 B4 GUANLONG_GRANTED"
+}
+
+############################################################
+# B5 明光殿（永安三年九月，530.11.1）。心跳开启，元子攸为主的三拍事件链
+############################################################
+hd_528_check_b5_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b1_done
+			NOT = { has_global_variable = hd_528_b5_started }
+			NOT = { has_global_variable = hd_528_b5_done }
+		}
+		if = {
+			limit = {
+				OR = {
+					NOT = { character:1415581 ?= { is_alive = yes } }
+					NOT = { character:erzhu_013 ?= { is_alive = yes } }
+				}
+			}
+			set_global_variable = hd_528_b5_done
+			hd_528_break_line_effect = { WHERE = b5_dead }
+			debug_log = "HD_528 B5 SKIPPED_DEAD"
+		}
+		else_if = {
+			limit = {
+				hd_528_tick_ge_trigger = { N = 28 }
+				hd_528_age_ge_trigger = { VAR = hd_528_b1_done N = 6 }
+				hd_528_rong_regent_trigger = yes
+				character:1415581 = { is_imprisoned = no }
+			}
+			set_global_variable = hd_528_b5_started
+			set_global_variable = { name = hd_528_b5_slips value = 0 }
+			character:1415581 = { trigger_event = hd_528.0510 }
+			debug_log = "HD_528 B5 STARTED"
+		}
+		else_if = {
+			limit = { hd_528_tick_ge_trigger = { N = 52 } }
+			set_global_variable = hd_528_b5_done
+			hd_528_break_line_effect = { WHERE = b5_deadline }
+			debug_log = "HD_528 B5 SKIPPED_DEADLINE"
+		}
+	}
+	# 事件链中途断了（事件条件不合等）兜底：开始后 6 跳仍未了结
+	else_if = {
+		limit = {
+			has_global_variable = hd_528_b5_started
+			NOT = { has_global_variable = hd_528_b5_done }
+			hd_528_age_ge_trigger = { VAR = hd_528_b5_started N = 6 }
+		}
+		hd_528_b5_fail_effect = { WHY = stalled }
+	}
+}
+
+# 召荣入朝：玩家尔朱荣自己决定入不入朝；电脑尔朱荣入朝
+hd_528_b5_summon_effect = {
+	character:erzhu_013 ?= {
+		if = {
+			limit = { is_alive = yes is_ai = no }
+			trigger_event = { id = hd_528.0525 days = 10 }
+		}
+		else = {
+			character:1415581 ?= { trigger_event = { id = hd_528.0530 days = 15 } }
+		}
+	}
+}
+
+# 第二拍之后：两拍里事泄满两次，谋泄而败；否则召荣入朝
+hd_528_b5_beat2_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b5_slips
+			global_var:hd_528_b5_slips >= 2
+		}
+		hd_528_b5_fail_effect = { WHY = leaked }
+	}
+	else = {
+		hd_528_b5_summon_effect = yes
+	}
+}
+
+# 殿上动手：玩家尔朱荣临事可抗；电脑尔朱荣当场被杀
+hd_528_b5_strike_effect = {
+	character:erzhu_013 ?= {
+		if = {
+			limit = { is_alive = yes is_ai = no }
+			trigger_event = hd_528.0532
+		}
+		else = {
+			hd_528_mingguang_effect = yes
+		}
+	}
+}
+
+# 失败：尔朱荣仍在，线断
+hd_528_b5_fail_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b5_done } }
+		set_global_variable = hd_528_b5_done
+		set_global_variable = hd_528_b5_failed
+		hd_528_break_line_effect = { WHERE = b5_$WHY$ }
+		character:1415581 ?= {
+			if = {
+				limit = { is_alive = yes }
+				trigger_event = hd_528.0540
+			}
+		}
+		debug_log = "HD_528 B5 FAILED $WHY$"
+	}
+}
+
+# 成功：权臣记录解除；尔朱兆承并州并举兵自立；世隆出奔投兆；元晔入兆宫廷；尔朱荣、元天穆被杀；尔朱氏与北魏宗室结仇
+hd_528_mingguang_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b5_done } }
+		set_global_variable = hd_528_b5_done
+		set_global_variable = hd_528_b5_success
+		character:erzhu_013 = { save_scope_as = hd_528_rong }
+		scope:hd_528_rong = {
+			if = {
+				limit = { is_alive = yes has_character_flag = hd_court_regent_tenure }
+				remove_character_flag = hd_court_regent_tenure
+			}
+		}
+		if = {
+			limit = { title:h_china.var:hd_court_regent ?= scope:hd_528_rong }
+			hd_court_release_effect = yes
+		}
+		if = {
+			limit = { title:h_china.var:hd_dc_ten_qjc_regent ?= scope:hd_528_rong }
+			title:h_china = { remove_variable = hd_dc_ten_qjc_regent }
+		}
+		# 尔朱兆承并州（先转头衔、再死人），随即自立
+		character:erzhu_015 ?= {
+			if = {
+				limit = { is_alive = yes is_landed = yes is_imprisoned = no }
+				save_scope_as = hd_528_zhao
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_528_zhao
+				scope:hd_528_rong = { is_alive = yes is_landed = yes }
+			}
+			hd_528_take_realm_effect = { NEW = scope:hd_528_zhao OLD = scope:hd_528_rong }
+			scope:hd_528_zhao = { hd_528_independent_effect = yes }
+			debug_log = "HD_528 B5 ZHAO_TOOK_BINGZHOU"
+		}
+		else = { debug_log = "HD_528 B5 ZHAO_MISSING BINGZHOU_BY_INHERITANCE" }
+		# 世隆出奔
+		character:erzhu_009 ?= {
+			if = {
+				limit = { is_alive = yes is_ai = yes is_imprisoned = no }
+				hd_528_shilong_flee_effect = yes
+			}
+		}
+		# 长广王元晔（时为太原太守）入兆宫廷
+		if = {
+			limit = { exists = scope:hd_528_zhao }
+			character:1415493 ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						is_ruler = no
+						is_imprisoned = no
+						NOT = { employer ?= scope:hd_528_zhao }
+					}
+					scope:hd_528_zhao = { add_courtier = character:1415493 }
+				}
+			}
+		}
+		# 诛荣、天穆。玩家尔朱荣只有在殿上束手或突围失败（hd_528_rong_yields）时才死
+		scope:hd_528_rong = {
+			if = {
+				limit = {
+					is_alive = yes
+					OR = {
+						is_ai = yes
+						has_character_flag = hd_528_rong_yields
+					}
+				}
+				death = { death_reason = death_murder_known killer = character:1415581 }
+				debug_log = "HD_528 KILLED erzhu_rong"
+			}
+		}
+		character:1416415 ?= {
+			hd_528_kill_scope_effect = { WHO = character:1416415 REASON = death_murder_known KILLER = character:1415581 TAG = yuan_tianmu }
+		}
+		# 528_r1 尔朱氏 — 北魏宗室：世仇（第二步删掉的家族预设关系，在这里按史实补设）
+		hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_015 }
+		hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_009 }
+		hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_017 }
+		hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_020 }
+		hd_fb_preset_rel_pick_effect = { SIDE = b WHO = 1415581 }
+		hd_fb_preset_rel_pick_effect = { SIDE = b WHO = hd_528_yuan_gong }
+		hd_fb_preset_rel_pick_effect = { SIDE = b WHO = hd_528_yuan_baoju }
+		hd_fb_preset_rel_pick_effect = { SIDE = b WHO = hd_528_yuan_rong }
+		hd_fb_preset_rel_set_effect = { RID = 528_r1 LEVEL = feud REASON = hd_fb_preset_bad }
+		character:1415581 ?= {
+			if = {
+				limit = { is_alive = yes }
+				trigger_event = hd_528.0540
+			}
+		}
+		debug_log = "HD_528 B5 MINGGUANG DONE"
+	}
+}
+
+# 尔朱世隆出奔：去朝官，投尔朱兆宫廷。Scope：世隆
+hd_528_shilong_flee_effect = {
+	save_scope_as = hd_528_sl
+	title:h_china.holder ?= {
+		if = {
+			limit = { scope:hd_528_sl = { is_councillor_of = prev } }
+			fire_councillor = scope:hd_528_sl
+		}
+		save_scope_as = hd_528_sl_emp
+	}
+	if = {
+		limit = {
+			exists = scope:hd_528_sl_emp
+			any_held_title = { tgp_is_minister_title = yes }
+		}
+		create_title_and_vassal_change = { type = returned save_scope_as = hd_528_sl_change add_claim_on_loss = no }
+		every_held_title = {
+			limit = { tgp_is_minister_title = yes }
+			change_title_holder = { holder = scope:hd_528_sl_emp change = scope:hd_528_sl_change }
+		}
+		resolve_title_and_vassal_change = scope:hd_528_sl_change
+	}
+	if = {
+		limit = {
+			exists = scope:hd_528_zhao
+			is_ruler = no
+		}
+		scope:hd_528_zhao = { add_courtier = scope:hd_528_sl }
+	}
+	debug_log = "HD_528 B5 SHILONG FLED"
+}
+
+############################################################
+# B6 尔朱氏入洛（530.12–531.4）。①兆、世隆于并州另立元晔（名分：年号、修正、全局变量）；②决议入洛，兆胜则元晔持 h_china、元子攸被杀；
+# ③世隆废元晔立元恭（走禅位仪式 flag:yuangong），世隆任丞相权臣，兆、天光、仲远三家独立并作朝贡国（即原 531 开局格局）
+############################################################
+hd_528_check_b6a_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b5_success
+			NOT = { has_global_variable = hd_528_b6a_done }
+		}
+		if = {
+			limit = {
+				hd_528_age_ge_trigger = { VAR = hd_528_b5_done N = 1 }
+				character:erzhu_015 ?= {
+					is_alive = yes
+					is_independent_ruler = yes
+					is_imprisoned = no
+				}
+				character:1415493 ?= {
+					is_alive = yes
+					is_imprisoned = no
+					NOT = { has_title = title:h_china }
+				}
+			}
+			set_global_variable = hd_528_b6a_done
+			character:erzhu_015 = {
+				if = {
+					limit = { is_ai = yes }
+					hd_528_b6a_effect = yes
+				}
+				else = { trigger_event = hd_528.0610 }
+			}
+		}
+		else_if = {
+			limit = {
+				OR = {
+					NOT = { character:erzhu_015 ?= { is_alive = yes } }
+					NOT = { character:1415493 ?= { is_alive = yes } }
+					hd_528_age_ge_trigger = { VAR = hd_528_b5_done N = 12 }
+				}
+			}
+			set_global_variable = hd_528_b6a_done
+			set_global_variable = hd_528_b6_done
+			hd_528_break_line_effect = { WHERE = b6a_skip }
+			debug_log = "HD_528 B6A SKIPPED"
+		}
+	}
+}
+
+# 另立元晔。Scope：尔朱兆
+hd_528_b6a_effect = {
+	save_scope_as = hd_528_zhao
+	character:1415493 = {
+		if = {
+			limit = { NOT = { employer ?= scope:hd_528_zhao } is_ruler = no }
+			scope:hd_528_zhao = { add_courtier = character:1415493 }
+		}
+		add_character_modifier = { modifier = hd_528_changzi_modifier }
+		set_global_variable = { name = hd_528_ye_claimant value = this }
+	}
+	hd_528_change_era_effect = { KEY = jianming YEAR = 1 }
+	set_global_variable = hd_528_ye_proclaimed
+	debug_log = "HD_528 B6A YUAN_YE_PROCLAIMED"
+}
+
+# Root：尔朱兆（决议「奉长广王入洛」）
+hd_528_b6_start_effect = {
+	set_global_variable = hd_528_b6_started
+	save_scope_as = hd_528_b6_zhao
+	set_global_variable = { name = hd_528_ruluo_att value = scope:hd_528_b6_zhao }
+	title:h_china.holder = { save_scope_as = hd_528_b6_foe }
+	set_global_variable = { name = hd_528_ruluo_foe value = scope:hd_528_b6_foe }
+	add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 }
+	# 洛阳所在的河南郡不与并州接壤，经河内（史载兆自河内渡河入洛）
+	hd_wct_add_input_effect = { TARGET = title:d_henei }
+	hd_nbc_start_war_effect = { ATTACKER = scope:hd_528_b6_zhao DEFENDER = scope:hd_528_b6_foe TARGET = title:d_henan KIND = ruluo }
+	if = {
+		limit = { exists = scope:hd_nbc_war_ruluo }
+		set_global_variable = hd_528_b6_decided
+		hd_528_spawn_effect = { WHO = scope:hd_528_b6_zhao SIZE = 12000 ALT = title:c_uuii_p_351 NAME = hd_528_zhao_army_name }
+		debug_log = "HD_528 B6 RULUO WAR_STARTED"
+	}
+	else = {
+		hd_528_war_failed_effect = { NODE = b6 }
+		if = {
+			limit = { has_global_variable = hd_528_b6_done }
+			hd_528_break_line_effect = { WHERE = b6_war_failed }
+		}
+	}
+}
+
+hd_528_check_b6_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b6a_done
+			NOT = { has_global_variable = hd_528_b6_done }
+		}
+		if = {
+			limit = { has_global_variable = hd_528_b6_decided }
+			if = {
+				limit = {
+					NOT = { has_global_variable = hd_528_b6_resolved }
+					hd_528_war_over_trigger = { KIND = ruluo KEY = title:c_luoyang }
+				}
+				set_global_variable = hd_528_b6_resolved
+				global_var:hd_528_ruluo_att ?= { save_scope_as = hd_528_r_att }
+				if = {
+					limit = {
+						exists = scope:hd_528_r_att
+						title:c_luoyang.holder ?= {
+							OR = {
+								this = scope:hd_528_r_att
+								top_liege = scope:hd_528_r_att
+							}
+						}
+					}
+					hd_528_b6_won_effect = yes
+				}
+				else = {
+					set_global_variable = hd_528_b6_done
+					hd_528_break_line_effect = { WHERE = b6_lost }
+					debug_log = "HD_528 B6 RULUO LOST"
+				}
+			}
+		}
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_528_b6_started }
+				OR = {
+					hd_528_age_ge_trigger = { VAR = hd_528_ye_proclaimed N = 12 }
+					AND = {
+						has_global_variable = hd_528_b6a_done
+						NOT = { has_global_variable = hd_528_ye_proclaimed }
+					}
+				}
+			}
+			set_global_variable = hd_528_b6_done
+			hd_528_break_line_effect = { WHERE = b6_skip }
+			debug_log = "HD_528 B6 SKIPPED"
+		}
+	}
+}
+
+# 兆胜：元子攸被俘。电脑元子攸：元晔接位，随后元子攸被杀；玩家元子攸自己选逊位与否
+hd_528_b6_won_effect = {
+	global_var:hd_528_ruluo_foe ?= { save_scope_as = hd_528_b6_old }
+	if = {
+		limit = {
+			exists = scope:hd_528_b6_old
+			scope:hd_528_b6_old = { is_alive = yes has_title = title:h_china }
+		}
+		scope:hd_528_b6_old = {
+			if = {
+				limit = { is_ai = yes }
+				hd_528_b6_enthrone_ye_effect = { KILL = yes }
+			}
+			else = { trigger_event = hd_528.0630 }
+		}
+	}
+	else = {
+		set_global_variable = hd_528_b6_done
+		hd_528_break_line_effect = { WHERE = b6_old_gone }
+		debug_log = "HD_528 B6 OLD_EMPEROR_GONE"
+	}
+}
+
+# 元晔入洛即位。$KILL$ = yes 时元子攸随后被杀（电脑），= no 时元子攸以废帝身份留在新帝宫廷（玩家选逊位）
+hd_528_b6_enthrone_ye_effect = {
+	global_var:hd_528_ruluo_foe ?= { save_scope_as = hd_528_b6_old }
+	global_var:hd_528_ruluo_att ?= { save_scope_as = hd_528_b6_zhao }
+	global_var:hd_528_ye_claimant ?= { save_scope_as = hd_528_b6_ye }
+	if = {
+		limit = {
+			exists = scope:hd_528_b6_ye
+			scope:hd_528_b6_ye = { is_alive = yes }
+			exists = scope:hd_528_b6_old
+			scope:hd_528_b6_old = { has_title = title:h_china }
+			exists = scope:hd_528_b6_zhao
+		}
+		# 宗室先收进兆宫廷，新帝有地后再转入其宫廷（否则元子攸一失地他们就散了，S1、S4 会断）
+		hd_528_hold_clan_effect = { WHO = hd_528_yuan_gong }
+		hd_528_hold_clan_effect = { WHO = hd_528_yuan_lang }
+		hd_528_hold_clan_effect = { WHO = hd_528_yuan_xiu }
+		hd_528_hold_clan_effect = { WHO = hd_528_yuan_shanjian }
+		hd_528_hold_clan_effect = { WHO = hd_528_yuan_baoju }
+		hd_528_throne_take_effect = { NEW = scope:hd_528_b6_ye OLD = scope:hd_528_b6_old }
+		# 兆所得的河南郡（洛阳）交给新帝
+		hd_528_give_duchy_from_effect = { DUCHY = title:d_henan FROM = scope:hd_528_b6_zhao TO = scope:hd_528_b6_ye }
+		scope:hd_528_b6_ye = {
+			if = {
+				limit = { title:c_luoyang.holder ?= this }
+				set_realm_capital = title:c_luoyang
+			}
+			if = {
+				limit = { has_character_modifier = hd_528_changzi_modifier }
+				remove_character_modifier = hd_528_changzi_modifier
+			}
+			hd_528_change_era_effect = { KEY = jianming YEAR = 1 }
+		}
+		hd_528_release_clan_effect = { WHO = hd_528_yuan_gong }
+		hd_528_release_clan_effect = { WHO = hd_528_yuan_lang }
+		hd_528_release_clan_effect = { WHO = hd_528_yuan_xiu }
+		hd_528_release_clan_effect = { WHO = hd_528_yuan_shanjian }
+		hd_528_release_clan_effect = { WHO = hd_528_yuan_baoju }
+		set_global_variable = hd_528_b6_ye_enthroned
+		if = {
+			limit = { always = $KILL$ }
+			# 史载孝庄帝被执送晋阳，缢杀于三级佛寺
+			hd_528_kill_scope_effect = { WHO = scope:hd_528_b6_old REASON = death_murder_known KILLER = scope:hd_528_b6_zhao TAG = yuan_ziyou }
+		}
+		else = {
+			scope:hd_528_b6_old = {
+				if = {
+					limit = { is_alive = yes is_ruler = no }
+					add_trait = former_emperor
+					scope:hd_528_b6_ye = { add_courtier = scope:hd_528_b6_old }
+				}
+			}
+		}
+		debug_log = "HD_528 B6 YUAN_YE_ENTHRONED"
+	}
+	else = {
+		set_global_variable = hd_528_b6_done
+		hd_528_break_line_effect = { WHERE = b6_enthrone_failed }
+		debug_log = "HD_528 B6 ENTHRONE_FAILED"
+	}
+}
+hd_528_hold_clan_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ruler = no
+				is_imprisoned = no
+				employer ?= scope:hd_528_b6_old
+			}
+			scope:hd_528_b6_zhao = { add_courtier = character:$WHO$ }
+		}
+	}
+}
+hd_528_release_clan_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ruler = no
+				is_imprisoned = no
+				employer ?= scope:hd_528_b6_zhao
+				scope:hd_528_b6_ye = { is_landed = yes }
+			}
+			scope:hd_528_b6_ye = { add_courtier = character:$WHO$ }
+		}
+	}
+}
+
+# ③ 世隆废元晔立元恭。电脑元晔走禅位仪式；玩家元晔弹事件自选
+hd_528_check_b6c_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b6_ye_enthroned
+			NOT = { has_global_variable = hd_528_b6_done }
+		}
+		if = {
+			limit = {
+				NOT = { has_global_variable = hd_528_gong_started }
+				hd_528_age_ge_trigger = { VAR = hd_528_b6_ye_enthroned N = 3 }
+				global_var:hd_528_ye_claimant ?= {
+					is_alive = yes
+					has_title = title:h_china
+				}
+				character:hd_528_yuan_gong ?= {
+					is_alive = yes
+					is_imprisoned = no
+					NOT = { has_title = title:h_china }
+				}
+			}
+			set_global_variable = hd_528_gong_started
+			global_var:hd_528_ye_claimant = {
+				if = {
+					limit = { is_ai = yes }
+					hd_528_gong_begin_effect = yes
+				}
+				else = { trigger_event = hd_528.0640 }
+			}
+		}
+		else_if = {
+			limit = {
+				OR = {
+					hd_528_age_ge_trigger = { VAR = hd_528_b6_ye_enthroned N = 12 }
+					AND = {
+						NOT = { has_global_variable = hd_528_gong_started }
+						NOT = { character:hd_528_yuan_gong ?= { is_alive = yes } }
+					}
+				}
+			}
+			# 仪式中途被取消（WJ_ab_abort）或元恭已死：不再等
+			set_global_variable = hd_528_b6_done
+			hd_528_break_line_effect = { WHERE = b6c_skip }
+			debug_log = "HD_528 B6C SKIPPED"
+		}
+	}
+}
+
+hd_528_gong_begin_effect = {
+	character:hd_528_yuan_gong ?= { WJ_ab_history_begin = { KIND = yuangong THRONE = title:h_china } }
+	debug_log = "HD_528 B6C RITUAL_BEGIN"
+}
+
+# 禅位仪式完成后由 WJ_ab_history_finish（flag:yuangong）调用。Root：元恭
+hd_528_yuangong_effect_after_ritual = {
+	character:hd_528_yuan_gong = { save_scope_as = hd_528_gong }
+	title:h_china.holder = { save_scope_as = hd_528_ye_old }
+	hd_court_release_effect = yes
+	hd_528_throne_take_effect = { NEW = scope:hd_528_gong OLD = scope:hd_528_ye_old }
+	scope:hd_528_ye_old = {
+		add_trait = former_emperor
+		if = {
+			limit = { is_alive = yes is_ruler = no }
+			scope:hd_528_gong = { add_courtier = scope:hd_528_ye_old }
+		}
+	}
+	scope:hd_528_gong = { hd_528_change_era_effect = { KEY = putai YEAR = 1 } }
+	set_global_variable = hd_528_gong_enthroned
+	set_global_variable = hd_528_b6_done
+	hd_528_b6_settle_effect = yes
+	debug_log = "HD_528 B6C YUAN_GONG_ENTHRONED"
+}
+
+# 恢复原 531 开局格局：世隆得一郡、任丞相权臣；仲远得徐兖；兆、天光、仲远独立并奉元恭为宗主
+hd_528_b6_settle_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_528_b6s_emp }
+	# 世隆：无地时给一个届时归朝廷一系电脑所持的郡（荥阳、嵩山、弘农、河东依次）
+	character:erzhu_009 ?= {
+		if = {
+			limit = { is_alive = yes is_imprisoned = no exists = scope:hd_528_b6s_emp }
+			save_scope_as = hd_528_b6s_sl
+			if = {
+				limit = { is_landed = no }
+				if = {
+					limit = { title:d_rongyang.holder ?= { is_ai = yes hd_528_in_court_realm_trigger = yes NOT = { this = scope:hd_528_b6s_emp } } }
+					hd_528_give_duchy_effect = { DUCHY = title:d_rongyang TO = scope:hd_528_b6s_sl }
+				}
+				else_if = {
+					limit = { title:d_henan_yuzhou.holder ?= { is_ai = yes hd_528_in_court_realm_trigger = yes } }
+					hd_528_give_duchy_effect = { DUCHY = title:d_henan_yuzhou TO = scope:hd_528_b6s_sl }
+				}
+				else_if = {
+					limit = { title:d_hongnong.holder ?= { is_ai = yes hd_528_in_court_realm_trigger = yes } }
+					hd_528_give_duchy_effect = { DUCHY = title:d_hongnong TO = scope:hd_528_b6s_sl }
+				}
+				else = {
+					hd_528_give_duchy_effect = { DUCHY = title:d_hedong TO = scope:hd_528_b6s_sl }
+				}
+			}
+			if = {
+				limit = { is_landed = yes }
+				hd_528_set_liege_effect = { LIEGE = scope:hd_528_b6s_emp }
+				hd_528_shilong_regency_effect = yes
+			}
+			else = { debug_log = "HD_528 B6 SHILONG NO_LAND REGENCY_SKIPPED" }
+		}
+	}
+	# 仲远：彭城，独立后接徐州、兖州（连其法理下封臣）
+	character:erzhu_008 ?= {
+		if = {
+			limit = { is_alive = yes is_imprisoned = no }
+			save_scope_as = hd_528_b6s_zy
+			hd_528_give_duchy_effect = { DUCHY = title:d_pencheng TO = scope:hd_528_b6s_zy }
+			if = {
+				limit = { is_landed = yes }
+				hd_528_independent_effect = yes
+				hd_528_give_kingdom_effect = { KINGDOM = title:k_uuii_xuzhou TO = scope:hd_528_b6s_zy }
+				hd_528_give_kingdom_effect = { KINGDOM = title:k_uuii_yanzhou TO = scope:hd_528_b6s_zy }
+			}
+		}
+	}
+	# 天光：独立
+	character:erzhu_017 ?= {
+		if = {
+			limit = { is_alive = yes is_landed = yes }
+			hd_528_independent_effect = yes
+		}
+	}
+	# 三家奉元恭为宗主，用普泰年号
+	if = {
+		limit = { scope:hd_528_b6s_emp ?= { has_government = celestial_government } }
+		hd_528_tributary_effect = { WHO = erzhu_015 }    # 尔朱兆，颍川王，据并州
+		hd_528_tributary_effect = { WHO = erzhu_017 }    # 尔朱天光，据关右
+		hd_528_tributary_effect = { WHO = erzhu_008 }    # 尔朱仲远，彭城王，擅徐兖
+	}
+	character:erzhu_015 ?= { if = { limit = { is_alive = yes is_landed = yes } hd_528_change_era_effect = { KEY = putai YEAR = 1 } } }
+	character:erzhu_017 ?= { if = { limit = { is_alive = yes is_landed = yes is_independent_ruler = yes } hd_528_change_era_effect = { KEY = putai YEAR = 1 } } }
+	character:erzhu_008 ?= { if = { limit = { is_alive = yes is_landed = yes is_independent_ruler = yes } hd_528_change_era_effect = { KEY = putai YEAR = 1 } } }
+	debug_log = "HD_528 B6 SETTLED"
+}
+
+# 尔朱世隆任丞相权臣（原 531 开局 hd_531_regency_effect 取回，天子改按位置取）。任期旗标设在世隆身上，S4 禅位时清的也是他的。Scope：世隆
+hd_528_shilong_regency_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_landed = yes
+			exists = title:h_china.holder
+			liege ?= title:h_china.holder
+		}
+		title:h_china.holder = {
+			save_scope_as = hd_528_slr_emp
+			set_location = {
+				location = title:c_luoyang.title_province
+				stick_to_location = yes
+			}
+		}
+		# 玩家扮演时功名补到帝国级预期，否则丞相授不上（218 实测）
+		if = {
+			limit = {
+				is_ai = no
+				merit_level < merit_level_expected_empire_value
+			}
+			while = {
+				limit = { merit_level < merit_level_expected_empire_value }
+				change_merit_level = 1
+			}
+		}
+		hd218_grant_chengxiang_effect = yes
+		WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
+		hd_court_install_regency_effect = yes
+		hd_court_set_stance_effect = { STANCE = moni }
+		scope:hd_528_slr_emp = {
+			if = {
+				limit = { has_diarchy_type = grand_secretariat diarch ?= character:erzhu_009 }
+				set_diarchy_swing = 100
+			}
+		}
+		title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = character:erzhu_009 } }
+		add_character_flag = { flag = hd_court_regent_tenure years = 12 }
+		if = {
+			limit = { has_title = title:e_WJ_minister_cheng_xiang }
+			debug_log = "HD_528 REGENCY ERZHU_SHILONG OK"
+		}
+		else = { debug_log = "HD_528 REGENCY ERZHU_SHILONG NO_CHENGXIANG" }
+	}
+	else = { debug_log = "HD_528 REGENCY ERZHU_SHILONG SKIPPED" }
+}
+
+############################################################
+# B7 高欢东出（普泰元年二月–六月，531）。事件链：请统六镇降户、就食山东、入信都；之后接广阿之战
+############################################################
+hd_528_check_b7_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b6_done
+			NOT = { has_global_variable = hd_528_b7_started }
+			NOT = { has_global_variable = hd_528_b7_done }
+		}
+		if = {
+			limit = {
+				hd_528_age_ge_trigger = { VAR = hd_528_b6_done N = 1 }
+				character:hd_hi_gaohuan ?= {
+					is_alive = yes
+					is_imprisoned = no
+					is_ruler = yes
+					is_independent_ruler = no
+					top_liege = character:erzhu_015
+				}
+				character:erzhu_015 ?= {
+					is_alive = yes
+					is_independent_ruler = yes
+				}
+			}
+			set_global_variable = hd_528_b7_started
+			character:hd_hi_gaohuan = { trigger_event = hd_528.0710 }
+			debug_log = "HD_528 B7 STARTED"
+		}
+		else_if = {
+			limit = {
+				OR = {
+					NOT = { character:hd_hi_gaohuan ?= { is_alive = yes } }
+					hd_528_age_ge_trigger = { VAR = hd_528_b6_done N = 12 }
+				}
+			}
+			set_global_variable = hd_528_b7_done
+			hd_528_break_line_effect = { WHERE = b7_skip }
+			debug_log = "HD_528 B7 SKIPPED"
+		}
+	}
+	else_if = {
+		limit = {
+			has_global_variable = hd_528_b7_started
+			NOT = { has_global_variable = hd_528_b7_done }
+			hd_528_age_ge_trigger = { VAR = hd_528_b7_started N = 6 }
+		}
+		hd_528_b7_fail_effect = { WHY = stalled }
+	}
+}
+
+hd_528_b7_fail_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b7_done } }
+		set_global_variable = hd_528_b7_done
+		hd_528_break_line_effect = { WHERE = b7_$WHY$ }
+		debug_log = "HD_528 B7 FAILED $WHY$"
+	}
+}
+
+# 入信都：高欢得安平、巨鹿两郡后独立，再接冀州名号（连其法理下封臣）；高乾、封隆之、李元忠附之；刘诞得魏郡；六镇降户随之
+hd_528_b7_settle_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_528_b7_done } }
+		set_global_variable = hd_528_b7_done
+		character:hd_hi_gaohuan = { save_scope_as = hd_528_gh }
+		hd_528_give_duchy_effect = { DUCHY = title:d_anping TO = scope:hd_528_gh }
+		hd_528_give_duchy_effect = { DUCHY = title:d_julu TO = scope:hd_528_gh }
+		if = {
+			limit = { scope:hd_528_gh = { is_landed = yes } }
+			set_global_variable = hd_528_b7_won
+			scope:hd_528_gh = { hd_528_independent_effect = yes }
+			hd_528_give_kingdom_effect = { KINGDOM = title:k_uuii_jizhou TO = scope:hd_528_gh }
+			hd_528_b7_join_effect = { WHO = hd_528_gao_qian }
+			hd_528_b7_join_effect = { WHO = hd_528_feng_longzhi }
+			hd_528_b7_join_effect = { WHO = hd_528_li_yuanzhong }
+			scope:hd_528_gh = {
+				if = {
+					limit = { exists = capital_county }
+					capital_county = { save_scope_as = hd_528_gh_where }
+				}
+				else = { title:c_uuii_p_4226 = { save_scope_as = hd_528_gh_where } }
+				hd_nbc_spawn_army_effect = { SIZE = 15000 WHERE = scope:hd_528_gh_where NAME = hd_528_liuzhen_army_name }
+				hd_528_change_era_effect = { KEY = putai YEAR = 1 }
+			}
+			# 刘诞得魏郡，为朝廷相州刺史（S2 攻邺的守方）
+			character:hd_528_liu_dan ?= {
+				if = {
+					limit = { is_alive = yes is_imprisoned = no exists = title:h_china.holder }
+					save_scope_as = hd_528_ld
+					hd_528_give_duchy_effect = { DUCHY = title:d_weijun TO = scope:hd_528_ld }
+					if = {
+						limit = { is_landed = yes }
+						title:h_china.holder = { save_scope_as = hd_528_ld_emp }
+						hd_528_set_liege_effect = { LIEGE = scope:hd_528_ld_emp }
+					}
+				}
+			}
+			# 528_r2 尔朱氏 — 渤海高氏：敌对（第二步删掉的家族预设关系，在这里按史实补设）
+			hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_017 }
+			hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_015 }
+			hd_fb_preset_rel_pick_effect = { SIDE = a WHO = erzhu_020 }
+			hd_fb_preset_rel_pick_effect = { SIDE = b WHO = hd_hi_gaohuan }
+			hd_fb_preset_rel_pick_effect = { SIDE = b WHO = hd_528_gao_cheng }
+			hd_fb_preset_rel_pick_effect = { SIDE = b WHO = hd_528_gao_yang }
+			hd_fb_preset_rel_set_effect = { RID = 528_r2 LEVEL = rivalry REASON = hd_fb_preset_bad }
+			debug_log = "HD_528 B7 GAOHUAN XINDU"
+		}
+		else = {
+			hd_528_break_line_effect = { WHERE = b7_no_land }
+			debug_log = "HD_528 B7 GAOHUAN NO_LAND"
+		}
+	}
+}
+hd_528_b7_join_effect = {
+	character:$WHO$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				is_landed = yes
+				NOT = { top_liege = scope:hd_528_gh }
+				OR = {
+					hd_528_in_court_realm_trigger = yes
+					is_independent_ruler = yes
+				}
+			}
+			hd_528_set_liege_effect = { LIEGE = scope:hd_528_gh }
+		}
+	}
+}
+
+# 广阿之战（原 531 开局战争，第二步删，在这里作为节点恢复）：入信都后约两跳，尔朱兆攻殷州（巨鹿郡）
+hd_528_check_guanga_effect = {
+	if = {
+		limit = {
+			has_global_variable = hd_528_b7_won
+			NOT = { has_global_variable = hd_528_guanga_started }
+			hd_528_age_ge_trigger = { VAR = hd_528_b7_done N = 2 }
+		}
+		if = {
+			limit = {
+				character:erzhu_015 ?= { is_alive = yes is_independent_ruler = yes }
+				character:hd_hi_gaohuan ?= { is_alive = yes is_independent_ruler = yes }
+				title:d_julu.holder ?= {
+					OR = {
+						this = character:hd_hi_gaohuan
+						top_liege = character:hd_hi_gaohuan
+					}
+				}
+			}
+			set_global_variable = hd_528_guanga_started
+			hd_528_guanga_war_effect = yes
+		}
+		else_if = {
+			limit = { hd_528_age_ge_trigger = { VAR = hd_528_b7_done N = 8 } }
+			set_global_variable = hd_528_guanga_started
+			debug_log = "HD_528 GUANGA SKIPPED"
+		}
+	}
+}
+
+# 尔朱兆作攻方，目标巨鹿郡（殷州）。六镇降户已在入信都时给了高欢，这里不再给兵
+hd_528_guanga_war_effect = {
+	character:erzhu_015 = { add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 } }
+	hd_nbc_start_war_effect = { ATTACKER = character:erzhu_015 DEFENDER = character:hd_hi_gaohuan TARGET = title:d_julu KIND = guanga }
+	if = {
+		limit = { exists = scope:hd_nbc_war_guanga }
+		set_global_variable = hd_528_guanga_decided
+		debug_log = "HD_528 GUANGA WAR_STARTED"
+	}
+	else = { debug_log = "HD_528 GUANGA WAR_START_FAILED" }
+}

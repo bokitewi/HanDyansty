@@ -1,0 +1,1574 @@
+﻿# 550 年剧本「始兴起兵」史实节点（docs/550侯景之乱剧本_计划.md 第 8、12 节定案，实施记录第 15 节）。
+# 本文件：工具、心跳、减寿表、开局两场战争的了结（J1 长沙城破、C1 陈霸先出岭）、J2 逐邵陵、H1 巴陵之战、H2 侯景篡梁、J3 东讨侯景。
+# G1 高洋受禅、K1 西魏取蜀、K2 江陵之陷、C2 袭石头、C3 受禅建陈、Z1 宇文氏代魏在 zz_hd_550_late_effects.txt。
+# 只由 common/on_action/zz_hd_550_history_on_actions.txt 的心跳与钩子（带 550.2.2 闸门）、zz_hd_550_decisions.txt 的决议、
+# events/zz_hd_550_events.txt 的事件调用。写法照 466（zz_hd_466_history_effects.txt、zz_hd_466_xiao_effects.txt）：
+#   节点靠全局变量衔接，各自读状态；上一环断了，下游到截止跳数自己跳过并写日志，不卡死。
+#   时间一律按心跳跳数（每 30 天一跳）：global_var:hd_550_tick 从开局起数；某变量设上后 global_var:<变量>_age 从 0 起数。
+#     不用带 days 的全局变量。改元效果里 SG_nianhao_<键> years = 100 是年号登记的原有惯例，不是计时。
+#   按位置认人：天子（h_china 持有者）、天子的权臣（hd_court_regent，或开局记下的侯景）、荆州之主、郢州之主、益州之主、
+#     东魏之主及其摄政、西魏之主及其摄政、襄阳之主。
+#   战争用 hd_nbc_war_cb；在战争上另设 hd_550_war_kind，由结局钩子把胜方记进全局变量（照 466）。开局两场战争由第一跳接管（只设 hd_550_war_kind）。
+#   电脑按史实走、不掷概率；玩家自己选。原持有者是玩家时只认战争本身转走的地，不整包夺地、不杀人。
+#   被杀、处死都是节点结果（先转地、后杀人），不按日期杀人；死期不定的人走减寿表（hd_550_lifespan_effect）。
+#   不新建头衔：天子易位用 hd_550_throne_take_effect，不调 hd_court_usurp_common_effect。
+
+############################################################
+# 工具
+############################################################
+
+# 心跳跳数：$VAR$ 一旦设上，下一跳起 $VAR$_age 从 0 起每跳 +1（到 240 停）
+hd_550_age_effect = {
+	if = {
+		limit = { has_global_variable = $VAR$ }
+		if = {
+			limit = { has_global_variable = $VAR$_age }
+			if = {
+				limit = { global_var:$VAR$_age < 240 }
+				change_global_variable = { name = $VAR$_age add = 1 }
+			}
+		}
+		else = {
+			set_global_variable = { name = $VAR$_age value = 0 }
+		}
+	}
+}
+
+# 被杀（有凶手，scope 版）。电脑角色直接死；玩家角色不杀，只记日志
+hd_550_kill_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ killer = $KILLER$ }
+			debug_log = "HD_550 KILLED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_550 KILL_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+# 被杀（无具名凶手，scope 版）
+hd_550_die_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_alive = yes is_ai = yes }
+			death = { death_reason = $REASON$ }
+			debug_log = "HD_550 DIED $TAG$"
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_550 DIE_SKIPPED_PLAYER $TAG$"
+		}
+	}
+}
+
+# 统治者改投 $LIEGE$。Scope：该人
+hd_550_set_liege_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			NOT = { this = $LIEGE$ }
+			NOT = { liege ?= $LIEGE$ }
+		}
+		create_title_and_vassal_change = { type = swear_fealty save_scope_as = hd_550_sl_change add_claim_on_loss = no }
+		change_liege = { liege = $LIEGE$ change = scope:hd_550_sl_change }
+		resolve_title_and_vassal_change = scope:hd_550_sl_change
+	}
+}
+
+# 统治者脱离领主独立。Scope：该人
+hd_550_independent_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_ruler = yes
+			is_independent_ruler = no
+		}
+		create_title_and_vassal_change = { type = independency save_scope_as = hd_550_ind_change add_claim_on_loss = no }
+		becomes_independent = { change = scope:hd_550_ind_change }
+		resolve_title_and_vassal_change = scope:hd_550_ind_change
+	}
+}
+
+# $NEW$ 接收 $OLD$ 的全部头衔与封臣（不含世族、朝官、无地类型头衔，不含 h_china），$OLD$ 不死。
+# 同一个 change 里先转头衔、后改投封臣（照 hd_466_take_realm_effect）
+hd_550_take_realm_effect = {
+	$NEW$ = { save_scope_as = hd_550_tr_new }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_550_tr_change add_claim_on_loss = no }
+	$OLD$ = {
+		every_held_title = {
+			limit = {
+				NOT = { this = title:h_china }
+				is_noble_family_title = no
+				tgp_is_minister_title = no
+				is_landless_type_title = no
+				tier >= tier_county
+			}
+			change_title_holder = {
+				holder = scope:hd_550_tr_new
+				change = scope:hd_550_tr_change
+				take_baronies = yes
+			}
+		}
+		every_vassal = {
+			limit = { NOT = { this = scope:hd_550_tr_new } }
+			change_liege = { liege = scope:hd_550_tr_new change = scope:hd_550_tr_change }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_550_tr_change
+}
+
+# 把郡 $DUCHY$（头衔与法理下各县）中「$LORD$ 本人持有、或 $LORD$ 一系的电脑持有」的部分交给 $TO$。玩家持有的不动
+hd_550_give_duchy_effect = {
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_550_gd_change add_claim_on_loss = no }
+	$DUCHY$ = {
+		if = {
+			limit = {
+				OR = {
+					NOT = { exists = holder }
+					holder ?= {
+						NOT = { this = $TO$ }
+						OR = {
+							this = $LORD$
+							AND = {
+								is_ai = yes
+								hd_550_in_realm_trigger = { WHO = $LORD$ }
+							}
+						}
+					}
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_550_gd_change }
+		}
+		every_de_jure_county = {
+			limit = {
+				holder ?= {
+					NOT = { this = $TO$ }
+					OR = {
+						this = $LORD$
+						AND = {
+							is_ai = yes
+							hd_550_in_realm_trigger = { WHO = $LORD$ }
+						}
+					}
+				}
+			}
+			change_title_holder = { holder = $TO$ change = scope:hd_550_gd_change take_baronies = yes }
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_550_gd_change
+}
+
+# 天子易位（照 hd_466_throne_take_effect）：$NEW$ 接收 $OLD$ 的 h_china；$ALL$ = yes 时连同 $OLD$ 的全部头衔、封臣（不含世族、朝官、无地类型头衔），$OLD$ 不死。
+# $NEW$ 若是有地封臣，先脱离领主独立。随后补上主头衔、天朝政体、加冕法、玉玺；京城另由 hd_550_set_capital_effect 定
+hd_550_throne_take_effect = {
+	$NEW$ = { save_scope_as = hd_550_tt_new }
+	$OLD$ = { save_scope_as = hd_550_tt_old }
+	scope:hd_550_tt_new = { hd_550_independent_effect = yes }
+	create_title_and_vassal_change = { type = granted save_scope_as = hd_550_tt_change add_claim_on_loss = no }
+	if = {
+		limit = { title:h_china.holder ?= scope:hd_550_tt_old }
+		title:h_china = { change_title_holder = { holder = scope:hd_550_tt_new change = scope:hd_550_tt_change } }
+	}
+	if = {
+		limit = { always = $ALL$ }
+		scope:hd_550_tt_old = {
+			every_held_title = {
+				limit = {
+					NOT = { this = title:h_china }
+					is_noble_family_title = no
+					tgp_is_minister_title = no
+					is_landless_type_title = no
+					tier >= tier_county
+				}
+				change_title_holder = {
+					holder = scope:hd_550_tt_new
+					change = scope:hd_550_tt_change
+					take_baronies = yes
+				}
+			}
+			every_vassal = {
+				limit = { NOT = { this = scope:hd_550_tt_new } }
+				change_liege = { liege = scope:hd_550_tt_new change = scope:hd_550_tt_change }
+			}
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_550_tt_change
+	scope:hd_550_tt_new = {
+		if = {
+			limit = { has_title = title:h_china }
+			# 原主头衔（王国、州）上的称谓不再显示：天子永远显示天子
+			every_held_title = {
+				limit = {
+					NOT = { this = title:h_china }
+					has_variable = hd_nbc_style
+				}
+				remove_variable = hd_nbc_style
+			}
+			set_primary_title_to = title:h_china
+			if = {
+				limit = { NOT = { has_government = celestial_government } }
+				change_government = celestial_government
+			}
+			add_realm_law = crowned_emperor
+			set_variable = crowned_emperor_var
+			remove_variable = crowned_king_var
+			debug_log = "HD_550 THRONE_TAKE OK"
+		}
+		else = { debug_log = "HD_550 THRONE_TAKE CHECK_FAILED" }
+	}
+	scope:hd_550_tt_old = {
+		every_character_artifact = {
+			limit = { has_variable = han_artifact_imperial_seal }
+			set_owner = { target = scope:hd_550_tt_new }
+		}
+	}
+}
+
+# 京城：h_china 的京城县与 hd_court_capital_county 一并改为 $CAP$；天子直领该县时也把治所移过去
+hd_550_set_capital_effect = {
+	title:h_china = {
+		set_capital_county = $CAP$
+		set_variable = { name = hd_court_capital_county value = $CAP$ }
+	}
+	title:h_china.holder ?= {
+		if = {
+			limit = { $CAP$.holder ?= this }
+			set_realm_capital = $CAP$
+		}
+	}
+}
+
+# 权臣（照 hd_466_regency_effect，天子按位置取，固定在京城）。Scope：权臣（须已是天子的有地封臣）
+hd_550_regency_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			is_landed = yes
+			exists = title:h_china.holder
+			liege ?= title:h_china.holder
+		}
+		save_scope_as = hd_550_rg
+		title:h_china.holder = {
+			save_scope_as = hd_550_rg_emp
+			if = {
+				limit = { exists = title:h_china.var:hd_court_capital_county }
+				set_location = {
+					location = title:h_china.var:hd_court_capital_county.title_province
+					stick_to_location = yes
+				}
+			}
+		}
+		# 玩家扮演时功名补到帝国级预期，否则丞相授不上（218 实测）
+		if = {
+			limit = {
+				is_ai = no
+				merit_level < merit_level_expected_empire_value
+			}
+			while = {
+				limit = { merit_level < merit_level_expected_empire_value }
+				change_merit_level = 1
+			}
+		}
+		hd218_grant_chengxiang_effect = yes
+		WJ_install_historical_secretariat_effect = { OFFICE = e_WJ_minister_cheng_xiang POSITION = WJ_minister_cheng_xiang LAW = WJ_grand_chengxiang_law }
+		hd_court_install_regency_effect = yes
+		hd_court_set_stance_effect = { STANCE = moni }
+		scope:hd_550_rg_emp = {
+			if = {
+				limit = { has_diarchy_type = grand_secretariat diarch ?= scope:hd_550_rg }
+				set_diarchy_swing = 100
+			}
+		}
+		# 终身辅政锁：天子罢免后自动补回（hd_dc_kit_ten_regent_watch）
+		title:h_china = { set_variable = { name = hd_dc_ten_qjc_regent value = scope:hd_550_rg } }
+		# 权臣任期（照 528、466 设 12 年）
+		if = {
+			limit = { NOT = { has_character_flag = hd_court_regent_tenure } }
+			add_character_flag = { flag = hd_court_regent_tenure years = 12 }
+		}
+		# 权臣在位跳数从头数（C3 读）
+		if = {
+			limit = { has_global_variable = hd_550_rg_set_age }
+			remove_global_variable = hd_550_rg_set_age
+		}
+		set_global_variable = hd_550_rg_set
+		if = {
+			limit = { has_title = title:e_WJ_minister_cheng_xiang }
+			debug_log = "HD_550 REGENCY OK"
+		}
+		else = { debug_log = "HD_550 REGENCY NO_CHENGXIANG" }
+	}
+	else = { debug_log = "HD_550 REGENCY SKIPPED" }
+}
+
+# 撤下权臣 $WHO$：先在 hd_court_regent 还在时解除挟持（傀儡按它清），再删终身辅政锁、去任期旗标、结束天子的二元统治、清开局记下的侯景变量
+hd_550_clear_regent_effect = {
+	$WHO$ = { save_scope_as = hd_550_cr }
+	if = {
+		limit = { title:h_china.var:hd_court_regent ?= scope:hd_550_cr }
+		hd_court_release_effect = yes
+	}
+	if = {
+		limit = { title:h_china.var:hd_dc_ten_qjc_regent ?= scope:hd_550_cr }
+		title:h_china = { remove_variable = hd_dc_ten_qjc_regent }
+	}
+	scope:hd_550_cr = {
+		if = {
+			limit = { is_alive = yes has_character_flag = hd_court_regent_tenure }
+			remove_character_flag = hd_court_regent_tenure
+		}
+	}
+	title:h_china.holder ?= {
+		if = {
+			limit = {
+				has_active_diarchy = yes
+				diarch ?= scope:hd_550_cr
+			}
+			end_diarchy = yes
+		}
+	}
+	if = {
+		limit = { global_var:hd_550_houjing_regent ?= scope:hd_550_cr }
+		remove_global_variable = hd_550_houjing_regent
+	}
+	debug_log = "HD_550 REGENT_CLEARED"
+}
+
+# 君主 $LIEGE$ 换摄政为 $REGENT$（原版二元统治，scope 版，照 hd_550_regent_effect）。$KEY$ 写进日志 HD_550 REGENT <KEY> …
+hd_550_set_regent_effect = {
+	$LIEGE$ = {
+		if = {
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				$REGENT$ = {
+					is_alive = yes
+					OR = {
+						employer ?= $LIEGE$
+						liege ?= $LIEGE$
+					}
+				}
+			}
+			if = {
+				limit = { diarch ?= $REGENT$ }
+				debug_log = "HD_550 REGENT $KEY$ ALREADY"
+			}
+			else = {
+				if = {
+					limit = { has_active_diarchy = no }
+					WJ_start_grand_secretariat_effect = yes
+				}
+				if = {
+					limit = {
+						has_active_diarchy = yes
+						$REGENT$ = { is_diarch_valid_trigger = yes }
+					}
+					set_diarch = $REGENT$
+				}
+				if = {
+					limit = { diarch ?= $REGENT$ }
+					set_diarchy_swing = 100
+					debug_log = "HD_550 REGENT $KEY$ OK"
+				}
+				else = { debug_log = "HD_550 REGENT $KEY$ BAD" }
+			}
+		}
+		else = { debug_log = "HD_550 REGENT $KEY$ SKIPPED" }
+	}
+}
+
+# 改元（照 hd_466_change_era_effect：不要求原来没有年号）。Character scope
+hd_550_change_era_effect = {
+	remove_all_NianHao = yes
+	set_variable = data_nianhao_to_SG
+	set_variable = SG_nianhao_$KEY$
+	set_variable = { name = SG_NianHao_data value = $YEAR$ }
+	set_global_variable = { name = SG_nianhao_$KEY$ years = 100 value = yes }
+	add_character_flag = SanGong_NianHao_flag
+	WJ_era_chronicle_record = yes
+}
+
+# 称谓（照 hd_nbc_style_effect，scope 版）。Scope：人物
+hd_550_style_effect = {
+	if = {
+		limit = { is_alive = yes exists = primary_title }
+		primary_title = { set_variable = { name = hd_nbc_style value = flag:$STYLE$ } }
+		WJ_cr_initialize_scenario_king = yes
+	}
+}
+
+# 史实事件兵：有地放在本人治所，否则放在 $ALT$（县头衔）
+hd_550_spawn_effect = {
+	$WHO$ = {
+		if = {
+			limit = { is_landed = yes exists = capital_county }
+			capital_county = { save_scope_as = hd_550_sp_where }
+		}
+		else = {
+			$ALT$ = { save_scope_as = hd_550_sp_where }
+		}
+		hd_nbc_spawn_army_effect = { SIZE = $SIZE$ WHERE = scope:hd_550_sp_where NAME = $NAME$ }
+	}
+}
+
+# 开战。$ATT$ 对 $DEF$，目标 $T1$（另加 $T2$、$T3$，可重复），场次 $KIND$。
+# 两人已在交战、且有一场以两人为主攻主守的战争：接管那一场（ALREADY_AT_WAR），只设 hd_550_war_kind；
+# 否则经 hd_nbc_start_war_effect 宣战（目标经连通筛选）。$ATT$ 是封臣（权臣、摄政）且自己宣战不成时，
+# 改由其最高领主（须是电脑）宣战、$ATT$ 参战（照 hd_528_court_war_effect）。
+# 成功后在战争上设 hd_550_war_kind，存 scope:hd_550_war_$KIND$，设 global_var:hd_550_$KIND$_att / _foe / _side / _decided。
+# _side 是攻方的最高领主（判胜负用：主攻可能换成了领主）
+hd_550_war_effect = {
+	$ATT$ = { save_scope_as = hd_550_w_att }
+	$DEF$ = { save_scope_as = hd_550_w_def }
+	if = {
+		limit = { scope:hd_550_w_att = { is_at_war_with = scope:hd_550_w_def } }
+		scope:hd_550_w_att = {
+			random_character_war = {
+				limit = {
+					NOT = { has_variable = hd_550_war_kind }
+					OR = {
+						AND = {
+							primary_attacker = scope:hd_550_w_att
+							primary_defender = scope:hd_550_w_def
+						}
+						AND = {
+							primary_attacker = scope:hd_550_w_def
+							primary_defender = scope:hd_550_w_att
+						}
+					}
+				}
+				save_scope_as = hd_550_war_$KIND$
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_550_war_$KIND$ }
+			debug_log = "HD_550 $KIND$ ALREADY_AT_WAR ADOPTED"
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_550_war_$KIND$ } }
+		scope:hd_550_w_att = { add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 } }
+		hd_wct_add_input_effect = { TARGET = $T2$ }
+		hd_wct_add_input_effect = { TARGET = $T3$ }
+		hd_nbc_start_war_effect = { ATTACKER = scope:hd_550_w_att DEFENDER = scope:hd_550_w_def TARGET = $T1$ KIND = $KIND$ }
+		scope:hd_nbc_war_$KIND$ ?= { save_scope_as = hd_550_war_$KIND$ }
+	}
+	# 封臣宣战不成：由电脑最高领主宣战，本人参战
+	if = {
+		limit = {
+			NOT = { exists = scope:hd_550_war_$KIND$ }
+			scope:hd_550_w_att = { is_independent_ruler = no }
+			scope:hd_550_w_att.top_liege ?= {
+				is_ai = yes
+				NOT = { this = scope:hd_550_w_def }
+				NOT = { this = scope:hd_550_w_att }
+			}
+		}
+		scope:hd_550_w_att.top_liege = {
+			save_scope_as = hd_550_w_liege
+			add_character_flag = { flag = allowed_war_declaration_sans_truce_penalties days = 1 }
+		}
+		hd_wct_add_input_effect = { TARGET = $T2$ }
+		hd_wct_add_input_effect = { TARGET = $T3$ }
+		hd_nbc_start_war_effect = { ATTACKER = scope:hd_550_w_liege DEFENDER = scope:hd_550_w_def TARGET = $T1$ KIND = $KIND$ }
+		scope:hd_nbc_war_$KIND$ ?= {
+			save_scope_as = hd_550_war_$KIND$
+			if = {
+				limit = { scope:hd_550_w_att = { is_landed = yes is_at_war = no } }
+				add_attacker = scope:hd_550_w_att
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_550_war_$KIND$ }
+			debug_log = "HD_550 $KIND$ FALLBACK_TO_LIEGE"
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_550_war_$KIND$ }
+		scope:hd_550_war_$KIND$ = { set_variable = { name = hd_550_war_kind value = flag:$KIND$ } }
+		set_global_variable = { name = hd_550_$KIND$_att value = scope:hd_550_w_att }
+		set_global_variable = { name = hd_550_$KIND$_foe value = scope:hd_550_w_def }
+		set_global_variable = { name = hd_550_$KIND$_side value = scope:hd_550_w_att.top_liege }
+		set_global_variable = hd_550_$KIND$_decided
+		debug_log = "HD_550 $KIND$ WAR_STARTED"
+	}
+}
+
+# 开战失败：两人已在交战（多半是作为盟友卷进了别的仗）只记日志、不计次；否则计一次，满三次设 hd_550_$NODE$_done 放弃
+hd_550_war_failed_effect = {
+	if = {
+		limit = { $ATT$ = { is_at_war_with = $DEF$ } }
+		debug_log = "HD_550 $NODE$ ALREADY_IN_WAR RETRY"
+	}
+	else = {
+		if = {
+			limit = { NOT = { has_global_variable = hd_550_$NODE$_fails } }
+			set_global_variable = { name = hd_550_$NODE$_fails value = 0 }
+		}
+		change_global_variable = { name = hd_550_$NODE$_fails add = 1 }
+		if = {
+			limit = { global_var:hd_550_$NODE$_fails >= 3 }
+			set_global_variable = hd_550_$NODE$_done
+			debug_log = "HD_550 $NODE$ SKIPPED WAR_START_FAILED_3X"
+		}
+		else = { debug_log = "HD_550 $NODE$ WAR_START_FAILED RETRY" }
+	}
+}
+
+# 接管开局的战争（第二步 hd_nbc_start_war_effect 设了 var:hd_nbc_war_kind = flag:$KIND$）：在 $P1$ 或 $P2$ 身上找到那一场，
+# 设 hd_550_war_kind，记下主攻、主守（结局钩子与「了结」判定用）
+hd_550_adopt_effect = {
+	$P1$ ?= {
+		random_character_war = {
+			limit = { var:hd_nbc_war_kind ?= flag:$KIND$ }
+			save_scope_as = hd_550_ad_$KIND$
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_550_ad_$KIND$ } }
+		$P2$ ?= {
+			random_character_war = {
+				limit = { var:hd_nbc_war_kind ?= flag:$KIND$ }
+				save_scope_as = hd_550_ad_$KIND$
+			}
+		}
+	}
+	scope:hd_550_ad_$KIND$ ?= {
+		set_variable = { name = hd_550_war_kind value = flag:$KIND$ }
+		set_global_variable = { name = hd_550_$KIND$_att value = primary_attacker }
+		set_global_variable = { name = hd_550_$KIND$_foe value = primary_defender }
+		set_global_variable = { name = hd_550_$KIND$_side value = primary_attacker.top_liege }
+		set_global_variable = hd_550_$KIND$_decided
+		debug_log = "HD_550 $KIND$ OPENING_WAR ADOPTED"
+	}
+}
+
+# 结局钩子（on_war_won_attacker / _defender / on_war_white_peace / on_war_invalidated，见 zz_hd_550_history_on_actions.txt）。
+# 读 scope:war 上的 hd_550_war_kind，把结局与胜方记进 global_var:hd_550_<场次>_result / _winner（只记第一次）
+hd_550_war_end_effect = {
+	hd_550_war_end_kind_effect = { KIND = changsha550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_kind_effect = { KIND = nankang550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_kind_effect = { KIND = ying550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_kind_effect = { KIND = baling550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_kind_effect = { KIND = dongtao550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_kind_effect = { KIND = shu550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_kind_effect = { KIND = jiangling550 R = $R$ WINNER = $WINNER$ }
+}
+hd_550_war_end_kind_effect = {
+	if = {
+		limit = {
+			scope:war.var:hd_550_war_kind ?= flag:$KIND$
+			NOT = { has_global_variable = hd_550_$KIND$_result }
+		}
+		set_global_variable = { name = hd_550_$KIND$_result value = flag:$R$ }
+		$WINNER$ ?= { set_global_variable = { name = hd_550_$KIND$_winner value = this } }
+		debug_log = "HD_550 WAR_RESULT $KIND$ $R$"
+	}
+}
+hd_550_war_draw_effect = {
+	hd_550_war_draw_kind_effect = { KIND = changsha550 R = $R$ }
+	hd_550_war_draw_kind_effect = { KIND = nankang550 R = $R$ }
+	hd_550_war_draw_kind_effect = { KIND = ying550 R = $R$ }
+	hd_550_war_draw_kind_effect = { KIND = baling550 R = $R$ }
+	hd_550_war_draw_kind_effect = { KIND = dongtao550 R = $R$ }
+	hd_550_war_draw_kind_effect = { KIND = shu550 R = $R$ }
+	hd_550_war_draw_kind_effect = { KIND = jiangling550 R = $R$ }
+}
+hd_550_war_draw_kind_effect = {
+	if = {
+		limit = {
+			scope:war.var:hd_550_war_kind ?= flag:$KIND$
+			NOT = { has_global_variable = hd_550_$KIND$_result }
+		}
+		set_global_variable = { name = hd_550_$KIND$_result value = flag:$R$ }
+		debug_log = "HD_550 WAR_RESULT $KIND$ $R$"
+	}
+}
+
+# 退回办法：钩子里取不到 scope:war 时，按「主攻、主守恰是这一场次记下的两人（主攻也可能是攻方的最高领主）」认场次
+hd_550_war_end_party_effect = {
+	hd_550_war_end_party_kind_effect = { KIND = changsha550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_party_kind_effect = { KIND = nankang550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_party_kind_effect = { KIND = ying550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_party_kind_effect = { KIND = baling550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_party_kind_effect = { KIND = dongtao550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_party_kind_effect = { KIND = shu550 R = $R$ WINNER = $WINNER$ }
+	hd_550_war_end_party_kind_effect = { KIND = jiangling550 R = $R$ WINNER = $WINNER$ }
+}
+hd_550_war_end_party_kind_effect = {
+	if = {
+		limit = {
+			hd_550_war_party_match_trigger = { KIND = $KIND$ }
+		}
+		set_global_variable = { name = hd_550_$KIND$_result value = flag:$R$ }
+		$WINNER$ ?= { set_global_variable = { name = hd_550_$KIND$_winner value = this } }
+		debug_log = "HD_550 WAR_RESULT_BY_PARTY $KIND$ $R$"
+	}
+}
+hd_550_war_draw_party_effect = {
+	hd_550_war_draw_party_kind_effect = { KIND = changsha550 R = $R$ }
+	hd_550_war_draw_party_kind_effect = { KIND = nankang550 R = $R$ }
+	hd_550_war_draw_party_kind_effect = { KIND = ying550 R = $R$ }
+	hd_550_war_draw_party_kind_effect = { KIND = baling550 R = $R$ }
+	hd_550_war_draw_party_kind_effect = { KIND = dongtao550 R = $R$ }
+	hd_550_war_draw_party_kind_effect = { KIND = shu550 R = $R$ }
+	hd_550_war_draw_party_kind_effect = { KIND = jiangling550 R = $R$ }
+}
+hd_550_war_draw_party_kind_effect = {
+	if = {
+		limit = {
+			hd_550_war_party_match_trigger = { KIND = $KIND$ }
+		}
+		set_global_variable = { name = hd_550_$KIND$_result value = flag:$R$ }
+		debug_log = "HD_550 WAR_RESULT_BY_PARTY $KIND$ $R$"
+	}
+}
+
+# 结局已记、但带 hd_550_war_kind 的这一场仍在（退回办法把同一对人另一场仗的结局记到了这里）：清掉结局，等真正那场打完
+hd_550_stale_result_effect = {
+	if = {
+		limit = {
+			exists = global_var:hd_550_$KIND$_result
+			NOT = { hd_550_war_over_trigger = { KIND = $KIND$ KEY = $KEY$ } }
+		}
+		remove_global_variable = hd_550_$KIND$_result
+		if = {
+			limit = { exists = global_var:hd_550_$KIND$_winner }
+			remove_global_variable = hd_550_$KIND$_winner
+		}
+		debug_log = "HD_550 $KIND$ STALE_RESULT_CLEARED"
+	}
+}
+
+# 第二步开战时设的 hd_nbc_<场次>_active：hd_nbc_war_cb 的分发表不认 550 场次，不会自己清，这里清
+hd_550_clear_nbc_active_effect = {
+	if = {
+		limit = { has_global_variable = hd_nbc_$KIND$_active }
+		remove_global_variable = hd_nbc_$KIND$_active
+	}
+}
+
+############################################################
+# 心跳（root：title:h_china）
+############################################################
+hd_550_pulse_effect = {
+	# 跳数：开局后第一跳为 0，此后每跳 +1
+	if = {
+		limit = { has_global_variable = hd_550_tick }
+		change_global_variable = { name = hd_550_tick add = 1 }
+	}
+	else = {
+		set_global_variable = { name = hd_550_tick value = 0 }
+		# 「侯景」按开局记下的那一位认（篡位后改记篡位者）
+		if = {
+			limit = { exists = global_var:hd_550_houjing_regent }
+			set_global_variable = { name = hd_550_hj value = global_var:hd_550_houjing_regent }
+		}
+		else_if = {
+			limit = { character:hou_jing ?= { is_alive = yes } }
+			set_global_variable = { name = hd_550_hj value = character:hou_jing }
+		}
+	}
+	# 各节点设上后的跳数（global_var:<变量>_age）
+	hd_550_age_effect = { VAR = hd_550_g1_started }
+	hd_550_age_effect = { VAR = hd_550_g1_done }
+	hd_550_age_effect = { VAR = hd_550_j1_done }
+	hd_550_age_effect = { VAR = hd_550_c1_done }
+	hd_550_age_effect = { VAR = hd_550_baling550_decided }
+	hd_550_age_effect = { VAR = hd_550_h1_done }
+	hd_550_age_effect = { VAR = hd_550_h2_started }
+	hd_550_age_effect = { VAR = hd_550_h2_done }
+	hd_550_age_effect = { VAR = hd_550_j3_done }
+	hd_550_age_effect = { VAR = hd_550_k2_done }
+	hd_550_age_effect = { VAR = hd_550_c2_started }
+	hd_550_age_effect = { VAR = hd_550_c2_success }
+	hd_550_age_effect = { VAR = hd_550_c3_started }
+	hd_550_age_effect = { VAR = hd_550_rg_set }
+	hd_550_age_effect = { VAR = hd_550_z1_heir_set }
+	hd_550_age_effect = { VAR = hd_550_z1_started }
+	# 史实卒年（禁止强制死亡）：电脑到史实卒年挂「天年将尽」，满一年仍在世换「病笃」；玩家不挂
+	hd_550_lifespan_effect = yes
+	# 北朝
+	hd_550_check_g1_effect = yes         # G1 高洋受禅（决议）
+	hd_550_check_k1_effect = yes         # K1 西魏取蜀（决议）
+	hd_550_check_z1_effect = yes         # Z1 宇文氏代魏（宇文泰死后，决议）
+	# 梁
+	hd_550_check_j1_effect = yes         # J1 长沙城破（开局之战）
+	hd_550_check_c1_effect = yes         # C1 陈霸先出岭（开局之战）与遣使江陵
+	hd_550_check_j2_effect = yes         # J2 逐邵陵（决议）
+	hd_550_check_h1_effect = yes         # H1 巴陵之战（决议）
+	hd_550_check_h2_effect = yes         # H2 侯景篡梁（决议）
+	hd_550_check_j3_effect = yes         # J3 东讨侯景（决议）
+	hd_550_check_k2_effect = yes         # K2 江陵之陷（决议）
+	hd_550_check_c2_effect = yes         # C2 袭石头（决议）
+	hd_550_check_c3_effect = yes         # C3 受禅建陈（决议）
+}
+
+# 减寿表：550 剧本里有地或有节点戏份、史实卒于 580 年以前且死于自然原因的人（日期取库值）。
+# 被杀、处死、战死、自尽、狱死的不进表（萧纲、萧誉、萧纶、萧纪、萧大心、萧绎、萧方智、侯景、王僧辩、萧勃、元善见、阿那瓌、高岳、独孤信、
+# 赵贵、圣王、王伟、宋子仙、李迁仕、周文育、侯安都、徐文盛等）；卒年自拟的蔡路养、杨辟邪、任约不进表；
+# 突厥土门交给历史入侵系统，不进表；韦孝宽库值 580.1.1 不在 580 年以前；沿用的 528 虚构郡守、首领不进表。
+# 复用 hd_j16_lifespan_effect（DATE1 = 卒年后一年换「病笃」）
+hd_550_lifespan_effect = {
+	hd_j16_lifespan_effect = { ID = 1402732 DATE = 550.6.21 DATE1 = 551.6.21 }	# 鄱阳王萧范（发病卒）
+	hd_j16_lifespan_effect = { ID = hd_528_yuan_baoju DATE = 551.3.28 DATE1 = 552.3.28 }	# 西魏文帝元宝炬
+	hd_j16_lifespan_effect = { ID = Jincheng_qu_006 DATE = 554.1.1 DATE1 = 555.1.1 }	# 高昌麴氏（库值）
+	hd_j16_lifespan_effect = { ID = 1402735 DATE = 556.8.27 DATE1 = 557.8.27 }	# 萧循
+	hd_j16_lifespan_effect = { ID = han_135 DATE = 556.11.21 DATE1 = 557.11.21 }	# 宇文泰
+	hd_j16_lifespan_effect = { ID = 1406311 DATE = 557.1.1 DATE1 = 558.1.1 }	# 李弼（库值）
+	hd_j16_lifespan_effect = { ID = gaoliang_feng_0003 DATE = 558.1.1 DATE1 = 559.1.1 }	# 冯宝（库值）
+	hd_j16_lifespan_effect = { ID = korean_go_goguryeo_7 DATE = 559.3.1 DATE1 = 560.3.1 }	# 高句丽阳原王
+	hd_j16_lifespan_effect = { ID = 1406821 DATE = 559.3.26 DATE1 = 560.3.26 }	# 陈霸先（库值）
+	hd_j16_lifespan_effect = { ID = hd_528_gao_yang DATE = 559.11.25 DATE1 = 560.11.25 }	# 高洋
+	hd_j16_lifespan_effect = { ID = hd_528_cuan_zan DATE = 560.1.1 DATE1 = 561.1.1 }	# 宁州爨瓒（库值）
+	hd_j16_lifespan_effect = { ID = henan_helan_003 DATE = 562.1.1 DATE1 = 563.1.1 }	# 贺兰祥（库值）
+	hd_j16_lifespan_effect = { ID = 1402600 DATE = 562.4.2 DATE1 = 563.4.2 }	# 萧詧
+	hd_j16_lifespan_effect = { ID = 1800261 DATE = 564.12.8 DATE1 = 565.12.8 }	# 封子绘
+	hd_j16_lifespan_effect = { ID = 1406859 DATE = 566.12.26 DATE1 = 567.12.26 }	# 陈蒨
+	hd_j16_lifespan_effect = { ID = hd_528_hulv_jin DATE = 567.5.1 DATE1 = 568.5.1 }	# 斛律金
+	hd_j16_lifespan_effect = { ID = 1416120 DATE = 568.1.1 DATE1 = 569.1.1 }	# 于谨（库值）
+	hd_j16_lifespan_effect = { ID = 247730 DATE = 568.8.17 DATE1 = 569.8.17 }	# 杨忠
+	hd_j16_lifespan_effect = { ID = wuwei_duan_025 DATE = 571.10.18 DATE1 = 572.10.18 }	# 段韶
+	hd_j16_lifespan_effect = { ID = li_qian_zhe DATE = 574.1.1 DATE1 = 575.1.1 }	# 李迁哲（库值）
+	hd_j16_lifespan_effect = { ID = 1900234 DATE = 576.1.1 DATE1 = 577.1.1 }	# 新罗真兴王（库值）
+}
+
+############################################################
+# J1 长沙城破（大宝元年五月）。开局之战（场次 changsha550，萧绎攻萧誉），胜负交系统。
+# 荆州之主一方胜：电脑湘州之主（萧誉）整国归荆州之主后被处死（凶手王僧辩，不在则荆州之主）；玩家湘州之主只失战争转走的地，弹 0150 自选去留。
+# 守方胜、白和：只记日志，不强行转地
+############################################################
+hd_550_check_j1_effect = {
+	hd_550_stale_result_effect = { KIND = changsha550 KEY = title:c_uuii_p_5985 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_j1_done } }
+		if = {
+			limit = { NOT = { has_global_variable = hd_550_changsha550_decided } }
+			hd_550_adopt_effect = { KIND = changsha550 P1 = character:hd_528_xiao_yi P2 = character:1402599 }
+			if = {
+				limit = { NOT = { has_global_variable = hd_550_changsha550_decided } }
+				set_global_variable = hd_550_j1_done
+				if = {
+					limit = { has_global_variable = hd_nbc_changsha550_active }
+					hd_550_clear_nbc_active_effect = { KIND = changsha550 }
+					debug_log = "HD_550 J1 SKIPPED OPENING_WAR_NOT_FOUND"
+				}
+				else = { debug_log = "HD_550 J1 SKIPPED NO_OPENING_WAR" }
+			}
+		}
+		else_if = {
+			limit = { hd_550_war_over_trigger = { KIND = changsha550 KEY = title:c_uuii_p_5985 } }
+			set_global_variable = hd_550_j1_done
+			hd_550_clear_nbc_active_effect = { KIND = changsha550 }
+			if = {
+				limit = { hd_550_side_won_trigger = { KIND = changsha550 SIDE = global_var:hd_550_changsha550_side KEY = title:c_uuii_p_5985 } }
+				hd_550_j1_won_effect = yes
+			}
+			else = { debug_log = "HD_550 J1 CHANGSHA HELD_OR_DRAW" }
+		}
+	}
+}
+
+hd_550_j1_won_effect = {
+	set_global_variable = hd_550_j1_won
+	global_var:hd_550_changsha550_side ?= { save_scope_as = hd_550_j1_jz }
+	global_var:hd_550_changsha550_foe ?= { save_scope_as = hd_550_j1_xy }
+	if = {
+		limit = {
+			exists = scope:hd_550_j1_jz
+			scope:hd_550_j1_jz = { is_alive = yes }
+			scope:hd_550_j1_xy ?= {
+				is_alive = yes
+				NOT = { this = scope:hd_550_j1_jz }
+			}
+		}
+		# 凶手：王僧辩在世且在荆州之主一方，否则荆州之主本人
+		character:1801908 ?= {
+			if = {
+				limit = { hd_550_serves_trigger = { WHO = scope:hd_550_j1_jz } }
+				save_scope_as = hd_550_j1_killer
+			}
+		}
+		if = {
+			limit = { NOT = { exists = scope:hd_550_j1_killer } }
+			scope:hd_550_j1_jz = { save_scope_as = hd_550_j1_killer }
+		}
+		scope:hd_550_j1_xy = {
+			if = {
+				limit = { is_ai = yes }
+				if = {
+					limit = {
+						is_landed = yes
+						NOT = { hd_550_in_realm_trigger = { WHO = scope:hd_550_j1_jz } }
+					}
+					hd_550_take_realm_effect = { NEW = scope:hd_550_j1_jz OLD = scope:hd_550_j1_xy }
+					debug_log = "HD_550 J1 XIANGZHOU_TO_JINGZHOU"
+				}
+				hd_550_kill_effect = { WHO = scope:hd_550_j1_xy REASON = death_execution KILLER = scope:hd_550_j1_killer TAG = xiao_yu }
+			}
+			else = { trigger_event = hd_550.0150 }
+		}
+	}
+	debug_log = "HD_550 J1 JINGZHOU WON"
+}
+
+############################################################
+# C1 陈霸先出岭（大宝元年–二年）。开局之战（场次 nankang550，陈霸先攻蔡路养），胜负交系统。
+# 陈霸先胜：电脑蔡路养余地归陈霸先、本人败走（无地漂泊）；随后「陈霸先据南康、荆州之主在世且独立」即弹「遣使江陵」（0210）：
+# 电脑陈霸先归附荆州之主（头衔保留）并得事件兵；玩家陈霸先可不归附。胜后第 12 跳仍不合即跳过
+############################################################
+hd_550_check_c1_effect = {
+	hd_550_stale_result_effect = { KIND = nankang550 KEY = title:c_uuii_p_6388 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_c1_done } }
+		if = {
+			limit = { NOT = { has_global_variable = hd_550_nankang550_decided } }
+			hd_550_adopt_effect = { KIND = nankang550 P1 = character:1406821 P2 = character:hd_550_cai_luyang }
+			if = {
+				limit = { NOT = { has_global_variable = hd_550_nankang550_decided } }
+				set_global_variable = hd_550_c1_done
+				if = {
+					limit = { has_global_variable = hd_nbc_nankang550_active }
+					hd_550_clear_nbc_active_effect = { KIND = nankang550 }
+					debug_log = "HD_550 C1 SKIPPED OPENING_WAR_NOT_FOUND"
+				}
+				else = { debug_log = "HD_550 C1 SKIPPED NO_OPENING_WAR" }
+			}
+		}
+		else_if = {
+			limit = { hd_550_war_over_trigger = { KIND = nankang550 KEY = title:c_uuii_p_6388 } }
+			set_global_variable = hd_550_c1_done
+			hd_550_clear_nbc_active_effect = { KIND = nankang550 }
+			if = {
+				limit = { hd_550_side_won_trigger = { KIND = nankang550 SIDE = global_var:hd_550_nankang550_side KEY = title:c_uuii_p_6388 } }
+				hd_550_c1_won_effect = yes
+			}
+			else = { debug_log = "HD_550 C1 NANKANG HELD_OR_DRAW" }
+		}
+	}
+	# 遣使江陵
+	if = {
+		limit = {
+			has_global_variable = hd_550_c1_won
+			NOT = { has_global_variable = hd_550_c1env_done }
+		}
+		if = {
+			limit = {
+				global_var:hd_550_nankang550_att ?= {
+					is_alive = yes
+					is_landed = yes
+					is_independent_ruler = yes
+					is_imprisoned = no
+					NOT = { title:h_china.holder ?= this }
+					NOT = { title:k_uuii_jingzhou.holder ?= this }
+					title:c_uuii_p_6388.holder ?= { hd_550_in_realm_trigger = { WHO = global_var:hd_550_nankang550_att } }
+				}
+				hd_550_jz_master_trigger = yes
+			}
+			set_global_variable = hd_550_c1env_done
+			global_var:hd_550_nankang550_att = {
+				if = {
+					limit = { is_ai = yes }
+					hd_550_c1_submit_effect = yes
+				}
+				else = { trigger_event = hd_550.0210 }
+			}
+		}
+		else_if = {
+			limit = { hd_550_age_ge_trigger = { VAR = hd_550_c1_done N = 12 } }
+			set_global_variable = hd_550_c1env_done
+			debug_log = "HD_550 C1 ENVOY SKIPPED"
+		}
+	}
+}
+
+hd_550_c1_won_effect = {
+	set_global_variable = hd_550_c1_won
+	global_var:hd_550_nankang550_side ?= { save_scope_as = hd_550_c1_chen }
+	global_var:hd_550_nankang550_foe ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				exists = scope:hd_550_c1_chen
+				NOT = { this = scope:hd_550_c1_chen }
+			}
+			save_scope_as = hd_550_c1_cai
+			if = {
+				limit = {
+					is_landed = yes
+					NOT = { hd_550_in_realm_trigger = { WHO = scope:hd_550_c1_chen } }
+				}
+				hd_550_take_realm_effect = { NEW = scope:hd_550_c1_chen OLD = scope:hd_550_c1_cai }
+			}
+			# 败走：不杀，离开岭南（无地漂泊）
+			if = {
+				limit = { is_alive = yes is_ruler = no }
+				move_to_pool = yes
+				debug_log = "HD_550 C1 CAI_FLED"
+			}
+		}
+	}
+	debug_log = "HD_550 C1 CHEN WON"
+}
+
+# 归附荆州之主，得事件兵（史载陈霸先出岭时众至三万，归附后萧绎授以交州刺史；数值自拟）。Scope：陈霸先
+hd_550_c1_submit_effect = {
+	set_global_variable = hd_550_c1env_submitted
+	if = {
+		limit = { exists = title:k_uuii_jingzhou.holder }
+		hd_550_set_liege_effect = { LIEGE = title:k_uuii_jingzhou.holder }
+	}
+	save_scope_as = hd_550_c1s_chen
+	hd_550_spawn_effect = { WHO = scope:hd_550_c1s_chen SIZE = 5000 ALT = title:c_uuii_p_6860 NAME = hd_550_baxian_army_name }
+	debug_log = "HD_550 C1 CHEN_SUBMITTED_TO_JINGZHOU"
+}
+
+############################################################
+# J2 逐邵陵（大宝元年九月）。荆州之主的决议：J1 已了结，郢州之主仍独立且不是荆州之主；对郢州之主开战，目标江夏郡。
+# 胜：电脑郢州之主整国归荆州之主、本人出奔（无地漂泊）；玩家郢州之主只失战争转走的地，弹 0250 自选去留
+############################################################
+# Root：荆州之主
+hd_550_j2_start_effect = {
+	save_scope_as = hd_550_j2_dec
+	title:k_yingzhou.holder = { save_scope_as = hd_550_j2_foe }
+	hd_550_war_effect = { ATT = scope:hd_550_j2_dec DEF = scope:hd_550_j2_foe T1 = title:d_jiangxia T2 = title:d_jiangxia T3 = title:d_jiangxia KIND = ying550 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_ying550_decided } }
+		hd_550_war_failed_effect = { NODE = j2 ATT = scope:hd_550_j2_dec DEF = scope:hd_550_j2_foe }
+	}
+}
+
+hd_550_check_j2_effect = {
+	hd_550_stale_result_effect = { KIND = ying550 KEY = title:c_uuii_p_4991 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_j2_done } }
+		if = {
+			limit = { has_global_variable = hd_550_ying550_decided }
+			if = {
+				limit = { hd_550_war_over_trigger = { KIND = ying550 KEY = title:c_uuii_p_4991 } }
+				set_global_variable = hd_550_j2_done
+				if = {
+					limit = { hd_550_side_won_trigger = { KIND = ying550 SIDE = global_var:hd_550_ying550_side KEY = title:c_uuii_p_4991 } }
+					hd_550_j2_won_effect = yes
+				}
+				else = { debug_log = "HD_550 J2 YINGZHOU HELD_OR_DRAW" }
+			}
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_550_j1_done
+				NOT = { hd_550_ying_master_trigger = yes }
+			}
+			set_global_variable = hd_550_j2_done
+			debug_log = "HD_550 J2 PREEMPTED NO_YINGZHOU_MASTER"
+		}
+		else_if = {
+			limit = { hd_550_age_ge_trigger = { VAR = hd_550_j1_done N = 36 } }
+			set_global_variable = hd_550_j2_done
+			debug_log = "HD_550 J2 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+hd_550_j2_won_effect = {
+	set_global_variable = hd_550_j2_won
+	global_var:hd_550_ying550_side ?= { save_scope_as = hd_550_j2_jz }
+	global_var:hd_550_ying550_foe ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				exists = scope:hd_550_j2_jz
+				NOT = { this = scope:hd_550_j2_jz }
+			}
+			save_scope_as = hd_550_j2_lun
+			if = {
+				limit = { is_ai = yes }
+				if = {
+					limit = {
+						is_landed = yes
+						NOT = { hd_550_in_realm_trigger = { WHO = scope:hd_550_j2_jz } }
+					}
+					hd_550_take_realm_effect = { NEW = scope:hd_550_j2_jz OLD = scope:hd_550_j2_lun }
+					debug_log = "HD_550 J2 YINGZHOU_TO_JINGZHOU"
+				}
+				# 出奔：不杀，离开郢州（无地漂泊）
+				if = {
+					limit = { is_alive = yes is_ruler = no }
+					move_to_pool = yes
+					debug_log = "HD_550 J2 YINGZHOU_MASTER_FLED"
+				}
+			}
+			else = { trigger_event = hd_550.0250 }
+		}
+	}
+	debug_log = "HD_550 J2 JINGZHOU WON"
+}
+
+############################################################
+# H1 巴陵之战（大宝二年）。天子的权臣（侯景）的决议「西上」：仍是天子的权臣，荆州之主已得郢州或开局已过 14 跳；
+# 对荆州之主开战，目标江夏、长沙（巴陵在长沙郡）。侯景是天子的封臣：先由他本人宣战，不成则由电脑天子宣战、侯景参战。
+# 开战满 2 跳仍在打，弹一次「巴陵固守」：荆州之主一方的统帅（王僧辩优先）来判，电脑必成；成则侯景挂「巴陵固守」一年。胜负交系统
+############################################################
+# Root：权臣
+hd_550_h1_start_effect = {
+	save_scope_as = hd_550_h1_dec
+	title:k_uuii_jingzhou.holder = { save_scope_as = hd_550_h1_foe }
+	hd_550_war_effect = { ATT = scope:hd_550_h1_dec DEF = scope:hd_550_h1_foe T1 = title:d_jiangxia T2 = title:d_changsha T3 = title:d_changsha KIND = baling550 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_baling550_decided } }
+		hd_550_war_failed_effect = { NODE = h1 ATT = scope:hd_550_h1_dec DEF = scope:hd_550_h1_foe }
+	}
+}
+
+hd_550_check_h1_effect = {
+	hd_550_stale_result_effect = { KIND = baling550 KEY = title:c_uuii_p_4991 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_h1_done } }
+		if = {
+			limit = { has_global_variable = hd_550_baling550_decided }
+			# 巴陵固守
+			if = {
+				limit = {
+					NOT = { has_global_variable = hd_550_baling_done }
+					hd_550_age_ge_trigger = { VAR = hd_550_baling550_decided N = 2 }
+					NOT = { hd_550_war_over_trigger = { KIND = baling550 KEY = title:c_uuii_p_4991 } }
+				}
+				set_global_variable = hd_550_baling_done
+				hd_550_baling_start_effect = yes
+			}
+			# 战后：胜方在荆州之主（守方）一系即荆州之主胜；胜方是侯景一方（含代为宣战的天子）即荆州之主败；白和、失效不算败
+			if = {
+				limit = { hd_550_war_over_trigger = { KIND = baling550 KEY = title:c_uuii_p_4991 } }
+				set_global_variable = hd_550_h1_done
+				if = {
+					limit = { hd_550_side_won_trigger = { KIND = baling550 SIDE = global_var:hd_550_baling550_foe KEY = title:c_uuii_p_4991 } }
+					set_global_variable = hd_550_h1_jz_won
+					debug_log = "HD_550 H1 JINGZHOU WON"
+				}
+				else_if = {
+					limit = {
+						OR = {
+							global_var:hd_550_baling550_winner ?= { NOT = { hd_550_in_realm_trigger = { WHO = global_var:hd_550_baling550_foe } } }
+							AND = {
+								NOT = { exists = global_var:hd_550_baling550_winner }
+								NOT = { global_var:hd_550_baling550_result ?= flag:white }
+								NOT = { global_var:hd_550_baling550_result ?= flag:inv }
+								title:c_uuii_p_4991.holder ?= { NOT = { hd_550_in_realm_trigger = { WHO = global_var:hd_550_baling550_foe } } }
+							}
+						}
+					}
+					set_global_variable = hd_550_h1_jz_lost
+					debug_log = "HD_550 H1 HOUJING WON"
+				}
+				else = { debug_log = "HD_550 H1 DRAW" }
+			}
+		}
+		else_if = {
+			limit = {
+				OR = {
+					NOT = { hd_550_hj_in_power_trigger = yes }
+					NOT = { hd_550_jz_master_trigger = yes }
+				}
+				hd_550_tick_ge_trigger = { N = 1 }
+			}
+			set_global_variable = hd_550_h1_done
+			debug_log = "HD_550 H1 SKIPPED NO_REGENT_OR_JINGZHOU"
+		}
+		else_if = {
+			limit = { hd_550_tick_ge_trigger = { N = 48 } }
+			set_global_variable = hd_550_h1_done
+			debug_log = "HD_550 H1 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+# 巴陵固守：统帅按位置取（王僧辩在世、在荆州之主一方者优先，否则荆州之主本人）；对手是发动「西上」的权臣。
+# 荆州之主是玩家则弹给他（0310，判定用统帅的武艺）；统帅是玩家则弹给统帅；都是电脑则必成
+hd_550_baling_start_effect = {
+	global_var:hd_550_baling550_foe ?= { save_scope_as = hd_550_bl_jz }
+	if = {
+		limit = { exists = scope:hd_550_bl_jz }
+		character:1801908 ?= {
+			if = {
+				limit = { hd_550_serves_trigger = { WHO = scope:hd_550_bl_jz } }
+				save_scope_as = hd_550_bl_cmd
+			}
+		}
+		if = {
+			limit = { NOT = { exists = scope:hd_550_bl_cmd } }
+			scope:hd_550_bl_jz = { save_scope_as = hd_550_bl_cmd }
+		}
+		set_global_variable = { name = hd_550_bl_cmd value = scope:hd_550_bl_cmd }
+		if = {
+			limit = { scope:hd_550_bl_jz = { is_alive = yes is_ai = no } }
+			scope:hd_550_bl_jz = { trigger_event = hd_550.0310 }
+		}
+		else_if = {
+			limit = { scope:hd_550_bl_cmd = { is_alive = yes is_ai = no } }
+			scope:hd_550_bl_cmd = { trigger_event = hd_550.0310 }
+		}
+		else = { hd_550_baling_success_effect = yes }
+	}
+	else = { debug_log = "HD_550 H1 BALING SKIPPED NO_DEFENDER" }
+}
+
+# 巴陵得守：发动「西上」的权臣挂「巴陵固守」一年
+hd_550_baling_success_effect = {
+	set_global_variable = hd_550_baling_success
+	global_var:hd_550_baling550_att ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				NOT = { hd_550_in_realm_trigger = { WHO = global_var:hd_550_baling550_foe } }
+			}
+			add_character_modifier = { modifier = hd_550_baling_modifier years = 1 }
+		}
+	}
+	debug_log = "HD_550 H1 BALING SUCCESS"
+}
+
+############################################################
+# H2 侯景篡梁（大宝二年八月–十一月）。天子的权臣的决议「废立自帝」：仍是天子的权臣，H1 已了结（不论胜负）或开局已过 22 跳。
+# 电脑天子：先撤权臣、转天子之位，再被弑（死因 death_murder_known，凶手写权臣）；权臣取 h_china，国号汉，改元太始（沿用库里 taishi 键）。
+# 玩家天子不被直接杀：弹 0410 选逊位（废为庶人入新天子宫廷）或反抗（对权臣开战）
+############################################################
+# Root：权臣
+hd_550_h2_start_effect = {
+	set_global_variable = hd_550_h2_started
+	set_global_variable = { name = hd_550_h2_rg value = this }
+	title:h_china.holder ?= {
+		if = {
+			limit = { is_ai = yes }
+			hd_550_h2_usurp_effect = { KILL = yes }
+		}
+		else = { trigger_event = hd_550.0410 }
+	}
+}
+
+# 篡位。$KILL$ = yes 时旧天子随后被弑（电脑），= no 时逊位为废帝、留在新天子宫廷（玩家选逊位）
+hd_550_h2_usurp_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_550_h2_old }
+	global_var:hd_550_h2_rg ?= { save_scope_as = hd_550_h2_new }
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_550_h2_done }
+			exists = scope:hd_550_h2_old
+			scope:hd_550_h2_new ?= {
+				is_alive = yes
+				NOT = { this = scope:hd_550_h2_old }
+			}
+		}
+		set_global_variable = hd_550_h2_done
+		set_global_variable = hd_550_h2_usurped
+		hd_550_clear_regent_effect = { WHO = scope:hd_550_h2_new }
+		scope:hd_550_h2_old = {
+			if = {
+				limit = { has_active_diarchy = yes }
+				end_diarchy = yes
+			}
+		}
+		# 先转天子之位，再处置旧天子
+		hd_550_throne_take_effect = { NEW = scope:hd_550_h2_new OLD = scope:hd_550_h2_old ALL = yes }
+		hd_550_set_capital_effect = { CAP = title:c_uuii_p_4389 }
+		title:h_china = { set_title_name = dynn_title_han }
+		scope:hd_550_h2_new = { hd_550_change_era_effect = { KEY = taishi YEAR = 1 } }
+		# 篡位者此后就是「侯景」（J3 读）
+		set_global_variable = { name = hd_550_hj value = scope:hd_550_h2_new }
+		if = {
+			limit = { always = $KILL$ }
+			# 史载侯景使王伟等以土囊压杀简文帝于永福省
+			hd_550_kill_effect = { WHO = scope:hd_550_h2_old REASON = death_murder_known KILLER = scope:hd_550_h2_new TAG = old_emperor }
+		}
+		else = {
+			scope:hd_550_h2_old = {
+				if = {
+					limit = { is_alive = yes }
+					add_trait = former_emperor
+					if = {
+						limit = { is_ruler = no }
+						scope:hd_550_h2_new = { add_courtier = scope:hd_550_h2_old }
+					}
+				}
+			}
+		}
+		debug_log = "HD_550 H2 USURPED HAN"
+	}
+	else_if = {
+		limit = { NOT = { has_global_variable = hd_550_h2_done } }
+		set_global_variable = hd_550_h2_done
+		debug_log = "HD_550 H2 USURP_FAILED"
+	}
+}
+
+# 玩家天子反抗：对权臣开战（目标权臣治所所在郡）
+hd_550_h2_resist_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_h2_done } }
+		set_global_variable = hd_550_h2_done
+		set_global_variable = hd_550_h2_resisted
+		save_scope_as = hd_550_h2r_emp
+		global_var:hd_550_h2_rg ?= {
+			if = {
+				limit = { is_alive = yes is_landed = yes exists = capital_county }
+				save_scope_as = hd_550_h2r_rg
+				capital_county.duchy ?= { save_scope_as = hd_550_h2r_t }
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_550_h2r_rg
+				exists = scope:hd_550_h2r_t
+			}
+			hd_550_war_effect = { ATT = scope:hd_550_h2r_emp DEF = scope:hd_550_h2r_rg T1 = scope:hd_550_h2r_t T2 = scope:hd_550_h2r_t T3 = scope:hd_550_h2r_t KIND = fk550 }
+		}
+		debug_log = "HD_550 H2 EMPEROR_RESISTED"
+	}
+}
+
+hd_550_check_h2_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_550_h2_done }
+			NOT = { has_global_variable = hd_550_h2_started }
+		}
+		if = {
+			limit = {
+				NOT = { exists = title:h_china.var:hd_court_regent }
+				NOT = { global_var:hd_550_houjing_regent ?= { hd_550_regent_trigger = yes } }
+				hd_550_tick_ge_trigger = { N = 1 }
+			}
+			set_global_variable = hd_550_h2_done
+			debug_log = "HD_550 H2 SKIPPED NO_REGENT"
+		}
+		else_if = {
+			limit = { hd_550_tick_ge_trigger = { N = 60 } }
+			set_global_variable = hd_550_h2_done
+			debug_log = "HD_550 H2 SKIPPED_DEADLINE"
+		}
+	}
+	# 玩家天子迟迟不答：开始后 6 跳兜底
+	else_if = {
+		limit = {
+			has_global_variable = hd_550_h2_started
+			NOT = { has_global_variable = hd_550_h2_done }
+			hd_550_age_ge_trigger = { VAR = hd_550_h2_started N = 6 }
+		}
+		set_global_variable = hd_550_h2_done
+		debug_log = "HD_550 H2 STALLED"
+	}
+}
+
+############################################################
+# J3 东讨侯景（承圣元年三月，552）。荆州之主的决议：H1 已了结且荆州之主未败，侯景仍是天子或天子的权臣；
+# 对天子一方开战，目标丹阳郡（侯景只是权臣时补为守方）；陈霸先已归附则得事件兵并参战（白茅湾会师）。
+# 胜：电脑侯景的地整包归荆州之主后为部下所杀（玩家侯景只失天子之位与战争转走的地，弹 0510）；
+#   荆州之主取 h_china 即位，京城改江陵，改元承圣；王僧辩得丹阳郡（镇建康），陈霸先得毗陵郡（镇京口），不在位就跳过（玩家荆州之主 0530 自定）。
+#   若萧纲仍在位（H2 没发生）：电脑荆州之主自立、天子逊位入宫廷；玩家天子 0540 自选逊位或留位（留位则荆州之主入为权臣）；
+#   玩家荆州之主 0520 自选入为权臣或自立（天子是玩家时只能入为权臣）
+############################################################
+# Root：荆州之主
+hd_550_j3_start_effect = {
+	save_scope_as = hd_550_j3_dec
+	title:h_china.holder = { save_scope_as = hd_550_j3_foe }
+	hd_550_war_effect = { ATT = scope:hd_550_j3_dec DEF = scope:hd_550_j3_foe T1 = title:d_danyang T2 = title:d_danyang T3 = title:d_danyang KIND = dongtao550 }
+	if = {
+		limit = { has_global_variable = hd_550_dongtao550_decided }
+		# 侯景只是权臣：补为守方
+		scope:hd_550_war_dongtao550 ?= {
+			if = {
+				limit = {
+					global_var:hd_550_hj ?= {
+						is_alive = yes
+						is_landed = yes
+						is_at_war = no
+						NOT = { this = scope:hd_550_j3_foe }
+						NOT = { this = scope:hd_550_j3_dec }
+					}
+				}
+				add_defender = global_var:hd_550_hj
+			}
+		}
+		# 白茅湾会师：陈霸先已归附荆州之主（数值自拟）
+		character:1406821 ?= {
+			if = {
+				limit = {
+					is_alive = yes
+					is_landed = yes
+					is_imprisoned = no
+					liege ?= scope:hd_550_j3_dec
+				}
+				save_scope_as = hd_550_j3_chen
+				if = {
+					limit = { is_at_war = no }
+					scope:hd_550_war_dongtao550 ?= { add_attacker = scope:hd_550_j3_chen }
+					hd_550_spawn_effect = { WHO = scope:hd_550_j3_chen SIZE = 10000 ALT = title:c_uuii_p_6860 NAME = hd_550_baxian_army_name }
+				}
+				else = {
+					# 陈霸先另有战事、无法参战：兵交荆州之主
+					hd_550_spawn_effect = { WHO = scope:hd_550_j3_dec SIZE = 10000 ALT = title:c_uuii_p_1813 NAME = hd_550_baxian_army_name }
+				}
+				debug_log = "HD_550 J3 CHEN_JOINED"
+			}
+		}
+		debug_log = "HD_550 J3 WAR_STARTED"
+	}
+	else = {
+		hd_550_war_failed_effect = { NODE = j3 ATT = scope:hd_550_j3_dec DEF = scope:hd_550_j3_foe }
+	}
+}
+
+hd_550_check_j3_effect = {
+	hd_550_stale_result_effect = { KIND = dongtao550 KEY = title:c_uuii_p_4389 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_550_j3_done } }
+		if = {
+			limit = { has_global_variable = hd_550_dongtao550_decided }
+			if = {
+				limit = { hd_550_war_over_trigger = { KIND = dongtao550 KEY = title:c_uuii_p_4389 } }
+				set_global_variable = hd_550_j3_done
+				if = {
+					limit = { hd_550_side_won_trigger = { KIND = dongtao550 SIDE = global_var:hd_550_dongtao550_side KEY = title:c_uuii_p_4389 } }
+					hd_550_j3_won_effect = yes
+				}
+				else = { debug_log = "HD_550 J3 JIANKANG HELD_OR_DRAW" }
+			}
+		}
+		else_if = {
+			limit = { has_global_variable = hd_550_h1_jz_lost }
+			set_global_variable = hd_550_j3_done
+			debug_log = "HD_550 J3 SKIPPED JINGZHOU_LOST_H1"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_550_h1_done
+				NOT = { hd_550_hj_in_power_trigger = yes }
+			}
+			set_global_variable = hd_550_j3_done
+			debug_log = "HD_550 J3 SKIPPED HOUJING_GONE"
+		}
+		else_if = {
+			limit = { hd_550_age_ge_trigger = { VAR = hd_550_h1_done N = 48 } }
+			set_global_variable = hd_550_j3_done
+			debug_log = "HD_550 J3 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+hd_550_j3_won_effect = {
+	set_global_variable = hd_550_j3_won
+	global_var:hd_550_dongtao550_att ?= { save_scope_as = hd_550_j3_jz }
+	global_var:hd_550_hj ?= {
+		if = {
+			limit = { is_alive = yes }
+			save_scope_as = hd_550_j3_hj
+		}
+	}
+	if = {
+		limit = { scope:hd_550_j3_jz ?= { is_alive = yes } }
+		# 一、侯景
+		if = {
+			limit = {
+				exists = scope:hd_550_j3_hj
+				NOT = { scope:hd_550_j3_hj = scope:hd_550_j3_jz }
+			}
+			if = {
+				# 侯景是天子（H2 已篡位）：荆州之主即位
+				limit = { title:h_china.holder ?= scope:hd_550_j3_hj }
+				if = {
+					limit = { scope:hd_550_j3_hj = { is_ai = yes } }
+					hd_550_throne_take_effect = { NEW = scope:hd_550_j3_jz OLD = scope:hd_550_j3_hj ALL = yes }
+					# 史载侯景败走，欲入海，为部下羊鹍所杀
+					hd_550_die_effect = { WHO = scope:hd_550_j3_hj REASON = death_murdered_by_rebels TAG = hou_jing }
+				}
+				else = {
+					hd_550_throne_take_effect = { NEW = scope:hd_550_j3_jz OLD = scope:hd_550_j3_hj ALL = no }
+					scope:hd_550_j3_hj = { trigger_event = hd_550.0510 }
+				}
+				hd_550_j3_enthrone_effect = yes
+			}
+			else = {
+				# 侯景是权臣：先撤权臣
+				hd_550_clear_regent_effect = { WHO = scope:hd_550_j3_hj }
+				if = {
+					limit = { scope:hd_550_j3_hj = { is_ai = yes } }
+					if = {
+						limit = {
+							scope:hd_550_j3_hj = {
+								is_landed = yes
+								NOT = { hd_550_in_realm_trigger = { WHO = scope:hd_550_j3_jz } }
+							}
+						}
+						hd_550_take_realm_effect = { NEW = scope:hd_550_j3_jz OLD = scope:hd_550_j3_hj }
+					}
+					hd_550_die_effect = { WHO = scope:hd_550_j3_hj REASON = death_murdered_by_rebels TAG = hou_jing }
+				}
+				else = { scope:hd_550_j3_hj = { trigger_event = hd_550.0510 } }
+				hd_550_j3_throne_effect = yes
+			}
+		}
+		else = { hd_550_j3_throne_effect = yes }
+	}
+	debug_log = "HD_550 J3 JINGZHOU WON"
+}
+
+# 天子不是侯景（萧纲仍在位）：电脑荆州之主自立；玩家荆州之主 0520 自选；玩家天子 0540 自选
+hd_550_j3_throne_effect = {
+	title:h_china.holder ?= { save_scope_as = hd_550_j3_emp }
+	if = {
+		limit = {
+			exists = scope:hd_550_j3_emp
+			NOT = { scope:hd_550_j3_emp = scope:hd_550_j3_jz }
+		}
+		if = {
+			limit = { scope:hd_550_j3_jz = { is_ai = no } }
+			scope:hd_550_j3_jz = { trigger_event = hd_550.0520 }
+		}
+		else_if = {
+			limit = { scope:hd_550_j3_emp = { is_ai = no } }
+			scope:hd_550_j3_emp = { trigger_event = hd_550.0540 }
+		}
+		else = { hd_550_j3_depose_effect = yes }
+	}
+	else_if = {
+		limit = { title:h_china.holder ?= scope:hd_550_j3_jz }
+		hd_550_j3_enthrone_effect = yes
+	}
+	else = { debug_log = "HD_550 J3 NO_EMPEROR" }
+}
+
+# 天子逊位，荆州之主即位（天子不死，加废帝、入新天子宫廷）
+hd_550_j3_depose_effect = {
+	global_var:hd_550_dongtao550_att ?= { save_scope_as = hd_550_j3d_jz }
+	title:h_china.holder ?= { save_scope_as = hd_550_j3d_old }
+	if = {
+		limit = {
+			scope:hd_550_j3d_jz ?= { is_alive = yes }
+			exists = scope:hd_550_j3d_old
+			NOT = { scope:hd_550_j3d_old = scope:hd_550_j3d_jz }
+		}
+		title:h_china.var:hd_court_regent ?= { save_scope_as = hd_550_j3d_rg }
+		if = {
+			limit = { exists = scope:hd_550_j3d_rg }
+			hd_550_clear_regent_effect = { WHO = scope:hd_550_j3d_rg }
+		}
+		scope:hd_550_j3d_old = {
+			if = {
+				limit = { has_active_diarchy = yes }
+				end_diarchy = yes
+			}
+		}
+		hd_550_throne_take_effect = { NEW = scope:hd_550_j3d_jz OLD = scope:hd_550_j3d_old ALL = yes }
+		scope:hd_550_j3d_old = {
+			if = {
+				limit = { is_alive = yes }
+				add_trait = former_emperor
+				if = {
+					limit = { is_ruler = no }
+					scope:hd_550_j3d_jz = { add_courtier = scope:hd_550_j3d_old }
+				}
+			}
+		}
+		hd_550_j3_enthrone_effect = yes
+		debug_log = "HD_550 J3 EMPEROR_ABDICATED"
+	}
+}
+
+# 荆州之主入为权臣（天子留位）：荆州之主改投天子，任丞相挟天子
+hd_550_j3_regent_effect = {
+	global_var:hd_550_dongtao550_att ?= { save_scope_as = hd_550_j3r_jz }
+	title:h_china.holder ?= { save_scope_as = hd_550_j3r_emp }
+	if = {
+		limit = {
+			scope:hd_550_j3r_jz ?= { is_alive = yes is_landed = yes }
+			exists = scope:hd_550_j3r_emp
+			NOT = { scope:hd_550_j3r_emp = scope:hd_550_j3r_jz }
+		}
+		set_global_variable = hd_550_j3_regent
+		title:h_china.var:hd_court_regent ?= { save_scope_as = hd_550_j3r_old_rg }
+		if = {
+			limit = {
+				exists = scope:hd_550_j3r_old_rg
+				NOT = { scope:hd_550_j3r_old_rg = scope:hd_550_j3r_jz }
+			}
+			hd_550_clear_regent_effect = { WHO = scope:hd_550_j3r_old_rg }
+		}
+		scope:hd_550_j3r_jz = {
+			hd_550_set_liege_effect = { LIEGE = scope:hd_550_j3r_emp }
+			hd_550_regency_effect = yes
+		}
+		hd_550_j3_reward_dispatch_effect = yes
+		debug_log = "HD_550 J3 JINGZHOU_BECAME_REGENT"
+	}
+}
+
+# 荆州之主已持 h_china：京城江陵、国号梁、改元承圣、火德（梁室同一王朝，只同步天子德运），随后封赏
+hd_550_j3_enthrone_effect = {
+	global_var:hd_550_dongtao550_att ?= { save_scope_as = hd_550_j3e_jz }
+	if = {
+		limit = { title:h_china.holder ?= scope:hd_550_j3e_jz }
+		set_global_variable = hd_550_j3_enthroned
+		hd_550_set_capital_effect = { CAP = title:c_uuii_p_1813 }
+		title:h_china = { set_title_name = dynn_title_liang }
+		scope:hd_550_j3e_jz = {
+			hd_550_change_era_effect = { KEY = chengsheng YEAR = 1 }
+			if = {
+				limit = {
+					exists = dynasty
+					dynasty = { NOT = { has_variable = hd_hanfl_dewu } }
+				}
+				hd_hanfl_dewu_set_effect = { DEWU = huo }
+			}
+			else_if = {
+				limit = { dynasty ?= { var:hd_hanfl_dewu ?= flag:huo } }
+				hd_hanfl_dewu_set_effect = { DEWU = huo }
+			}
+		}
+		hd_550_j3_reward_dispatch_effect = yes
+		debug_log = "HD_550 J3 JINGZHOU_ENTHRONED"
+	}
+	else = { debug_log = "HD_550 J3 ENTHRONE_CHECK_FAILED" }
+}
+
+# 封赏：电脑荆州之主按史实封，玩家弹 0530
+hd_550_j3_reward_dispatch_effect = {
+	global_var:hd_550_dongtao550_att ?= {
+		if = {
+			limit = { is_ai = yes }
+			hd_550_j3_reward_effect = yes
+		}
+		else = { trigger_event = hd_550.0530 }
+	}
+}
+
+# 王僧辩得丹阳郡、陈霸先得毗陵郡（取荆州之主本人或其一系电脑持有的部分），受封后作荆州之主的封臣。不在世、不在荆州之主一方就跳过。Scope：荆州之主
+hd_550_j3_reward_effect = {
+	save_scope_as = hd_550_rw_jz
+	set_global_variable = hd_550_j3_rewarded
+	hd_550_j3_reward_one_effect = { ID = 1801908 DUCHY = title:d_danyang TAG = wang_sengbian }
+	hd_550_j3_reward_one_effect = { ID = 1406821 DUCHY = title:d_piling TAG = chen_baxian }
+}
+hd_550_j3_reward_one_effect = {
+	character:$ID$ ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				NOT = { this = scope:hd_550_rw_jz }
+				hd_550_serves_trigger = { WHO = scope:hd_550_rw_jz }
+			}
+			save_scope_as = hd_550_rw_to
+			hd_550_give_duchy_effect = { DUCHY = $DUCHY$ TO = scope:hd_550_rw_to LORD = scope:hd_550_rw_jz }
+			if = {
+				limit = { is_landed = yes }
+				hd_550_set_liege_effect = { LIEGE = scope:hd_550_rw_jz }
+				debug_log = "HD_550 J3 REWARD $TAG$ OK"
+			}
+			else = { debug_log = "HD_550 J3 REWARD $TAG$ NOTHING_TO_GRANT" }
+			clear_saved_scope = hd_550_rw_to
+		}
+		else = { debug_log = "HD_550 J3 REWARD $TAG$ SKIPPED" }
+	}
+}

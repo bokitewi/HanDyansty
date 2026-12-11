@@ -120,6 +120,60 @@ hd_strat_cleanup_effect = {
 	remove_character_modifier = hd_strat_expander_modifier
 }
 
+# 2026-12-09 boki：参照原版夺取天命故事——攒军费。Scope：发动者
+# 照抄 story_cycle_take_mandate_of_heaven.txt 第 51–99 行「BUDGETING」：不在打仗、主头衔持有满 3 年，且
+# 「接壤（含隔海）邻国全都不弱于自己 / 至少 2 个不弱于自己 / 有封臣派系力量过半 / 非征服者且月结余 > 半月收入」之一时，
+# 把长期、短期预算挪进军费（有国库的同时挪国库预算）。军费直接用原版预算，不另存变量。
+# 原版存的是 scope:root_scope；这里用临时作用域，免得带出本效果
+hd_strat_war_chest_budget_effect = {
+	save_temporary_scope_as = hd_strat_budget_actor
+	if = {
+		limit = {
+			is_at_war = no
+			primary_title ?= { title_held_years >= 3 }
+			OR = {
+				any_neighboring_and_across_water_top_liege_realm_owner = {
+					count = all
+					current_military_strength >= scope:hd_strat_budget_actor.max_military_strength
+					NOR = {
+						is_allied_to = scope:hd_strat_budget_actor
+						has_relation_friend = scope:hd_strat_budget_actor
+						has_relation_lover = scope:hd_strat_budget_actor
+					}
+				}
+				any_neighboring_and_across_water_top_liege_realm_owner = {
+					count >= 2
+					current_military_strength >= scope:hd_strat_budget_actor.max_military_strength
+					NOR = {
+						is_allied_to = scope:hd_strat_budget_actor
+						has_relation_friend = scope:hd_strat_budget_actor
+						has_relation_lover = scope:hd_strat_budget_actor
+					}
+				}
+				any_vassal = {
+					exists = joined_faction
+					joined_faction = { faction_power >= faction_power_halfway_threshold }
+				}
+				AND = {
+					NOT = { ai_should_get_conqueror_bonuses = yes }
+					monthly_character_income_minus_expenses > half_monthly_character_income
+				}
+			}
+		}
+		move_budget_gold = { gold = long_term_gold from = budget_long_term to = budget_war_chest }
+		move_budget_gold = { gold = short_term_gold from = budget_short_term to = budget_war_chest }
+		move_budget_gold = { gold = long_term_gold from = budget_long_term to = budget_short_term }
+		if = {
+			limit = { has_treasury = yes }
+			move_budget_treasury = { treasury = long_term_treasury from = budget_long_term to = budget_war_chest }
+			move_budget_treasury = { treasury = short_term_treasury from = budget_short_term to = budget_war_chest }
+			move_budget_treasury = { treasury = long_term_treasury from = budget_long_term to = budget_short_term }
+		}
+		debug_log = "HD_STRAT WARCHEST_BUDGET"
+		debug_log_scopes = yes
+	}
+}
+
 # 脉冲。Scope：发动者
 hd_strat_pulse_effect = {
 	# 2026-12-06 战略 AI 订正第8项：守成型转扩张。模式只在领故事时按性格定一次，守成型原先终身不出手；
@@ -158,6 +212,11 @@ hd_strat_pulse_effect = {
 			NOT = { has_character_modifier = hd_strat_expander_modifier }
 		}
 		add_character_modifier = hd_strat_expander_modifier
+	}
+	# 2026-12-09 boki：参照原版夺取天命故事——攒军费。选目标之前、不分扩张/守成（守成型日后可能转扩张）都照原版挪预算
+	if = {
+		limit = { hd_strat_enabled_trigger = yes }
+		hd_strat_war_chest_budget_effect = yes
 	}
 	if = {
 		limit = {
@@ -264,6 +323,9 @@ hd_strat_director_fallback_effect = {
 			debug_log_scopes = yes
 		}
 		else = {
+			# 2026-12-09 boki：参照原版夺取天命故事——导演层名单人物不领战略 AI story（被托管），不经 hd_strat_pulse_effect；
+			# 兜底宣战同样要军费攒满，这里同样攒军费，免得永远攒不满
+			hd_strat_war_chest_budget_effect = yes
 			save_scope_as = hd_strat_actor
 			hd_strat_ensure_region_effect = yes
 			var:hd_strat_region = { save_scope_as = hd_strat_region }
@@ -389,7 +451,21 @@ hd_strat_try_declare_effect = {
 	clear_saved_scope = actor
 	clear_saved_scope = recipient
 	# 2026-11-30：用户要求缩减电脑战争。电脑攻防合计满 3 场不再宣战；不记一年「已试」，只在本次脉冲跳过该目标（借用 offer_blocked 标记），招降照发
-	if = { limit = { WJ_ty_war_permitted = yes hd_war_cap_ai_may_declare_trigger = yes } hd_strat_declare_war_effect = yes }
+	if = {
+		limit = { WJ_ty_war_permitted = yes hd_war_cap_ai_may_declare_trigger = yes }
+		# 2026-12-09 boki：参照原版夺取天命故事——军费攒满才宣战（含强行开战、逐郡夺地；导演层兜底同走此处）。
+		# 没满：错不在目标，不记一年「已试」——借用 offer_blocked 标记只在本次脉冲跳过，并标 attempt_stop 本次脉冲直接停手
+		if = {
+			limit = { scope:hd_strat_actor = { hd_strat_war_chest_full_trigger = yes } }
+			hd_strat_declare_war_effect = yes
+		}
+		else = {
+			debug_log = "HD_STRAT WARCHEST_WAIT"
+			debug_log_scopes = yes
+			add_character_flag = { flag = hd_strat_actor_offer_blocked days = 1 }
+			add_character_flag = { flag = hd_strat_attempt_stop days = 1 }
+		}
+	}
 	else_if = {
 		limit = { hd_war_cap_ai_may_declare_trigger = no }
 		add_character_flag = { flag = hd_strat_actor_offer_blocked days = 1 }

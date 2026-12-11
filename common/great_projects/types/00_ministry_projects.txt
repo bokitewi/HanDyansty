@@ -4038,6 +4038,11 @@ minister_project_train_troops = {
 }
 
 # Conduct Census
+# hd_dt 开始 2026-12-10 度田案比与原版「进行人口普查」合并为一个工程（键沿用原版，界面名为度田案比）
+# 发起者：天子、户部尚书、录尚书事（原版三类判定）；须天子行郡国制。大臣发起时工程仍归天子（默认 owner = 地块的最高领主）
+# 范围：所选地块的法理王国中，县主的最高领主是天子的县（原版为公国）；同一天子同一时间只能有一处（取消原版稳定阶段多处并行）
+# 经费：不设工程级 cost；必需贡献「度田经费」由发起人出，按王国计价，大臣发起照原版减半
+# 结算：阻力 < 50 成功，原版效果（县加成、即时控制力、王朝循环诱因、大臣影响力）与度田效果一并给；失败一概不给
 minister_project_conduct_census = {
 	icon = "gfx/interface/icons/celestial_administration_types/icon_game_concept_celestial_metropolitan_administration.dds"
 	illustration = {
@@ -4083,99 +4088,95 @@ minister_project_conduct_census = {
 				}
 			}
 		}
+		# hd_dt：工程归天子，须天子行郡国制
+		top_liege = { hd_dt_is_tianzi_trigger = yes }
 	}
 
 	can_start_planning = {
-		# You/your liege/the minister have not already planned this project
-		trigger_if = {
-			limit = { # When in a stable phase, we allow everyone with access to do this simultaneously
-				situation:dynastic_cycle ?= {
-					OR = {
-						situation_current_phase = situation_dynastic_cycle_phase_stability_expansion
-						situation_current_phase = situation_dynastic_cycle_phase_instability_conquest
-					}
-				}
-			}
-			NOT = { is_planning_great_project = minister_project_conduct_census }
-		}
-		trigger_else = { # Otherwise, only a single project at a time
-			NOR = {
-				is_planning_great_project = minister_project_conduct_census
-				custom_tooltip = {
-					text = only_single_great_project_type_allowed
-					any_great_project = {
-						great_project_type = minister_project_conduct_census
-					}
+		# hd_dt：不论何时，同一天子名下只能有一处（规划或施工中）
+		NOR = {
+			is_planning_great_project = minister_project_conduct_census
+			custom_tooltip = {
+				text = hd_dt_one_per_tianzi_tt
+				any_great_project = {
+					great_project_type = minister_project_conduct_census
+					great_project_owner = root.top_liege
 				}
 			}
 		}
 		# There are valid counties in the realm
-		any_realm_county = {
-			NOT = { has_county_modifier = tgp_minister_project_conduct_census_modifier }
+		top_liege = {
+			any_realm_county = {
+				NOT = { has_county_modifier = hd_dt_anbi_modifier }
+			}
 		}
 	}
 
+	# hd_dt：只在规划阶段可以取消；开工后不能借取消躲过失败（沿用 12-09 版度田）
+	can_cancel = {
+		scope:great_project ?= { great_project_construction_phase_is = planned }
+	}
+
+	# 天子不再是天子（或不行郡国制），或范围内已无县时失效（不算失败、不罚）
 	is_valid = {
 		scope:owner = { # even when started by a minister, the owner is still the Huangdi; if another realm takes the land, this should invalidate
-			has_title = title:h_china
+			hd_dt_is_tianzi_trigger = yes
+		}
+		scope:province.kingdom ?= {
+			any_de_jure_county = { hd_dt_county_in_range_trigger = { TZ = scope:owner } }
 		}
 	}
 
 	is_location_valid = {
-		scope:province.duchy = {
-			any_de_jure_county = {
-				holder.top_liege = root.top_liege
-				NOT = { has_county_modifier = tgp_minister_project_conduct_census_modifier }
-			}
-		}
 		scope:province = {
 			custom_tooltip = {
-				text = GREAT_PROJECT_CAN_PLAN
-				NOT = {
-					duchy = {
-						any_in_de_jure_hierarchy = {
-							tier = tier_barony
-							title_province = {
-								any_great_project_in_province = {
-									great_project_type = minister_project_conduct_census
-								}
-							}
-						}
-					}
+				text = hd_dt_location_in_realm_tt
+				county ?= { hd_dt_county_in_range_trigger = { TZ = root.top_liege } }
+			}
+		}
+		scope:province.kingdom ?= {
+			custom_tooltip = {
+				text = hd_dt_location_has_county_tt
+				any_de_jure_county = {
+					hd_dt_county_in_range_trigger = { TZ = root.top_liege }
+					NOT = { has_county_modifier = hd_dt_anbi_modifier }
 				}
 			}
+			custom_tooltip = {
+				text = hd_dt_location_not_ongoing_tt
+				hd_dt_kingdom_free_trigger = yes
+			}
+			custom_tooltip = {
+				text = hd_dt_location_not_banned_tt
+				hd_dt_kingdom_not_banned_trigger = yes
+			}
+		}
+		# 电脑（天子或大臣）：付得起该王国的经费，且范围内已建成的坞堡不少于 3 座
+		trigger_if = {
+			limit = { root = { is_ai = yes } }
+			root = { treasury_or_gold >= hd_dt_cost_value }
+			hd_dt_ai_built_wubao_count_value >= 3
 		}
 	}
 
 	province_filter = top_realm
 
-	cost = {
-		treasury_or_gold = {
-			value = great_project_base_starting_cost
-			multiply = 2
-			if = {
-				limit = {
-					is_councillor = yes
-				}
-				divide = 2
-			}
-		}
-	}
-
-	construction_time = {
-		value = 1825
-		multiply = common_great_project_construction_time_multiplier_value
-	}
+	construction_time = hd_dt_construction_time_value
 
 	contributor_cooldown = 0
 
 	allowed_contributor_filter = {
 		owner = yes
+		founder = yes
 		vassals = yes
 		tributaries = yes
 	}
 
 	on_plan_build = {
+		set_variable = {
+			name = hd_dt_resist
+			value = 0
+		}
 		scope:founder ?= {
 			if = {
 				limit = {
@@ -4194,95 +4195,47 @@ minister_project_conduct_census = {
 		}
 	}
 
-	on_complete = {
-		if = {
-			limit = {
-				NOT = { exists = scope:province }
-			}
-			custom_tooltip = minister_project_conduct_census_modifier_tt
+	on_start_build = {
+		hidden_effect = {
+			hd_dt_on_start_build_effect = yes
 		}
-		situation:dynastic_cycle = {
-			if = {
-				limit = {
-					situation_top_has_catalyst = catalyst_minister_conduct_census
-				}
-				trigger_situation_catalyst = {
-					catalyst = catalyst_minister_conduct_census
-					character = scope:founder
-				}
-			}
-		}
-		scope:province.duchy ?= {
-			# Inrease local county control (for all counties)
-			change_county_control = {
-				# Add a base increase
-				value = 10
-				# If founded by a minister, increase it further based on skills
-				if = {
-					limit = {
-						exists = scope:great_project.var:project_founded_by_minister
-					}
-					add = {
-						value = scope:great_project.var:project_founded_by_minister
-						divide = 5
-					}
-				}
-				else_if = { # To show it properly in the tooltip when shown before starting the project
-					limit = {
-						scope:founder = { is_councillor = yes }
-					}
-					add = {
-						value = 0
-						add = scope:founder.stewardship
-						divide = 5
-						round = yes
-					}
-				}
-			}
+	}
 
-			# Add county modifiers and enable absolute control (we use custom tooltips to format the tooltips better in-game)
-			custom_tooltip = minister_project_conduct_census_modifier_tt
+	# 预览写法照原版：未选地块时只出说明；选了地块后说明照出，结算放 hidden_effect 一次做完
+	on_complete = {
+		custom_tooltip = hd_dt_success_effects_tt
+		custom_tooltip = hd_dt_failure_effects_tt
+		if = {
+			limit = { exists = scope:province }
 			hidden_effect = {
-				every_de_jure_county = {
-					limit = {
-						holder.top_liege = scope:owner
-						NOT = { has_county_modifier = tgp_minister_project_conduct_census_modifier }
-					}
-					add_county_modifier = {
-						modifier = tgp_minister_project_conduct_census_modifier
-						years = 20
-					}
-				}
-			}
-		}
-		scope:founder ?= {
-			if = {
-				limit = {
-					tgp_is_any_minister = yes
-					is_alive = yes # this is actually necessary, because they remain the scope character and accessible even after death
-				}
-				change_influence = minister_influence_gain_value
+				hd_dt_on_complete_effect = yes
 			}
 		}
 	}
 
+	# 取消与失效：要清的状态都在工程身上，随工程移除
+	on_cancel = {
+	}
+
 	project_contributions = {
+		# 必需贡献「度田经费」：由发起人出（发起人已不在世时由工程所有者即天子出）
 		conduct_census = {
 			contributor_is_valid = {
-				OR = {
-					has_title = title:h_china
-					has_title = title:e_minister_of_revenue
-					AND = {
-						is_diarch_of_target = top_liege
-						top_liege = {
-							has_diarchy_type = grand_secretariat
+				custom_tooltip = {
+					text = hd_dt_you_are_founder_tt
+					exists = scope:great_project
+					OR = {
+						this = scope:great_project.great_project_founder
+						AND = {
+							scope:great_project.great_project_founder ?= { is_alive = no }
+							this = scope:great_project.great_project_owner
 						}
 					}
 				}
 			}
 
 			cost = {
-				treasury_or_gold = great_project_base_contribution_cost
+				treasury_or_gold = hd_dt_cost_value
 			}
 
 			contributor_cooldown = 0
@@ -4290,14 +4243,16 @@ minister_project_conduct_census = {
 			is_required = yes
 
 			on_complete = {
+				custom_tooltip = hd_dt_contribution_success_only_tt
 				if = {
 					limit = {
 						is_alive = yes
+						hd_dt_census_contribution_pays_trigger = yes
 					}
 					send_interface_toast = {
 						type = msg_great_project_reward
 						left_icon = root
-						right_icon = scope:great_project.great_project_location.duchy
+						right_icon = scope:great_project.great_project_location.kingdom
 
 						if = {
 							limit = {
@@ -4343,7 +4298,7 @@ minister_project_conduct_census = {
 				great_project_notify_contribution = yes
 			}
 			ai_will_do = {
-				value = chinese_great_projects_contribution_ai_will_do_base_value
+				value = 1000
 			}
 
 			ai_check_interval_by_tier = {
@@ -4351,8 +4306,8 @@ minister_project_conduct_census = {
 				county = 0
 				duchy = 0
 				kingdom = 0
-				empire = 3
-				hegemony = 3
+				empire = 1
+				hegemony = 1
 			}
 		}
 
@@ -4383,14 +4338,16 @@ minister_project_conduct_census = {
 			is_required = no
 
 			on_complete = {
+				custom_tooltip = hd_dt_contribution_success_only_tt
 				if = {
 					limit = {
 						is_alive = yes
+						hd_dt_census_contribution_pays_trigger = yes
 					}
 					send_interface_toast = {
 						type = msg_great_project_reward
 						left_icon = root
-						right_icon = scope:great_project.great_project_location.duchy
+						right_icon = scope:great_project.great_project_location.kingdom
 
 						if = {
 							limit = {
@@ -4433,17 +4390,17 @@ minister_project_conduct_census = {
 						}
 						custom_tooltip = minister_project_conduct_census_purge_treasury_debt_tt
 						hidden_effect = {
-							scope:great_project.great_project_location.duchy ?= {
+							scope:great_project.great_project_location.kingdom ?= {
 								every_de_jure_county_holder = {
 									limit = {
-										top_liege = root.top_liege
+										top_liege = scope:great_project.great_project_owner
 										has_treasury = yes
 									}
 									send_interface_message = {
 										type = event_toast_effect_good
 										title = great_project_purge_treasury_debt_msg_t
 										left_icon = root
-										right_icon = scope:great_project.great_project_location.duchy
+										right_icon = scope:great_project.great_project_location.kingdom
 										if = {
 											limit = {
 												treasury < 0
@@ -4540,14 +4497,16 @@ minister_project_conduct_census = {
 			is_required = no
 
 			on_complete = {
+				custom_tooltip = hd_dt_contribution_success_only_tt
 				if = {
 					limit = {
 						is_alive = yes
+						hd_dt_census_contribution_pays_trigger = yes
 					}
 					send_interface_toast = {
 						type = msg_great_project_reward
 						left_icon = root
-						right_icon = scope:great_project.great_project_location.duchy
+						right_icon = scope:great_project.great_project_location.kingdom
 
 						if = {
 							limit = {
@@ -4592,10 +4551,10 @@ minister_project_conduct_census = {
 						}
 						custom_tooltip = minister_project_conduct_census_verify_passed_exams_tt
 						hidden_effect = {
-							scope:great_project.great_project_location.duchy ?= {
+							scope:great_project.great_project_location.kingdom ?= {
 								every_de_jure_county_holder = {
 									limit = {
-										top_liege = root.top_liege
+										top_liege = scope:great_project.great_project_owner
 										any_secret = {
 											secret_type = secret_exam_cheater
 										}
@@ -4656,14 +4615,16 @@ minister_project_conduct_census = {
 			is_required = no
 
 			on_complete = {
+				custom_tooltip = hd_dt_contribution_success_only_tt
 				if = {
 					limit = {
 						is_alive = yes
+						hd_dt_census_contribution_pays_trigger = yes
 					}
 					send_interface_toast = {
 						type = msg_great_project_reward
 						left_icon = root
-						right_icon = scope:great_project.great_project_location.duchy
+						right_icon = scope:great_project.great_project_location.kingdom
 
 						if = {
 							limit = {
@@ -4687,10 +4648,10 @@ minister_project_conduct_census = {
 						}
 						custom_tooltip = minister_project_conduct_census_fertility_effort_modifier_tt
 						hidden_effect = {
-							scope:great_project.great_project_location.duchy ?= {
+							scope:great_project.great_project_location.kingdom ?= {
 								every_de_jure_county = {
 									limit = {
-										holder.top_liege = root.top_liege
+										hd_dt_county_in_range_trigger = { TZ = scope:great_project.great_project_owner }
 										NOT = { has_county_modifier = tgp_minister_project_conduct_census_fertility_effort_modifier }
 									}
 									add_county_modifier = {
@@ -4756,14 +4717,16 @@ minister_project_conduct_census = {
 			is_required = no
 
 			on_complete = {
+				custom_tooltip = hd_dt_contribution_success_only_tt
 				if = {
 					limit = {
 						is_alive = yes
+						hd_dt_census_contribution_pays_trigger = yes
 					}
 					send_interface_toast = {
 						type = msg_great_project_reward
 						left_icon = root
-						right_icon = scope:great_project.great_project_location.duchy
+						right_icon = scope:great_project.great_project_location.kingdom
 
 						if = {
 							limit = {
@@ -4787,10 +4750,10 @@ minister_project_conduct_census = {
 						}
 						custom_tooltip = minister_project_conduct_census_natural_disaster_insurance_modifier_tt
 						hidden_effect = {
-							scope:great_project.great_project_location.duchy ?= {
+							scope:great_project.great_project_location.kingdom ?= {
 								every_de_jure_county = {
 									limit = {
-										holder.top_liege = root.top_liege
+										hd_dt_county_in_range_trigger = { TZ = scope:great_project.great_project_owner }
 										NOT = { has_county_modifier = tgp_minister_project_conduct_census_natural_disaster_insurance_modifier }
 									}
 									add_county_modifier = {
@@ -4833,60 +4796,37 @@ minister_project_conduct_census = {
 		}
 	}
 
+	# hd_dt：电脑几十年一次。天子与大臣同一套性格权重，大臣再减半；
+	# 发起人或天子在打仗、天子行「鼓励私田」时不发起；付得起与坞堡数在 is_location_valid 里查
 	ai_will_do = {
-		value = 10
-		
-		if = {
-			limit = {
-				treasury >= 20000
-			}
-			add = 70
-		}
+		value = 20
 		if = {
 			limit = { has_trait = diligent }
-			add = 10
+			add = 5
 		}
 		if = {
 			limit = { has_trait = ambitious }
-			add = 10
+			add = 5
 		}
 		if = {
 			limit = { has_trait = content }
+			add = -5
+		}
+		if = {
+			limit = { has_trait = lazy }
 			add = -10
 		}
 		if = {
-			limit = { has_trait = trusting }
-			add = -10
+			limit = { this != top_liege }
+			multiply = 0.5
 		}
 		if = {
 			limit = {
-				has_trait = lazy
-				this != top_liege
-			}
-			add = -30
-		}
-		if = {
-			limit = {
-				NOT = {
-					has_trait = education_stewardship
+				OR = {
+					is_at_war = yes
+					top_liege = { is_at_war = yes }
+					top_liege = { has_realm_law = hd_land_law_guli }
 				}
-			}
-			add = -30
-		}
-		if = {
-			limit = {
-				top_participant_group:dynastic_cycle ?= {
-					OR = {
-						participant_group_type = advancement_movement
-						participant_group_type = pro_hegemon_movement
-					}
-				}
-			}
-			add = 10
-		}
-		if = {
-			limit = {
-				is_at_war = yes
 			}
 			multiply = 0
 		}
@@ -4897,17 +4837,19 @@ minister_project_conduct_census = {
 		rank = empire
 	}
 
+	# 天子（霸权级）每 5 年考虑一次；大臣（帝国级官职头衔）每 10 年一次，同原版
 	ai_check_interval_by_tier = {
 		barony = 0
 		county = 0
 		duchy = 0
 		kingdom = 0
 		empire = 10
-		hegemony = 6
+		hegemony = 5
 	}
 
 	completion_sound_effect = @msg_completion_effect_generic
 }
+# hd_dt 结束
 
 # Compel Religious Uniformity
 minister_compel_religious_uniformity = {

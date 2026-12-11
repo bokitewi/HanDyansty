@@ -21,7 +21,7 @@ _OUT_DIR = os.environ.get('HD_JPFILL_OUT')
 WRITE_CHARS = os.path.join(_OUT_DIR, os.path.basename(OUT_CHARS)) if _OUT_DIR else OUT_CHARS
 WRITE_TITLES = os.path.join(_OUT_DIR, os.path.basename(OUT_TITLES)) if _OUT_DIR else OUT_TITLES
 
-# 开局日期。617 不是南北朝，但 531 的首领到 617 早已去世，不补会留下"已死持有人"，所以一并补上。
+# 开局日期。617 不是南北朝，但 528 的首领到 617 早已去世，不补会留下"已死持有人"，所以一并补上。
 # 2026-11-30：190.1.1 日志报这 25 县 "doesn't have a holder after history"——原先只补南北朝，
 # 304 以前各开局（22/89/190/218/253/263；184 已废弃）这些县一直无主，一并补上。
 # 每个人物的随机种子只看 (开局, 郡)、名字去重按开局分组，所以加开局不改变原有 304~617 人物。
@@ -36,7 +36,10 @@ SCENARIOS = [
     ('346', (346, 12, 10)),
     ('370', (370, 2, 13)),
     ('404', (404, 3, 24)),
-    ('531', (531, 7, 1)),
+    ('466', (466, 1, 9)),   # 2026-12-09 466 义嘉剧本
+    ('528', (528, 5, 18)),
+    ('550', (550, 2, 2)),   # 2026-12-09 550 始兴起兵剧本
+    ('580', (580, 6, 23)),   # 2026-12-09 580 杨坚辅政剧本
     ('617', (617, 6, 23)),
 ]
 
@@ -129,6 +132,10 @@ for f in glob.glob('history/provinces/*.txt'):
 events = defaultdict(list)
 for f in glob.glob('history/titles/*.txt'):
     if os.path.basename(f) == os.path.basename(OUT_TITLES):
+        continue
+    # 2026-12-09（550 剧本）：county5 产物在本脚本之后生成，其「撤销」行把县还给本脚本的首领；
+    # 若算进来，下一开局会把这些县当成有主（指向上一开局已死的首领）而漏补，所以同样不读
+    if os.path.basename(f) == 'zzzzz_hd_county5_titles.txt':
         continue
     s = strip_comments(read(f))
     n = len(s)

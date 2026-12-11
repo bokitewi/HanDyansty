@@ -239,12 +239,12 @@ def selected(c):
     b = c['birth']
     if not b or not (START < b <= LAST):
         return False
-    if re.match(r'hd_(nbc\d+|304|370|531|617)_(gov|chief)', c['id']):
+    if re.match(r'hd_(nbc\d+|304|370|466|528|580|617)_(gov|chief)', c['id']):  # 466 于 2026-12-09 补；580 于 2026-12-09 补
         return False
     if c['id'].startswith('hd_jpfill_'):
         return False  # 2026-10-28：日本补画新郡的虚构郡守（tools/hd_jpfill），只用于各南北朝开局
     if c['id'].startswith('hd_fill_'):
-        return False  # 2026-10-21：各开局补给空洞郡的占位首领，不是历史人物  # 各剧本的虚构郡守、外围首领，只用于本剧本开局（346/404 2026-10-14；304、370、531 2026-10-15 补）
+        return False  # 2026-10-21：各开局补给空洞郡的占位首领，不是历史人物  # 各剧本的虚构郡守、外围首领，只用于本剧本开局（346/404 2026-10-14；304、370、531（2026-12-09 改名 528）2026-10-15 补）
     a = audit.get(c['id'])
     if a is None:
         return True  # 审查后新增的人物，默认按史实处理并在报告里列出

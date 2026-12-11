@@ -1,0 +1,779 @@
+﻿# 580 年剧本「杨坚辅政」史实节点之二（docs/580三方之乱剧本_计划.md 第 8、12 节定案，实施记录第 15 节）：
+# S5 受禅建隋、S6 并后梁、S7 平陈、S8 杨广夺嫡。工具效果在 zz_hd_580_history_effects.txt；写法约定同该文件。
+# S5 是标准的 h_china 禅位（照 550 C3：WJ_ab_history_begin = { KIND = sui580 THRONE = title:h_china }，仪式后由 WJ_ab_history_finish
+# 的分发调 hd_580_sui_effect_after_ritual）。不调 hd_court_usurp_common_effect（它会新建无地封号头衔）。
+
+############################################################
+# S5 受禅建隋（开皇元年二月，581.3）。天子的权臣的决议：三方之乱都已了结（各自了结或跳过）、朝廷一系未败、自己仍是权臣；
+# 电脑在三方了结后第 2 跳起点。电脑天子走禅位仪式（flag:sui580）；玩家天子弹 0510：禅位，或拒绝（权臣独立并对其开战，目标京兆）。
+# 仪式后：受禅者得 h_china 与旧天子全部头衔、封臣，国号隋、改元开皇、火德、京城长安；旧天子加废帝、收为廷臣，不处死；
+# 撤权臣与终身辅政锁；设 hd_hev_hi_yangjian；后梁朝贡没有随天子位转移就重新立给新天子；新天子没有指定继承人则立在世最年长的儿子
+############################################################
+# Root：权臣
+hd_580_s5_start_effect = {
+	set_global_variable = hd_580_s5_started
+	set_global_variable = { name = hd_580_s5_rg value = this }
+	title:h_china.holder ?= {
+		if = {
+			limit = { is_ai = yes }
+			global_var:hd_580_s5_rg = { hd_580_s5_begin_effect = yes }
+		}
+		else = { trigger_event = hd_580.0510 }
+	}
+}
+# Scope：受禅者
+hd_580_s5_begin_effect = {
+	WJ_ab_history_begin = { KIND = sui580 THRONE = title:h_china }
+	debug_log = "HD_580 S5 RITUAL_BEGIN"
+}
+
+# 禅位仪式完成后由 WJ_ab_history_finish（flag:sui580）调用。Scope：受禅者
+hd_580_sui_effect_after_ritual = {
+	save_scope_as = hd_580_sui
+	title:h_china.holder ?= { save_scope_as = hd_580_sui_old }
+	if = {
+		limit = {
+			exists = scope:hd_580_sui_old
+			NOT = { this = scope:hd_580_sui_old }
+		}
+		hd_580_clear_regent_effect = { WHO = scope:hd_580_sui }
+		scope:hd_580_sui_old = {
+			if = {
+				limit = { has_active_diarchy = yes }
+				end_diarchy = yes
+			}
+		}
+		# 火德先设在受禅者王朝上：转 h_china 时 hd_hanfl_dewu_title_gain 见王朝已有德运就不再排选择事件
+		if = {
+			limit = { exists = dynasty }
+			hd_hanfl_dewu_set_effect = { DEWU = huo }
+		}
+		hd_580_throne_take_effect = { NEW = scope:hd_580_sui OLD = scope:hd_580_sui_old ALL = yes }
+		hd_580_set_capital_effect = { CAP = title:c_uuii_p_867 }
+		# 史载静帝逊位后封介国公，次年被害；这里只收为廷臣，不处死
+		scope:hd_580_sui_old = {
+			if = {
+				limit = { is_alive = yes }
+				add_trait = former_emperor
+				if = {
+					limit = { is_ruler = no }
+					scope:hd_580_sui = { add_courtier = scope:hd_580_sui_old }
+				}
+			}
+		}
+		title:h_china = { set_title_name = dynn_title_sui }
+		hd_580_change_era_effect = { KEY = kaihuang YEAR = 1 }
+		# 转过 h_china 后再记一次，天子王朝的德运另记进 global_var:hd_hanfl_last_tianzi_dewu
+		if = {
+			limit = { exists = dynasty }
+			hd_hanfl_dewu_set_effect = { DEWU = huo }
+		}
+		# 史载开皇元年立长子杨勇为皇太子：没有指定继承人时立在世最年长的儿子
+		if = {
+			limit = { NOT = { exists = designated_heir } }
+			ordered_child = {
+				limit = {
+					is_alive = yes
+					is_male = yes
+					is_imprisoned = no
+				}
+				order_by = age
+				save_scope_as = hd_580_sui_heir
+			}
+			if = {
+				limit = { exists = scope:hd_580_sui_heir }
+				set_designated_heir = scope:hd_580_sui_heir
+				debug_log = "HD_580 S5 HEIR_DESIGNATED"
+			}
+		}
+		hd_580_houliang_retie_effect = yes
+		# 历史事件列表「杨坚代周」一行（历史入侵系统的已发生标记，本剧本由 S5 接管）
+		set_global_variable = hd_hev_hi_yangjian
+		set_global_variable = hd_580_s5_done
+		set_global_variable = hd_580_sui_founded
+		debug_log = "HD_580 S5 SUI_FOUNDED"
+	}
+	else = { debug_log = "HD_580 S5 CHECK_FAILED" }
+}
+
+# 后梁朝贡随天子位：后梁之主仍是朝贡国、但宗主不是现任天子时，先解除，再立给现任天子（天朝朝贡 → 原版 tributary_settled，照第二步写法）
+hd_580_houliang_retie_effect = {
+	title:d_nanjun.holder ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				exists = title:h_china.holder
+				NOT = { this = title:h_china.holder }
+				is_tributary = yes
+				NOT = { is_tributary_of = title:h_china.holder }
+			}
+			end_tributary = yes
+			debug_log = "HD_580 TRIBUTARY HOULIANG ENDED_OLD"
+		}
+		if = {
+			limit = {
+				is_alive = yes
+				is_independent_ruler = yes
+				is_tributary = no
+				exists = title:h_china.holder
+				NOT = { this = title:h_china.holder }
+				# 开局立过朝贡（第二步记下了类型）才重立
+				exists = global_var:hd_580_houliang_tributary
+			}
+			if = {
+				limit = { global_var:hd_580_houliang_tributary ?= flag:celestial }
+				start_tributary = {
+					contract_group = tributary_celestial
+					suzerain = title:h_china.holder
+				}
+				if = {
+					limit = { is_tributary = yes }
+					hidden_effect = {
+						tributary_contract_set_obligation_level = { type = celestial_tribute_gold level = 1 }
+						tributary_contract_set_obligation_level = { type = celestial_tribute_prestige level = 1 }
+					}
+				}
+			}
+			if = {
+				limit = { is_tributary = no }
+				start_tributary = {
+					contract_group = tributary_settled
+					suzerain = title:h_china.holder
+				}
+				if = {
+					limit = { is_tributary = yes }
+					set_global_variable = { name = hd_580_houliang_tributary value = flag:settled }
+				}
+			}
+			if = {
+				limit = { is_tributary = yes }
+				add_subject_standing = 10
+				debug_log = "HD_580 TRIBUTARY HOULIANG RETIED"
+			}
+			else = { debug_log = "HD_580 TRIBUTARY HOULIANG RETIE_FAILED" }
+		}
+	}
+}
+
+# 玩家天子拒绝禅位：权臣独立并对其开战，目标京兆（长安）
+hd_580_s5_refuse_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s5_done } }
+		set_global_variable = hd_580_s5_done
+		set_global_variable = hd_580_s5_refused
+		save_scope_as = hd_580_s5r_emp
+		global_var:hd_580_s5_rg ?= {
+			if = {
+				limit = { is_alive = yes is_landed = yes }
+				save_scope_as = hd_580_s5r_rg
+			}
+		}
+		if = {
+			limit = { exists = scope:hd_580_s5r_rg }
+			hd_580_clear_regent_effect = { WHO = scope:hd_580_s5r_rg }
+			scope:hd_580_s5r_rg = { hd_580_independent_effect = yes }
+			hd_580_war_effect = { ATT = scope:hd_580_s5r_rg DEF = scope:hd_580_s5r_emp T1 = title:d_jingzhao T2 = title:d_jingzhao T3 = title:d_jingzhao KIND = suijc580 }
+		}
+		debug_log = "HD_580 S5 ABDICATION_REFUSED"
+	}
+}
+
+hd_580_check_s5_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_580_s5_done }
+			NOT = { has_global_variable = hd_580_s5_started }
+		}
+		if = {
+			limit = {
+				has_global_variable = hd_580_sanfang_done
+				OR = {
+					has_global_variable = hd_580_court_lost
+					NOT = { hd_580_has_regent_trigger = yes }
+				}
+			}
+			set_global_variable = hd_580_s5_done
+			debug_log = "HD_580 S5 SKIPPED COURT_LOST_OR_NO_REGENT"
+		}
+		else_if = {
+			limit = {
+				OR = {
+					hd_580_age_ge_trigger = { VAR = hd_580_sanfang_done N = 60 }
+					hd_580_tick_ge_trigger = { N = 180 }
+				}
+			}
+			set_global_variable = hd_580_s5_done
+			debug_log = "HD_580 S5 SKIPPED_DEADLINE"
+		}
+	}
+	# 仪式中途被取消（WJ_ab_abort）或玩家天子迟迟不答：开始后 12 跳兜底
+	else_if = {
+		limit = {
+			has_global_variable = hd_580_s5_started
+			NOT = { has_global_variable = hd_580_s5_done }
+			hd_580_age_ge_trigger = { VAR = hd_580_s5_started N = 12 }
+		}
+		set_global_variable = hd_580_s5_done
+		debug_log = "HD_580 S5 STALLED"
+	}
+}
+
+############################################################
+# S6 并后梁（开皇七年，587）。天子的决议：隋已建满 24 跳（电脑满 72 跳）、后梁之主仍是天子的朝贡国或仍据江陵。
+# 征梁主入朝：电脑梁主解除朝贡、地整包归天子、本人入天子宫廷；玩家梁主弹 0610：入朝，或拒绝（天子对其开战，目标南郡）
+############################################################
+# Root：天子
+hd_580_s6_start_effect = {
+	set_global_variable = hd_580_s6_started
+	title:d_nanjun.holder ?= {
+		if = {
+			limit = { is_ai = yes }
+			hd_580_s6_annex_effect = yes
+		}
+		else = { trigger_event = hd_580.0610 }
+	}
+}
+
+# 梁主入朝。Scope：后梁之主
+hd_580_s6_annex_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_580_s6_done }
+			is_alive = yes
+			exists = title:h_china.holder
+			NOT = { this = title:h_china.holder }
+		}
+		set_global_variable = hd_580_s6_done
+		set_global_variable = hd_580_houliang_annexed
+		save_scope_as = hd_580_s6_liang
+		title:h_china.holder = { save_scope_as = hd_580_s6_emp }
+		if = {
+			limit = { is_tributary = yes }
+			end_tributary = yes
+		}
+		if = {
+			limit = {
+				is_landed = yes
+				NOT = { hd_580_in_court_realm_trigger = yes }
+			}
+			hd_580_take_realm_effect = { NEW = scope:hd_580_s6_emp OLD = scope:hd_580_s6_liang }
+		}
+		if = {
+			limit = {
+				is_ruler = no
+				NOT = { employer ?= scope:hd_580_s6_emp }
+			}
+			scope:hd_580_s6_emp = { add_courtier = scope:hd_580_s6_liang }
+		}
+		debug_log = "HD_580 S6 HOULIANG_ANNEXED"
+	}
+}
+
+# 玩家梁主拒绝入朝：天子对其开战，目标南郡。Scope：后梁之主
+hd_580_s6_refuse_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_580_s6_done }
+			exists = title:h_china.holder
+		}
+		set_global_variable = hd_580_s6_refused
+		save_scope_as = hd_580_s6r_liang
+		title:h_china.holder = { save_scope_as = hd_580_s6r_emp }
+		# 抗命即断绝藩属
+		if = {
+			limit = { is_tributary = yes }
+			end_tributary = yes
+		}
+		hd_580_war_effect = { ATT = scope:hd_580_s6r_emp DEF = scope:hd_580_s6r_liang T1 = title:d_nanjun T2 = title:d_nanjun T3 = title:d_nanjun KIND = liang580 }
+		if = {
+			limit = { NOT = { has_global_variable = hd_580_liang580_decided } }
+			set_global_variable = hd_580_s6_done
+			debug_log = "HD_580 S6 REFUSED WAR_START_FAILED"
+		}
+		else = { debug_log = "HD_580 S6 REFUSED WAR_STARTED" }
+	}
+}
+
+hd_580_check_s6_effect = {
+	hd_580_stale_result_effect = { KIND = liang580 KEY = title:c_uuii_p_1813 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s6_done } }
+		if = {
+			limit = { has_global_variable = hd_580_liang580_decided }
+			if = {
+				limit = { hd_580_war_over_trigger = { KIND = liang580 KEY = title:c_uuii_p_1813 } }
+				set_global_variable = hd_580_s6_done
+				hd_580_clear_nbc_active_effect = { KIND = liang580 }
+				if = {
+					limit = { hd_580_court_won_trigger = { KIND = liang580 KEY = title:c_uuii_p_1813 } }
+					set_global_variable = hd_580_s6_won
+					debug_log = "HD_580 S6 COURT_WON"
+				}
+				else = { debug_log = "HD_580 S6 HOULIANG_HELD_OR_DRAW" }
+			}
+		}
+		# 玩家梁主迟迟不答：开始后 6 跳兜底
+		else_if = {
+			limit = { hd_580_age_ge_trigger = { VAR = hd_580_s6_started N = 6 } }
+			set_global_variable = hd_580_s6_done
+			debug_log = "HD_580 S6 STALLED"
+		}
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_580_s6_started }
+				has_global_variable = hd_580_s5_done
+				NOT = { has_global_variable = hd_580_sui_founded }
+			}
+			set_global_variable = hd_580_s6_done
+			debug_log = "HD_580 S6 SKIPPED NO_SUI"
+		}
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_580_s6_started }
+				has_global_variable = hd_580_sui_founded
+				NOT = { hd_580_houliang_master_trigger = yes }
+			}
+			set_global_variable = hd_580_s6_done
+			debug_log = "HD_580 S6 PREEMPTED NO_HOULIANG"
+		}
+		else_if = {
+			limit = {
+				NOT = { has_global_variable = hd_580_s6_started }
+				hd_580_age_ge_trigger = { VAR = hd_580_sui_founded N = 150 }
+			}
+			set_global_variable = hd_580_s6_done
+			debug_log = "HD_580 S6 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+############################################################
+# S7 平陈（开皇八年十月至九年正月，588–589）。天子的决议「伐陈」：隋已建满 36 跳（电脑满 90 跳）、陈主仍据建康。
+# 对陈主开战，目标丹阳、毗陵、吴郡（经连通筛选；周陈隔江，连不上时按守方接壤诸郡，仍不接壤沿用原目标并记 HD_WCT NO_BORDER；开战失败三次放弃）。
+# 行军元帅（global_var:hd_580_s7_marshal）：杨广在世、成年、是天子之子且为朝廷效力 → 天子在世成年诸子中最年长的非储君 → 贺若弼 → 韩擒虎。
+#   元帅有地且不在交战：加入攻方，2 万事件兵归他；否则 2 万兵归天子（主攻），元帅是天子廷臣时任统帅。兵刷在广陵，不在朝廷一系则历阳，再不然长安。
+# 朝廷胜：电脑陈主先让高凉之主归附（电脑直接改投天子、玩家弹 0760），再整包归天子，本人加废帝、入天子宫廷，不处死；
+#   元帅得广陵郡（d_guangling，江北的广陵；地图上扬州 k_uuii_yangzhou 的首府在历阳，江都县挂在历阳郡下，取广陵更合「镇江都」），作天子封臣。
+# 了结（胜、败、白和、失效、开战失败三次、截止、陈主已不据建康、隋未建）一律设 hd_580_s7_done，解除乱世锁
+############################################################
+# Root：天子
+hd_580_s7_start_effect = {
+	save_scope_as = hd_580_s7_emp
+	title:e_jiangdong.holder = { save_scope_as = hd_580_s7_foe }
+	hd_580_war_effect = { ATT = scope:hd_580_s7_emp DEF = scope:hd_580_s7_foe T1 = title:d_danyang T2 = title:d_piling T3 = title:d_wujun KIND = chen580 }
+	if = {
+		limit = { has_global_variable = hd_580_chen580_decided }
+		hd_580_s7_marshal_effect = yes
+		debug_log = "HD_580 S7 WAR_STARTED"
+	}
+	else = {
+		hd_580_war_failed_effect = { NODE = s7 ATT = scope:hd_580_s7_emp DEF = scope:hd_580_s7_foe }
+	}
+}
+
+# 取行军元帅、给兵。Scope：任意（读 scope:hd_580_s7_emp、scope:hd_580_war_chen580）
+hd_580_s7_marshal_effect = {
+	clear_saved_scope = hd_580_s7_m
+	character:imperial_sui_2 ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_adult = yes
+				is_child_of = scope:hd_580_s7_emp
+				hd_580_serves_court_trigger = yes
+			}
+			save_scope_as = hd_580_s7_m
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_s7_m } }
+		scope:hd_580_s7_emp = {
+			ordered_child = {
+				limit = {
+					is_alive = yes
+					is_adult = yes
+					is_male = yes
+					hd_580_serves_court_trigger = yes
+					NOT = { scope:hd_580_s7_emp.designated_heir ?= this }
+					NOT = { scope:hd_580_s7_emp.primary_heir ?= this }
+				}
+				order_by = age
+				save_scope_as = hd_580_s7_m
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_s7_m } }
+		character:heruo_005 ?= {
+			if = {
+				limit = { is_adult = yes hd_580_serves_court_trigger = yes }
+				save_scope_as = hd_580_s7_m
+			}
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_580_s7_m } }
+		character:dongyuan_han_004 ?= {
+			if = {
+				limit = { is_adult = yes hd_580_serves_court_trigger = yes }
+				save_scope_as = hd_580_s7_m
+			}
+		}
+	}
+	hd_580_pick_where_effect = { A = title:c_uuii_p_7062 B = title:c_uuii_p_1984 C = title:c_uuii_p_867 }
+	if = {
+		limit = { exists = scope:hd_580_s7_m }
+		set_global_variable = { name = hd_580_s7_marshal value = scope:hd_580_s7_m }
+		if = {
+			limit = {
+				scope:hd_580_s7_m = {
+					is_landed = yes
+					NOT = { this = scope:hd_580_s7_emp }
+					is_at_war = no
+				}
+			}
+			scope:hd_580_war_chen580 ?= { add_attacker = scope:hd_580_s7_m }
+			hd_580_spawn_effect = { WHO = scope:hd_580_s7_m SIZE = 20000 WHERE = scope:hd_580_where NAME = hd_580_pingchen_army_name }
+			debug_log = "HD_580 S7 MARSHAL_JOINED"
+		}
+		else = {
+			hd_580_spawn_effect = { WHO = scope:hd_580_s7_emp SIZE = 20000 WHERE = scope:hd_580_where NAME = hd_580_pingchen_army_name }
+			hd_580_commander_effect = { WHO = scope:hd_580_s7_emp CMD = scope:hd_580_s7_m TAG = s7_marshal }
+		}
+	}
+	else = {
+		hd_580_spawn_effect = { WHO = scope:hd_580_s7_emp SIZE = 20000 WHERE = scope:hd_580_where NAME = hd_580_pingchen_army_name }
+		debug_log = "HD_580 S7 NO_MARSHAL"
+	}
+}
+
+hd_580_check_s7_effect = {
+	hd_580_stale_result_effect = { KIND = chen580 KEY = title:c_uuii_p_4389 }
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s7_done } }
+		if = {
+			limit = { has_global_variable = hd_580_chen580_decided }
+			if = {
+				limit = { hd_580_war_over_trigger = { KIND = chen580 KEY = title:c_uuii_p_4389 } }
+				set_global_variable = hd_580_s7_done
+				hd_580_clear_nbc_active_effect = { KIND = chen580 }
+				if = {
+					limit = { hd_580_court_won_trigger = { KIND = chen580 KEY = title:c_uuii_p_4389 } }
+					hd_580_s7_won_effect = yes
+				}
+				else = { debug_log = "HD_580 S7 CHEN_HELD_OR_DRAW" }
+			}
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_580_s5_done
+				NOT = { has_global_variable = hd_580_sui_founded }
+			}
+			set_global_variable = hd_580_s7_done
+			debug_log = "HD_580 S7 SKIPPED NO_SUI"
+		}
+		else_if = {
+			limit = {
+				has_global_variable = hd_580_sui_founded
+				NOT = { hd_580_chen_holds_jiankang_trigger = yes }
+			}
+			set_global_variable = hd_580_s7_done
+			debug_log = "HD_580 S7 PREEMPTED CHEN_GONE"
+		}
+		else_if = {
+			limit = { hd_580_age_ge_trigger = { VAR = hd_580_sui_founded N = 180 } }
+			set_global_variable = hd_580_s7_done
+			debug_log = "HD_580 S7 SKIPPED_DEADLINE"
+		}
+	}
+}
+
+hd_580_s7_won_effect = {
+	set_global_variable = hd_580_s7_won
+	title:h_china.holder ?= { save_scope_as = hd_580_s7w_emp }
+	global_var:hd_580_chen580_foe ?= {
+		if = {
+			limit = {
+				is_alive = yes
+				is_ai = yes
+				exists = scope:hd_580_s7w_emp
+				NOT = { this = scope:hd_580_s7w_emp }
+			}
+			save_scope_as = hd_580_s7w_chen
+			# 一、高凉之主（冼夫人、冯氏）归附：先于陈主整包转地，按头衔认人
+			title:d_gaoliang.holder ?= {
+				if = {
+					limit = {
+						is_alive = yes
+						NOT = { this = scope:hd_580_s7w_chen }
+						NOT = { hd_580_in_court_realm_trigger = yes }
+					}
+					if = {
+						limit = { is_ai = yes }
+						hd_580_gaoliang_submit_effect = yes
+					}
+					else = { trigger_event = hd_580.0760 }
+				}
+				else = { debug_log = "HD_580 S7 GAOLIANG_ALREADY_COURT_OR_CHEN" }
+			}
+			# 二、陈主整包归天子，废入宫廷（史载陈叔宝入长安，封长城县公，卒于洛阳）
+			if = {
+				limit = {
+					is_landed = yes
+					NOT = { hd_580_in_court_realm_trigger = yes }
+				}
+				hd_580_take_realm_effect = { NEW = scope:hd_580_s7w_emp OLD = scope:hd_580_s7w_chen }
+				debug_log = "HD_580 S7 CHEN_TO_EMPEROR"
+			}
+			add_trait = former_emperor
+			if = {
+				limit = {
+					is_ruler = no
+					NOT = { employer ?= scope:hd_580_s7w_emp }
+				}
+				scope:hd_580_s7w_emp = { add_courtier = scope:hd_580_s7w_chen }
+			}
+		}
+		else_if = {
+			limit = { is_alive = yes }
+			debug_log = "HD_580 S7 CHEN_PLAYER_KEEPS_REST"
+		}
+	}
+	# 三、行军元帅镇广陵
+	global_var:hd_580_s7_marshal ?= {
+		if = {
+			limit = {
+				exists = scope:hd_580_s7w_emp
+				NOT = { this = scope:hd_580_s7w_emp }
+				hd_580_serves_court_trigger = yes
+			}
+			save_scope_as = hd_580_s7w_m
+			if = {
+				limit = { is_landed = no }
+				set_variable = hd_580_tmp_unlanded
+			}
+			hd_580_give_duchy_effect = { DUCHY = title:d_guangling TO = scope:hd_580_s7w_m LORD = scope:hd_580_s7w_emp }
+			if = {
+				limit = { is_landed = yes }
+				hd_580_set_liege_effect = { LIEGE = scope:hd_580_s7w_emp }
+				if = {
+					limit = {
+						has_variable = hd_580_tmp_unlanded
+						has_title = title:d_guangling
+					}
+					set_primary_title_to = title:d_guangling
+					if = {
+						limit = { title:c_uuii_p_7062.holder ?= this }
+						set_realm_capital = title:c_uuii_p_7062
+					}
+				}
+				debug_log = "HD_580 S7 MARSHAL_GRANTED_GUANGLING"
+			}
+			else = { debug_log = "HD_580 S7 MARSHAL_NOTHING_TO_GRANT" }
+			if = {
+				limit = { has_variable = hd_580_tmp_unlanded }
+				remove_variable = hd_580_tmp_unlanded
+			}
+		}
+	}
+	debug_log = "HD_580 S7 COURT_WON"
+}
+
+# 高凉之主归附天子，头衔保留。Scope：高凉之主
+hd_580_gaoliang_submit_effect = {
+	if = {
+		limit = {
+			is_alive = yes
+			exists = title:h_china.holder
+			NOT = { this = title:h_china.holder }
+		}
+		set_global_variable = hd_580_gaoliang_submitted
+		hd_580_set_liege_effect = { LIEGE = title:h_china.holder }
+		debug_log = "HD_580 S7 GAOLIANG_SUBMITTED"
+	}
+}
+
+############################################################
+# S8 杨广夺嫡（开皇二十年，600）。平陈的行军元帅（global_var:hd_580_s7_marshal）的决议「谋嫡」：平陈朝廷已胜、天子是其父、
+# 自己不是储君、储君是其兄、自己成年有地。电脑在平陈了结后第 130 跳起点。事件链三拍（每拍 20 天）：
+#   0810 结纳重臣（杨素在世且为朝廷效力则写他，否则天子威望最高的电脑封臣，再否则天子本人）
+#   0820 取悦母后（其母在世且是天子之妻才有这一拍；否则改为「矫饰俭德取悦天子」）
+#   0830 构陷太子
+# 每拍可稳取（花钱或威望）或赌（能力对决，成另得威望）；失误两次即败。电脑必走稳取。
+# 三拍过后：原储君是玩家则弹 0840 自救一次（谋略对决）；天子是玩家则弹 0850 自定是否改立。
+# 成：天子改立谋嫡者为储君（set_designated_heir，郡国制是 administrative 政体，原版恒可指定）；原储君去太子身份，
+#   电脑原储君失地（地归天子）入天子宫廷，玩家原储君只失储君之位。不处死
+############################################################
+# Root：谋嫡者
+hd_580_s8_start_effect = {
+	set_global_variable = hd_580_s8_started
+	set_global_variable = { name = hd_580_s8_guang value = this }
+	set_global_variable = { name = hd_580_s8_fails value = 0 }
+	title:h_china.holder ?= {
+		if = {
+			limit = { exists = designated_heir }
+			designated_heir = { save_scope_as = hd_580_s8_old }
+		}
+		else = {
+			primary_heir ?= { save_scope_as = hd_580_s8_old }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_580_s8_old }
+		set_global_variable = { name = hd_580_s8_heir value = scope:hd_580_s8_old }
+		trigger_event = hd_580.0810
+		debug_log = "HD_580 S8 STARTED"
+	}
+	else = { hd_580_s8_fail_effect = { WHY = no_heir } }
+}
+
+# 一拍判定失手：失误加一，满两次即败；否则 20 天后进下一拍 $NEXT$。Scope：谋嫡者
+hd_580_s8_miss_effect = {
+	change_global_variable = { name = hd_580_s8_fails add = 1 }
+	if = {
+		limit = { global_var:hd_580_s8_fails >= 2 }
+		hd_580_s8_fail_effect = { WHY = two_misses }
+	}
+	else = {
+		trigger_event = { id = $NEXT$ days = 20 }
+	}
+}
+
+# 三拍过后：原储君是玩家则自救一次，天子是玩家则由他定夺，否则改立
+hd_580_s8_resolve_effect = {
+	if = {
+		limit = {
+			global_var:hd_580_s8_heir ?= { is_alive = yes is_ai = no }
+		}
+		global_var:hd_580_s8_heir = { trigger_event = { id = hd_580.0840 days = 5 } }
+	}
+	else = { hd_580_s8_emperor_effect = yes }
+}
+hd_580_s8_emperor_effect = {
+	if = {
+		limit = { title:h_china.holder ?= { is_alive = yes is_ai = no } }
+		title:h_china.holder = { trigger_event = { id = hd_580.0850 days = 5 } }
+	}
+	else = { hd_580_s8_success_effect = yes }
+}
+
+hd_580_s8_fail_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s8_done } }
+		set_global_variable = hd_580_s8_done
+		set_global_variable = hd_580_s8_failed
+		debug_log = "HD_580 S8 FAILED $WHY$"
+	}
+}
+
+# 改立：天子以谋嫡者为储君；原储君去太子身份，电脑原储君失地入宫廷，玩家原储君只失储君之位
+hd_580_s8_success_effect = {
+	if = {
+		limit = { NOT = { has_global_variable = hd_580_s8_done } }
+		set_global_variable = hd_580_s8_done
+		title:h_china.holder ?= { save_scope_as = hd_580_s8s_emp }
+		global_var:hd_580_s8_guang ?= {
+			if = {
+				limit = { is_alive = yes }
+				save_scope_as = hd_580_s8s_new
+			}
+		}
+		global_var:hd_580_s8_heir ?= {
+			if = {
+				limit = { is_alive = yes }
+				save_scope_as = hd_580_s8s_old
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_580_s8s_emp
+				exists = scope:hd_580_s8s_new
+				scope:hd_580_s8s_new = { is_child_of = scope:hd_580_s8s_emp }
+			}
+			set_global_variable = hd_580_s8_success
+			scope:hd_580_s8s_emp = { set_designated_heir = scope:hd_580_s8s_new }
+			if = {
+				limit = { scope:hd_580_s8s_emp.designated_heir ?= scope:hd_580_s8s_new }
+				debug_log = "HD_580 S8 HEIR_SET"
+			}
+			else = { debug_log = "HD_580 S8 HEIR_SET_FAILED" }
+			# 原储君
+			if = {
+				limit = {
+					exists = scope:hd_580_s8s_old
+					NOT = { scope:hd_580_s8s_old = scope:hd_580_s8s_new }
+				}
+				# 太子身份（WJ 天家，只管身份不改继承）：原储君带着就清掉，转给新储君；不调 WJ_royal_depose_prince_outcome（它扣正统、加暴政）
+				if = {
+					limit = { scope:hd_580_s8s_old = { has_trait = SanGong_Taizi } }
+					scope:hd_580_s8s_old = { WJ_royal_clear_prince_effect = yes }
+					scope:hd_580_s8s_new = {
+						save_scope_as = taizi
+						if = {
+							limit = { NOT = { has_trait = SanGong_Taizi } }
+							scope:hd_580_s8s_emp = { WJ_royal_install_prince_outcome = yes }
+						}
+					}
+					debug_log = "HD_580 S8 TAIZI_IDENTITY_MOVED"
+				}
+				scope:hd_580_s8s_old = {
+					if = {
+						limit = { is_ai = yes }
+						if = {
+							limit = { is_landed = yes }
+							hd_580_take_realm_effect = { NEW = scope:hd_580_s8s_emp OLD = scope:hd_580_s8s_old }
+						}
+						if = {
+							limit = {
+								is_ruler = no
+								NOT = { employer ?= scope:hd_580_s8s_emp }
+							}
+							scope:hd_580_s8s_emp = { add_courtier = scope:hd_580_s8s_old }
+						}
+						debug_log = "HD_580 S8 OLD_HEIR_DEPOSED"
+					}
+					else = { debug_log = "HD_580 S8 OLD_HEIR_PLAYER_KEEPS_LAND" }
+				}
+			}
+			debug_log = "HD_580 S8 SUCCESS"
+		}
+		else = {
+			set_global_variable = hd_580_s8_failed
+			debug_log = "HD_580 S8 FAILED CHECK"
+		}
+	}
+}
+
+hd_580_check_s8_effect = {
+	if = {
+		limit = {
+			NOT = { has_global_variable = hd_580_s8_done }
+			NOT = { has_global_variable = hd_580_s8_started }
+		}
+		if = {
+			limit = {
+				has_global_variable = hd_580_s7_done
+				OR = {
+					NOT = { has_global_variable = hd_580_s7_won }
+					NOT = { global_var:hd_580_s7_marshal ?= { is_alive = yes is_child_of = title:h_china.holder } }
+				}
+			}
+			set_global_variable = hd_580_s8_done
+			debug_log = "HD_580 S8 SKIPPED NO_WIN_OR_PRINCE"
+		}
+		else_if = {
+			limit = { hd_580_age_ge_trigger = { VAR = hd_580_s7_done N = 220 } }
+			set_global_variable = hd_580_s8_done
+			debug_log = "HD_580 S8 SKIPPED_DEADLINE"
+		}
+	}
+	# 事件链中途断了（人死、玩家迟迟不答）：开始后 8 跳兜底
+	else_if = {
+		limit = {
+			has_global_variable = hd_580_s8_started
+			NOT = { has_global_variable = hd_580_s8_done }
+			hd_580_age_ge_trigger = { VAR = hd_580_s8_started N = 8 }
+		}
+		hd_580_s8_fail_effect = { WHY = stalled }
+	}
+}
