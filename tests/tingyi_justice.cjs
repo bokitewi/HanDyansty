@@ -17,7 +17,8 @@ for(const [file,names] of [
 effects.WJ_ty_grant_gratitude=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_gratitude;
 effects.WJ_ty_grant_grievance=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_grant_grievance;
 const triggers={...defs('common/scripted_triggers/WJ_ty_justice_triggers.txt')};
-triggers.WJ_gs_heavy=defs('common/scripted_triggers/WJ_gs_triggers.txt').WJ_gs_heavy;
+const gs=defs('common/scripted_triggers/WJ_gs_triggers.txt');
+for(const n of ['WJ_gs_heavy','WJ_gs_can_round_up'])triggers[n]=gs[n];
 effects.WJ_gs_lapse_reason=defs('common/scripted_effects/WJ_gs_effects.txt').WJ_gs_lapse_reason;
 for(const n of ['WJ_ty_draft_valid','WJ_ty_execute_valid','WJ_ty_topic_selected'])triggers[n]=defs('common/scripted_triggers/WJ_tingyi_triggers.txt')[n];
 const values={WJ_ty_threshold:defs('common/script_values/WJ_tingyi_values.txt').WJ_ty_threshold,WJ_ty_total:c=>c.score,
@@ -125,6 +126,9 @@ r=runner({effects,triggers,values,primitives:{
   }
   for(const key of ['is_shown','is_valid_showing_failures_only','can_send','auto_accept'])assert(r.check(one(native,key).children,actor,ns),'native warrant gate '+key);
   for(const entry of one(native,'cost').children)assert.equal(r.number(entry,actor,ns),0,'only approved case waives native cost');
+  if(recipient.capturedBeforeAccept){
+   recipient.is_imprisoned=true;recipient.prisonerOf=recipient.imprisoner=recipient.capturedBeforeAccept;
+  }
   r.execute(one(native,'on_accept').children,actor,ns);return true;
  }
  if(n.key==='imprison_character_effect'||n.key==='rightfully_imprison_character_effect'){
@@ -155,39 +159,153 @@ function world(crime=1){
 const check=w=>r.check(triggers.WJ_ty_draft_valid.children,w.author,w.scopes),run=(n,w)=>r.run(n,w.author,w.scopes);
 // Run independently of the older, pre-docket WJ_ty_commit scenarios below.
 if(process.argv.includes('--arrest-receipts')){
+ checkArrestOutcomes();
  for(const [reason,prepare] of [
   ['vacancy',w=>delete w.justice['title:e_minister_of_justice'].holder],
   ['held',w=>w.justice.is_imprisoned=true],
   ['away',w=>w.justice.top_liege=w.outsider],
   ['self',w=>w.author.vars.wj_ty_target=w.justice],
-  ['already',w=>w.target.prisonerOf=w.justice],
+  ['already',w=>{w.target.prisonerOf=w.justice;w.target.is_imprisoned=true;}],
   ['outside',w=>w.target.top_liege=w.outsider],
   ['light',w=>w.author.vars.wj_ty_tier=2]
  ]){
   const w=arrest();prepare(w);const doc=w.scopes.wj_gs_case={vars:{}};
   run('WJ_gs_lapse_reason',w);assert.equal(doc.vars.wj_gs_reason,'flag:WJ_gs_arrest_'+reason);
  }
+ const route=defs('common/character_interactions/WJ_tingyi_interactions.txt').WJ_ty_route_arrest_interaction;
+ const active=gs.WJ_gs_active;
+ for(const action of [1,2])for(const holder of ['justice','outsider']){
+  const w=arrest(action),s=w.scopes,t=w.target;
+  const doc=s.wj_gs_case={vars:{...w.author.vars,wj_gs_until:1030},'title:h_china':w.title};
+  s.actor=w.author;s.recipient=t;
+  const allowed=()=>r.check(one(route,'is_shown').children,w.author,s);
+  assert(allowed()&&check(w)&&r.check(active.children,doc,s));
+  t.is_imprisoned=true;t.imprisoner=t.prisonerOf=w[holder];
+  assert(!allowed(),'right click is still single custody only');
+  if(action===2){
+   assert(check(w)&&r.check(active.children,doc,s));
+   w.sibling.is_imprisoned=true;
+   assert(!check(w)&&!r.check(active.children,doc,s));
+   run('WJ_gs_lapse_reason',w);
+   assert.equal(doc.vars.wj_gs_reason,'flag:WJ_gs_arrest_all_held');
+   w.sibling.is_imprisoned=false;
+   run('WJ_ty_arrest_submit',w);
+   assert.deepEqual(w.sibling.messages.at(-1).counts,[1,1,0]);
+   assert(!t.custodyCalls&&t.prisonerOf===w[holder]&&w.sibling.prisonerOf===w.justice);
+   assert(t.flags.includes('wj_ty_recent_kin')&&t.vars.wj_gs_family_arrest_done);
+   assert(w.sibling.vars.wj_gs_family_arrest_done);
+   t.flags=[];w.sibling.is_imprisoned=false;delete t.house.vars.wj_gs_family_arrest_recent;
+   t.house.members.push({...w.sibling,vars:{}});
+   assert(!r.check(triggers.WJ_ty_arrest_candidate_for.children,t,s,{ACTION:2}),'primary defendant is covered even if previously held');
+   continue;
+  }
+  assert(!check(w)&&!r.check(active.children,doc,s));
+  run('WJ_ty_arrest_submit',w);
+  assert(!t.custodyCalls&&!w.sibling.custodyCalls&&!w.author.finished);
+  run('WJ_gs_lapse_reason',w);
+  assert.equal(doc.vars.wj_gs_reason,'flag:WJ_gs_arrest_already');
+  w.justice.vars.wj_ty_warrant_target=t;w.justice.vars.wj_ty_warrant_court=w.title;
+  r.execute(one(native,'on_accept').children,w.justice,{...s,actor:w.justice,puppet_or_actor:w.justice});
+  assert.equal(t.prisonerOf,w[holder]);assert(!t.custodyCalls);
+ }
+ {
+  const w=arrest();w.target.traits.push('WJ_ty_infamy_6');
+  run('WJ_ty_arrest_submit',w);
+  assert(w.target.is_imprisoned&&!w.target.vars.wj_gs_family_arrest_done);
+  Object.assign(w.author.vars,{wj_ty_topic:11,wj_ty_tier:2,wj_ty_target:w.target,wj_ty_confirmed:1});
+  assert(check(w));
+  run('WJ_ty_arrest_submit',w);
+  assert.equal(w.target.custodyCalls.length,1);
+  assert(w.target.vars.wj_gs_family_arrest_done&&w.sibling.custodyCalls.length===1);
+ }
+ {
+  const w=arrest(2);
+  run('WJ_ty_arrest_submit',w);
+  Object.assign(w.author.vars,{wj_ty_topic:11,wj_ty_tier:1,wj_ty_target:w.target,wj_ty_confirmed:1});
+  assert(!check(w));
+  run('WJ_ty_arrest_submit',w);
+  assert.equal(w.target.custodyCalls.length,1,'family order first: the pending personal order cannot imprison twice');
+ }
  for(const outcome of ['granted','transfer','no_receipt','incomplete']){
   const w=arrest(),doc=w.author.vars.wj_gs_resolving={vars:{wj_gs_result:1}};
   w.target.failCustody=outcome!=='granted';w.justice.outOfRange=outcome==='no_receipt';
-  if(outcome==='transfer'){w.target.is_imprisoned=true;w.target.prisonerOf=w.target.imprisoner=w.author;}
+  if(outcome==='transfer'){w.target.failCustody=false;w.target.capturedBeforeAccept=w.author;}
   run('WJ_ty_arrest_submit',w);
   const msg=w.sibling.messages[0];assert.equal(msg.result,outcome);
   if(outcome==='transfer')assert.equal(msg.jailer,w.author);
+  assert.equal(!!w.target.flags?.includes('wj_ty_recent_arrest'),outcome==='granted');
+  if(outcome==='granted')assert.equal(w.target.expiry.wj_ty_recent_arrest,1000+365*3);
   if(outcome!=='granted')assert.equal(doc.vars.wj_gs_reason,'flag:WJ_ty_arrest_'+outcome+'_desc');
   assert.equal(!!doc.vars.wj_gs_arrest_unfinished,outcome!=='granted');
   assert.equal(doc.vars.wj_gs_result,1);assert(!w.justice.vars.wj_ty_warrant_received);
  }
  for(const missed of [0,1,2]){
-  const w=arrest(2);w.target.traits.push('WJ_ty_infamy_6');
-  w.target.house.members.push({...w.target,is_alive:false},{...w.target,top_liege:w.outsider});
+  const w=arrest(2);
+  const held=[w.justice,w.outsider].map(j=>({...w.target,vars:{},is_imprisoned:true,prisonerOf:j,opinions:[]}));
+  w.target.house.members.push(...held,{...w.target,is_alive:false},{...w.target,top_liege:w.outsider});
   w.sibling.failCustody=missed>0;w.target.failCustody=missed>1;
   run('WJ_ty_arrest_submit',w);
   assert.deepEqual(w.sibling.messages[0].counts,[2,2-missed,missed]);
+  for(const person of held)assert(!person.custodyCalls&&!person.opinions.length);
+  assert.equal(held[1].prisonerOf,w.outsider);
   assert.equal(w.sibling.messages[0].result,missed?'family_partial':'granted');
-  assert.equal(!!w.target.vars.wj_gs_family_arrest_done,!missed);
+  const family=w.target.house;
+  for(const c of [w.target,w.sibling])assert.equal(!!c.vars.wj_gs_family_arrest_done,!missed);
+  assert.equal(!!family.vars.wj_gs_family_arrest_recent,!missed);
+  assert(held.every(c=>!c.vars.wj_gs_family_arrest_done));
+  assert(!w.scopes.lists?.wj_ty_roundup_caught?.length);
+  const eligible=(target,action=2)=>r.check(triggers.WJ_ty_arrest_candidate_for.children,target,w.scopes,{ACTION:action});
+  if(missed===1){
+   assert(w.target.is_imprisoned&&eligible(w.target),'a partial order may retry free relatives while the subject stays in prison');
+   w.sibling.failCustody=false;
+   Object.assign(w.author.vars,{wj_ty_topic:11,wj_ty_tier:2,wj_ty_target:w.target,wj_ty_confirmed:1});
+   run('WJ_ty_arrest_submit',w);
+   assert.deepEqual(w.sibling.messages.at(-1).counts,[1,1,0]);
+   assert(w.target.vars.wj_gs_family_arrest_done&&w.target.custodyCalls.length===1);
+   continue;
+  }
+  for(const c of [w.target,w.sibling,held[0]]){c.is_imprisoned=false;delete c.prisonerOf;}
+  if(missed){assert(eligible(w.target),'unsuccessful order remains eligible after release');continue;}
+  const next=held[0];
+  assert(!eligible(next),'changing the defendant cannot bypass the house protection');
+  delete family.vars.wj_gs_family_arrest_recent;
+  w.sibling.traits.push('WJ_ty_infamy_6');
+  assert(!eligible(w.sibling)&&eligible(w.sibling,1),'collective arrest history does not bar an individual charge');
+  assert(eligible(next));
+  const legacy={...next,vars:{},flags:['wj_ty_recent_kin']};family.members.push(legacy);
+  assert(!eligible(legacy),'respect a legacy flag even without newer personal or household records');
+  const doc=w.scopes.wj_gs_case={vars:{...w.author.vars,wj_ty_target:w.sibling,wj_ty_topic:11,wj_ty_tier:2}};
+  Object.assign(w.author.vars,doc.vars);
+  run('WJ_gs_lapse_reason',w);assert.equal(doc.vars.wj_gs_reason,'flag:WJ_gs_arrest_repeat');
+  w.author.vars.wj_ty_target=next;
+  run('WJ_ty_arrest_submit',w);
+  assert.deepEqual(w.sibling.messages.at(-1).counts,[1,1,0]);
+  assert(next.vars.wj_gs_family_arrest_done&&!w.sibling.is_imprisoned&&!w.target.is_imprisoned);
  }
- console.log('PASS arrest lapses, warrant dispatch, transfer, custody, family counts and receipt cleanup.');
+ // Reuse real confiscation effects. A full treasury refunds the debit and must not lock the target.
+ const penalty=require('./tingyi_royal_penalties.cjs');
+ for(const outcome of ['gold','artifact','refund','refused']){
+  const w=penalty.world(15),t=w.target;
+  if(outcome==='artifact'){t.gold=0;t.artifacts=[{vars:{},artifact_owner:t}];}
+  if(outcome==='refund')Object.defineProperty(w.king,'treasury',{get:()=>0,set:()=>{}});
+  if(outcome==='refused')w.author.score=0;
+  assert(penalty.ready(w));penalty.run(w);
+  const success=['gold','artifact'].includes(outcome);
+  assert.equal(t.flags.includes('wj_ty_recent_seize'),success);
+  assert.equal(!!t.vars.wj_gs_confiscation_done,success);
+  if(!success)assert.equal(t.gold,100);
+  const next=penalty.world(15);next.target.flags=[...t.flags];next.target.vars={...t.vars};
+  assert.equal(penalty.ready(next),!success,'different author, same accused and replenished gold');
+  const aiCanSeize=()=>r.check(gs.WJ_gs_ai_can_seize.children,next.target,next.s);
+  assert.equal(aiCanSeize(),!success);
+  if(!success)continue;
+  const doc=next.s.wj_gs_case={vars:{...next.author.vars,wj_gs_until:30},'title:h_china':next.author['title:h_china']};
+  assert(!r.check(active.children,doc,next.s));
+  r.run('WJ_gs_lapse_reason',next.author,next.s);assert.equal(doc.vars.wj_gs_reason,'flag:WJ_gs_seize_repeat');
+  penalty.run(next);assert.equal(next.target.gold,100);
+  next.target.flags=[];assert(penalty.ready(next)&&!aiCanSeize());
+ }
+ console.log('PASS custody, late capture, family counts, individual and house history, seizure success and failure.');
  return;
 }
 for(let i=1;i<=9;i++){
@@ -249,13 +367,16 @@ for(let i=1;i<=9;i++){
 }
 
 function arrest(action=1){
- const w=world();w.author.vars.wj_ty_topic=11;w.author.vars.wj_ty_tier=action;w.author.portfolio=4;
+ const w=world();if(action===2)w.target.traits.push('WJ_ty_infamy_6');w.author.vars.wj_ty_topic=11;w.author.vars.wj_ty_tier=action;w.author.portfolio=4;
  w.emperor.opinions=[{target:w.target,modifier:action===2?'WJ_ty_charge_6':'WJ_ty_charge_1'}];return w;
 }
+checkArrestOutcomes();
+function checkArrestOutcomes(){
 for(const alreadyPrivate of [false,true])for(const puppetAction of [false,true]){
  const w=arrest();w.justice.fixturePuppetAction=puppetAction;if(alreadyPrivate){w.target.prisonerOf=w.author;w.target.is_imprisoned=true;}
- assert(check(w));run('WJ_ty_commit',w);assert.equal(w.target.prisonerOf,w.justice);
- assert.equal(w.target.custodyCalls[0].helper,alreadyPrivate?'imprison':'imprison_character_effect');
+ if(alreadyPrivate){assert(!check(w));run('WJ_ty_arrest_apply',w);assert.equal(w.target.prisonerOf,w.author);continue;}
+ assert(check(w));run('WJ_ty_arrest_submit',w);assert.equal(w.target.prisonerOf,w.justice);
+ assert.equal(w.target.custodyCalls[0].helper,'imprison_character_effect');
  assert(!w.justice.vars.wj_ty_warrant_target);assert(!w.justice.vars.wj_ty_warrant_court);
  assert.equal(w.sibling.messages[0].result,'granted');assert.equal(w.author.gold,100);
  if(!alreadyPrivate)assert(w.author.nativeCalls===undefined,'native consequences belong to the actual justice');
@@ -265,23 +386,25 @@ for(const alreadyPrivate of [false,true])for(const puppetAction of [false,true])
  for(const c of [child,dead,foreign]){c['title:h_china']=w.title;c.top_liege=w.emperor;c.house=w.target.house;}
  dead.is_alive=false;foreign.top_liege=w.outsider;cadet.top_liege=w.emperor;cadet.house={members:[cadet]};child.is_adult=false;
  w.target.house.members.push(child,dead,foreign);w.sibling.prisonerOf=w.author;w.sibling.is_imprisoned=true;
- assert(check(w));run('WJ_ty_commit',w);
- for(const c of [w.target,w.sibling,child]){assert.equal(c.prisonerOf,w.justice);assert(c.opinions.some(o=>o.target===w.author&&o.modifier==='WJ_ty_proposal_grievance'),'only actually taken family members resent the proposer');}
- for(const c of [dead,foreign,cadet])assert(!c.prisonerOf);assert.equal(w.target.house.vars.wj_ty_house_arrest_cooldown,1);
+ assert(check(w));run('WJ_ty_arrest_submit',w);
+ assert.equal(w.sibling.prisonerOf,w.author);assert(!w.sibling.custodyCalls);
+ for(const c of [w.target,child]){assert.equal(c.prisonerOf,w.justice);assert(c.opinions.some(o=>o.target===w.author&&o.modifier==='WJ_ty_proposal_grievance'),'only actually taken family members resent the proposer');}
+ for(const c of [dead,foreign,cadet])assert(!c.prisonerOf);assert.equal(w.target.house.vars.wj_gs_family_arrest_recent,1);
  assert.equal(w.emperor.tyranny,0);assert.equal(w.emperor.legitimacy,100);assert.equal(w.author.gold,100);
  assert.equal(w.sibling.messages[0].result,'granted');assert(!w.justice.nativeCalls);
 }
-for(const mutate of [w=>w.justice.is_imprisoned=true,w=>w.justice.top_liege=w.outsider,w=>w.justice.house=w.target.house,w=>w.target.house.vars={wj_ty_house_arrest_cooldown:1},w=>w.emperor.opinions=[],w=>{w.emperor.opinions[0].modifier='WJ_ty_charge_1';w.target.traits=['murderer'];}]){
- const w=arrest(2);w.target.house.vars={};mutate(w);assert(!check(w));run('WJ_ty_commit',w);assert(!w.target.prisonerOf);
+for(const mutate of [w=>w.justice.is_imprisoned=true,w=>w.justice.top_liege=w.outsider,w=>w.justice.house=w.target.house,w=>w.target.house.vars={wj_gs_family_arrest_recent:1},w=>w.target.traits=[],w=>{w.emperor.opinions[0].modifier='WJ_ty_charge_1';w.target.traits=['murderer'];}]){
+ const w=arrest(2);w.target.house.vars={};mutate(w);assert(!check(w));run('WJ_ty_arrest_submit',w);assert(!w.target.prisonerOf);
 }
 for(const mutate of [w=>w.justice['title:e_minister_of_justice'].holder=undefined,w=>w.justice.is_alive=false,w=>w.author.vars.wj_ty_target=w.justice]){
- const w=arrest();mutate(w);assert(!check(w));run('WJ_ty_commit',w);assert(!w.target.prisonerOf);
+ const w=arrest();mutate(w);assert(!check(w));run('WJ_ty_arrest_submit',w);assert(!w.target.prisonerOf);
 }
 // No per-person reason gate: the family member needs no crime of their own.
-{const w=arrest(2);w.target.house.vars={};w.sibling.opinions=[];run('WJ_ty_commit',w);assert.equal(w.sibling.prisonerOf,w.justice);}
-for(const action of [1,2]){const w=arrest(action);w.target.failCustody=true;run('WJ_ty_commit',w);assert.equal(w.sibling.messages[0].result,'incomplete');assert(!w.target.house.vars.wj_ty_house_arrest_cooldown);
+{const w=arrest(2);w.target.house.vars={};w.sibling.opinions=[];run('WJ_ty_arrest_submit',w);assert.equal(w.sibling.prisonerOf,w.justice);}
+for(const action of [1,2]){const w=arrest(action);w.target.failCustody=true;run('WJ_ty_arrest_submit',w);assert.equal(w.sibling.messages[0].result,action===1?'incomplete':'family_partial');assert(!w.target.house.vars.wj_gs_family_arrest_recent);
  if(action===2)assert(w.emperor.opinions.length,'family case consumes its main reason only after verified execution');
  // The native single-arrest acceptance consumes reasons before its imprisonment primitive; retain that native ordering.
+}
 }
 {const w=arrest();w.author.is_ai=true;run('WJ_ty_arrest_ai_consider',w);assert.equal(w.target.prisonerOf,w.justice);assert(w.author.lobbied>0);}
 // Native/private emperor restriction is independent of AI status; other AI and players remain eligible.
@@ -377,7 +500,7 @@ for(const [score,held,legacyCooldown] of [[799,true,false],[800,false,false],[80
  w.justice.vars.wj_ty_warrant_target=w.target;w.justice.vars.wj_ty_warrant_court=w.title;assert(r.check(triggers.WJ_ty_justice_warrant.children,w.justice,s));
  s.recipient=w.sibling;assert(!r.check(triggers.WJ_ty_justice_warrant.children,w.justice,s));
 }
-console.log('PASS concrete charges and public custody: offence/grade/reasons, penalties/refusal, expiry/succession/consumption, native single-arrest gates/cost/accept, same-house transfer, foreign/dead/cadet exclusions, absent or implicated justice, 5-year CD, narrow player/AI emperor guard and one-use warrant. Engine rendering, real prisoner transfer and natural AI timing NOT_RUN.');
+console.log('PASS concrete charges and public custody: offence/grade/reasons, penalties/refusal, expiry/succession/consumption, native single-arrest gates/cost/accept, same-house custody exclusions, foreign/dead/cadet exclusions, absent or implicated justice, 5-year CD, narrow player/AI emperor guard and one-use warrant. Engine rendering, real prisoner transfer and natural AI timing NOT_RUN.');
 
 for(const heavy of [false,true])for(const tier of [1,2,3]){
  const w=world(),s=w.scopes;
@@ -468,7 +591,7 @@ for(const score of [649,650]){
  run('WJ_ty_pardon_submit',w);assert.equal(a.gold,20);
 }
 
-// The right-click custody draft keeps invalid cases visible for the confirm tooltip.
+// A vacancy is checked at confirmation. Prisoners cannot open an arrest draft.
 {
  const route=defs('common/character_interactions/WJ_tingyi_interactions.txt').WJ_ty_route_arrest_interaction;
  for(const key of ['interface_priority','common_interaction','icon','category'])assert.equal(one(route,key).value,one(native,key).value);
@@ -476,6 +599,7 @@ for(const score of [649,650]){
   const w=arrest(),s={...w.scopes,actor:w.author,recipient:w.target};
   if(mode==='no-justice')w.justice['title:e_minister_of_justice'].holder=undefined;
   if(mode==='already-held'){w.target.is_imprisoned=true;w.target.prisonerOf=w.justice;}
+  if(mode==='already-held'){assert(!r.check(one(route,'is_shown').children,w.author,s));continue;}
   assert(r.check(one(route,'is_shown').children,w.author,s),mode+' must be openable');
   r.execute(one(route,'on_accept').children,w.author,s);
   assert.equal(w.author.vars.wj_ty_topic,11);assert.equal(w.author.vars.wj_ty_tier,1);assert.equal(w.author.vars.wj_ty_target,w.target);

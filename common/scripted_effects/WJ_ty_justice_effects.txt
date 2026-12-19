@@ -194,21 +194,12 @@ WJ_ty_arrest_prepare = {
  set_variable = { name = wj_ty_role value = 4 }
  WJ_ty_clear_reward_hooks = yes WJ_ty_invalidate = yes
 }
-# Use the native custody primitive for an existing prisoner; actual reassignment remains an engine acceptance check.
-# Existing rightful imprisonment handles ordinary native cleanup and custody opinion; no private cost/merit penalty.
+# Family orders and legacy prosecutions only take free subjects into custody.
 WJ_ty_justice_take_custody = {
- if = { limit = { is_alive = yes WJ_ty_memorial_in_realm = yes NOT = { this = scope:wj_ty_justice } NOT = { this = title:h_china.holder }
-  NOT = { is_imprisoned_by = scope:wj_ty_justice }
- }
+ if = { limit = { WJ_ty_arrest_target = yes NOT = { this = scope:wj_ty_justice } }
   save_scope_as = wj_ty_custody_target
-  if = { limit = { is_imprisoned = yes }
-   scope:wj_ty_justice = { imprison = { target = scope:wj_ty_custody_target type = house_arrest } }
-  }
-  else = {
-   # The existing protection helper expects these native names before its first statement.
-   save_scope_as = new_target scope:wj_ty_justice = { save_scope_as = imprisoner }
-   rightfully_imprison_character_effect = { TARGET = scope:wj_ty_custody_target IMPRISONER = scope:wj_ty_justice }
-  }
+  save_scope_as = new_target scope:wj_ty_justice = { save_scope_as = imprisoner }
+  rightfully_imprison_character_effect = { TARGET = scope:wj_ty_custody_target IMPRISONER = scope:wj_ty_justice }
   if = { limit = { is_imprisoned_by = scope:wj_ty_justice } WJ_ty_grant_grievance = { PERSON = this PATRON = scope:wj_ty_proposer } }
  }
 }
@@ -241,11 +232,17 @@ WJ_ty_arrest_apply = {
      save_scope_value_as = { name = wj_ty_arrest_total value = { value = scope:wj_ty_arrest_total add = 1 } }
      WJ_ty_justice_take_custody = yes
      if = { limit = { is_imprisoned_by = scope:wj_ty_justice }
+      if = { limit = { NOT = { this = scope:wj_ty_target } } add_to_list = wj_ty_roundup_caught }
       save_scope_value_as = { name = wj_ty_arrest_held value = { value = scope:wj_ty_arrest_held add = 1 } }
      }
     }
    }
    save_scope_value_as = { name = wj_ty_arrest_left value = { value = scope:wj_ty_arrest_total subtract = scope:wj_ty_arrest_held } }
+   # 整案办结才登记本次实收的族人，主犯由提交处登记，同一轮后续案件不得沿用此名单。
+   every_in_list = { list = wj_ty_roundup_caught
+    if = { limit = { scope:wj_ty_arrest_left = 0 } set_variable = wj_gs_family_arrest_done }
+    remove_from_list = wj_ty_roundup_caught
+   }
   }
  }
 }
@@ -293,7 +290,7 @@ WJ_ty_arrest_submit = {
     AND = { scope:wj_ty_arrest_action = 1 scope:wj_ty_target = { is_imprisoned_by = scope:wj_ty_justice } }
     AND = { scope:wj_ty_arrest_action = 2 exists = scope:wj_ty_arrest_total scope:wj_ty_arrest_total > 0 scope:wj_ty_arrest_left = 0 }
    } }
-    # The named main defendant has now been arrested under this court case.
+    # 全族案主犯可先已在押，办结时仍须单独记录，不能依赖实收名单。
     # Consume only that person's imprisonment reasons, never the innocent relatives' other crimes.
     scope:wj_ty_emperor = { if = { limit = { has_imprisonment_reason = scope:wj_ty_target } consume_imprisonment_reasons = scope:wj_ty_target } }
     scope:wj_ty_justice = { if = { limit = { has_imprisonment_reason = scope:wj_ty_target } consume_imprisonment_reasons = scope:wj_ty_target } }
@@ -301,8 +298,8 @@ WJ_ty_arrest_submit = {
     if = { limit = { scope:wj_ty_arrest_action = 1 } WJ_ty_grant_grievance = { PERSON = scope:wj_ty_target PATRON = scope:wj_ty_proposer } }
     if = { limit = { scope:wj_ty_arrest_action = 1 } scope:wj_ty_target = { WJ_ty_note_recent = { TERM = arrest } } }
     else_if = { limit = { scope:wj_ty_arrest_action = 2 } scope:wj_ty_target = {
-      WJ_ty_note_recent = { TERM = kin }
       set_variable = wj_gs_family_arrest_done
+      WJ_ty_note_recent = { TERM = kin }
       house ?= { set_variable = { name = wj_gs_family_arrest_recent value = 1 years = 3 } }
      } }
     WJ_ty_arrest_notice = { RESULT = granted }
@@ -667,7 +664,7 @@ WJ_ty_amnesty_submit = {
   if = { limit = { scope:wj_ty_manager_allowed = 1 scope:wj_ty_final_score >= scope:wj_ty_final_threshold }
    WJ_ty_amnesty_apply = yes
    scope:wj_ty_emperor = { WJ_ty_note_recent = { TERM = amnesty } }
-   WJ_ty_amnesty_notice = { RESULT = granted }
+   WJ_pq_succeeded = yes WJ_ty_amnesty_notice = { RESULT = granted }
   }
   else = { WJ_ty_amnesty_notice = { RESULT = refused } }
   WJ_ty_finish_case = yes
@@ -900,7 +897,7 @@ WJ_ty_arrest_preview = {
    scope:imprisoner = { imprison_tyranny_effect = yes }
    scope:recipient = { add_opinion = { target = scope:imprisoner modifier = imprisoned_me } }
   }
-  else = { custom_tooltip = WJ_ty_preview_transfer_custody }
+  else = { custom_tooltip = WJ_gs_arrest_already }
  }
 }
 

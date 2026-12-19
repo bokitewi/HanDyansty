@@ -34,6 +34,29 @@ function docket() {
 const cast = (doc,who,v,mode) => engine.run('WJ_gs_cast',doc,{wj_gs_voice:who,wj_gs_request:v},{METHOD:mode});
 for(const [raw,want] of [[-75,-1],[-74,-0.5],[-25,-0.5],[-24,0],[24,0],[25,0.5],[74,0.5],[75,1]])
   assert.equal(engine.resolve('WJ_gs_grade',{}, {wj_gs_raw:raw}),want);
+// A signed petition adds one frozen bonus, even when all votes are recounted.
+{
+ const item=docket(), baseline=item.vars.wj_gs_score;
+ item.vars.wj_ty_pq_bonus=1000;
+ for(let i=0;i<3;i++){
+  engine.run('WJ_gs_tally',item);
+  assert.equal(item.vars.wj_gs_score,baseline+1000);
+  assert.equal(item.vars.wj_gs_permitted,true,'petitions have no chair veto');
+ }
+ item.vars.wj_gs_stance_1=-1;
+ engine.run('WJ_gs_tally',item);
+ assert.equal(item.vars.wj_gs_score,baseline+1000-550,'chair still casts a weighted vote');
+ const viewer={vars:{wj_gs_view:item,wj_gs_lobby:regent}};
+ item.vars.wj_gs_chair_voice=viewer;
+ for(let i=0;i<5;i++)assert.equal(engine.resolve('WJ_gs_gate_after_'+i,viewer),1);
+ assert.equal(engine.resolve('WJ_gs_permission_preview',viewer),1);
+ delete item.vars.wj_ty_seat_1;
+ engine.run('WJ_gs_tally',item);
+ assert.equal(item.vars.wj_gs_permitted,true,'vacant chair');
+ delete item.vars.wj_ty_pq_bonus;
+ engine.run('WJ_gs_tally',item);
+ assert.equal(item.vars.wj_gs_permitted,undefined,'ordinary cases still require the chair');
+}
 const a=docket(), b=docket();
 {
  const doc=docket(), viewer={vars:{wj_gs_view:doc}};
@@ -200,7 +223,7 @@ const nav=runner({effects,values,primitives:{
   owner.lists[list].push(nav.resolve(e.children.find(n=>n.key==='target').value,owner,s));return true;
  }
 }});
-const assign=block(effects.WJ_gs_file,'if').find(n=>n.key==='title:h_china');
+const assign=effects.WJ_gs_file.children.flatMap(n=>n.children||[]).find(n=>n.key==='title:h_china');
 for(const doc of [a,b,c]){
  doc['title:h_china']=court;
  nav.execute([assign],reader,{root:reader,wj_gs_case:doc});
@@ -248,7 +271,16 @@ const guoshi=read('gui/WJ_guoshi.gui');
 assert.doesNotMatch(ui+code+widgets,/wj_gs_results|WJ_gs_docket|wj_gs_show|WJ_gs_read_cases|WJ_gs_read_results/);
 assert.match(ui,/WJ_gs_agenda_rows = \{ name = "WJ_ty_docket"/);
 assert.match(guoshi,/AddScope\('wj_gs_pick', MakeScopeValue\(Scope.Var\('wj_gs_serial'\).GetValue\)\)/);
-assert.equal((guoshi.match(/WJ_gs_ink = \{ position/g)||[]).length,5);
+const docketRows=guoshi.split('type WJ_gs_agenda_rows = widget')[1].split('type WJ_gs_outcome_line')[0];
+const compactRows=docketRows.split('widget = { size = { 248 74 } alwaystransparent = yes visible = ');
+assert.equal(compactRows.length,3);
+assert.match(compactRows[1],/Not\(Scope.Var\('wj_ty_pq_bonus'\).IsSet\)/);
+for(const i of [1,2]){
+ const row=compactRows[0]+compactRows[i];
+ assert.equal((row.match(/WJ_gs_ink = \{ position/g)||[]).length,i===1?5:6);
+ for(const key of ['WJ_gs_card_vote','WJ_gs_card_people','WJ_gs_card_score'])assert.equal(row.split('text = '+key).length,2);
+ assert.equal(row.includes('WJ_pq_badge'),i===2);
+}
 assert.match(guoshi,/type WJ_gs_ink = text_single \{\s*default_format = "#light_background"/);
 for (const scroll of guoshi.split(/(?:= scrollbox|scrollbox = )\s*\{/).slice(1))
  assert.match(scroll.slice(0,450),/blockoverride "scrollbox_content"/);
@@ -332,7 +364,7 @@ for (const side of ['yes','other']) {
  assert.match(wing,/blockoverride "scrollbox_content"\s*\{\s*fixedgridbox/);
  assert.match(wing,/item = \{ WJ_gs_ballot_item = \{\} \}/);
 }
-const parent=defs('common/scripted_effects/WJ_tingyi_effects.txt');
+const parent={...defs('common/scripted_effects/WJ_tingyi_effects.txt'),...defs('common/scripted_effects/WJ_pq_effects.txt')};
 assert.ok(parent.WJ_ty_refresh_seats.children.some(x=>x.key==='WJ_ty_read_seats'));
 assert.ok(parent.WJ_ty_read_seats);
 assert.ok(read('common/story_cycles/WJ_guoshi.txt').includes('WJ_ty_read_seats = yes'));
@@ -712,7 +744,12 @@ assert.match(popup,/button_standard = \{\s+size = \{ 360 96 \}[^]*?GetScriptedGu
 assert.equal(popup.split("Min_float('(float)500', Multiply_float('(float)100', FixedPointToFloat(GetPlayer.MakeScope.ScriptValue('WJ_gs_count'))))").length-1,2);
 const card=popup.split('button_standard = {')[1];
 const fields=[...card.matchAll(/text_single = \{ position = \{ (\d+) (\d+) \} size = \{ (\d+) (\d+) \}.*alwaystransparent = yes/g)];
-assert.equal(fields.length,5);
+assert.equal(fields.length,6);
+assert.match(card,/position = \{ 221 62 \}[^\n]+wj_ty_pq_bonus[^\n]+text = WJ_pq_badge/);
+for(let i=0;i<fields.length;i++)for(const b of fields.slice(i+1)){
+ const [,x,y,w,h]=fields[i].map(Number),[,u,v,a,c]=b.map(Number);
+ assert(x+w<=u||u+a<=x||y+h<=v||v+c<=y,'agenda labels overlap');
+}
 for (const [,x,y,w,h] of fields) assert(+x + +w<=360 && +y + +h<=96);
 const routes=guoshi.split('\n').filter(r=>r.includes("GetScriptedGui('WJ_gs_read').Execute")).map(r=>r.trim());
 assert.equal(routes[0],routes[1]);

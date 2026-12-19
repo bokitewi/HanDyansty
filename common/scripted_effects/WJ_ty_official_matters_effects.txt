@@ -90,7 +90,7 @@ WJ_ty_official_submit = {
     else = { var:wj_ty_target = { set_variable = { name = wj_ty_official_maocai_cooldown value = 1 years = 1 } } }
     if = { limit = { var:wj_ty_tier = 1 } scope:wj_ty_target = { WJ_ty_note_recent = { TERM = restore } } }
     else_if = { limit = { var:wj_ty_tier = 2 } scope:wj_ty_target = { WJ_ty_note_recent = { TERM = maocai } } }
-    WJ_ty_official_notice = { RESULT = granted }
+    WJ_pq_succeeded = yes WJ_ty_official_notice = { RESULT = granted }
    }
    else = { WJ_ty_official_notice = { RESULT = incomplete } }
   }
@@ -296,7 +296,7 @@ WJ_ty_royal_submit = {
     else_if = { limit = { scope:wj_ty_royal_action = 2 } scope:wj_ty_target = { WJ_ty_note_recent = { TERM = remove_heir } } }
     else_if = { limit = { scope:wj_ty_royal_action = 3 } scope:wj_ty_target = { WJ_ty_note_recent = { TERM = empress } } }
     else_if = { limit = { scope:wj_ty_royal_action = 4 } scope:wj_ty_target = { WJ_ty_note_recent = { TERM = remove_empress } } }
-    WJ_ty_royal_notice = { RESULT = granted }
+    WJ_pq_succeeded = yes WJ_ty_royal_notice = { RESULT = granted }
    }
    else = { WJ_ty_royal_notice = { RESULT = incomplete } }
   }
@@ -394,8 +394,9 @@ WJ_ty_succession_submit = {
   else = {
    # Copy the proposal into the actual successor's existing succession workflow, not the operator's draft.
    scope:wj_ty_target = {
+    WJ_pq_defer = { KIND = throne }
     set_variable = { name = wj_ty_succ_author value = scope:wj_ty_proposer }
-    if = { limit = { scope:wj_ty_succ_kind = 1 } set_variable = { name = wj_ty_succ_operator value = scope:wj_ty_operator } }
+    if = { limit = { scope:wj_ty_succ_kind = 1 exists = scope:wj_ty_emperor.diarch } set_variable = { name = wj_ty_succ_operator value = scope:wj_ty_emperor.diarch } }
     set_variable = { name = wj_ty_succ_emperor value = scope:wj_ty_emperor }
     set_variable = { name = wj_ty_succ_crown value = title:h_china }
     set_variable = { name = wj_ty_succ_kind value = scope:wj_ty_succ_kind }
@@ -412,6 +413,7 @@ WJ_ty_succession_context = {
  save_scope_value_as = { name = wj_ty_succ_kind value = var:wj_ty_succ_kind }
 }
 WJ_ty_succession_clear = {
+ WJ_pq_failed = { KIND = throne }
  remove_variable = wj_ty_succ_author remove_variable = wj_ty_succ_operator remove_variable = wj_ty_succ_emperor remove_variable = wj_ty_succ_crown remove_variable = wj_ty_succ_kind
 }
 # ROOT is the proposed successor here, even when another minister proposed the case.
@@ -441,21 +443,30 @@ WJ_ty_succession_begin = {
 }
 WJ_ty_depose_apply = {
  if = { limit = { var:wj_ty_succ_kind = 1 var:wj_ty_succ_emperor = title:h_china.holder
-  exists = var:wj_ty_succ_operator
-  var:wj_ty_succ_operator ?= { WJ_ty_depose_emperor_valid = yes }
+  OR = {
+   AND = { exists = var:wj_pq_throne var:wj_pq_throne = { var:wj_ty_topic = 17 has_variable = wj_pq_filed } }
+   AND = { exists = var:wj_ty_succ_operator exists = title:h_china.holder.diarch
+    var:wj_ty_succ_operator = title:h_china.holder.diarch
+    var:wj_ty_succ_operator ?= { WJ_ty_depose_emperor_valid = yes }
+   }
+  }
   is_alive = yes is_imprisoned = no top_liege = title:h_china.holder dynasty = title:h_china.holder.dynasty
-  NOT = { this = title:h_china.holder.diarch }
+  NOT = { AND = { exists = title:h_china.holder.diarch this = title:h_china.holder.diarch } }
  }
  # Public vote has passed and the two live participants were rechecked in the successor-rooted entry.
  save_scope_as = wj_ab_successor
  var:wj_ty_succ_emperor = { save_scope_as = wj_ab_old_emperor capital_county = { save_scope_as = wj_ab_imperial_capital } }
  title:h_china = { save_scope_as = wj_ab_throne }
+ clear_saved_scope = wj_ty_depose_regent
+ clear_saved_scope = wj_deposition_office
  scope:wj_ab_old_emperor = {
-  diarch = { save_scope_as = wj_ty_depose_regent }
-  save_scope_value_as = { name = wj_ty_depose_old_swing value = diarchy_swing }
-  save_scope_value_as = { name = wj_ty_depose_restored_swing value = { value = diarchy_swing add = 20 max = 100 } }
-  save_scope_value_as = { name = wj_ty_depose_gain value = { value = scope:wj_ty_depose_restored_swing subtract = scope:wj_ty_depose_old_swing } }
-  if = { limit = { exists = puppeteer puppeteer = scope:wj_ty_depose_regent } save_scope_value_as = { name = wj_restore_control value = yes } }
+  if = { limit = { exists = diarch diarch = { is_alive = yes is_imprisoned = no } }
+   diarch = { save_scope_as = wj_ty_depose_regent }
+   save_scope_value_as = { name = wj_ty_depose_old_swing value = diarchy_swing }
+   save_scope_value_as = { name = wj_ty_depose_restored_swing value = { value = diarchy_swing add = 20 max = 100 } }
+   save_scope_value_as = { name = wj_ty_depose_gain value = { value = scope:wj_ty_depose_restored_swing subtract = scope:wj_ty_depose_old_swing } }
+   if = { limit = { exists = puppeteer puppeteer = scope:wj_ty_depose_regent } save_scope_value_as = { name = wj_restore_control value = yes } }
+  }
  }
  save_scope_value_as = { name = wj_deposition_serial value = WJ_court_takeover_serial }
  WJ_era_capture_throne_handoff = yes
@@ -468,10 +479,10 @@ WJ_ty_depose_apply = {
  title:h_china = {
   WJ_health_cancel_deposition = yes
   set_variable = { name = wj_deposition_health_case value = scope:wj_health_case days = 60 }
-  set_variable = { name = wj_deposition_health_regent value = scope:wj_ty_depose_regent days = 60 }
+  if = { limit = { exists = scope:wj_ty_depose_regent } set_variable = { name = wj_deposition_health_regent value = scope:wj_ty_depose_regent days = 60 } }
   set_variable = { name = wj_deposition_health_monarch value = scope:wj_ab_successor days = 60 }
  }
- scope:wj_ty_depose_regent = {
+ scope:wj_ty_depose_regent ?= {
   WJ_health_begin = { KEY = scope:wj_health_case DAYS = 60 TIMEOUT = WJ_health_power_due }
   WJ_capture_regency_office = yes
   scope:wj_regency_office ?= { save_scope_as = wj_deposition_office }
@@ -479,7 +490,7 @@ WJ_ty_depose_apply = {
    set_variable = { name = wj_deposition_pending value = scope:wj_ab_successor days = 3 }
   }
  }
- if = { limit = { exists = scope:wj_deposition_office } WJ_qin_try_abdication = yes }
+ if = { limit = { OR = { exists = scope:wj_deposition_office exists = var:wj_pq_throne } } WJ_qin_try_abdication = yes }
  if = { limit = { title:h_china.holder = this }
   WJ_health_begin = { KEY = scope:wj_health_case DAYS = 60 TIMEOUT = WJ_health_power_due }
   set_variable = wj_ab_transferred
@@ -488,20 +499,23 @@ WJ_ty_depose_apply = {
   set_primary_title_to = title:h_china
   WJ_qin_handover_capital = yes
   if = { limit = { NOT = { has_government = celestial_government } } change_government = celestial_government }
-  if = { limit = { scope:wj_restore_control = yes scope:wj_ab_old_emperor.puppeteer ?= scope:wj_ty_depose_regent }
+  if = { limit = { exists = scope:wj_ty_depose_regent scope:wj_restore_control = yes scope:wj_ab_old_emperor.puppeteer ?= scope:wj_ty_depose_regent }
    scope:wj_ab_old_emperor = { clear_puppet_status = yes }
   }
   # Same dynasty, same imperial name. No abdication ceremony, country rename, fief dismantling or ritual reward.
   set_variable = wj_cr_empire_settled
   add_realm_law = crowned_emperor set_variable = crowned_emperor_var remove_variable = crowned_king_var
   WJ_era_finish_throne_handoff = yes
-  scope:wj_deposition_office.holder ?= { save_scope_as = wj_deposition_interim }
-  scope:wj_ty_depose_regent = { trigger_event = { id = WJ_ty_peerage.8 days = 1 } }
+  if = { limit = { exists = scope:wj_deposition_office exists = scope:wj_ty_depose_regent }
+   scope:wj_deposition_office.holder ?= { save_scope_as = wj_deposition_interim }
+   scope:wj_ty_depose_regent = { trigger_event = { id = WJ_ty_peerage.8 days = 1 } }
+  }
+  else = { WJ_health_finish_deposition = yes }
   WJ_ab_prepare_placement = yes
  }
  else = {
   WJ_health_finish_deposition = yes
-  scope:wj_ty_depose_regent = { remove_variable = wj_deposition_pending }
+  scope:wj_ty_depose_regent ?= { remove_variable = wj_deposition_pending }
   WJ_ty_succession_context = yes WJ_ty_succession_notice = { RESULT = incomplete } WJ_ab_cleanup = yes
  }
 }
@@ -509,6 +523,7 @@ WJ_ty_depose_apply = {
 }
 WJ_ty_succession_completed = {
  if = { limit = { has_variable = wj_ty_succ_kind title:h_china.holder = this has_variable = wj_ab_transferred }
+  WJ_pq_done = { KIND = throne }
   WJ_ty_succession_context = yes
   if = { limit = { var:wj_ty_succ_kind = 1 }
    if = { limit = { has_character_flag = wj_ty_recent_depose } remove_character_flag = wj_ty_recent_depose }
@@ -571,7 +586,7 @@ WJ_ty_succession_ai_consider = {
 WJ_ty_nine_prepare = {
  WJ_ty_leave_law = yes WJ_ty_peer_land_clear = yes WJ_ty_appointment_clear = yes WJ_ty_removal_clear = yes
  remove_variable = wj_ty_catalog
- set_variable = { name = wj_ty_target value = var:wj_ty_proposer }
+ if = { limit = { NOT = { var:wj_ty_proposer = var:wj_ty_emperor } } set_variable = { name = wj_ty_target value = var:wj_ty_proposer } }
  set_variable = { name = wj_ty_topic value = 20 }
  set_variable = { name = wj_ty_tier value = 1 }
  set_variable = { name = wj_ty_role value = 5 }
@@ -594,6 +609,7 @@ WJ_ty_nine_submit = {
   WJ_ty_reward_capture_votes = yes
   if = { limit = { scope:wj_ty_manager_allowed = 1 scope:wj_ty_final_score >= scope:wj_ty_final_threshold }
    var:wj_ty_target = {
+    WJ_pq_defer = { KIND = nine }
     set_variable = { name = wj_ty_nine_offer value = scope:wj_ty_nine_crown }
     if = { limit = { exists = scope:wj_ty_nine_proposer } set_variable = { name = wj_ty_nine_patron value = scope:wj_ty_nine_proposer } }
     trigger_event = WJ_tingyi.2
@@ -641,6 +657,7 @@ WJ_ty_nine_accept = {
 WJ_ty_nine_decline = {
  if = { limit = { WJ_ty_nine_offer_valid = yes }
   var:wj_ty_nine_offer = { save_scope_as = wj_ty_nine_crown }
+  WJ_pq_failed = { KIND = nine }
   remove_variable = wj_ty_nine_offer remove_variable = wj_ty_nine_patron
   if = { limit = { NOT = { has_character_flag = wj_ty_nine_declined } }
    add_character_flag = wj_ty_nine_declined
@@ -655,13 +672,24 @@ WJ_ty_nine_expire = {
   trigger_if = { limit = { exists = scope:wj_ty_nine_crown } scope:wj_ty_nine_crown = var:wj_ty_nine_offer }
  }
   var:wj_ty_nine_offer = { save_scope_as = wj_ty_nine_crown }
+  WJ_pq_failed = { KIND = nine }
   remove_variable = wj_ty_nine_offer remove_variable = wj_ty_nine_patron
   save_scope_as = wj_ty_nine_recipient
   WJ_ty_nine_message = { RESULT = lapsed }
  }
 }
 WJ_ty_nine_ai_consider = {
- if = { limit = { var:wj_ty_proposer = { WJ_ty_nine_candidate = yes } }
+ if = { limit = { var:wj_ty_proposer = var:wj_ty_emperor }
+  random_vassal = {
+   limit = { WJ_ty_nine_candidate = yes opinion = { target = liege value >= 30 } }
+   save_scope_as = wj_pq_gift
+  }
+  if = { limit = { exists = scope:wj_pq_gift }
+   set_variable = { name = wj_ty_target value = scope:wj_pq_gift }
+   WJ_ty_nine_prepare = yes WJ_ty_new_ai_finish = yes
+  }
+ }
+ else_if = { limit = { var:wj_ty_proposer = { WJ_ty_nine_candidate = yes } }
   WJ_ty_nine_prepare = yes
   WJ_ty_new_ai_finish = yes
  }
@@ -730,6 +758,7 @@ WJ_ty_nine_rite_third = {
   WJ_ty_grant_gratitude = { PERSON = this PATRON = var:wj_ty_nine_patron }
   remove_variable = wj_ty_nine_patron
   WJ_ty_note_recent = { TERM = nine }
+  WJ_pq_done = { KIND = nine }
   WJ_ty_nine_message = { RESULT = accepted }
  }
 }

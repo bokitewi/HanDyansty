@@ -64,7 +64,7 @@ const engine = runner({
    if (branch) engine.execute(branch.children, ctx, scopes);
   } else if (node.key === 'add_character_flag') {
    ctx.flags.push(node.value ?? value(node, 'flag'));
-   if(node.children && value(node,'flag')==='wj_ty_era_filed') ctx.expiry={wj_ty_era_filed:365*Number(value(node,'years'))};
+   if(node.children && value(node,'flag')==='wj_ty_era_filed') (ctx.expiry||={}).wj_ty_era_filed=(scopes.current_date??0)+365*Number(value(node,'years'));
    if (node.children?.some(term => term.key === 'years') && value(node,'flag')==='gaiyuan_flag') ctx.cooldown = one(node, 'years');
   } else if (node.key === 'set_global_variable') {
    ctx['global_var:' + value(node, 'name')] = true;
@@ -138,7 +138,7 @@ for (const aiRuler of [false, true]) {
  secondProposer.is_ai = false;
  assert(courtReady());
  secondProposer.is_ai = true;
- assert(courtReady(),'the retired interval no longer prevents filing a valid slate');
+ assert(courtReady(),'the AI filing cooldown must not invalidate an already filed case');
 }
 emperor.is_ai = false;
 secondProposer.is_ai = false;
@@ -156,11 +156,40 @@ ai['title:h_china'] = {holder:ai,vars:{}};
 delete ai['global_var:SG_nianhao_ganlu'];
 delete ai['global_var:SG_nianhao_zhangwu'];
 proposer.vars.wj_ty_emperor = ai;
-engine.run('WJ_ty_era_offer', proposer, {current_date:0});
+// Execute the topic-specific branch of successful filing, before approval or rejection.
+const filing=defs('common/scripted_effects/WJ_gs_effects.txt').WJ_gs_file;
+const docket=filing.children.find(n=>n.children?.some(x=>x.key==='create_story'));
+const mark=docket.children.find(n=>n.key==='if'&&one(n,'limit').children.some(x=>x.key==='var:wj_ty_topic'&&x.value==='24'));
+const pulse=defs('common/on_action/WJ_tianjia_era_on_actions.txt').WJ_ty_era_ai_pulse;
+const consider=runner({triggers:eraTriggers,primitives:{
+ WJ_ty_memorial_court:()=>true,WJ_ty_inner:c=>c.seat,WJ_ty_memorial_personnel_author:()=>true,
+ WJ_ty_actual_seat:(c,s,n)=>c.seat===(n.value==='yes'),WJ_cr_crowned_king:()=>true
+}});
+const eligible=(holder,seat)=>consider.check(one(pulse,'trigger').children,
+ {is_ai:true,is_alive:true,is_imprisoned:false,seat,vars:{},'title:h_china':{holder}});
+const filed={vars:{wj_ty_topic:23,wj_ty_emperor:ai}};
+engine.execute([mark],filed,{current_date:0});
+assert(!ai.flags.includes('wj_ty_era_filed'));
+filed.vars.wj_ty_topic=24;
+engine.execute([mark],filed,{current_date:0});
+assert.equal(ai.expiry.wj_ty_era_filed,12*365);
+for(const seat of [false,true])assert(!eligible(ai,seat));
+engine.run('WJ_ty_era_offer', proposer, {current_date:30});
 assert.equal(ai.vars.SG_nianhao_yongkang,true);
 assert(ai.flags.includes('wj_ty_recent_era'));
 assert(ai.flags.includes('wj_ty_era_filed'));
-assert.equal(ai.expiry.wj_ty_era_filed,3*365);
+assert.equal(ai.expiry.wj_ty_era_filed,30+12*365);
+assert.equal(ai.flags.filter(f=>f==='wj_ty_era_filed').length,1);
+for(const seat of [false,true]){
+ const at=day=>({...ai,flags:ai.flags.filter(f=>!(ai.expiry[f]<=day))});
+ assert(!eligible(at(30+12*365-1),seat));
+ assert(eligible(at(30+12*365),seat));
+ assert(eligible({...ai,flags:[]},seat),'a new ruler does not inherit the last ruler’s timer');
+}
+const direct={...ai,vars:{},events:[],flags:['wj_era_name_chosen'],expiry:{}};
+engine.run('GaiYuan_effect',direct,{current_date:80});
+assert.equal(direct.expiry.wj_ty_era_filed,80+12*365);
+assert.deepEqual(direct.cooldown.children.map(x=>x.key),['15','20']);
 assert.equal(ai['title:h_china'].vars.wj_ty_era_recent_emperor,undefined);
 assert.equal(ai.cooldown,undefined,'no ordinary independent era cooldown for AI Han proclamations');
 assert.deepEqual(ai.eraWeights,['1','1','1']);

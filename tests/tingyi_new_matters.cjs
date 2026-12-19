@@ -45,7 +45,11 @@ const primitives={
  WJ_contract_kaifu_eligible_trigger:()=>false,
  any_de_jure_county:(c,s,n,p)=>(c.counties||[]).some(x=>r.check(n.children,x,s,p)),
  any_neighboring_county:(c,s,n,p)=>(c.neighbors||[]).some(x=>r.check(n.children,x,s,p)),
- any_vassal_or_below:(c,s,n,p)=>(c.vassals||[]).some(x=>r.check(n.children,x,{...s,prev:c},p)),
+ any_vassal_or_below:(c,s,n,p)=>{
+  const count=n.children.find(x=>x.key==='count'),conditions=n.children.filter(x=>x.key!=='count');
+  const matches=x=>r.check(conditions,x,{...s,prev:c},p);
+  return count?cmp((c.vassals||[]).filter(matches).length,count.op,Number(count.value)):(c.vassals||[]).some(matches);
+ },
  any_direct_de_jure_vassal_title:(c,s,n,p)=>{
   const count=n.children.find(x=>x.key==='count');const found=(c.children||[]).filter(x=>r.check(n.children.filter(x=>x.key!=='count'),x,{...s,prev:c},p)).length;
   return count?cmp(found,count.op,Number(count.value)):found>0;

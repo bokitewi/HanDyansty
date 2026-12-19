@@ -1031,7 +1031,7 @@ for(const [seat,office]of [[3,7],[4,6],[5,8],[6,9]]){
  const callback=`WJ_ty_gui_office_${office}`;
  assert.equal(one(plus,'enabled').value,`"[GetScriptedGui('${callback}').IsValid(GuiScope.SetRoot(GetPlayer.MakeScope).End)]"`);
  assert.equal(one(empty,'filter_mouse').value,'all');assert.equal(one(empty,'alwaystransparent').value,'no','disabled portrait area must not pass input to the full-card role selector');
- assert(one(empty,'tooltip').value.includes(`GetScriptedGui('${callback}').BuildTooltip`));
+ assert(one(empty,'tooltip').value.includes(`GetScriptedGui('${callback}').IsValidTooltip`));
  assert(!member(plus,'tooltip'),'the old unconditional clickable hint is removed');
  const clicks=plus.children.filter(n=>n.key==='onclick');assert.equal(clicks.length,2);
  assert(clicks[0].value.includes(`WJ_ty_gui_role_${seat}`));assert(clicks[1].value.includes(callback));

@@ -444,6 +444,69 @@ for(const id of [11,12,13,14,15]){
  assert.deepEqual(hegemon.laws,['WJ_qin_succession_law','male_only_law']);
 }
 const hooks=defs('common/on_action/WJ_qin_succession_on_actions.txt');
+// The sovereign changes. The same office must still belong to the recorded person.
+{
+ const effects=defs('common/scripted_effects/WJ_qin_succession_effects.txt');
+ const roles=defs('common/scripted_effects/WJ_fief_power_succession_effects.txt').WJ_fief_restore_office.children
+  .map(branch=>one(branch,'WJ_fief_restore_seat')).map(n=>[one(n,'OFFICE').value,one(n,'POSITION').value]);
+ assert.equal(new Set(roles.map(([t])=>t)).size,10);
+ const steps=node=>[node.key,...(node.children||[]).flatMap(steps)];
+ for(const route of ['ecp','lc','qc']){
+  const entry=route==='qc'?'hd_qc_depose_do_effect':'hd_'+route+'_abdicate_effect';
+  const keys=steps(defs('common/scripted_effects/zz_hd_'+route+'_effects.txt')[entry]);
+  assert(!keys.includes('WJ_court_restore_inherited_cabinet'),route+' still calls the removed effect');
+  assert.equal(keys.filter(k=>k==='WJ_qin_try_abdication').length,1);
+  assert(keys.indexOf('WJ_qin_handover_capital')>keys.indexOf('WJ_qin_try_abdication'));
+ }
+ const natural=hooks.WJ_qin_inherited_throne, nextDay=hooks.WJ_qin_check_retained_cabinet;
+ assert(one(hooks.on_title_gain,'on_actions').children.some(n=>n.key===natural.key));
+ const lord=make({tgp_has_access_to_ministry_trigger:true}), empire={holder:lord};
+ lord['title:h_china']=empire;
+ const s={root:lord,title:empire,previous_holder:{is_alive:false},transfer_type:'flag:appointment_succession'};
+ const seated=[];
+ const sim=runner({effects,triggers:{WJ_ty_appointment_ready:defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt').WJ_ty_appointment_ready},values:{},
+  primitives:{WJ_ty_appointment_job_valid:(c,sc,n)=>c.eligible&&one(n,'POSITION').value===c.post&&one(n,'TITLE').value===c.office},
+  onEffect(n,c,sc,p){
+   if(n.key==='trigger_event'){
+    assert.equal(c,lord);assert.equal(one(n,'on_action').value,nextDay.key);assert.equal(one(n,'days').value,'1');
+    sc.scheduled=(sc.scheduled||0)+1;return true;
+   }
+   if(n.key==='assign_councillor_type'){
+    const pos=one(n,'type').value, who=sim.resolve(one(n,'target').value,c,sc,p);
+    assert.equal(c,lord);assert.equal(who.post,pos);
+    assert.equal(one(n,'remove_existing_councillor').value,'no');assert.equal(one(n,'fire_on_actions').value,'no');
+    seated.push(pos);lord['cp:'+pos]=who;lord['council_task:'+pos].councillor=who;who.is_councillor=true;return true;
+   }
+  }});
+ const canQueue=()=>sim.check(one(natural,'trigger').children,lord,s);
+ assert(canQueue());s.transfer_type='flag:conquest';assert(!canQueue());
+ s.transfer_type='flag:inheritance';s.previous_holder.is_alive=true;assert(!canQueue());s.previous_holder.is_alive=false;
+ s.title={};assert(!canQueue());s.title=empire;assert(canQueue());
+ const persons=roles.map(([office,post])=>{
+  const person=make({post,office,eligible:true,is_councillor:false,liege:lord,liege_or_court_owner:lord,WJ_ty_official_disbarred:false});
+  const title={holder:person};person.titles=[title];person['title:'+office]=lord['title:'+office]=title;
+  lord['council_task:'+post]={};return person;
+ });
+ sim.execute(one(natural,'effect').children,lord,s);assert.equal(s.scheduled,1);assert.deepEqual(seated,[]);
+ const run=()=>{if(sim.check(one(nextDay,'trigger').children,lord,s))sim.execute(one(nextDay,'effect').children,lord,s);};
+ empire.holder={};run();assert.deepEqual(seated,[]);empire.holder=lord;
+ const [gone,changed,occupied,busy,unfit,foreign,dead,pending,barred,taskBusy]=persons;
+ gone.titles[0].holder=undefined;changed.titles[0].holder=make();
+ lord['cp:'+occupied.post]=make();busy.is_councillor=true;unfit.eligible=false;
+ foreign.liege=foreign.liege_or_court_owner={};dead.is_alive=false;pending.vars.wj_deposition_pending=lord;
+ barred.WJ_ty_official_disbarred=true;lord['council_task:'+taskBusy.post].councillor=make();
+ run();assert.deepEqual(seated,[],'no reassignment, creation, replacement, or second regent grant');
+ for(const person of persons){
+  person.titles[0].holder=person;person.is_councillor=false;person.eligible=true;person.liege=person.liege_or_court_owner=lord;
+  person.is_alive=true;person.vars={};person.WJ_ty_official_disbarred=false;delete lord['cp:'+person.post];lord['council_task:'+person.post]={};
+ }
+ s.wj_ty_depose_regent=persons[0];delete lord['council_task:'+persons[1].post];
+ run();assert.equal(seated.length,8,'skip the presiding regent even after his marker clears, and unregistered seats');
+ delete s.wj_ty_depose_regent;lord['council_task:'+persons[1].post]={};
+ run();run();assert.deepEqual(seated.sort(),roles.map(([,post])=>post).sort());
+ console.log('PASS throne succession: all ten retained offices, vacancy checks, stale handoffs, three story routes.');
+}
+
 for(const key of ['on_game_start','on_game_start_after_lobby'])
  assert(one(hooks[key],'on_actions').children.some(n=>n.key==='WJ_qin_law_on_start'));
 console.log('PASS: celestial hegemon male-only initialization/load maintenance, immutable laws, female heir/nominee exclusion, blocked deliberation entry and stale execution; independent empire policy remains available.');

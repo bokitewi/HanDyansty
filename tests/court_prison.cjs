@@ -52,7 +52,7 @@ const r = runner({
  onEffect(node, character, scopes) {
   const key = node.key;
   // Mock only the external court docket. Filing must never reach a native order.
-  if (['WJ_gs_save_draft','WJ_ty_read_seats','WJ_gs_restore'].includes(key)) return true;
+  if (['WJ_gs_save_draft','WJ_ty_read_seats','WJ_gs_restore','WJ_ty_ai_lobby_begin'].includes(key)) return true;
   if(key==='WJ_gs_file'){
    assert.equal(character.vars.wj_ty_topic,25);
    assert.equal(character.vars.wj_ty_role,4);
@@ -265,6 +265,21 @@ approve(emperor);
 assert.deepEqual(orders.at(-1), { actor: newMinister, recipient: excluded, action: 'execute_prisoner_interaction' });
 assert.equal(excluded.gaoler, undefined);
 
+// An AI-proposed execution still goes through the docket and native interaction.
+{
+ const source=person({...world,seat:true,is_ai:true});
+ const first=captive(2,'dungeon',{gaoler:newMinister,heavy:true});
+ const pardoned=captive(1,'dungeon',{gaoler:newMinister,heavy:true});
+ newMinister.captives=[first,pardoned];
+ source.lists.wj_prison_batch=[first,pardoned];
+ const before=orders.length;
+ r.run('WJ_prison_file',source,{order:4});
+ assert.equal(orders.length,before);
+ pardoned.heavy=false;
+ approve(source);
+ assert.equal(orders.length,before+1);assert.equal(orders.at(-1).recipient,first);
+ assert(pardoned.is_alive&&pardoned.gaoler===newMinister);
+}
 // A new prisoner cannot replace one who left after filing.
 {
  const first=captive(1,'dungeon',{gaoler:newMinister,heavy:true});

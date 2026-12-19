@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
-const effects={...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt')};
+const effects={...defs('common/scripted_effects/WJ_pq_effects.txt'),...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt')};
 effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;
 for(const [file,names]of [
  ['WJ_tingyi_effects',['WJ_ty_note_recent','WJ_ty_commit','WJ_ty_leave_law','WJ_ty_grant_gratitude','WJ_ty_grant_grievance']],

@@ -11,7 +11,7 @@ const official = defs('common/scripted_triggers/WJ_ty_official_matters_triggers.
 const triggers = {...base,...official};
 for (const id of ['WJ_ty_session','WJ_ty_memorial_personnel_author',
  'WJ_ty_depose_emperor_valid','WJ_ty_abdicate_entity']) delete triggers[id];
-const effects = {...defs('common/scripted_effects/WJ_tingyi_effects.txt'),
+const effects = {...defs('common/scripted_effects/WJ_tingyi_effects.txt'),...defs('common/scripted_effects/WJ_pq_effects.txt'),
  ...defs('common/scripted_effects/WJ_tingyi_appointment_effects.txt'),
  ...defs('common/scripted_effects/WJ_capital_grant_effects.txt'),
  ...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt')};
@@ -370,7 +370,7 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
   for(const click of button.children.filter(n=>n.key==='onclick')){
    const id=/GetScriptedGui\('([^']+)'\)/.exec(click.value)?.[1];if(!watched.has(id))continue;
    assert.equal(one(button,'enabled').value,`"[GetScriptedGui('${id}').IsValid(GuiScope.SetRoot(GetPlayer.MakeScope).End)]"`,id+' actual UI guard');
-   assert(one(button,'tooltip').value.includes(`GetScriptedGui('${id}').BuildTooltip`),id+' actual failure tooltip');checkedButtons++;if(militaryWatched.has(id))checkedMilitary.add(id);
+   assert(one(button,'tooltip').value.includes(`GetScriptedGui('${id}').IsValidTooltip`),id+' actual failure tooltip');checkedButtons++;if(militaryWatched.has(id))checkedMilitary.add(id);
   }
  }
  assert(checkedButtons>40);assert.deepEqual(checkedMilitary,militaryWatched);
@@ -380,6 +380,9 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
 // Third authorized batch: general-in-chief portfolio, using actual character predicates.
 {
  const tr={...defs('common/scripted_triggers/WJ_ty_justice_triggers.txt'),WJ_ty_no_selected_target:base.WJ_ty_no_selected_target};
+ tr.WJ_gs_can_round_up=defs('common/scripted_triggers/WJ_gs_triggers.txt').WJ_gs_can_round_up;
+ const ministry=defs('common/scripted_triggers/zz_hd_minister_gate_triggers.txt');
+ for(const key of ['hd_holds_any_ministry_title_trigger','hd_is_any_ministry_title_trigger'])tr[key]=ministry[key];
  for(const id of ['WJ_ty_heavy_crime','WJ_ty_penalty_artifact'])delete tr[id];
  const ef=defs('common/scripted_effects/WJ_ty_justice_effects.txt');
  const sg={...defs('common/scripted_guis/WJ_ty_justice_guis.txt'),...defs('common/scripted_guis/WJ_ty_war_guis.txt'),...defs('common/scripted_guis/WJ_ty_law_matters_guis.txt')};
@@ -387,17 +390,20 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
  const titles={'title:h_china':throne,'title:e_minister_of_justice':justiceTitle};Object.assign(emperor,titles);
  let e,opens=0;
  const native={always:(c,s,n)=>n.value==='yes',WJ_ty_session:(c,s,n)=>c.session===(n.value==='yes'),WJ_ty_roster_current:(c,s,n)=>c.current===(n.value==='yes'),
-  WJ_ty_memorial_in_realm:c=>c.top_liege===emperor,WJ_ty_heavy_crime:c=>!!c.heavy,
+  WJ_ty_memorial_in_realm:c=>c.top_liege===emperor,WJ_ty_heavy_crime:c=>!!c.heavy,WJ_gs_heavy:c=>!!c.heavy,
   is_imprisoned_by:(c,s,n,p)=>c.prisonerOf===e.resolve(n.value,c,s,p),
   any_house_member:(c,s,n,p)=>c.members.some(x=>e.check(n.children,x,s,p)),
   any_character_artifact:(c,s,n,p)=>c.artifacts.some(x=>e.check(n.children,x,s,p)),
-  WJ_ty_penalty_artifact:c=>c.transferable,WJ_has_official_position_trigger:c=>!!c.official,
-  WJ_has_entry_road_trigger:c=>!!c.entryRoad,is_councillor_of:(c,s,n,p)=>c.councilEmployer===e.resolve(n.value,c,s,p),
+  WJ_ty_penalty_artifact:c=>c.transferable,WJ_fief_powerless:c=>!!c.powerless,
+  is_councillor_of:(c,s,n,p)=>c.councilEmployer===e.resolve(n.value,c,s,p),
+  any_held_title:(c,s,n,p)=>c.titles.some(t=>e.check(n.children,t,{...s,prev:c},p)),
+  any_court_position_type:(c,s,n,p)=>c.posts.some(t=>e.check(n.children,t,{...s,prev:c},p)),
+  WJ_ty_court_position_employed:(c,s,n,p)=>c.posts.includes(e.resolve(one(n,'TYPE').value,c,s,p)),
   any_court_position_employer:(c,s,n,p)=>c.employers.some(x=>e.check(n.children,x,s,p)),
   WJ_ty_war_player:c=>c.warAuthor,has_realm_law:(c,s,n)=>c.laws.includes(n.value),
  };
  for(const id of Object.keys(defs('common/scripted_triggers/WJ_ty_law_matters_triggers.txt')))if(id.startsWith('WJ_ty_law_legal_'))native[id]=c=>c.legal;
- e=runner({effects:ef,triggers:tr,values:{WJ_ty_crime_grade:(c,s)=>s.wj_ty_subject?.severity||0},primitives:native,
+ e=runner({effects:ef,triggers:tr,values:{'court_position_type:WJ_dasima_court_position':'dasima',WJ_ty_crime_grade:(c,s)=>s.wj_ty_subject?.severity||0},primitives:native,
   onEffect(n,c){
    if(['WJ_ty_leave_law','WJ_ty_peer_land_clear','WJ_ty_appointment_clear','WJ_ty_removal_clear','WJ_ty_clear_reward_hooks','WJ_ty_invalidate','WJ_ty_law_bind_subject','WJ_ty_law_capture_before'].includes(n.key))return true;
    if(n.key==='WJ_ty_open'){opens++;delete c.vars.wj_ty_target;c.session=true;c.current=true;return true;}
@@ -416,14 +422,19 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
  t.heavy=true;delete t.house;blocked('WJ_ty_gui_arrest_2',o);t.house=family;t.heavy=false;
  go('WJ_ty_gui_arrest_1',o);assert.equal(o.vars.wj_ty_tier,1);assert.equal(o.vars.wj_ty_target,t);
  assert(e.check(tr.WJ_ty_arrest_candidate.children,t,sc(o),{OPERATOR:o}));
- t.prisonerOf={};assert(is('WJ_ty_gui_arrest_1',o),'transfer from another prison');
- t.prisonerOf=justice;t.heavy=true;const sibling=who();sibling.house=family;family.members.push(sibling);
- blocked('WJ_ty_gui_arrest_1',o);assert(is('WJ_ty_gui_arrest',o));assert(is('WJ_ty_gui_arrest_2',o));
+ t.heavy=true;const sibling=who();sibling.house=family;family.members.push(sibling);
+ for(const jailer of [justice,{}]){
+  t.is_imprisoned=true;t.prisonerOf=jailer;
+  blocked('WJ_ty_gui_arrest_1',o);
+  assert(is('WJ_ty_gui_arrest',o)&&is('WJ_ty_gui_arrest_2',o));
+  sibling.is_imprisoned=true;blocked('WJ_ty_gui_arrest_2',o);blocked('WJ_ty_gui_arrest',o);sibling.is_imprisoned=false;
+ }
+ t.is_imprisoned=false;delete t.prisonerOf;
  o.vars.wj_ty_tier=1;const before={...o.vars};assert(is('WJ_ty_gui_arrest_2',o));assert.deepEqual(o.vars,before,'read-only guard ignores previous single mode');
  go('WJ_ty_gui_arrest_2',o);assert.equal(o.vars.wj_ty_target,t);assert.equal(o.vars.wj_ty_tier,2);
- family.vars.wj_ty_house_arrest_cooldown=1;blocked('WJ_ty_gui_arrest_2',o);blocked('WJ_ty_gui_arrest',o);delete family.vars.wj_ty_house_arrest_cooldown;
- sibling.prisonerOf=justice;blocked('WJ_ty_gui_arrest_2',o);sibling.prisonerOf=undefined;
- sibling.top_liege={};blocked('WJ_ty_gui_arrest_2',o);sibling.top_liege=emperor;
+ t.vars.wj_gs_family_arrest_done=1;blocked('WJ_ty_gui_arrest_2',o);delete t.vars.wj_gs_family_arrest_done;
+ sibling.is_imprisoned=true;assert(is('WJ_ty_gui_arrest_2',o),'free defendant remains eligible when a relative is in custody');
+ sibling.is_imprisoned=false;
  justice.house=family;blocked('WJ_ty_gui_arrest_2',o);delete t.prisonerOf;assert(is('WJ_ty_gui_arrest_1',o));delete justice.house;
  for(const bad of [justice,emperor,{...who(),is_alive:false},{...who(),top_liege:{}}])blocked('WJ_ty_gui_arrest',operator(bad));
  o=operator(t);o.vars.wj_ty_memorial=1;for(const id of ['WJ_ty_gui_arrest','WJ_ty_gui_arrest_1','WJ_ty_gui_arrest_2','WJ_ty_gui_penalty_15','WJ_ty_gui_penalty_16'])blocked(id,o);
@@ -432,11 +443,12 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
  justiceTitle.holder=justice;justice.is_imprisoned=true;assert(is('WJ_ty_gui_arrest_1',o));assert(!e.check(tr.WJ_ty_arrest_ready.children,o,sc(o)));justice.is_imprisoned=false;
  delete o.vars.wj_ty_target;assert(is('WJ_ty_gui_arrest',o));go('WJ_ty_gui_arrest',o);assert.equal(o.vars.wj_ty_tier,0);assert(!Object.hasOwn(o.vars,'wj_ty_target'));
  t=who();o=operator(t);blocked('WJ_ty_gui_penalty_15',o);t.prisonerOf=justice;blocked('WJ_ty_gui_penalty_15',o);t.gold=10;
+ t.flags=['wj_ty_recent_seize'];blocked('WJ_ty_gui_penalty_15',o);t.flags=[];
  assert(is('WJ_ty_gui_penalty_15',o));go('WJ_ty_gui_penalty_15',o);assert.equal(o.vars.wj_ty_topic,15);assert.equal(o.vars.wj_ty_target,t);
  t.gold=0;t.artifacts=[{transferable:false}];blocked('WJ_ty_gui_penalty_15',o);t.artifacts[0].transferable=true;assert(is('WJ_ty_gui_penalty_15',o));
- t=who();o=operator(t);t.prisonerOf=justice;t.entryRoad=true;t.severity=1;
+ t=who();o=operator(t);t.prisonerOf=justice;t.severity=2;t.posts=['favored'];
  assert(is('WJ_ty_gui_penalty_16',o));go('WJ_ty_gui_penalty_16',o);assert.equal(o.vars.wj_ty_topic,16);assert.equal(o.vars.wj_ty_target,t);
- const cases=[['prisonerOf',{}],['entryRoad',false],['is_adult',false],['severity',0],['dynasty',emperor.dynasty],['is_landless_adventurer',true],['councilEmployer',emperor],['employers',[emperor]],['titles',[{tgp_is_minister_title:true}]],['governmentFlags',[]]];
+ const cases=[['prisonerOf',{}],['is_adult',false],['severity',0],['dynasty',emperor.dynasty],['is_landless_adventurer',true],['councilEmployer',emperor],['employers',[emperor]],['titles',[{tgp_is_minister_title:true}]],['governmentFlags',[]]];
  for(const [key,bad]of cases){const old=t[key];t[key]=bad;blocked('WJ_ty_gui_penalty_16',o);t[key]=old;}
  // Empty drafts still enter; no character is fabricated from the proposer.
  o=operator(undefined);delete o.vars.wj_ty_target;assert(is('WJ_ty_gui_penalty_15',o));assert(is('WJ_ty_gui_penalty_16',o));

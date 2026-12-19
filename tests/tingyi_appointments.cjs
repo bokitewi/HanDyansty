@@ -8,7 +8,7 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
-const effects=defs('common/scripted_effects/WJ_tingyi_appointment_effects.txt');
+const effects={...defs('common/scripted_effects/WJ_tingyi_appointment_effects.txt'),...defs('common/scripted_effects/WJ_pq_effects.txt')};
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_military_matters_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/WJ_ty_law_matters_effects.txt'));

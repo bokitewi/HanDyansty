@@ -7,7 +7,8 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
-const effects={...defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt'),...defs('common/scripted_effects/WJ_peerage_effects.txt'),...defs('common/scripted_effects/WJ_real_fief_effects.txt'),...defs('common/scripted_effects/WJ_life_memory_effects.txt')};
+const effects={
+ ...defs('common/scripted_effects/WJ_pq_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_land_effects.txt'),...defs('common/scripted_effects/WJ_ty_peerage_effects.txt'),...defs('common/scripted_effects/WJ_peerage_effects.txt'),...defs('common/scripted_effects/WJ_real_fief_effects.txt'),...defs('common/scripted_effects/WJ_life_memory_effects.txt')};
 effects.WJ_gs_filing_cost=defs('common/scripted_effects/WJ_gs_effects.txt').WJ_gs_filing_cost;
 effects.WJ_ty_note_recent=defs('common/scripted_effects/WJ_tingyi_effects.txt').WJ_ty_note_recent;
 effects.WJ_ty_send_case_result=defs('common/scripted_effects/WJ_tingyi_memorial_effects.txt').WJ_ty_send_case_result;

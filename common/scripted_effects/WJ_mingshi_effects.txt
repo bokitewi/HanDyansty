@@ -2,7 +2,7 @@
 # WJ 资望四轨统一入口
 #
 # 清议在正式入仕前存入清谈，首次正式任职时转入宦海。
-# 正向 VALUE 先减半，再限制为 1～3，保留小数；0 与负数原值传递。
+# 清议、战斗及治理正向 VALUE 减半后限制为 1～3。年度仕历和整场战功直接发最终值。
 # 轨道数据直接由 CK3 保存；历史／测试初始化直接 add_trait_xp，保留原始数值。
 # ============================================================================
 
@@ -45,26 +45,22 @@ WJ_ziwang_qingyi_xp_effect = {
  WJ_qingyi_record_experience = { VALUE = scope:wj_qingyi_earned_xp }
 }
 
+# 年度入口已核实正式任职。兼任只取最高一档，中央认真实官署，地方只认实地官职。
 WJ_ziwang_shili_xp_effect = {
-	if = {
-		limit = {
-			has_trait = WJ_mingshi_trait
-			WJ_has_entry_road_trigger = yes
-		}
-		add_trait_xp = {
-			trait = WJ_mingshi_trait
-			track = zili
-			value = {
-				value = $VALUE$
-				if = {
-					limit = { $VALUE$ > 0 }
-					multiply = 0.5
-					min = 1
-					max = 3
-				}
-			}
-		}
-	}
+ add_trait_xp = {
+  trait = WJ_mingshi_trait
+  track = zili
+  value = {
+   value = 1
+   if = { limit = { tgp_is_any_minister = yes } value = 5 }
+   else_if = {
+    limit = { government_has_flag = government_is_celestial }
+    if = { limit = { WJ_mingshi_local_tier = { TIER = tier_kingdom } } value = 4 }
+    else_if = { limit = { WJ_mingshi_local_tier = { TIER = tier_duchy } } value = 3 }
+    else_if = { limit = { WJ_mingshi_local_tier = { TIER = tier_county } } value = 2 }
+   }
+  }
+ }
 }
 
 WJ_ziwang_wuxun_xp_effect = {
@@ -88,11 +84,112 @@ WJ_ziwang_wuxun_xp_effect = {
 	}
 }
 
+# 按战争的攻守双方记名，战场上的进攻方不一定是宣战方。名单随本场战争销毁。
+WJ_mingshi_record_fighter = {
+ save_temporary_scope_as = wj_mingshi_fighter
+ scope:war = {
+  if = {
+   limit = { exists = scope:wj_mingshi_side_owner }
+   if = {
+    limit = { is_attacker = scope:wj_mingshi_side_owner }
+    WJ_mingshi_add_fighter = { ROSTER = wj_mingshi_attacker_$ROLE$ }
+   }
+   else_if = {
+    limit = { is_defender = scope:wj_mingshi_side_owner }
+    WJ_mingshi_add_fighter = { ROSTER = wj_mingshi_defender_$ROLE$ }
+   }
+  }
+ }
+}
+WJ_mingshi_add_fighter = {
+ if = {
+  limit = { NOT = { is_target_in_variable_list = { name = $ROSTER$ target = scope:wj_mingshi_fighter } } }
+  add_to_variable_list = { name = $ROSTER$ target = scope:wj_mingshi_fighter }
+ }
+}
+
+WJ_mingshi_finish_battle = {
+ combat.combat_war = { save_scope_as = war }
+ side_primary_participant ?= { save_temporary_scope_as = wj_mingshi_side_owner }
+ every_side_commander = {
+  limit = { is_alive = yes has_trait = WJ_mingshi_trait NOT = { is_in_list = wj_mingshi_military_participants } }
+  add_to_list = wj_mingshi_military_participants
+  WJ_mingshi_record_fighter = { ROLE = commanders }
+  if = { limit = { always = $WON$ } WJ_ziwang_wuxun_xp_effect = { VALUE = 4 } }
+ }
+ every_side_knight = {
+  limit = { is_alive = yes has_trait = WJ_mingshi_trait NOT = { is_in_list = wj_mingshi_military_participants } }
+  add_to_list = wj_mingshi_military_participants
+  WJ_mingshi_record_fighter = { ROLE = knights }
+  if = { limit = { always = $WON$ } WJ_ziwang_wuxun_xp_effect = { VALUE = 2 } }
+ }
+ every_in_list = { list = wj_mingshi_military_participants remove_from_list = wj_mingshi_military_participants }
+}
+
+# 胜方参战统治者看本战贡献。军中将士不一定是外交参战人，另读实战名单。
+# 先给主战者与盟友，再给统帅、将士。各身份只取最高档。
+WJ_mingshi_war_victory = {
+ scope:war = {
+  if = {
+   limit = {
+    OR = { hd_peace_is_scripted_war_trigger = yes has_variable = hd_peace_signed_nonce }
+   }
+   set_variable = { name = wj_mingshi_war_paid value = 1 }
+   every_war_participant = {
+    limit = {
+     is_alive = yes
+     has_trait = WJ_mingshi_trait
+     is_$SIDE$_in_war = scope:war
+     save_temporary_scope_as = wj_mingshi_participant
+     scope:war = { war_contribution = { target = scope:wj_mingshi_participant value > 0 } }
+    }
+    if = {
+     limit = { this = scope:$SIDE$ }
+     WJ_mingshi_pay_war_xp = { XP = 5 LIST = wj_mingshi_paid_5 }
+    }
+    else = { WJ_mingshi_pay_war_xp = { XP = 3 LIST = wj_mingshi_paid_3 } }
+   }
+   every_in_list = {
+    variable = wj_mingshi_$SIDE$_commanders
+    limit = { is_alive = yes has_trait = WJ_mingshi_trait NOT = { is_participant_in_war = scope:war } }
+    WJ_mingshi_pay_war_xp = { XP = 3 LIST = wj_mingshi_paid_3 }
+   }
+   every_in_list = {
+    variable = wj_mingshi_$SIDE$_knights
+    limit = { is_alive = yes has_trait = WJ_mingshi_trait NOT = { is_participant_in_war = scope:war } }
+    WJ_mingshi_pay_war_xp = { XP = 1 LIST = wj_mingshi_paid_1 }
+   }
+  }
+ }
+}
+
+WJ_mingshi_pay_war_xp = {
+ if = {
+  limit = { NOT = { is_in_list = wj_mingshi_paid } }
+  add_to_list = wj_mingshi_paid
+  add_to_list = $LIST$
+  add_trait_xp = { trait = WJ_mingshi_trait track = jungong value = $XP$ }
+ }
+}
+
+# 军功阶梯的大功与本次战胜奖取高。延迟复核前按人保存已付额，不在人物身上挂跨战争标记。
+WJ_mingshi_capture_war_credit = {
+ save_scope_value_as = {
+  name = wj_mingshi_war_credit
+  value = {
+   value = 0
+   if = { limit = { is_in_list = wj_mingshi_paid_5 } value = 5 }
+   else_if = { limit = { is_in_list = wj_mingshi_paid_3 } value = 3 }
+   else_if = { limit = { is_in_list = wj_mingshi_paid_1 } value = 1 }
+  }
+ }
+}
+
 WJ_ziwang_zhiji_xp_effect = {
 	if = {
 		limit = {
 			has_trait = WJ_mingshi_trait
-			WJ_has_entry_road_trigger = yes
+			NOT = { has_character_modifier = WJ_temp_official_modifier }
 		}
 		add_trait_xp = {
 			trait = WJ_mingshi_trait

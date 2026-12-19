@@ -4,7 +4,7 @@ const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
 const declarations=defs('common/decisions/WJ_ministry_refusal_decisions.txt');
 const native=defs('common/decisions/dlc_decisions/tgp/tgp_china_decisions.txt');
-const gates={...defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt'),...defs('common/scripted_triggers/WJ_qin_succession_triggers.txt')};
+const gates={WJ_rf_has_fief:defs('common/scripted_triggers/WJ_real_fief_triggers.txt').WJ_rf_has_fief,...defs('common/scripted_triggers/WJ_ministry_refusal_triggers.txt'),...defs('common/scripted_triggers/WJ_qin_succession_triggers.txt')};
 const effects=defs('common/scripted_effects/WJ_ministry_refusal_effects.txt');
 const r=runner({effects,triggers:gates,values:{},primitives:{
  WJ_tenure_free:c=>!c.tenure,
@@ -87,6 +87,7 @@ for(const path of ['common/scripted_effects/hd_special_military_contract_effects
    if(nominee){assert.equal(nominee.appointment_timeout_days,0,'approved nominee must be available during native recalculation');if(!s.reject)t.current_heir=s.wj_ab_old_emperor.primary_heir=nominee;}
    return true;
   }
+  if(n.key==='trigger_event'){assert.equal(one(n,'on_action').value,'WJ_qin_check_retained_cabinet');assert.equal(c,s.wj_ab_successor);s.checks=(s.checks||0)+1;return true;}
   if(n.key==='depose'){s.wj_ab_throne.holder=s.wj_ab_successor;s.deposed=(s.deposed||0)+1;return true;}
   if(n.key==='WJ_ab_capture_families'||n.key==='hd_court_release_effect'||n.key==='every_consort')return true;
  }});
@@ -94,7 +95,7 @@ for(const path of ['common/scripted_effects/hd_special_military_contract_effects
   const old=character(),next=character();old.house={};next.house={};old.laws=['WJ_qin_succession_law'];
   const throne={vars:{},tier:6,holder:old},fief={vars:{wj_rf_rank:2}};old.primary_title=throne;old.titles=[throne];next.titles=[fief];next.appointment_timeout_days=54750;
   old['title:h_china']=throne;const s={root:old,wj_ab_throne:throne,wj_ab_old_emperor:old,wj_ab_successor:next,reject};
-  q.run('WJ_qin_try_abdication',old,s);assert.equal(next.clears,1);assert.equal(next.appointment_timeout_days,54750,'success and refusal both restore ordinary appointment protection');assert.equal(!!s.deposed,!reject);assert.equal(throne.invested,0);assert(!throne.vars.wj_qin_nominee);
+  q.run('WJ_qin_try_abdication',old,s);assert.equal(next.clears,1);assert.equal(next.appointment_timeout_days,54750,'success and refusal both restore ordinary appointment protection');assert.equal(!!s.deposed,!reject);assert.equal(s.checks||0,reject?0:1);assert.equal(throne.invested,0);assert(!throne.vars.wj_qin_nominee);
  }
 }
 console.log('PASS: actual duke/king/hereditary-chancellor protection for player and AI; native refusal; both resume decisions hidden/invalid; protected clearing and longer timers; approved accession temporarily unlocks and restores protection on success/failure. LIVE ENGINE: NOT RUN');

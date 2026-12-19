@@ -2,7 +2,7 @@
 // Production orchestration and real source guards; native marriage/title/custody writes are explicit fixtures.
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
-const defs=f=>byName(parse(read(f))),effects={},triggers={};
+const defs=f=>byName(parse(read(f))),effects=defs('common/scripted_effects/WJ_pq_effects.txt'),triggers={};
 for(const f of ['WJ_ty_official_matters','WJ_ty_justice','WJ_tianjia_royal','WJ_harem']){
  Object.assign(effects,defs('common/scripted_effects/'+f+'_effects.txt'));
  if(f!=='WJ_harem')Object.assign(triggers,defs('common/scripted_triggers/'+f+'_triggers.txt'));
@@ -176,6 +176,7 @@ r=runner({effects,triggers,values,primitives:{
   const throne=s.wj_ab_throne, next=throne.current_heir;
   assert.equal(c,throne.holder);assert.equal(next,s.wj_ab_successor);
   assert.equal(next,throne.vars.wj_qin_nominee);
+  if(c['title:e_minister_chancellor']?.holder)assert.equal(s.wj_qin_councillor_chancellor,c['title:e_minister_chancellor'].holder,'capture the incumbent before depose');
   c.titles=c.titles.filter(x=>x!==throne);
   throne.holder=next;next.titles.push(throne);next.top_liege=next;
   // Fixture states the native county outcomes for these cases.
@@ -205,6 +206,10 @@ r=runner({effects,triggers,values,primitives:{
  if(n.key==='marry'){let b=r.resolve(n.value,c,s,p);c.primary_spouse=b;b.primary_spouse=c;c.spouses.push(b);b.spouses.push(c);return true;}
  if(n.key==='make_concubine'){c.demoted=r.resolve(n.value,c,s,p);return true;}
  if(n.key==='trigger_event'){
+  if(n.children?.some(x=>x.key==='on_action'&&x.value==='WJ_qin_check_retained_cabinet')){
+   assert.equal(c,s.wj_ab_successor);assert.equal(c,s.wj_ab_throne.holder);assert.equal(one(n,'days').value,'1');
+   c.cabinetChecks=(c.cabinetChecks||0)+1;return true;
+  }
   const id=n.value||one(n,'id').value;
   (c.events||=[]).push(id);
   if(['WJ_ty_peerage.7','WJ_ty_peerage.11'].includes(id)){
@@ -528,6 +533,7 @@ for(const [topic,priorFief,otherCapitalHeir] of [[17,'none'],[17,'none',true],[1
   if(wei!==w.fief)assert.deepEqual(outsideCapital.laws,['noble_family_succession_law']);
   assert.deepEqual(w.successorScopes.caseNotices.map(x=>x.result),['ritual_started']);
  }
+ assert.equal(w.target.cabinetChecks,1,'one next-day check for the new ruler');
  assert.equal(outsideCounty.holder,w.justice,'the county follows its own native inheritance');
  assert.equal(imperialCapital.holder===w.target,true,'the new emperor must hold the old imperial county');
  assert.equal(w.target.capital_county===imperialCapital,true,'set the capital after the county transfer');
@@ -575,6 +581,7 @@ for(const file of [
  const w=succession();const throne=w.king['title:h_china'];throne.rejectNominee=true;
  fileSucc(w);beginSucc(w);
  assert.equal(throne.holder,w.king,'an unconfirmed nominee cannot cause deposition');
+ assert(!w.target.cabinetChecks,'failed handoff cannot schedule seat restoration');
  assert.equal(throne.nomineeInvestment,0,'a failed handoff rolls back the native investment');
  assert(!throne.vars.wj_qin_nominee);assert(!w.target.flags.includes('wj_qin_enthronement_nominee'));
  assert(!w.target.vars.wj_ab_placement);assert(w.king.has_active_diarchy);
@@ -586,7 +593,12 @@ for(const tier of [0,1,2,3]){
   w.king.age=age;assert(successionReady(w),'otherwise eligible emperor at age '+age+' and authority '+tier);
  }
 }
-for(const mutation of [w=>delete w.king.puppeteer,w=>w.king.puppeteer=w.justice,w=>w.king.diarch=w.justice,w=>w.target.dynasty={},w=>w.target.top_liege=w.target,w=>w.target.is_imprisoned=true,w=>w.author.vars.wj_ty_memorial=1]){
+for(const mutation of [w=>delete w.king.puppeteer,w=>w.king.puppeteer=w.justice,w=>w.king.diarch=w.justice]){
+ const w=succession();mutation(w);assert(successionReady(w));fileSucc(w);
+ assert.equal(w.target.vars.wj_ty_succ_operator,w.king.diarch,'the current supervisor handles transfer');
+ assert.equal(w.target.vars.wj_ty_succ_author,w.author,'the sponsor stays distinct');
+}
+for(const mutation of [w=>delete w.king.diarch,w=>w.target.dynasty={},w=>w.target.top_liege=w.target,w=>w.target.is_imprisoned=true,w=>w.author.vars.wj_ty_memorial=1]){
  const w=succession();mutation(w);assert(!successionReady(w));fileSucc(w);assert(!w.target.vars.wj_ty_succ_kind);
 }
 {
@@ -594,25 +606,27 @@ for(const mutation of [w=>delete w.king.puppeteer,w=>w.king.puppeteer=w.justice,
  const gui=defs('common/scripted_guis/WJ_ty_official_matters_guis.txt').WJ_ty_gui_succession_17;
  const valid=()=>r.check(one(gui,'is_valid').children,w.author,w.s);
  w.king.age=45;assert(valid());
- w.king.puppeteer=w.justice;assert(!valid());
- w.king.puppeteer=w.author;w.king.diarch=w.justice;assert(!valid());
+ w.king.puppeteer=w.justice;assert(valid());
+ w.king.puppeteer=w.author;w.king.diarch=w.justice;assert(valid());
  const catalogLines=read('localization/simp_chinese/WJ_tingyi_l_simp_chinese.yml').split('\n');
  const catalog=catalogLines.find(line=>line.includes('WJ_ty_catalog_TY25_desc:'));
- const blocked=catalogLines.find(line=>line.includes('WJ_ty_catalog_TY25_blocked_tt:'));
- assert(blocked.includes("GetScriptedGui('WJ_ty_gui_succession_17').BuildTooltip"));
- assert(!blocked.includes('$WJ_ty_catalog_TY25_desc$'));
- assert(blocked.includes('这道奏议，我眼下还不能提到席上'));
+ assert(catalogLines.some(line=>line.includes('WJ_ty_catalog_note_TY25:0 "廷议 · 1000"')));
+ assert(!catalogLines.some(line=>line.includes('WJ_ty_catalog_TY25_blocked_tt:')));
  const inForce=defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt');
  const deposeText=read('localization/simp_chinese/WJ_ty_official_matters_l_simp_chinese.yml');
  const checks = [inForce.WJ_ty_depose_emperor_valid,inForce.WJ_ty_pinned_succession_allowed];
- for(const key of ['need_crown','need_puppet','need_regent','wait_for_placement','need_session','need_seat','need_candidate']){
+ for(const key of ['need_crown','need_regent','wait_for_placement','need_session','need_seat','need_candidate']){
   const name='WJ_ty_depose_'+key;
   assert(checks.some(node=>JSON.stringify(node).includes(name)),name);
   assert(deposeText.split('\n').some(line=>line.includes(name+':0 ')),name);
  }
  const buttons=read('gui/WJ_tingyi.gui').split('\n').filter(line=>line.startsWith('WJ_ty_button =')&&line.includes('text = WJ_ty_catalog_TY25 '));
  assert.equal(buttons.length,2);
- assert(buttons.every(line=>line.includes("Localize('WJ_ty_catalog_TY25_blocked_tt')")));
+ for(const button of buttons){
+  assert(button.includes("Localize('WJ_ty_catalog_TY25')|T][AddLine("));
+  assert(button.includes("Localize('WJ_ty_hint_succession_17'), GetScriptedGui('WJ_ty_gui_succession_17').IsValidTooltip("));
+  assert(!button.includes(".BuildTooltip("));
+ }
  for(const key of ['WJ_ty_succ_depose_puppet','WJ_ty_succ_depose_regent','WJ_ty_succ_same_dynasty']) assert(catalog.includes('$'+key+'$'));
  assert(!catalog.includes('crown_authority'));
 }
@@ -622,14 +636,22 @@ for(const mutation of [w=>delete w.king.puppeteer,w=>w.king.puppeteer=w.justice,
  w.king.age=16;beginSucc(w);
  assert.equal(w.king['title:h_china'].holder,w.target,'a birthday does not invalidate an approved deposition');
 }
-for(const key of ['puppeteer','diarch']){
+{
+ const w=succession();fileSucc(w);w.king.puppeteer=w.justice;beginSucc(w);
+ assert.equal(w.king['title:h_china'].holder,w.target,'a changed puppet relationship cannot veto an approved case');
+}
+for(const key of ['diarch']){
  const w=succession();fileSucc(w);assert.equal(w.target.vars.wj_ty_succ_operator,w.author);
  w.king[key]=w.justice;beginSucc(w);
  assert.equal(w.king['title:h_china'].holder,w.king,'approval lapses after a change of '+key);
  assert.equal(w.successorScopes.caseNotices.at(-1).result,'incomplete');
  assert(!w.target.vars.wj_ty_succ_operator);
 }
-for(const key of ['manager','score']){const w=succession();w.author[key]=key==='manager'?false:0;fileSucc(w);assert(!w.target.vars.wj_ty_succ_kind);assert.equal(w.king['title:h_china'].holder,w.king);}
+for(const [score,manager,passed] of [[999,true,false],[1000,false,false],[1000,true,true]]){
+ const w=succession();Object.assign(w.author,{score,manager});fileSucc(w);
+ assert.equal(!!w.target.vars.wj_ty_succ_kind,passed,'deposition score '+score+', chair '+manager);
+ assert.equal(w.king['title:h_china'].holder,w.king);
+}
 {const w=succession(18);w.target.titles=[];assert(successionReady(w),'the Han court recognizes the completed Nine Bestowments');w.target.vars.wj_ty_nine_rite_stage=2;assert(!successionReady(w),'unfinished rites cannot enter the formal abdication');}
 {
  const w=succession(18);w.target.is_ai=true;
@@ -706,7 +728,7 @@ for(const [declines, expectedReward] of [[0,-1000],[1,1000],[2,3000],[3,4000]]){
 }
 {const w=succession(18);fileSucc(w);beginSucc(w);w.target.flags=w.target.flags.filter(flag=>flag!=='wj_ty_nine_received');r.run('WJ_ab_transfer',w.target,w.successorScopes);assert.equal(w.king['title:h_china'].holder,w.king,'losing the Han qualification during the ritual aborts');assert(!w.target.vars.wj_ty_succ_kind);}
 {const w=succession(18);r.run('WJ_ab_begin',w.target,{root:w.target});assert(!w.target.vars.wj_ab_emperor,'an old Han political/puppet callback cannot skip deliberation');}
-for(const [topic,expected]of [[17,800],[18,1050]]){const w=succession(topic);values.WJ_ty_max=1100;assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),expected);}
+for(const [topic,expected]of [[17,1000],[18,1050]]){const w=succession(topic);values.WJ_ty_max=1100;assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),expected);}
 values.WJ_ty_max=1250;{const w=succession(18);assert.equal(r.number(values.WJ_ty_threshold,w.author,w.s),1200,'threshold follows the actual court maximum');}
 console.log('PASS successor-rooted live deposition/abdication, nominee distinct from proposer, deposition across ages and crown authority tiers, no public/legacy bypass, refusal, stale rite qualification, original three declines and actual retirement/reward, dynamic threshold. Engine title/court/regency transactions NOT_RUN.');
 

@@ -47,6 +47,61 @@ function checkDisabledConditions(){
  assert(shown.has('WJ_ty_gui_budget_store') && shown.has('WJ_gs_consequences'));
  assert(shown.has('WJ_ty_gui_confirm')&&shown.has('WJ_ty_gui_memorial_confirm')&&shown.has('WJ_ty_gui_law_kind_4'));
  for(const name of shown) for(const n of guis[name].children.filter(n=>n.key==='is_valid'))walk(n.children,name);
+
+ // Distinguish the failed outer tooltip from checks it deliberately summarizes.
+ const crown={},ordinary={is_alive:true,top_liege:crown},failed=[];
+ const triggers={...defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'),
+  ...defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt')};
+ for(const k of ['no_attached_self','manager_seat_filled','appointment_chancellor','chancellor_player_entry'])triggers['WJ_ty_'+k]=guards['WJ_ty_'+k];
+ const probe=runner({effects:{},triggers,values:{'title:h_china.holder':()=>crown},primitives:{
+  always:(_c,_s,n)=>n.value==='yes',WJ_ty_session:()=>true,WJ_ty_chancellor_vacant:()=>true,
+  WJ_regency_recorded_at_swing:(c,_s,n)=>c.swing>=Number(one(n,'SWING').value),
+  WJ_peer_base_candidate:()=>false,WJ_peer_valid:()=>false,WJ_royal_prince_candidate:()=>false,
+  WJ_royal_crown_prince:()=>false,WJ_harem_candidate:()=>false,is_spouse_of:()=>false,
+  custom_tooltip:(c,s,n,p)=>{
+   const start=failed.length,ok=probe.check(n.children.filter(y=>y.key!=='text'),c,s,p);
+   failed.length=start;
+   if(!ok)failed.push(one(n,'text').value);
+   return ok;
+  }
+ }});
+ function reasons(id,vars,expected){
+  failed.length=0;
+  const entry=one(guis['WJ_ty_gui_'+id],'is_valid');
+  assert.equal(probe.check(entry.children,{vars}),!expected.length,id);
+  assert.deepEqual(failed,expected,id);
+ }
+ reasons('office_1',{wj_ty_memorial:1},['WJ_mem_seat_only_tt']);
+ reasons('royal_0',{},[]);
+ reasons('royal_0',{wj_ty_target:ordinary},['WJ_ty_ui_royal_family_tt']);
+ for(let i=1;i<=4;i++)reasons('royal_'+i,{wj_ty_target:ordinary},['WJ_ty_royal_target_'+i+'_tt']);
+ reasons('peer_family',{wj_ty_target:{...ordinary,is_male:true},wj_ty_attached_entry:1},['WJ_ty_ui_peer_family_tt']);
+ for(const [swing,why] of [[undefined,'regent'],[59,'power'],[60,null]]){
+  failed.length=0;
+  assert.equal(probe.check(guards.WJ_ty_appointment_chancellor.children,{swing}),!why);
+  assert.deepEqual(failed,why?['WJ_ty_chancellor_'+why+'_tt']:[]);
+ }
+ const gates=guards.WJ_ty_military_ready.children;
+ const draft=read('common/scripted_triggers/WJ_tingyi_triggers.txt');
+ assert.doesNotMatch(draft,/WJ_ty_military_ready = yes\s+WJ_gs_manager_present/);
+ for(const target of [false,true])for(const seat of [false,true]){
+  if(target&&seat)continue;
+  const actor={vars:{wj_ty_proposer:{},wj_ty_emperor:crown,wj_ty_topic:6,wj_ty_tier:1}};
+  if(target)actor.vars.wj_ty_target=ordinary;
+  if(seat)actor.vars.wj_ty_seat_3={is_alive:true};
+  failed.length=0;
+  // Probe siblings separately because the harness short-circuits at the first failure.
+  for(const n of gates.filter(n=>n.key==='custom_tooltip'||n.key==='WJ_ty_manager_seat_filled'))probe.check([n],actor);
+  probe.check(gates.slice(gates.findIndex(n=>n.key==='trigger_if')),actor);
+  assert.deepEqual(failed,[!target&&'WJ_ty_subject_selected_tt',!seat&&'WJ_ty_manager_present_3'].filter(Boolean));
+ }
+ const screen=read('gui/WJ_tingyi.gui').split('\n');
+ const fixed=screen.filter(l=>l.includes('enabled = no'));
+ assert.equal(fixed.length,3);
+ for(const row of fixed)assert.match(row,/\|T\]\[AddLine\(Localize\('(?:WJ_mem_lowest_tier_tt|WJ_ty_choose_topic_first)'\)\)\]/);
+ const rows=screen.filter(l=>/tooltip = ".*WJ_ty_gui_.*\.IsValidTooltip\(/.test(l));
+ assert.equal(rows.length,253,'Action tooltips missing the disabled branch');
+ for(const row of rows)assert.match(row,/tooltip = "\[.+?\|T\]\[AddLine\(Select_CString\(/);
  console.log('PASS: '+shown.size+' tooltip bindings do not expose raw CK3 control predicates.');
 }
 if(process.argv.includes('--disabled-conditions')){

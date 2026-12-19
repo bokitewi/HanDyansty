@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=file=>byName(parse(read(file)));
 const effects={
+ ...defs('common/scripted_effects/WJ_pq_effects.txt'),
  ...defs('common/scripted_effects/WJ_ty_official_matters_effects.txt'),
  ...defs('common/scripted_effects/WJ_mufu_effects.txt'),
 };
@@ -16,6 +17,8 @@ const regency=defs('common/scripted_triggers/WJ_regency_manual_triggers.txt');
 const {WJ_qin_gender_eligible}=defs('common/scripted_triggers/WJ_qin_succession_triggers.txt');
 effects.WJ_ty_note_recent=byName(parse(read('common/scripted_effects/WJ_tingyi_effects.txt'))).WJ_ty_note_recent;
 const r=runner({effects,triggers:{...triggers,...abdication,...regency,WJ_qin_gender_eligible},values,primitives:{
+ is_councillor_of:(c,s,n)=>c.employer===r.resolve(n.value,c,s),
+ has_council_position:(c,s,n)=>n.value===c.office,
  has_trait_xp:(c,s,n)=>one(n,'trait').value==='WJ_mingshi_trait' && one(n,'value').op==='>=' && c[one(n,'track').value]>=Number(one(n,'value').value),
  WJ_qin_hegemony_male_only:()=>false,
  is_diarch_of_target:(c,s,n)=>r.resolve(n.value,c,s)?.diarch===c,
@@ -59,7 +62,7 @@ function court(treasury=800,gold=500){
  const ruler={vars:{},gold,treasury,is_alive:true,has_active_diarchy:true,diarchy:'grand_secretariat',
   diarchy_swing:90,highest_held_title_tier:6,governmentFlags:['government_is_celestial']};
  const realm={holder:ruler},chancellery={tier:5};
- const recipient={vars:{},jungong:100,zhengji:100,is_alive:true,is_ai:false,top_liege:ruler,prestige:0,influence:0,
+ const recipient={vars:{},employer:ruler,office:'WJ_minister_cheng_xiang',jungong:0,zhengji:0,influence_level:0,prestige_level:0,is_alive:true,is_ai:false,top_liege:ruler,prestige:0,influence:0,
   guard:0,gifts:[],flags:[],modifiers:new Set(),titles:[chancellery]};
  ruler.diarch=recipient;
  const proposer=recipient;
@@ -124,15 +127,20 @@ for(const invalidate of [w=>w.realm.holder={},w=>w.ruler.treasury=400,w=>w.recip
 {
  const w=court();w.scopes.score=799;assert(!offer(w));w.scopes.score=800;w.proposer.vars.wj_ty_memorial=1;assert(!offer(w));
 }
-for (const track of ['jungong','zhengji']) {
- const w=court();w.recipient[track]=99;assert(!offer(w),track+' below maximum');
- w.recipient[track]=100;assert(offer(w));w.recipient[track]=99;
+for (const [track,maximum] of Object.entries({jungong:100,zhengji:100,influence_level:5,prestige_level:5})) {
+ const w=court();w.ruler.diarch={};w.recipient[track]=maximum-1;assert(!offer(w),track+' below maximum');
+ w.recipient[track]=maximum;assert(offer(w));w.recipient[track]--;
  run('WJ_ty_nine_accept',w);assert(!w.recipient.flags.includes('wj_ty_nine_received'));
  assert.deepEqual([w.ruler.treasury,w.ruler.gold],[800,500]);
+ const land=court();land.recipient.titles=[];land.recipient[track]=maximum;
+ assert(!offer(land),'rank alone must not replace a high office');
 }
 for(const office of ['e_WJ_minister_cheng_xiang','e_minister_grand_marshal','e_minister_chancellor','e_minister_censor','e_minister_of_war']){
  const w=court();
  w.recipient.titles=[w.recipient['title:'+office]];
+ w.recipient.office=null;
+ assert(!offer(w),'title without the office');
+ w.recipient.office={"e_WJ_minister_cheng_xiang":"WJ_minister_cheng_xiang","e_minister_grand_marshal":"minister_grand_marshal","e_minister_chancellor":"councillor_chancellor","e_minister_censor":"councillor_spymaster","e_minister_of_war":"councillor_marshal"}[office];
  w.ruler.diarchy_swing=89;
  assert(!offer(w),office+' at level 5');
  w.ruler.diarchy_swing=90;
@@ -141,16 +149,19 @@ for(const office of ['e_WJ_minister_cheng_xiang','e_minister_grand_marshal','e_m
 {
  const w=court();
  w.proposer.vars.wj_ty_proposer=w.ruler;
- assert(!offer(w),'another member cannot submit on the regent’s behalf');
+ assert(offer(w),'the emperor may nominate a qualified recipient');
+ const other=court();other.proposer.vars.wj_ty_proposer={};assert(!offer(other),'another minister cannot nominate a recipient');
 }
 {
  const w=court();
  w.recipient.titles=[{vars:{wj_rf_rank:2},tier:5}];
  assert(!offer(w),'a royal fief cannot substitute for a senior office');
  w.recipient.flags=['wj_ty_nine_received'];
- assert(!r.check(abdication.WJ_ab_real_successor.children,w.recipient,w.scopes),'a former chancellor cannot use completed rites to take abdication');
+ assert(r.check(abdication.WJ_ab_real_successor.children,w.recipient,w.scopes),'completed rites survive the later loss of office');
+ w.recipient.vars.wj_ty_nine_rite_stage=2;
+ assert(!r.check(abdication.WJ_ab_real_successor.children,w.recipient,w.scopes),'an incomplete ceremony cannot qualify a former officeholder');
 }
-console.log('PASS nine gifts: five offices, level 6 and funding gates, refusal, repeat offer after decline, one award, unchanged money during voting, stale offer revalidation, and the same flag activating Zhuhu.');
+console.log('PASS nine gifts: five offices, one of five distinctions and funding gates, refusal, repeat offer after decline, one award, unchanged money during voting, stale offer revalidation, and the same flag activating Zhuhu.');
 /** Event callbacks can rebuild the source from the pending author after a save/load. */
 {
  const w=court();assert(offer(w));delete w.scopes.wj_ty_nine_crown;

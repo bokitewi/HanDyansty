@@ -11,6 +11,7 @@ const route=defs('common/scripted_effects/WJ_ty_route_effects.txt');
 const native='E:/SteamLibrary/steamapps/common/Crusader Kings III/game/';
 const opinions={...defs(native+'common/opinion_modifiers/00_opinion_modifiers.txt'),...defs('common/opinion_modifiers/WJ_tingyi_opinions.txt'),...defs('common/opinion_modifiers/WJ_inner_court_opinions.txt')};
 const effects={
+ ...defs('common/scripted_effects/WJ_pq_effects.txt'),
  WJ_ty_district_preview_lines:defs('common/scripted_effects/WJ_ty_military_matters_effects.txt').WJ_ty_district_preview_lines,
  WJ_ty_charge_preview_line:justice.WJ_ty_charge_preview_line,
  WJ_ty_grant_gratitude:common.WJ_ty_grant_gratitude,WJ_ty_grant_grievance:common.WJ_ty_grant_grievance,WJ_ty_reward_favor:common.WJ_ty_reward_favor,

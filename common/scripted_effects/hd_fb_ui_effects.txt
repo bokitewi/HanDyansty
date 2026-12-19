@@ -1,5 +1,5 @@
 ﻿# 家族四机制深化 · 政体窗口「国内集团」页签：收集列表（2026-12-04）
-# 由国内集团页的可见状态调用 hd_fb_ui_rebuild_gui。
+# 供开局预置、集团页签点击及可见期间自动更新共用。
 # 产出（只供界面读，脚本别处不要用）：
 #   玩家身上变量列表 hd_fb_ui_blocs：本朝各家族同盟的盟主（盟主家族族长），玩家所在同盟排第一，其余按凝聚力 × 成员家数从大到小。
 #   各同盟身上变量列表 hd_fb_ui_members：除盟主家族外的成员家族族长。
@@ -64,20 +64,38 @@ hd_fb_ui_prepare_bloc_effect = {
 hd_fb_ui_rebuild_effect = {
 	clear_variable_list = hd_fb_ui_blocs
 	if = {
-		limit = {
-			tgp_uses_house_blocs_trigger = yes
-			exists = top_liege
-		}
+		limit = { tgp_uses_house_blocs_trigger = yes exists = top_liege }
 		save_scope_as = hd_fb_ui_p
 		top_liege = { save_scope_as = hd_fb_ui_top }
-		# 1. 本朝的家族同盟（有盟主家族且族长在世，盟主与玩家同一最高领主）
-		every_confederation = {
+		# 本盟先入册。盟主不在本朝时与其余集团适用相同的筛选。
+		house.house_confederation ?= {
+			if = {
+				limit = {
+					has_leading_house = yes
+					exists = leading_house.house_head
+					leading_house.house_head.top_liege ?= scope:hd_fb_ui_top
+				}
+				scope:hd_fb_ui_p = {
+					add_to_variable_list = { name = hd_fb_ui_blocs target = prev.leading_house.house_head }
+				}
+			}
+		}
+		# 直接遍历并排序本朝集团。每位玩家单独计名册，不共用跨玩家的临时列表。
+		ordered_confederation = {
 			limit = {
 				has_leading_house = yes
 				exists = leading_house.house_head
 				leading_house.house_head.top_liege ?= scope:hd_fb_ui_top
 			}
-			add_to_temporary_list = hd_fb_ui_tmp
+			order_by = { value = cohesion multiply = list_size:confederation_member_house }
+			max = 100
+			check_range_bounds = no
+			scope:hd_fb_ui_p = {
+				if = {
+					limit = { NOT = { is_target_in_variable_list = { name = hd_fb_ui_blocs target = prev.leading_house.house_head } } }
+					add_to_variable_list = { name = hd_fb_ui_blocs target = prev.leading_house.house_head }
+				}
+			}
 			save_temporary_scope_as = hd_fb_ui_b
 			clear_variable_list = hd_fb_ui_members
 			hd_fb_ui_prepare_bloc_effect = yes
@@ -92,38 +110,14 @@ hd_fb_ui_rebuild_effect = {
 				}
 			}
 		}
-		# 2. 玩家所在同盟排第一
-		house ?= {
-			house_confederation ?= {
-				if = {
-					limit = { is_in_list = hd_fb_ui_tmp }
-					save_temporary_scope_as = hd_fb_ui_mine
-					leading_house.house_head = { save_temporary_scope_as = hd_fb_ui_lead }
-					scope:hd_fb_ui_p = {
-						add_to_variable_list = { name = hd_fb_ui_blocs target = scope:hd_fb_ui_lead }
-					}
-				}
-			}
-		}
-		# 3. 其余按强弱从大到小
-		ordered_in_list = {
-			list = hd_fb_ui_tmp
-			limit = {
-				trigger_if = {
-					limit = { exists = scope:hd_fb_ui_mine }
-					NOT = { this = scope:hd_fb_ui_mine }
-				}
-			}
-			order_by = {
-				value = cohesion
-				multiply = list_size:confederation_member_house
-			}
-			max = 99
-			check_range_bounds = no
-			leading_house.house_head = { save_temporary_scope_as = hd_fb_ui_lead }
-			scope:hd_fb_ui_p = {
-				add_to_variable_list = { name = hd_fb_ui_blocs target = scope:hd_fb_ui_lead }
-			}
-		}
+	}
+}
+
+hd_fb_ui_close_founder_list = {
+	if = {
+		limit = { has_variable = hd_fb_ui_founding }
+		remove_variable = hd_fb_ui_founding
+		clear_variable_list = hd_fb_ui_founders
+		WJ_pq_picker_clear = yes
 	}
 }

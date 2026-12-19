@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const {parse,read,byName,one,runner} = require('./helpers/ck3_effect_harness');
 const defs = file => byName(parse(read(file)));
-const effects = defs('common/scripted_effects/WJ_ty_law_matters_effects.txt');
+const effects = {...defs('common/scripted_effects/WJ_ty_law_matters_effects.txt'),...defs('common/scripted_effects/WJ_pq_effects.txt')};
 effects.WJ_ty_note_recent=defs('common/scripted_effects/WJ_tingyi_effects.txt').WJ_ty_note_recent;
 effects.WJ_ty_law_record_success = defs('common/scripted_effects/WJ_tingyi_effects.txt').WJ_ty_law_record_success;
 const triggers = defs('common/scripted_triggers/WJ_ty_law_matters_triggers.txt');

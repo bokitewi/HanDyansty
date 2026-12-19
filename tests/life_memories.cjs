@@ -4,7 +4,10 @@ const assert = require('node:assert/strict');
 const { read, parse, byName, one, runner } = require('./helpers/ck3_effect_harness');
 const definitions = (file) => byName(parse(read(file)));
 const effects = definitions('common/scripted_effects/WJ_life_memory_effects.txt');
-effects.WJ_era_chronicle_ensure_name = definitions('common/scripted_effects/WJ_tianjia_era_effects.txt').WJ_era_chronicle_ensure_name;
+const eraEffects = definitions('common/scripted_effects/WJ_tianjia_era_effects.txt');
+for (const key of ['WJ_era_chronicle_ensure_name', 'WJ_era_chronicle_submit_label', 'WJ_era_chronicle_commit_label'])
+  effects[key] = eraEffects[key];
+effects.hd_fr_recommend_effect = definitions('common/scripted_effects/hd_fr_effects.txt').hd_fr_recommend_effect;
 const mufu = definitions('common/scripted_effects/WJ_mufu_effects.txt');
 effects.WJ_mufu_attach = mufu.WJ_mufu_attach;
 effects.WJ_mufu_attach_validated = mufu.WJ_mufu_attach_validated;
@@ -53,7 +56,11 @@ for (const type of Object.values(types)) {
     }
   }
 }
-assert.equal(one(scriptedDeath, 'effect').children[0].key, 'WJ_life_record_summary');
+// The realm succession snapshot runs first. Summarize once before death cleanup.
+const deathEffects = one(scriptedDeath, 'effect');
+const lifeRecord = one(deathEffects, 'WJ_life_record_summary');
+assert.equal(lifeRecord.value, 'yes');
+assert(deathEffects.children.indexOf(lifeRecord) < deathEffects.children.indexOf(one(deathEffects, 'WJ_name_before_death')));
 const loss = one(titleEvents['title_event.9901'], 'immediate');
 assert.equal(one(loss, 'clear_variable_list').value, 'lost_titles');
 assert.match(read('events/title_events.txt'), /WJ_life_annotate_appointment = yes/);
@@ -72,6 +79,7 @@ const e = runner({
     has_trait: (ctx, scopes, node) => (ctx.traits || []).includes(e.resolve(node.value, ctx, scopes) ?? node.value),
     has_trait_flag: (ctx, scopes, node) => ctx.flags.includes(node.value),
     any_memory: (ctx, scopes, node, params) => ctx.memories.some((m) => e.check(node.children, m, { ...scopes, prev: ctx }, params)),
+    any_target_title: (ctx, scopes, node, params) => ctx.targets.some(t => e.check(node.children,t,{...scopes,prev:ctx},params)),
     tgp_is_minister_title: (ctx) => !!ctx.minister,
     is_councillor_of: (ctx, scopes, node) => ctx.employer === e.resolve(node.value, ctx, scopes),
     NAND: (ctx, scopes, node, params) => !e.check(node.children, ctx, scopes, params),
@@ -200,6 +208,11 @@ assert.equal(observer.memories.length, 0);
 
 const siegeContext = { root: official, war: {}, county: {}, barony: { title_province: { is_county_capital: true } }, previous_controller: ch() };
 const canRecord = () => e.check(one(siege, 'trigger').children, official, siegeContext);
+assert.equal(canRecord(), false, 'no province');
+const seat = siegeContext.county;
+seat.kingdom = { title_capital_county: {} };
+assert.equal(canRecord(), false, 'an ordinary county seat must not write a memory');
+seat.kingdom.title_capital_county = seat;
 assert.equal(canRecord(), true);
 e.execute(one(siege, 'effect').children, official, siegeContext);
 assert.equal(canRecord(), false);
@@ -207,6 +220,59 @@ siegeContext.war = {};
 assert.equal(canRecord(), true);
 siegeContext.barony.title_province.is_county_capital = false;
 assert.equal(canRecord(), false);
+
+// Exercise the production title filter, including two transfers on the same day.
+const flatten = n => [n, ...(n.children || []).flatMap(flatten)];
+const gain = definitions('common/on_action/title_on_actions.txt').on_title_gain;
+const batch = flatten(gain).filter(n => n.children?.some(c => c.key === 'root' &&
+  c.children?.some(a => a.key === 'trigger_event' && a.children?.some(t => t.value === 'title_event.9900'))));
+assert.equal(batch.length, 1);
+const admission = one(batch[0], 'limit').children;
+const governor = ch({capital_county: seat});
+const shouldQueue = (why, title, who = governor) =>
+  e.check(admission,who,{root:who,title,transfer_type:'flag:'+why});
+const commandery = { ...county, tier:3 }, province = { ...county, tier:4 };
+for (const why of ['created','conquest','conquest_claim','conquest_holy_war','conquest_support','conquest_populist']) {
+  assert.equal(shouldQueue(why, county), false);
+  assert.equal(shouldQueue(why, commandery), false);
+  assert.equal(shouldQueue(why, province), true);
+}
+for (const why of ['appointment','appointment_succession','stepped_down','granted','inheritance','abdication'])
+  assert.equal(shouldQueue(why, county), true);
+assert.equal(shouldQueue('conquest',county,ch()), true);
+assert.equal(shouldQueue('conquest',county,ch({capital_county:county})), true);
+assert.equal(shouldQueue('created',{...commandery,vars:{wj_rf_rank:1}}), true);
+assert.equal(shouldQueue('created',{...commandery,is_landless_type_title:true}), true);
+assert.equal(shouldQueue('created',commandery,ch({capital_county:seat,vars:{city_construction_is_castle:county}})),true);
+assert.equal(shouldQueue('created',commandery,ch({capital_county:seat,governmentFlags:[]})),true);
+
+// A late minor title or old county capture must not crowd out the offices and field battles.
+const hero = ch();
+const transfer = (date,landed_title,reason) => memory(hero,'ascended_throne_memory',date,
+  {wj_life_hanjin_title:true,landed_title,reason:'flag:'+reason});
+const tookProvince = transfer(100,province,'conquest');
+const served = transfer(200,province,'appointment');
+const triumph = memory(hero,'battle_won_memory',250);
+const appointedFirst = transfer(1,county,'appointment');
+hero.memories.push(appointedFirst,tookProvince,served,memory(hero,'battle_won_memory',225),triumph,
+  transfer(300,county,'appointment'),transfer(340,county,'conquest'),transfer(345,commandery,'created'),
+  memory(hero,'war_won',400),memory(hero,'wj_life_siege',405,{wj_life_land:seat}),
+  memory(hero,'wj_life_siege',410,{wj_life_land:county}));
+e.run('WJ_life_record_summary',hero,{root:hero});
+const life = hero.memories.at(-1).vars;
+assert.equal(life.wj_life_start,appointedFirst);
+assert.equal(life.wj_life_deed,tookProvince);
+assert.equal(life.wj_life_later_office,served);
+assert.equal(life.wj_life_campaign,triumph);
+const legacy = ch();
+legacy.memories.push(memory(legacy,'wj_life_siege',5,{wj_life_land:county}),
+  memory(legacy,'ascended_throne_memory',8,{wj_life_hanjin_title:true,reason:'flag:created',landed_title:commandery}));
+e.run('WJ_life_record_summary',legacy,{root:legacy});
+assert.equal(legacy.memories.length,2,'legacy minor captures alone must not create an empty biography');
+const oldSeat = memory(legacy,'wj_life_siege',4,{wj_life_land:seat});
+legacy.memories.push(oldSeat);
+e.run('WJ_life_record_summary',legacy,{root:legacy});
+assert.equal(legacy.memories.at(-1).vars.wj_life_campaign,oldSeat);
 
 const rankTrait = { flags: ['WJ_mr_rank'], name: '征东将军' };
 const titleGrantor = ch();
@@ -236,6 +302,25 @@ function localizeBranch(custom, m) {
   }
   assert.fail('No localization fallback for ' + custom);
 }
+
+const victory = definitions('common/on_action/war_on_actions.txt').on_war_won_attacker;
+const result = flatten(victory).filter(n => n.key === 'if' && n.children.some(c =>
+  c.key === 'scope:new_memory' && c.children.some(x => x.value === 'wj_life_won_target')));
+assert.equal(result.length,1);
+const won = (target, targets) => {
+  const m = memory(hero,'war_won',400,target ? {war_title:target} : {});
+  e.execute(result, hero,{new_memory:m,attacker:hero,war:{casus_belli:{targets}}});
+  return m;
+};
+const land = {holder:hero}, allyLand = {holder:governor};
+const settled = won(land,[land]);
+land.holder = governor;
+assert.equal(localizeBranch('WJ_MemoryVictoryResult',settled).key,'wj_life_victory_took');
+assert.equal(localizeBranch('WJ_MemoryVictoryResult',won(allyLand,[allyLand])).key,'wj_life_victory_contested');
+assert.equal(localizeBranch('WJ_MemoryVictoryResult',won({holder:hero},[allyLand])).key,'wj_life_victory_contested');
+assert.equal(localizeBranch('WJ_MemoryVictoryResult',won(null,[])).key,'WJ_name_empty');
+for (const perspective of ['', 'second_perspective_', 'third_perspective_'])
+  assert.match(nativeOverlays['war_won_desc_'+perspective+'1'],/WJ_MemoryVictoryResult/);
 
 const appointedMemory = memory(official, 'ascended_throne_memory', 20, { landed_title: { name: '大将军府' }, reason: 'flag:stepped_down' });
 const vanishedTitle = memory(official, 'ascended_throne_memory', 21, { reason: 'flag:stepped_down' });

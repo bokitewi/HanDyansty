@@ -100,3 +100,288 @@ WJ_dd_refresh_viewer_sums_effect = {
   clear_variable_list = wj_dd_ui_detail
  }
 }
+
+# A private display object per viewer. Never change the colour, holder or
+# de-jure parent of a title. This key is separate from the retired prototype.
+# Release capital markers left in older saves when the last viewer leaves.
+WJ_dd_atlas_unpin_effect = {
+ save_scope_as = wj_dd_retiring_atlas
+ every_in_list = {
+  variable = wj_dd_map_marker_provinces
+  remove_list_variable = { name = wj_dd_atlas_maps target = scope:wj_dd_retiring_atlas }
+  if = {
+   limit = { NOT = { any_in_list = { variable = wj_dd_atlas_maps always = yes } } }
+   remove_variable = wj_dd_atlas_label
+   clear_variable_list = wj_dd_atlas_maps
+  }
+ }
+ clear_variable_list = wj_dd_map_marker_provinces
+}
+
+WJ_dd_atlas_release_effect = {
+ var:wj_dd_atlas ?= {
+  if = {
+   limit = { situation_type = wj_dd_atlas exists = var:wj_dd_atlas_owner var:wj_dd_atlas_owner = prev }
+   end_situation = yes
+  }
+ }
+ remove_variable = wj_dd_atlas
+ remove_variable = wj_dd_atlas_dirty
+ remove_variable = wj_dd_atlas_rebuild
+ clear_variable_list = wj_dd_atlas_pins
+}
+
+# Realm title. Queue work only for open views. Multiple changes coalesce.
+WJ_dd_atlas_changed = {
+ save_scope_as = wj_dd_changed_realm
+ every_player = {
+  limit = { exists = var:wj_dd_atlas top_liege.primary_title = scope:wj_dd_changed_realm }
+  set_variable = wj_dd_atlas_dirty
+  if = {
+   limit = { OR = { NOT = { exists = scope:wj_dd_painted_map } NOT = { var:wj_dd_atlas = scope:wj_dd_painted_map } } }
+   set_variable = wj_dd_atlas_rebuild
+  }
+ }
+}
+
+# Allocate saved colours first. Newly established districts take unclaimed
+# slots. Extra regions are retained solely for districts in older saves.
+WJ_dd_atlas_take_core = {
+ save_scope_as = wj_dd_atlas_region
+ ordered_in_list = {
+  list = wj_dd_atlas_cores
+  limit = {
+   trigger_if = {
+    limit = { always = $RESERVED$ }
+    has_variable = wj_dd_atlas_slot
+    var:wj_dd_atlas_slot = scope:wj_dd_atlas_region.var:wj_dd_atlas_slot
+   }
+   trigger_else = { always = yes }
+  }
+  order_by = { value = 1 }
+  max = 1
+  check_range_bounds = no
+  remove_from_list = wj_dd_atlas_cores
+  save_scope_as = wj_dd_atlas_core
+  clear_saved_scope = wj_dd_atlas_county
+  every_in_list = {
+   variable = wj_dd_members
+   limit = {
+    exists = var:wj_dd_core
+    var:wj_dd_core = scope:wj_dd_atlas_core
+    exists = holder
+    holder.primary_title = this
+    holder = { WJ_dd_direct_member_trigger = yes }
+   }
+   holder = {
+    every_sub_realm_county = {
+     limit = { NOT = { is_in_list = wj_dd_atlas_seen } }
+     add_to_list = wj_dd_atlas_seen
+     save_scope_as = wj_dd_atlas_county
+     scope:wj_dd_atlas_region = {
+      add_dejure_title_to_sub_region = scope:wj_dd_atlas_county
+     }
+    }
+   }
+  }
+  scope:wj_dd_atlas_region = {
+   if = {
+    limit = {
+     exists = scope:wj_dd_atlas_county
+     situation_sub_region_has_county = scope:wj_dd_atlas_county
+    }
+    set_variable = { name = wj_dd_atlas_core value = scope:wj_dd_atlas_core }
+    if = {
+     limit = { has_variable = wj_dd_atlas_slot }
+     scope:wj_dd_atlas_core = {
+      set_variable = { name = wj_dd_atlas_slot value = scope:wj_dd_atlas_region.var:wj_dd_atlas_slot }
+     }
+    }
+    scope:wj_dd_atlas_instance = {
+     add_to_variable_list = { name = wj_dd_atlas_rows target = scope:wj_dd_atlas_region }
+    }
+   }
+  }
+ }
+}
+
+# Scope: the viewer. Exchange only these two lists of actual counties.
+# Clear both regions before reassigning them, since subregions cannot overlap.
+WJ_dd_atlas_swap_effect = {
+ var:wj_dd_atlas = {
+  every_situation_sub_region = {
+   limit = { has_variable = wj_dd_atlas_slot }
+   if = {
+    limit = { exists = var:wj_dd_atlas_core var:wj_dd_atlas_core = scope:core }
+    save_scope_as = wj_dd_from
+   }
+   else_if = {
+    limit = { var:wj_dd_atlas_slot = scope:shade }
+    save_scope_as = wj_dd_to
+   }
+  }
+  if = {
+   limit = {
+    exists = scope:wj_dd_from
+    exists = scope:wj_dd_to
+    scope:wj_dd_from.var:wj_dd_atlas_slot = scope:core.var:wj_dd_atlas_slot
+    trigger_if = {
+     limit = { exists = scope:wj_dd_to.var:wj_dd_atlas_core }
+     scope:wj_dd_to.var:wj_dd_atlas_core = {
+      WJ_dd_core_valid_trigger = yes
+      var:wj_dd_realm = scope:core.var:wj_dd_realm
+      var:wj_dd_atlas_slot = scope:shade
+     }
+    }
+    # Another viewer may have taken this apparently empty colour.
+    trigger_else = {
+     NOT = { any_in_list = {
+      variable = wj_dd_atlas_rows
+      exists = var:wj_dd_atlas_core.var:wj_dd_atlas_slot
+      var:wj_dd_atlas_core.var:wj_dd_atlas_slot = scope:shade
+     } }
+    }
+   }
+   scope:wj_dd_from = { every_situation_sub_region_county = { add_to_list = wj_dd_from_land } }
+   scope:wj_dd_to = { every_situation_sub_region_county = { add_to_list = wj_dd_to_land } }
+   every_in_list = { list = wj_dd_from_land scope:wj_dd_from = { remove_dejure_title_from_sub_region = prev } }
+   every_in_list = { list = wj_dd_to_land scope:wj_dd_to = { remove_dejure_title_from_sub_region = prev } }
+   every_in_list = { list = wj_dd_from_land scope:wj_dd_to = { add_dejure_title_to_sub_region = prev } }
+   every_in_list = { list = wj_dd_to_land scope:wj_dd_from = { add_dejure_title_to_sub_region = prev } }
+   if = {
+    limit = { exists = scope:wj_dd_to.var:wj_dd_atlas_core }
+    scope:wj_dd_to.var:wj_dd_atlas_core = {
+     set_variable = { name = wj_dd_atlas_slot value = scope:wj_dd_from.var:wj_dd_atlas_slot }
+    }
+    scope:wj_dd_from = { set_variable = { name = wj_dd_atlas_core value = scope:wj_dd_to.var:wj_dd_atlas_core } }
+   }
+   else = {
+    remove_list_variable = { name = wj_dd_atlas_rows target = scope:wj_dd_from }
+    add_to_variable_list = { name = wj_dd_atlas_rows target = scope:wj_dd_to }
+    scope:wj_dd_from = { remove_variable = wj_dd_atlas_core }
+   }
+   scope:wj_dd_to = { set_variable = { name = wj_dd_atlas_core value = scope:core } }
+   scope:core = { set_variable = { name = wj_dd_atlas_slot value = scope:shade } }
+   # This viewer already transferred the two regions. Peers still need the new assignments.
+   save_scope_as = wj_dd_painted_map
+   scope:core.var:wj_dd_realm = { WJ_dd_atlas_changed = yes }
+   clear_saved_scope = wj_dd_painted_map
+  }
+ }
+}
+
+# The army tab is a cache. Read the current realm and follow the reverse
+# membership reference as well, so a former member cannot leak into the map.
+WJ_dd_atlas_prepare_effect = {
+ WJ_dd_atlas_release_effect = yes
+ WJ_dd_atlas_draw_effect = yes
+}
+
+# An open SituationWindow owns the instance ID. Redraw in place, so the
+# military page, selection and native map controller all keep their context.
+WJ_dd_atlas_sync_effect = {
+ if = {
+  limit = {
+   has_variable = wj_dd_atlas_rebuild
+   exists = var:wj_dd_atlas
+   var:wj_dd_atlas = { situation_type = wj_dd_atlas var:wj_dd_atlas_owner = prev }
+  }
+  WJ_dd_refresh_view_effect = yes
+  clear_variable_list = wj_dd_atlas_pins
+  var:wj_dd_atlas = {
+   WJ_dd_atlas_unpin_effect = yes
+   every_in_list = {
+    variable = wj_dd_atlas_rows
+    save_scope_as = wj_dd_clearing_region
+    every_situation_sub_region_county = { add_to_list = wj_dd_old_land }
+    every_in_list = {
+     list = wj_dd_old_land
+     scope:wj_dd_clearing_region = { remove_dejure_title_from_sub_region = prev }
+     remove_from_list = wj_dd_old_land
+    }
+    remove_variable = wj_dd_atlas_core
+   }
+   clear_variable_list = wj_dd_atlas_rows
+  }
+  WJ_dd_atlas_draw_effect = yes
+ }
+ remove_variable = wj_dd_atlas_dirty
+ remove_variable = wj_dd_atlas_rebuild
+}
+
+WJ_dd_atlas_draw_effect = {
+ save_scope_as = wj_dd_atlas_viewer
+ top_liege.primary_title = {
+  save_scope_as = wj_dd_atlas_realm
+  every_in_list = {
+   variable = wj_dd_realm_cores
+   limit = { WJ_dd_core_valid_trigger = yes var:wj_dd_realm = scope:wj_dd_atlas_realm }
+   add_to_list = wj_dd_atlas_cores
+  }
+ }
+ # Some older saves have per-title membership but no realm registry.
+ # Recheck the military page's visible candidates under the same live rules.
+ every_in_list = {
+  variable = wj_dd_ui_cores
+  limit = {
+   NOT = { is_in_list = wj_dd_atlas_cores }
+   WJ_dd_core_valid_trigger = yes
+   var:wj_dd_realm = scope:wj_dd_atlas_realm
+  }
+  add_to_list = wj_dd_atlas_cores
+ }
+ if = {
+  limit = { list_size = { name = wj_dd_atlas_cores value > 0 } }
+  if = {
+   limit = { exists = var:wj_dd_atlas }
+   var:wj_dd_atlas = { save_scope_as = wj_dd_atlas_instance }
+  }
+  else = { start_situation = { type = wj_dd_atlas save_scope_as = wj_dd_atlas_instance } }
+  scope:wj_dd_atlas_instance ?= {
+   set_variable = { name = wj_dd_atlas_owner value = scope:wj_dd_atlas_viewer }
+   set_variable = wj_dd_atlas_live
+   situation_sub_region:dd1 = { set_variable = { name = wj_dd_atlas_slot value = 1 } }
+   situation_sub_region:dd2 = { set_variable = { name = wj_dd_atlas_slot value = 2 } }
+   situation_sub_region:dd3 = { set_variable = { name = wj_dd_atlas_slot value = 3 } }
+   situation_sub_region:dd4 = { set_variable = { name = wj_dd_atlas_slot value = 4 } }
+   situation_sub_region:dd5 = { set_variable = { name = wj_dd_atlas_slot value = 5 } }
+   situation_sub_region:dd6 = { set_variable = { name = wj_dd_atlas_slot value = 6 } }
+   situation_sub_region:dd7 = { set_variable = { name = wj_dd_atlas_slot value = 7 } }
+   situation_sub_region:dd8 = { set_variable = { name = wj_dd_atlas_slot value = 8 } }
+   every_situation_sub_region = {
+    limit = { has_variable = wj_dd_atlas_slot }
+    WJ_dd_atlas_take_core = { RESERVED = yes }
+   }
+   every_situation_sub_region = {
+    limit = { has_variable = wj_dd_atlas_slot NOT = { has_variable = wj_dd_atlas_core } }
+    WJ_dd_atlas_take_core = { RESERVED = no }
+   }
+   if = {
+    limit = { list_size = { name = wj_dd_atlas_cores value > 0 } }
+    every_situation_sub_region = {
+     limit = { NOT = { has_variable = wj_dd_atlas_slot } }
+     WJ_dd_atlas_take_core = { RESERVED = no }
+    }
+   }
+   if = {
+    limit = {
+     any_in_list = { variable = wj_dd_atlas_rows always = yes }
+     list_size = { name = wj_dd_atlas_cores value = 0 }
+    }
+    scope:wj_dd_atlas_viewer = {
+     set_variable = { name = wj_dd_atlas value = scope:wj_dd_atlas_instance }
+    }
+   }
+   else = { end_situation = yes }
+  }
+ }
+ else = { WJ_dd_atlas_release_effect = yes }
+ if = {
+  limit = { list_size = { name = wj_dd_atlas_seen value > 0 } NOT = { exists = var:wj_dd_atlas } }
+  send_interface_message = {
+   type = event_generic_bad
+   title = WJ_dd_atlas_empty
+   desc = WJ_dd_atlas_empty_desc
+  }
+ }
+}

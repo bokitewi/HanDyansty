@@ -110,7 +110,7 @@ for(const action of [1,2,3,4]){
 {
  const w=world(11);let rows=render('WJ_ty_gui_arrest_preview',w);assert(has(rows,'add_tyranny',x=>x.who===w.justice&&x.amount===20));
  w.justice.reasons=[w.target];rows=render('WJ_ty_gui_arrest_preview',w);assert(!has(rows,'add_tyranny'));assert(has(rows,'custom_tooltip',x=>x.text==='IS_ALLOWED_TO_IMPRISON_DESC'));
- w.target.is_imprisoned=true;rows=render('WJ_ty_gui_arrest_preview',w);assert(!has(rows,'add_tyranny'));assert(has(rows,'custom_tooltip',x=>x.text==='WJ_ty_preview_transfer_custody'));
+ w.target.is_imprisoned=true;rows=render('WJ_ty_gui_arrest_preview',w);assert(!has(rows,'add_tyranny'));assert(has(rows,'custom_tooltip',x=>x.text==='WJ_gs_arrest_already'));
 }
 {
  const w=world(17),rows=render('WJ_ty_gui_depose_relation_preview',w);assert(has(rows,'custom_tooltip',x=>x.text==='WJ_ty_preview_depose_puppet'&&x.scopes.wj_ty_preview_regent===w.operator));

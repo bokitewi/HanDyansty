@@ -5,6 +5,38 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {r,effects,triggers,world,ready,run}=require('./tingyi_royal_penalties.cjs');
 const {read,parse,byName}=require('./helpers/ck3_effect_harness');
+const gs=byName(parse(read('common/scripted_triggers/WJ_gs_triggers.txt')));
+for(const name of ['WJ_gs_heavy','WJ_gs_convicted'])triggers[name]=gs[name];
+const interested=w=>r.check(triggers.WJ_ty_ai_penalty_interest.children,w.target,w.s);
+for(const charge of [4,5,6,7,8,9]){
+ const w=world(16);w.king.reasons=[];w.author.is_ai=true;
+ w.target.modifiers=charge%2?[]:['WJ_ty_disbarred_modifier'];
+ w.target.vars['wj_ty_charge_'+charge]=1;w.target.traits=['WJ_ty_infamy_'+charge];
+ assert(ready(w)&&interested(w),'a convicted prisoner needs no office or entry road: '+charge);
+ w.target.vars.wj_gs_reject_exile=1;assert(!interested(w));delete w.target.vars.wj_gs_reject_exile;
+ w.target.reserved=true;assert(!interested(w));w.target.reserved=false;
+ w.target.councilOwner=w.king;assert(!interested(w));delete w.target.councilOwner;
+ run(w);assert(w.target.is_landless_adventurer&&!w.target.is_imprisoned);
+}
+{
+ const w=world(16);w.target.modifiers=[];w.king.reasons=[];w.target.vars.wj_ty_charge_1=1;
+ assert(ready(w));w.author.is_ai=true;assert(!interested(w),'a minor charge alone does not prompt AI exile');
+ w.author.vars.wj_ty_tier=2;assert(!ready(w),'obsolete execution variant of exile stays disabled');
+}
+// Actual disbarment strips the entry road. The marshal can still find the same prisoner later.
+{
+ const w=world(14);
+ w.target.vars.wj_ty_charge_6=1;w.target.traits=['WJ_ty_infamy_6'];
+ run(w);assert(w.target.modifiers.includes('WJ_ty_disbarred_modifier')&&!w.target.modifiers.includes('WJ_xiaolian_modifier'));
+ w.king.reasons=[];w.author.is_ai=true;
+ Object.assign(w.target,{is_imprisoned:true,jailer:w.justice});
+ w.justice.prisoners=[{...w.target,reserved:true},w.target];
+ delete w.author.vars.wj_ty_target;
+ r.run('WJ_ty_ai_pick_penalty',w.author,w.s,{TOPIC:16});
+ assert.equal(w.author.vars.wj_ty_target,w.target);
+ assert(ready(w)&&w.target.is_imprisoned&&!w.target.is_landless_adventurer);
+ run(w);assert(w.target.is_landless_adventurer&&!w.target.is_imprisoned);
+}
 function landed(tier=4){
  const w=world(16);w.target.is_landed=true;w.target.is_landless_ruler=false;w.target.highest_held_title_tier=tier;
  w.heir=w.make('合法继任者');w.heir.top_liege=w.king;
@@ -24,10 +56,9 @@ for(const charge of [1,4,6]){
  const w=world(16);w.king.reasons=[];w.target.vars['wj_ty_charge_'+charge]=1;
  assert(ready(w),'the existing minor / medium / heavy classification is reused');run(w);assert(w.target.is_landless_adventurer);
 }
-for(const kind of ['innocent','noOfficialStatus','centralCouncil','ministerTitle','imperialCourtPost','notInJusticePrison','royal','minor','adventurer','foreign']){
+for(const kind of ['innocent','centralCouncil','ministerTitle','imperialCourtPost','notInJusticePrison','royal','minor','adventurer','foreign']){
  const w=landed();
  if(kind==='innocent')w.king.reasons=[];
- if(kind==='noOfficialStatus'){w.target.titles=[w.family];w.target.modifiers=[];w.target.is_landed=false;}
  if(kind==='centralCouncil')w.target.councilOwner=w.king;
  if(kind==='ministerTitle')w.target.titles.push({tier:5,tgp_is_minister_title:true,is_noble_family_title:false});
  if(kind==='imperialCourtPost'){w.target.posts=['favored'];w.target.courtEmployers=[w.king];}
@@ -90,4 +121,4 @@ assert(!modifiers[removed]);assert(modifiers.WJ_ty_disbarred_modifier);
 const w=world(16);w.target.modifiers=['WJ_ty_disbarred_modifier'];assert(r.check(triggers.WJ_ty_official_disbarred.children,w.target,w.s));
 for(const file of ['common/character_interactions/WJ_huangdi_zhaoshu_interactions.txt','common/scripted_triggers/WJ_edict_triggers.txt'])assert(read(file).includes('has_character_modifier = WJ_ty_disbarred_modifier'));
 assert(JSON.stringify(effects.WJ_ty_official_apply).includes('WJ_ty_disbarred_modifier'));
-console.log('PASS exile: no rank / landed exclusion, real crime grades and official status, central-office denial / dismissal, custody and existing protections; native office succession precedes camp creation, failure and replay checks; obsolete modifier absent, one disbarment remains. LIVE ENGINE NOT_RUN.');
+console.log('PASS exile: no rank / landed exclusion, real crime grades without office requirements, central-office denial / dismissal, custody and existing protections; native office succession precedes camp creation, failure and replay checks; obsolete modifier absent, one disbarment remains. LIVE ENGINE NOT_RUN.');

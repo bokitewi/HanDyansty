@@ -11,9 +11,26 @@ const formal=triggers.WJ_mingshi_has_formal_court_office.children[0].children.ma
 assert.equal(formal.length,24);
 const person=(extra={})=>({is_alive:true,is_ruler:false,is_independent_ruler:false,highest_held_title_tier:0,titles:[],governmentFlags:[],flags:[],modifiers:[],traits:new Set(),xp:{},jobs:{},...extra});
 const veteran=extra=>person({traits:new Set(['WJ_mingshi_trait']),...extra});
+const defs=f=>byName(parse(read(f+'.txt')));
+Object.assign(actions,defs('common/on_action/zz_hdl_jg_on_actions'));
+Object.assign(effects,defs('common/scripted_effects/zz_hdl_jg_effects'));
+triggers.WJ_kaoke_xp_reward_available_trigger=defs('common/scripted_triggers/WJ_kaoke_triggers').WJ_kaoke_xp_reward_available_trigger;
+const listKey=e=>one(e,'name').value;
+const battleSide=(c,w)=>c===w.primary_attacker||w.attackers?.includes(c)?'attacker':c===w.primary_defender||w.defenders?.includes(c)?'defender':null;
 let r;
 r=runner({effects,triggers,values:{'"has_trait_xp(WJ_qingtan_trait)"':c=>c.xp.qingtan_bank||0},
  primitives:{
+  always:(c,s,e)=>e.value==='yes',
+  has_trait_xp:(c,s,e)=>(c.xp[one(e,'track').value]||0)<Number(one(e,'value').value),
+  is_attacker:(w,s,e)=>battleSide(r.resolve(e.value,w,s),w)==='attacker',
+  is_defender:(w,s,e)=>battleSide(r.resolve(e.value,w,s),w)==='defender',
+  is_attacker_in_war:(c,s,e)=>battleSide(c,r.resolve(e.value,c,s))==='attacker',
+  is_defender_in_war:(c,s,e)=>battleSide(c,r.resolve(e.value,c,s))==='defender',
+  war_contribution:(w,s,e)=>w.scores.get(r.resolve(one(e,'target').value,w,s))>Number(one(e,'value').value),
+  is_target_in_variable_list:(w,s,e)=>(w.variableLists?.[listKey(e)]||[]).includes(r.resolve(one(e,'target').value,w,s)),
+  hd_peace_is_scripted_war_trigger:w=>!!w.scripted,
+  hdl_active_trigger:(c,s)=>!!s.war.history,hdl_jg_feat_eligible_trigger:c=>!!c.ladder,
+  is_vassal_or_below_of:(c,s,e)=>c.liege===r.resolve(e.value,c,s),using_cb:()=>false,
   has_trait:(c,s,e)=>c.traits.has(e.value),
   WJ_mufu_member_valid:c=>!!c.mufu,
   WJ_cr_crowned_king:(c,s,e)=>!!c.crownedKing===(e.value==='yes'),
@@ -28,9 +45,25 @@ r=runner({effects,triggers,values:{'"has_trait_xp(WJ_qingtan_trait)"':c=>c.xp.qi
   any_court_position_employer:(c,s,e)=>Object.values(c.jobs).some(owner=>r.check(e.children,owner,{...s,prev:c})),
   is_court_position_employer:(c,s,e)=>c.jobs[one(e,'court_position').value]===r.resolve(one(e,'who').value,c,s),
   is_in_list:(c,s,e)=>(s.lists?.[e.value]||[]).includes(c),
-  is_participant_in_war:(c,s,e)=>(c.wars||[]).includes(r.resolve(e.value,c,s)),
+  is_participant_in_war:(c,s,e)=>!!battleSide(c,r.resolve(e.value,c,s))||(c.wars||[]).includes(r.resolve(e.value,c,s)),
   is_at_war_with:(c,s,e)=>(c.enemies||[]).includes(r.resolve(e.value,c,s)),
  },onEffect(e,c,s,p){
+  if(e.key==='add_to_variable_list'){
+   ((c.variableLists||={})[listKey(e)]||=[]).push(r.resolve(one(e,'target').value,c,s));return true;
+  }
+  if(['debug_log','debug_log_scopes'].includes(e.key))return true;
+  if(e.key==='trigger_event'&&e.children?.some(x=>x.value==='hdl_jg.0001')){
+   assert.equal(one(e,'days').value,'5');
+   (s.delayed||=[]).push([c,{root:c,hdl_jg_feat_lord:s.hdl_jg_feat_lord,hdl_jg_feat_loser:s.hdl_jg_feat_loser,wj_mingshi_war_credit:s.wj_mingshi_war_credit}]);
+   return true;
+  }
+  if(e.key==='every_in_list'&&e.children.some(n=>n.key==='variable')||['every_war_participant','every_courtier','every_vassal'].includes(e.key)){
+   const field=e.key==='every_in_list'?one(e,'variable').value:({every_courtier:'courtiers',every_vassal:'vassals',every_war_participant:'participants'})[e.key];
+   const items=e.key==='every_in_list'?c.variableLists?.[field]:c[field];
+   for(const item of items||[])if(r.check(e.children.find(x=>x.key==='limit')?.children||[],item,s,p))
+    r.execute(e.children.filter(x=>!['variable','limit'].includes(x.key)),item,s,p);
+   return true;
+  }
   if(e.key==='add_character_flag'){if(!c.flags.includes(e.value))c.flags.push(e.value);return true;}
   if(e.key==='add_trait'){c.traits.add(e.value);return true;}
   if(e.key==='remove_trait'){c.traits.delete(e.value);return true;}
@@ -69,7 +102,7 @@ const war={},commander=veteran(),knight=veteran(),outsider=person(),absent=veter
 const side={combat:{combat_war:war},commanders:[commander,commander,outsider],knights:[commander,knight,knight,outsider]};
 const bs=fire('WJ_mingshi_battle_won',side);assert.equal(commander.xp.jungong,2);assert.equal(knight.xp.jungong,1);assert.equal(absent.xp.jungong,undefined);assert.equal(outsider.xp.jungong,undefined);assert.equal(bs.lists.wj_mingshi_military_participants.length,0);
 fire('WJ_mingshi_battle_won',{commanders:[commander],knights:[knight]});assert.equal(commander.xp.jungong,2);
-assert(!actions.on_combat_end_loser&&!actions.on_liberation_siege_completion);
+assert(actions.on_combat_end_loser&&!actions.on_liberation_siege_completion);
 // Real fortified target, actual friendly armies/knights only; commander priority across armies.
 for(const [fort,want] of [[1,1],[3,1],[4,2],[5,2],[6,3],[20,3]]){
  const target={},owner=person({knights:[]}),friend=person({wars:[war],knights:[]}),enemy=person({wars:[war],enemies:[owner],knights:[]}),neutral=person({knights:[]});
@@ -80,6 +113,90 @@ for(const [fort,want] of [[1,1],[3,1],[4,2],[5,2],[6,3],[20,3]]){
  assert.equal(leader.xp.jungong,want);for(const c of [k,fk])assert.equal(c.xp.jungong,1);for(const c of [owner,ek,nk,home,blank])assert.equal(c.xp.jungong,undefined);assert.equal(sc.lists.wj_mingshi_siege_armies.length,0);assert.equal(sc.lists.wj_mingshi_military_participants.length,0);
 }
 const zeroLeader=veteran({is_commanding_army:true}),zero={title_province:{fort_level:0,armies:[{army_owner:celestial,army_commander:zeroLeader}]}};zeroLeader.location={barony:zero};fire('WJ_mingshi_siege_won',celestial,{war,barony:zero});assert.equal(zeroLeader.xp.jungong,undefined);
-const unrelatedTrack=one(effects.WJ_ziwang_shili_xp_effect,'if');assert(one(unrelatedTrack,'limit').children.some(x=>x.key==='WJ_has_entry_road_trigger'));
+// No entry-road modifier is required. Paid once by the all-character pulse, never by a title callback.
+function pulse(parent,c,s={}){
+ const children=one(actions[parent],'on_actions').children;
+ assert.equal(children.length,1);return fire(children[0].key,c,s);
+}
+const local=(tier,extra={})=>veteran({governmentFlags:celestial.governmentFlags,titles:[{tier}],...extra});
+const year=c=>pulse('random_yearly_everyone_pulse',c);
+for(const [c,want] of [
+ [local(1),1],[local(2),2],[local(3),3],[local(4),4],[local(2,{minister:true}),5],
+ [local(2,{titles:[{tier:2},{tier:3},{tier:4,family:true},{tier:5,landless:true}]}),3],
+ [veteran({council:'councillor_chancellor',liege:celestial}),1],
+ [veteran({governmentFlags:celestial.governmentFlags,traits:new Set(['WJ_mingshi_trait','WJ_mr_jiangjun_zhengdong'])}),1],
+ [veteran({mufu:true}),1],[veteran({jobs:{[formal[0]]:celestial}}),1],
+ [veteran({council:'councillor_spouse',liege:celestial}),0],[veteran(),0],
+ [local(4,{modifiers:['WJ_temp_official_modifier']}),0],[local(4,{titles:[{tier:4,family:true}]}),0],
+ [local(4,{is_ruler:true,is_independent_ruler:true,highest_held_title_tier:5}),0]
+]){year(c);assert.equal(c.xp.zili||0,want);}
+const career=local(2);
+for(let i=0;i<30;i++)year(career);
+career.titles=[];year(career);assert.equal(career.xp.zili,60);
+career.titles=[{tier:4}];year(career);assert.equal(career.xp.zili,64);
+for(const trial of [false,true]){
+ const c=local(2,{modifiers:trial?['WJ_temp_official_modifier']:[],vars:{wj_kaoke_last_trial:0,wj_kaoke_last_military_award:0}});
+ r.run('WJ_ziwang_zhiji_xp_effect',c,{root:c},{VALUE:6});assert.equal(c.xp.zhengji||0,trial?0:3);
+ const eligible=()=>r.check(triggers.WJ_kaoke_xp_reward_available_trigger.children,c,{root:c});
+ assert.equal(eligible(),!trial);c.modifiers=[];c.vars.wj_kaoke_last_trial=1;assert(!eligible());
+}
+// Whole-war credit is separate from immediate battle/fort XP. Use the real victory callbacks.
+const fighter=extra=>veteran({vars:{},is_landed:true,highest_held_title_tier:3,...extra});
+const conflict=(a,d,allies=[],extra={})=>({
+ primary_attacker:a,primary_defender:d,participants:[a,d,...allies],attackers:allies,
+ vars:{hd_peace_signed_nonce:1},scores:new Map([[a,1],[d,1],...allies.map(c=>[c,2])]),...extra
+});
+const finish=(w,result='won_attacker')=>pulse('on_war_'+result,w.primary_attacker,{war:w,attacker:w.primary_attacker,defender:w.primary_defender});
+const fight=(w,owner,won,commanders,knights)=>pulse(won?'on_combat_end_winner':'on_combat_end_loser',{combat:{combat_war:w},side_primary_participant:owner,commanders,knights});
+const xp=(...cs)=>cs.map(c=>c.xp.jungong||0);
+{
+ const a=fighter(),d=fighter(),ally=fighter(),idle=fighter(),officer=fighter(),k=fighter(),dead=fighter(),foe=fighter();
+ const w=conflict(a,d,[ally,idle,person()]),other=conflict(d,a,[],{vars:{},scripted:true});
+ w.scores.set(idle,0);
+ fight(w,ally,false,[a,ally],[officer,k,dead]);fight(w,a,false,[officer],[officer,k]);
+ fight(other,a,false,[],[officer]);dead.is_alive=false;
+ assert.deepEqual(xp(a,ally,officer,k),[0,0,0,0]);
+ fight(w,d,true,[foe],[]);
+ finish(w);finish(w);
+ assert.deepEqual(xp(a,ally,idle,d,officer,k,dead,foe),[5,3,0,0,3,1,0,2]);
+ finish(other,'won_defender');assert.deepEqual(xp(a,officer,k),[10,4,1]);
+}
+{
+ const a=fighter(),d=fighter(),chief=fighter({is_commanding_army:true}),w=conflict(a,d);
+ const barony={title_province:{fort_level:4,armies:[{army_owner:d,army_commander:chief}]}};
+ chief.location={barony};pulse('on_siege_completion',d,{war:w,barony});
+ assert.deepEqual(xp(chief),[2]);finish(w,'won_defender');assert.deepEqual(xp(d,chief),[5,5]);
+ finish(conflict(a,d),'white_peace');finish(conflict(a,d,[],{vars:{}}));
+ assert.deepEqual(xp(a,d),[0,5]);
+}
+// The existing AI feat must total 10/20 even if victory already paid 3/5. Copy only saved event scopes.
+const review=defs('events/zz_hdl_jg_events')['hdl_jg.0001'];
+const points=defs('common/script_values/zz_hdl_jg_values');
+Object.assign(r.values,{hdl_jg_feat_points_1:points.hdl_jg_feat_points_1,hdl_jg_feat_points_2:points.hdl_jg_feat_points_2,current_year:200});
+for(const delayed of [false,true]){
+ const v=fighter({ladder:true,is_commanding_army:true}),a=fighter({ladder:true,vassals:[v]}),d=fighter({highest_held_title_tier:delayed?4:3});
+ a.top_liege=a;d.top_liege=d;v.liege=a;
+ const w=conflict(a,d,[],{history:true});fight(w,a,false,[v],[]);
+ const s=finish(w);
+ if(delayed){
+  assert.deepEqual(xp(a,v),[5,3]);assert.equal(s.delayed.length,2);
+  d.is_landed=false;
+  for(const [c,saved] of s.delayed){
+   assert(r.check(one(review,'trigger').children,c,saved));
+   r.execute(one(review,'immediate').children,c,saved);
+  }
+  assert.deepEqual(xp(a,v),[20,20]);
+ }else assert.deepEqual(xp(a,v),[5,10]);
+ assert(!finish(w).delayed);assert.equal(v.vars.hdl_jg_feat_count,1);
+}
+for(const result of ['won_defender','white_peace']){
+ const d=fighter({ladder:true}),a=fighter({liege:d}),k=fighter();
+ const w=conflict(a,d,[],{history:true});fight(w,d,false,[],[k]);
+ finish(w,result);
+ assert.deepEqual(xp(a,d,k),[0,20,result==='won_defender'?1:0]);
+ assert.equal(d.vars.hdl_jg_feat_count,1);
+}
+console.log('PASS war contribution, both sides, parallel wars, siege roster, de-duplication and delayed feats');
+console.log('PASS annual service, highest genuine job, trial and governance gates');
 console.log('PASS: production career grants, actual employer/job, virtual/private/spouse/trial exclusions, rank exits, emperor retention, Qingyi transfer, battle/siege XP and de-duplication');
 console.log('NOT_RUN: engine callback timing, live battles/sieges and actual GUI crash reproduction');

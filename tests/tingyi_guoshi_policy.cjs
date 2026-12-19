@@ -72,7 +72,7 @@ assert(ok('prison_needs_vote',captive, {recipient:captive,actor:justice},{ORDER:
 assert(ok('prison_needs_vote',captive, {recipient:captive,actor:other},{ORDER:4}));
 for(const heavy of [false,true])for(const reason of [false,true]){
  captive.heavy=heavy;justice.reason=reason?captive:other;
- assert.equal(ok('prison_ai_interest',captive,{order:4}),heavy&&reason);
+ assert.equal(ok('prison_ai_interest',captive,{order:4}),heavy,'only the current grave conviction controls AI interest, independently of native grounds');
 }
 captive.gaoler=other;
 assert(!ok('prison_needs_vote',captive, {recipient:captive,actor:other},{ORDER:4}));
@@ -90,10 +90,14 @@ const ready=()=>eligibility.check(appoint.WJ_ty_chancellor_approved.children,can
 assert(!ready());
 const live={vars:{wj_gs_result:1,wj_ty_topic:3,wj_ty_office:1,wj_ty_appointment_ty38:1,wj_ty_proposer:candidate,wj_ty_target:candidate,wj_ty_emperor:crown},'title:h_china':realm};
 candidate.vars.wj_gs_resolving=live;
+assert(!ready(), "a docket alone is not the appointment writ");
+candidate.vars.wj_pq_appointment_writ=live;
 assert(ready());
-for(const [key,wrong] of [['wj_gs_result',2],['wj_ty_topic',5],['wj_ty_office',2],['wj_ty_proposer',other],['wj_ty_target',other],['wj_ty_emperor',other]]){
+for(const [key,wrong] of [['wj_gs_result',2],['wj_ty_topic',5],['wj_ty_office',2],['wj_ty_appointment_ty38',0],['wj_ty_target',other],['wj_ty_emperor',other]]){
  const before=live.vars[key];live.vars[key]=wrong;assert(!ready(),key);live.vars[key]=before;
 }
+live.vars.wj_ty_proposer=other;assert(ready(), "the holder of the writ may be nominated by another official");
+delete candidate.vars.wj_pq_appointment_writ;assert(!ready());
 // Self-appointment uses the current office, the phase and swing. No prison or puppet fixture is provided.
 const roles=load('scripted_triggers',['tingyi_appointment_triggers','regency_manual_triggers']);
 const entry=runner({triggers:roles,values:{},primitives:{
@@ -123,13 +127,13 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
  const pulse=acts.WJ_ty_governance_ai_pulse;
  const crown={},han={holder:crown},gaoler={},minister={is_ai:true,is_alive:true,is_incapable:false,is_imprisoned:false,
   'title:h_china':han,'title:e_minister_of_justice':{holder:gaoler},vars:{wj_ty_governance_ai_considered:1}};
- const convict={'title:e_minister_of_justice':{holder:gaoler},is_alive:true,vars:{wj_ty_charge_6:1},'title:h_china':han};
- const select=Object.fromEntries(['WJ_gs_ai_can_round_up','WJ_ty_marshal_review_due','WJ_ty_ai_arrest_interest','WJ_ty_ai_house_arrest','WJ_gs_heavy','WJ_gs_convicted','WJ_prison_ai_interest'].map(k=>[k,t[k]]));
+ const convict={'title:e_minister_of_justice':{holder:gaoler},is_alive:true,is_imprisoned:false,vars:{wj_ty_charge_6:1},'title:h_china':han};
+ const select=Object.fromEntries(['WJ_ty_arrest_candidate_for','WJ_ty_arrest_subject','WJ_ty_arrest_target','WJ_ty_arrest_house_member','WJ_ty_justice_not_in_house','WJ_gs_can_round_up','WJ_ty_marshal_review_due','WJ_ty_ai_arrest_interest','WJ_ty_ai_house_arrest','WJ_gs_heavy','WJ_gs_convicted','WJ_prison_ai_interest'].map(k=>[k,t[k]]));
  let order=0,issued=[],fallback=0,months=[],charges=0,chargeToasts=0;
  const h=runner({effects:e,triggers:select,values:{WJ_ci_grade:3},primitives:{
   WJ_ty_memorial_court:()=>true,WJ_ty_actual_seat:()=>true,WJ_ty_memorial_in_realm:c=>!c.gone,
   WJ_court_prison_officer_present:()=>true,WJ_ty_justice_available:()=>true,
-  WJ_ty_arrest_candidate_for:(c,s,n)=>!c.held&&(one(n,'ACTION').value==='1'||c.family),
+  any_house_member:(c,s,n,p)=>c.members.some(x=>h.check(n.children,x,s,p)),
   WJ_ty_ai_penalty_interest:(c,s)=>c.penalty===s.wj_ty_operator.vars.wj_ty_topic,
   WJ_prison_proposer:()=>true,WJ_prison_unreserved:()=>true,WJ_court_prison_action_allowed:()=>true,
   has_execute_reason:(c,s)=>!!s.prev.reason,has_imprisonment_reason:()=>false,
@@ -178,8 +182,10 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
  const review=()=>{issued=[];fallback=0;h.execute(one(pulse,'effect').children,minister,{});assert.equal(issued.length+fallback,1);return issued[0]};
  han.wj_ty_charged_6=[convict];gaoler.random_prisoner=[];
  for(order of [0,1]){
-  convict.family=false;assert.deepEqual(review(),[11,1,convict]);
-  convict.family=true;assert.deepEqual(review(),[11,2,convict]);
+  delete convict.house;assert.deepEqual(review(),[11,1,convict]);
+  convict.house={vars:{},members:[convict]};assert.deepEqual(review(),[11,2,convict]);
+  convict.vars.wj_gs_family_arrest_done=1;assert.deepEqual(review(),[11,1,convict]);delete convict.vars.wj_gs_family_arrest_done;
+  convict.house.vars.wj_gs_family_arrest_recent=1;assert.deepEqual(review(),[11,1,convict]);delete convict.house.vars.wj_gs_family_arrest_recent;
   h.run('WJ_gs_record_rejection',{vars:{wj_ty_topic:11,wj_ty_tier:2,wj_ty_target:convict}});
   assert.deepEqual(review(),[11,1,convict],'a rejected family order does not bar a personal arrest');
   h.run('WJ_gs_record_rejection',{vars:{wj_ty_topic:11,wj_ty_tier:1,wj_ty_target:convict}});
@@ -189,21 +195,32 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
  order=0;
  convict.gone=true;assert.equal(review(),undefined);convict.gone=false;
  convict.vars.wj_gs_pending={};assert.equal(review(),undefined);delete convict.vars.wj_gs_pending;
- convict.held=true;gaoler.random_prisoner=[convict];
+ convict.is_imprisoned=true;convict.imprisoner={};
+ for(order of [0,1])assert.equal(review(),undefined,'nobody remains to be taken');
+ const relative={...convict,vars:{},is_imprisoned:false};convict.house.members.push(relative);
+ convict.flags=['wj_ty_recent_arrest'];
+ for(order of [0,1])assert.deepEqual(review(),[11,2,convict],'prior single custody is not a family order');
+ convict.vars.wj_gs_family_arrest_done=1;
+ for(order of [0,1])assert.equal(review(),undefined,'an accomplished family order cannot recur');
+ delete convict.vars.wj_gs_family_arrest_done;convict.flags=[];relative.is_imprisoned=true;
+ order=0;convict.imprisoner=gaoler;gaoler.random_prisoner=[convict];
  for(const topic of [15,16,14]){convict.penalty=topic;assert.deepEqual(review(),[topic,1,convict]);}
  convict.penalty=0;convict.reason=true;assert.deepEqual(review(),[25,4,convict]);
  convict.vars.wj_gs_reject_prison_4=1;assert.equal(review(),undefined);
  delete convict.vars.wj_gs_reject_prison_4;
- convict.reason=false;assert.equal(review(),undefined,'grave conviction alone is not an execution reason');
+ convict.reason=false;
+ for(order of [0,1])assert.deepEqual(review(),[25,4,convict],'a grave conviction is enough to propose execution without separate native grounds');
+ order=0;
  delete convict.vars.wj_ty_charge_6;
  convict.vars.wj_ty_charge_4=1;convict.years=0;assert.equal(review(),undefined);
+ convict.reason=true;assert.equal(review(),undefined,'native grounds alone cannot turn a medium charge into a grave one');convict.reason=false;
  convict.years=2;assert.deepEqual(review(),[25,5,convict],'a long-held medium offender can be released');
  convict.gone=true;assert.equal(review(),undefined);convict.gone=false;
  delete convict.vars.wj_ty_charge_4;
  assert.deepEqual(review(),[25,5,convict],'the quarterly review can propose release');
  convict.vars.wj_gs_reject_prison_5=1;assert.equal(review(),undefined);
  delete convict.vars.wj_gs_reject_prison_5;convict.vars.wj_ty_charge_6=1;
- convict.vars.wj_gs_released=1;convict.held=false;gaoler.random_prisoner=[];
+ convict.vars.wj_gs_released=1;convict.is_imprisoned=false;delete convict.imprisoner;gaoler.random_prisoner=[];
  assert.equal(review(),undefined,'no immediate new arrest after release');delete convict.vars.wj_gs_released;
  const former={...convict,is_ai:false,vars:{wj_gs_stage:1,wj_gs_charges_left:0,wj_ty_charge_6:1,wj_gs_reject_house:1},powerless:true};
  crown.random_vassal_or_below=[minister];order=1;
@@ -225,15 +242,17 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
 
 {
  const {one}=require('./helpers/ck3_effect_harness');
- const target={vars:{},house:{vars:{}},flags:[]},other={vars:{}},realm={cases:[]};
+ const target={vars:{},house:{vars:{}},flags:[],is_imprisoned:false},other={vars:{}},realm={cases:[]};
  const draft={interest:20,score:999,goal:800,vars:{wj_ty_target:target,wj_ty_proposer:other,wj_ty_topic:15,wj_ty_tier:1}};
  const file=()=>ok('gs_ai_can_file',draft);
  assert(file());target.flags=['wj_ty_recent_seize'];assert(!file());target.flags=[];
  target.vars.wj_gs_confiscation_done=1;assert(!file());draft.vars.wj_ty_proposer={};assert(!file());
  draft.vars.wj_ty_topic=16;assert(file());target.flags=['wj_ty_recent_exile'];assert(!file());
  Object.assign(draft.vars,{wj_ty_topic:11,wj_ty_tier:2});assert(file());
+ target.is_imprisoned=true;assert(file());target.is_imprisoned=false;
  target.house.vars.wj_gs_family_arrest_recent=1;assert(!file());target.house.vars={};
  target.vars.wj_gs_family_arrest_done=1;assert(!file());draft.vars.wj_ty_tier=1;assert(file());
+ target.is_imprisoned=true;assert(!file());target.is_imprisoned=false;
  target.flags=['wj_ty_recent_arrest'];assert(!file());draft.vars.wj_ty_topic=1;
  target.flags=['wj_ty_recent_merit'];assert(!file());draft.vars.wj_ty_target=other;assert(file());
  const check=runner({triggers,primitives:{
@@ -241,6 +260,17 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
   is_target_in_variable_list:(c,s,n)=>c.list.includes(check.resolve(one(n,'target').value,c,s)),
  }});
  target['title:h_china']=realm;other['title:h_china']=realm;
+ const house={};
+ const arrest=(tier,t)=>({vars:{wj_ty_topic:11,wj_ty_tier:tier,wj_ty_target:t},'title:h_china':realm});
+ const who=()=>({vars:{},house,is_alive:true,is_imprisoned:false,'title:h_china':realm});
+ const a=who(),b=who();realm.holder={};
+ for(const [first,second] of [[1,2],[2,1],[2,2],[1,1]]){
+  realm.cases=[arrest(first,a)];
+  const unique=t=>check.check(triggers.WJ_gs_unique.children,arrest(second,t),{});
+  assert.equal(unique(a),first!==second);
+  assert.equal(unique(b),first!==2||second!==2);
+  assert(unique({...b,house:{}}));
+ }
  const free=c=>check.check(triggers.WJ_prison_unreserved.children,c);
  for(const action of [4,5]){
   const doc={vars:{wj_ty_topic:25,wj_ty_tier:action,wj_ty_target:target},list:[]};
