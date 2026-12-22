@@ -19,11 +19,13 @@ engine=runner({triggers,values,effects,primitives:{
  WJ_mr_starting_eligible:()=>false,
  geographical_region:(c,s,n)=>c.regions.includes(n.value),
  game_start_date:(c,s,n)=>s.start===n.value,
+ any_tributary:(c,s,n,p)=>(c.tributaries||[]).some(v=>engine.check(n.children,v,{...s,prev:c},p)),
  any_vassal_or_below:(c,s,n,p)=>c.descendants.some(v=>engine.check(n.children,v,{...s,prev:c},p)),
 },onEffect(n,c,s){
  if(n.key==='add_trait'){if(!c.traits.includes(n.value))c.traits.push(n.value);return true;}
  if(n.key==='remove_trait'){c.traits=c.traits.filter(t=>t!==n.value);return true;}
  if(n.key==='trigger_event'){(c.notifications||=[]).push(n.value);return true;}
+ if(n.key==='WJ_mingshi_on_formal_office'){c.formalOffice=true;return true;}
  if(n.key==='WJ_reconcile_contract_privileges_effect')return true;
  return false;
 }});
@@ -60,7 +62,7 @@ c.primary_title.tier=3;assert.equal(render('WJMRName',c),'奋武将军');
 c.primary_title.tier=2;assert.equal(render('WJMRName',c),'行奋武将军');
 c.traits=['WJ_mr_jiangjun_zhengdong'];c.primary_title.tier=4;
 assert.equal(render('WJMRName',c),'征东将军');
-c.capital_county.title_province.regions=['wj_jh_west_region'];assert.equal(render('WJMRName',c),'行征东将军');
+c.capital_county.title_province.regions=['wj_jh_west_region'];assert.equal(render('WJMRName',c),'征东将军','display follows title tier, not region');
 c.capital_county.title_province.regions=['wj_jh_east_region'];
 c.descendants=[person('WJ_mr_jiangjun_zhengdong',4)];assert.equal(render('WJMRName',c),'征东将军','occupancy cannot turn an otherwise qualified holder into an acting officer');
 c.is_alive=false;assert.equal(render('WJMRName',c),'');c.is_alive=true;c.governmentFlags=[];assert.equal(render('WJMRName',c),'');
@@ -76,12 +78,21 @@ const changes=[['east_asian_yuzhou_180_200.txt','cao_cao','WJ_mr_jiangjun_fenwu'
  ['east_asian_jizhou_180_200.txt','zhang_yan_7','WJ_mr_zhonglang_pingnan'],['00_liangzhou.txt','huang_fu_song','WJ_mr_xiaowei_chengmen'],
  ['east_asian_han_180_200.txt','zhu_juan',null],['east_asian_youzhou_180_200.txt','lu_zhi',null]];
 for(const [file,id,expected]of changes){
- const h=defs('history/characters/'+file)[id],body=one(one(h,'190.1.1'),'effect').children;
+ const h=defs('history/characters/'+file)[id],dated=one(h,'190.1.1');
+ if(expected===null){
+  const rank=id==='lu_zhi'?'WJ_mr_zhonglang_bei':'WJ_mr_zhonglang_you';
+  assert.equal(one(one(h,'184.1.1'),'trait').value,rank);
+  assert.equal(one(dated,'remove_trait').value,rank);
+  const c=person(rank);engine.execute(dated.children,c,{root:c});
+  assert.deepEqual(c.traits,[],id);
+  continue;
+ }
+ const body=one(dated,'effect').children;
  for(const start of ['89.1.30','184.1.1','190.1.1','218.1.1']){
   const c=person(null);c.traits=h.children.filter(n=>n.key==='trait').map(n=>n.value);const before=c.traits.slice();
   engine.execute(body,c,{root:c,start});
   const ranks=c.traits.filter(t=>t in traits);
-  if(start==='190.1.1')assert.deepEqual(ranks,expected?[expected]:[],id);
+  if(start==='190.1.1')assert.deepEqual(ranks,[expected],id);
   else assert.deepEqual(c.traits,before,id+' must preserve other bookmarks');
   assert(!c.notifications,'history data does not launch grant events');
  }
@@ -90,5 +101,5 @@ for(const [file,id,expected]of changes){
 assert(one(defs('history/characters/00_yuzhou.txt').yuan_shu,'189.1.1').children.some(n=>n.key==='trait'&&n.value==='WJ_mr_jiangjun_hou'));
 assert(one(defs('history/characters/00_yangzhou.txt').sun_jian,'190.1.1').children.some(n=>n.key==='trait'&&n.value==='WJ_mr_jiangjun_polu'));
 assert(one(defs('history/characters/east_asian_liangzhou_180_200.txt').dong_min,'190.1.1').children.some(n=>n.key==='trait'&&n.value==='WJ_mr_jiangjun_zuo'));
-console.log('PASS: four real rank additions across grant/clear/choice/menus/icons/name/value chains; dynamic acting title on actual tier/region eligibility, not draft/occupancy.');
-console.log('PASS: ten 190-only history corrections, other bookmark guards, and three previously accepted history posts preserved. Native engine NOT_RUN.');
+console.log('PASS: four real rank additions across grant/clear/choice/menus/icons/name/value chains; dynamic acting title follows actual tier only.');
+console.log('PASS: eight 190-only corrections, two dated removals, other bookmark guards, and three previously accepted history posts preserved. Native engine NOT_RUN.');

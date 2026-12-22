@@ -147,7 +147,7 @@ console.log('PASS gratitude direction/self/dead/missing guards, five-year native
 
 // One production preview also covers proposer/authority separation. Its display-only GUI
 // executes no mutations; this harness explicitly walks the effect only to inspect its lines.
-function preview(topic,tier=1,authorIsCrown=false){const w=world();if(authorIsCrown)w.operator.vars.wj_ty_proposer=w.crown;Object.assign(w.operator.vars,{wj_ty_topic:topic,wj_ty_tier:tier});return w;}
+function preview(topic,tier=1,authorIsCrown=false){const w=world();if(topic===6)w.target.WJ_mr_current_rank=5;if(authorIsCrown)w.operator.vars.wj_ty_proposer=w.crown;Object.assign(w.operator.vars,{wj_ty_topic:topic,wj_ty_tier:tier});return w;}
 function lines(w){r.run('WJ_ty_opinion_preview',w.operator,w.s);return [...w.target.received].flatMap(([toward,records])=>[...records].map(([modifier,data])=>({toward,modifier,...data})));}
 const favors=[[5,1],[5,2],[5,4],[5,5],[5,6],[6,1],[6,2],[7,1],[9,1],[13,1],[13,3],[20,1],[21,1],[21,2],[21,3]];
 for(const[topic,tier]of favors){const w=preview(topic,tier),a=lines(w);assert.equal(a.length,1,topic+'/'+tier);assert.equal(a[0].toward,w.patron);assert.equal(a[0].value,25);}

@@ -49,11 +49,14 @@ function checkDisabledConditions(){
  for(const name of shown) for(const n of guis[name].children.filter(n=>n.key==='is_valid'))walk(n.children,name);
 
  // Distinguish the failed outer tooltip from checks it deliberately summarizes.
- const crown={},ordinary={is_alive:true,top_liege:crown},failed=[];
- const triggers={...defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'),
+ const crown={},ordinary={is_alive:true,top_liege:crown,primary_title:{},WJ_mr_current_rank:5},failed=[];
+ const triggers={WJ_cx_han_adult:guards.WJ_cx_han_adult,...defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'),
+  WJ_ty_dd_rank_ready:guards.WJ_ty_dd_rank_ready,
+  WJ_dd_room_for_new_trigger:guards.WJ_dd_room_for_new_trigger,WJ_ty_dd_candidate:guards.WJ_ty_dd_candidate,WJ_ty_dd_candidate_for:guards.WJ_ty_dd_candidate_for,
   ...defs('common/scripted_triggers/WJ_ty_peerage_triggers.txt')};
  for(const k of ['no_attached_self','manager_seat_filled','appointment_chancellor','chancellor_player_entry'])triggers['WJ_ty_'+k]=guards['WJ_ty_'+k];
  const probe=runner({effects:{},triggers,values:{'title:h_china.holder':()=>crown},primitives:{
+  any_vassal_or_below:c=>c.cores>=8,WJ_dd_head_candidate_trigger:c=>c===ordinary,
   always:(_c,_s,n)=>n.value==='yes',WJ_ty_session:()=>true,WJ_ty_chancellor_vacant:()=>true,
   WJ_regency_recorded_at_swing:(c,_s,n)=>c.swing>=Number(one(n,'SWING').value),
   WJ_peer_base_candidate:()=>false,WJ_peer_valid:()=>false,WJ_royal_prince_candidate:()=>false,
@@ -76,9 +79,13 @@ function checkDisabledConditions(){
  reasons('royal_0',{wj_ty_target:ordinary},['WJ_ty_ui_royal_family_tt']);
  for(let i=1;i<=4;i++)reasons('royal_'+i,{wj_ty_target:ordinary},['WJ_ty_royal_target_'+i+'_tt']);
  reasons('peer_family',{wj_ty_target:{...ordinary,is_male:true},wj_ty_attached_entry:1},['WJ_ty_ui_peer_family_tt']);
- for(const [swing,why] of [[undefined,'regent'],[59,'power'],[60,null]]){
+ const nominee={'title:h_china':{holder:crown},top_liege:crown,governmentFlags:['government_is_celestial'],is_alive:true,is_adult:true,is_incapable:false,is_imprisoned:false};
+failed.length=0;
+assert(!probe.check(guards.WJ_ty_appointment_chancellor.children,{...nominee,swing:60,is_imprisoned:true}));
+assert.deepEqual(failed,['WJ_ty_chancellor_proposer_tt']);
+for(const [swing,why] of [[undefined,'regent'],[59,'power'],[60,null]]){
   failed.length=0;
-  assert.equal(probe.check(guards.WJ_ty_appointment_chancellor.children,{swing}),!why);
+  assert.equal(probe.check(guards.WJ_ty_appointment_chancellor.children,{...nominee,swing}),!why);
   assert.deepEqual(failed,why?['WJ_ty_chancellor_'+why+'_tt']:[]);
  }
  const gates=guards.WJ_ty_military_ready.children;
@@ -87,7 +94,8 @@ function checkDisabledConditions(){
  for(const target of [false,true])for(const seat of [false,true]){
   if(target&&seat)continue;
   const actor={vars:{wj_ty_proposer:{},wj_ty_emperor:crown,wj_ty_topic:6,wj_ty_tier:1}};
-  if(target)actor.vars.wj_ty_target=ordinary;
+  if(target)Object.assign(actor.vars,{wj_ty_target:ordinary,wj_ty_dd_head_title:ordinary.primary_title,wj_ty_jie:1});
+  crown.top_liege=crown;
   if(seat)actor.vars.wj_ty_seat_3={is_alive:true};
   failed.length=0;
   // Probe siblings separately because the harness short-circuits at the first failure.
@@ -100,7 +108,12 @@ function checkDisabledConditions(){
  assert.equal(fixed.length,3);
  for(const row of fixed)assert.match(row,/\|T\]\[AddLine\(Localize\('(?:WJ_mem_lowest_tier_tt|WJ_ty_choose_topic_first)'\)\)\]/);
  const rows=screen.filter(l=>/tooltip = ".*WJ_ty_gui_.*\.IsValidTooltip\(/.test(l));
- assert.equal(rows.length,253,'Action tooltips missing the disabled branch');
+ const ranks=rows.filter(row=>row.includes('WJ_ty_gui_dd_rank_'));
+ assert.equal(ranks.length,1);
+ assert(ranks[0].includes('WJ_ty_gui_dd_rank_open'));
+ const picker=read('gui/WJ_tingyi_land_picker.gui').split('name = "WJ_ty_dd_rank_picker_window"')[1];
+ for(const key of ['datamodel_wrap = 4','wj_ty_dd_choices','WJ_ty_gui_dd_rank_select','Trait.MakeScope','WJ_ty_gui_dd_rank_cancel'])assert(picker.includes(key),key);
+ assert.equal(rows.length-ranks.length,253,'Action tooltips missing the disabled branch');
  for(const row of rows)assert.match(row,/tooltip = "\[.+?\|T\]\[AddLine\(Select_CString\(/);
  console.log('PASS: '+shown.size+' tooltip bindings do not expose raw CK3 control predicates.');
 }
@@ -251,11 +264,14 @@ for(const node of Object.values(attitudeAst))walk(node,n=>{
  assert(!n.children.some(x=>x.key==='format'),'The numeric row owns its signed value');
 });
 // Every surviving source is checked above; deleting a mechanic may reduce the count.
-assert(!gui.includes('GetScriptValueBreakdown('),'A nested native tree must not gate or hide the explicit tooltip');
+// Only the petition reply hover uses a native tree. Court attitudes remain explicit.
+const replyBinding="GuiScope.SetRoot(GetPlayer.MakeScope.Var('wj_pq_nominee').Char.MakeScope).AddScope('wj_pq_inviter_ui',GetPlayer.MakeScope).GetScriptValueBreakdown('WJ_pq_will')";
+assert.equal(gui.split(replyBinding).length-1,1);
+assert(!gui.replaceAll(replyBinding,'').includes('GetScriptValueBreakdown('),'Court attitudes cannot use a nested native tree');
 // 1.21 rejects rebinding TopScope from itself. Score and zero filtering share each source projection.
 const projectedScores=[...display.matchAll(/blockoverride "row_score" \{ text = "\[([^"\r\n]+)\.ScriptValue\('WJ_ty_row_value'\)\|=\+2\]"/g)].map(m=>m[1]);
 const projectedVisibility=[...display.matchAll(/blockoverride "row_visible" \{ visible = "\[Not\(EqualTo_CFixedPoint\(([^"\r\n]+)\.ScriptValue\('WJ_ty_row_value'\), '\(CFixedPoint\)0'\)\)\]"/g)].map(m=>m[1]);
-assert.equal(projectedScores.length,119);assert.deepEqual(projectedScores,projectedVisibility);
+assert.equal(projectedScores.length,118);assert.deepEqual(projectedScores,projectedVisibility);
 assert(!/datacontext = "\[TopScope\.AddScope/.test(display));
 assert(!display.includes('scrollarea'),'Opinion tooltip follows content height, without a fixed-height scroll viewport');
 assert(display.includes('margin = { 8 8 }')&&display.includes('spacing = 2'));
@@ -325,8 +341,8 @@ for(const name of ['被撤者甲','原任乙','拟任丙','你']){
  for(const key of sourceKeys)if(!['WJ_ty_bd_empty','WJ_ty_bd_self','WJ_ty_bd_follow_regent'].includes(key)){
   const shown=render('WJ_ty_row_'+key.slice(9));assert(!/ERROR|wj_ty_subject|wj_ty_job/.test(shown));
   // Real changing job/rank names must not be truncated to meet a static-label limit.
-  if(key!=='WJ_ty_bd_controlled'&&!key.startsWith('WJ_ty_bd_lobby_')&&!['council_job','court_job','rank','merit'].some(k=>key==='WJ_ty_bd_'+k))assert([...shown.replace(/[：:]/g,'')].length<=7,'Source name too long: '+key+' / '+shown);
-  if(key!=='WJ_ty_bd_controlled')assert(!/提议者|受益者|受损者|原任者/.test(shown),'No repeated role prefix in the main list');cases++;
+  if(!key.startsWith('WJ_ty_bd_lobby_')&&!['council_job','court_job','rank','merit'].some(k=>key==='WJ_ty_bd_'+k))assert([...shown.replace(/[：:]/g,'')].length<=7,'Source name too long: '+key+' / '+shown);
+  assert(!/提议者|受益者|受损者|原任者/.test(shown),'No repeated role prefix in the main list');cases++;
  }
  assert(render('WJ_ty_row_source_person').includes(uiSubject.name),'The original source person must remain accessible');
  assert.equal(render('WJ_ty_row_selected_court'),'涉及侍中变动：');
@@ -343,14 +359,14 @@ for(const [mode,cause]of [[1,'未列席：#P +100#!'],[2,'是提议者本人：#
 uiMode=0;
 assert.equal(flat(uiTree).filter(n=>n.key==='WJ_ty_attitude_row'&&flat(n).some(c=>c.key==='text'&&c.value?.includes("MakeScopeFlag('WJ_ty_bd_support')"))).length,1,'Single paid-support row; its visibility and score read the same projection');
 assert(!display.includes('text = WJ_ty_lobby_heading'),'No repeated heading above the single total');
-assert.equal(render('WJ_ty_row_support'),'换取支持：');assert(loc.WJ_ty_row_controlled.includes('[puppet|E]'));assert(render('WJ_ty_row_controlled').includes(player.vars.wj_ty_proposer.name));
+assert.equal(render('WJ_ty_row_support'),'换取支持：');assert(!loc.WJ_ty_row_controlled);
 assert.equal(loc.WJ_ty_lobby_confirm,'换取支持');assert(loc.WJ_ty_lobby_target.startsWith('换取支持'));
 assert(!loc.WJ_ty_lobby_note.includes('一年'));assert(loc.WJ_ty_chip_prestige.includes('威望 150'));assert(!text.includes('许以声援'));
 function visibleInMode(node,mode){
  const expression=JSON.parse(one(node,'visible').value).slice(1,-1);
  return vm.runInNewContext(expression,{TopScope:{ScriptValue:key=>{assert.equal(key,'WJ_ty_display_row_mode');return mode;}},Not:x=>!x,And:(a,b)=>a&&b,Or:(a,b)=>a||b,EqualTo_CFixedPoint:(a,b)=>a===Number(b.replace('(CFixedPoint)',''))});
 }
-for(const mode of [0,1,2,3,4,5,6]){assert.equal(visibleInMode(normalBody,mode),mode===0||mode===3);assert.equal(visibleInMode(forcedLabel,mode),mode!==0&&mode!==3);cases++;}
+for(const mode of [0,1,2,3,4,5,6]){assert.equal(visibleInMode(normalBody,mode),mode===0);assert.equal(visibleInMode(forcedLabel,mode),mode!==0);cases++;}
 // Contribution breakdown: read the actual tooltip and reconcile each displayed
 // weight with production contribution/total, including the separately counted army.
 function contribution(seat){

@@ -203,6 +203,16 @@ assert.equal(f.target.vars.wj_ty_charge_4,10000);assert.equal(f.s.wj_ci_applied,
 assert.deepEqual(f.target.memories,[{type:'wj_life_impeached',vars:{wj_life_crime:'flag:WJ_ty_crime_4'}}]);
 assert(f.author.notices.some(x=>x.title==='WJ_ci_succeeded_4_title'));
 run('WJ_ci_accept',f);assert.equal(f.author.gold,850,'duplicate reply cannot pay twice');
+for(const amount of [0,1]){
+ f=setup();f.officer.prestige=f.officer.influence=amount;assert(valid(f));
+ run('WJ_ci_capture',f);run('WJ_ci_accept',f);
+ assert.deepEqual([f.officer.influence,f.officer.prestige],[amount-165,amount-330]);
+}
+for(const resource of ['influence','prestige']){
+ f=setup();run('WJ_ci_capture',f);f.officer[resource]=-1;assert(!valid(f));
+ run('WJ_ci_accept',f);assert.equal(f.officer[resource],-1);assert(!f.s.wj_ci_applied);
+ f=setup({mode:'direct'});f.officer[resource]=1;assert(!valid(f));
+}
 // Refusal and stale replies do not settle selected gifts or official costs.
 for(const stale of ['refused','funds','officer','court','court-title','duplicate']){
  f=setup();f.s.wj_ci_gold=true;run('WJ_ci_capture',f);

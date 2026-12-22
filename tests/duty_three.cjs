@@ -19,6 +19,7 @@ const values={...defs('common/script_values/WJ_yinshi_values.txt'),WJ_kaoke_days
 const opinionDefs=defs('common/opinion_modifiers/WJ_yinshi_opinions.txt');
 let engine,die=0,rollSequence=[],notices=[],created=[],createdArtifacts=[],initializing=false;
 engine=runner({effects,triggers,values,primitives:{
+ has_treasury:(c,s,n)=>(c.treasury!==undefined)===(n.value==='yes'),
  vassal_contract_has_flag:(c,s,n)=>(c.contractFlags||[]).includes(n.value),
  always:(c,s,n,p)=>engine.resolve(n.value,c,s,p),
  has_artifact_modifier:(c,s,n)=>c.modifiers.includes(n.value),

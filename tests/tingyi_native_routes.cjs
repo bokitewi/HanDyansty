@@ -307,7 +307,7 @@ test('all appointment jobs share an independent chooser while the main window st
  // appointment effects run in their production AST suites, not in this UI stub.
  for(const role of ['emperor','minister'])for(const office of [...Object.keys(offices),...Object.keys(court)].map(Number)){
   const calls=[],vars={wj_ty_open:1,wj_ty_topic:3,wj_ty_office:office,wj_ty_picker:1,wj_ty_confirmed:1};
-  const operator={role,vars};operator.Var=k=>({IsSet:Object.hasOwn(vars,k),GetValue:vars[k]});
+  const operator={role,vars};operator.Var=k=>({IsSet:Object.hasOwn(vars,k),GetValue:vars[k],Char:{IsValid:!!vars[k]?.valid}});
   const context={GetPlayer:{MakeScope:operator},And:(a,b)=>a&&b,Not:a=>!a,EqualTo_CFixedPoint:(a,b)=>a===Number(b.replace('(CFixedPoint)','')),
    GuiScope:{SetRoot(root){return{get End(){return {root};}};}},
    GetScriptedGui(id){assert.equal(id,'WJ_ty_gui_picker');return {Execute(s){assert.equal(s.root,operator);calls.push(id);}};},
@@ -318,6 +318,10 @@ test('all appointment jobs share an independent chooser while the main window st
   assert.deepEqual(calls,['WJ_ty_gui_picker']);assert.equal(JSON.stringify(vars),before,'GUI must only dispatch, not reset confirmation or change the employer');
   delete vars.wj_ty_picker;assert(vm.runInNewContext(one(main,'visible').value.slice(2,-2),context));
   assert(!vm.runInNewContext(one(picker,'visible').value.slice(2,-2),context));
+  vars.wj_pq_offer_to={valid:true};
+  assert(vm.runInNewContext(one(main,'visible').value.slice(2,-2),context),'a legacy bargaining target must not hide the draft');
+  vars.wj_pq_offer_to.valid=false;
+  assert(vm.runInNewContext(one(main,'visible').value.slice(2,-2),context),'an expired negotiation target cannot hide the draft');
  }
  const nativeOpen=/AccessCouncilWindow|SelectCouncillor|Set(Player|TopLiege)Council|OpenAppointWindow|OpenReplaceWindow|WJ_ty_native_picker_open|WJ_ty_native_swap_open/;
  for(const {n}of nodes)if(['onclick','on_start','datacontext'].includes(n.key)&&typeof n.value==='string')assert(!nativeOpen.test(n.value),'deliberation may not open/use the native chooser: '+n.value);

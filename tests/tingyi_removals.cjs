@@ -1,11 +1,12 @@
 'use strict';
+const docket=require('./helpers/tingyi_docket');
 // Runs the production removal AST. The callbacks below model native engine
 // primitives, not the removal decisions; existing lifecycle helpers are imported.
 const assert = require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const load=(dir,names)=>Object.assign({},...names.map(n=>byName(parse(read(`common/${dir}/${n}.txt`)))));
 const effects=load('scripted_effects',['WJ_tingyi_removal_effects','WJ_tingyi_appointment_effects','WJ_peerage_effects','WJ_real_fief_effects','WJ_chancellor_lifecycle_effects','WJ_contract_privilege_effects','WJ_zhongwai_effects','WJ_zhoumu_effects','WJ_inner_court_effects','WJ_military_rank_names','zz_hd_218_history_effects']);
-const triggers=load('scripted_triggers',['WJ_tingyi_court_position_triggers','WJ_tingyi_removal_triggers','WJ_tingyi_appointment_triggers','WJ_tenure_triggers','zz_hd_minister_gate_triggers','zz_WJ_tenure_native_triggers','WJ_regency_manual_triggers','WJ_real_fief_triggers','WJ_kaoke_triggers','WJ_kaoke_central_triggers']);
+const triggers=load('scripted_triggers',['WJ_gs_triggers','WJ_pq_triggers','WJ_tingyi_court_position_triggers','WJ_tingyi_removal_triggers','WJ_tingyi_appointment_triggers','WJ_tenure_triggers','zz_hd_minister_gate_triggers','zz_WJ_tenure_native_triggers','WJ_regency_manual_triggers','WJ_real_fief_triggers','WJ_kaoke_triggers','WJ_kaoke_central_triggers']);
 // External policy/other-subsystem checks have their own suites; these are their
 // explicit fixture boundaries. All removal, title and private-property logic runs.
 // Appointment eligibility is outside this dismissal suite; dismissal runs its real native/tenure triggers.
@@ -21,6 +22,7 @@ Object.assign(effects,load('scripted_effects',['WJ_tingyi_picker_effects','WJ_ti
 const core=load('scripted_effects',['WJ_tingyi_effects']);for(const k of ['WJ_ty_candidates','WJ_ty_add_candidate','WJ_ty_leave_law'])effects[k]=core[k];
 const memorialEffects = load('scripted_effects',['WJ_tingyi_memorial_effects']);
 effects.WJ_ty_memorial_submit = memorialEffects.WJ_ty_memorial_submit;
+effects.WJ_ty_note_recent=load('scripted_effects',['WJ_tingyi_effects']).WJ_ty_note_recent;
 effects.WJ_ty_reward_notice_context=memorialEffects.WJ_ty_reward_notice_context;
 for(const k of ['WJ_ty_memorial_prepare_local','WJ_ty_clear_reward_hooks'])effects[k]=memorialEffects[k];
 Object.assign(effects,load('scripted_effects',['WJ_ty_personnel_ai_effects']));
@@ -29,7 +31,7 @@ Object.assign(triggers, load('scripted_triggers',['WJ_tingyi_memorial_triggers']
 Object.assign(triggers, Object.fromEntries(Object.entries(load('scripted_triggers',['WJ_tingyi_triggers']))
  .filter(([k])=>['WJ_ty_character_cooldown_ready','WJ_ty_actual_seat','WJ_ty_manager_seat_filled'].includes(k))));
 const localGuis={...load('scripted_guis',['WJ_tingyi_local_picker_guis']),...load('scripted_guis',['WJ_tingyi_guis'])};
-const localValues=load('script_values',['WJ_tingyi_values']);
+const localValues=load('script_values',['WJ_tingyi_values','WJ_ty_new_matters_values']);
 localValues.WJ_kaoke_grade_value=load('script_values',['WJ_kaoke_values']).WJ_kaoke_grade_value;
 // Assessment score is a fixture input; its existing grade conversion runs unchanged.
 localValues.WJ_kaoke_score_value=c=>c.assessmentScore??50;
@@ -81,7 +83,7 @@ const primitives=Object.fromEntries([
  primitive('any_court_position_type',(c,s,e,p)=>any(world.postTypes,e,c,s,p)),
  primitive('any_character_trait',(c,s,e,p)=>any(c.traits,e,c,s,p)),
  primitive('any_vassal',(c,s,e,p)=>any(world.people.filter(x=>x.liege===c),e,c,s,p)),
- primitive('any_in_list',(c,s,e,p)=>any(c.lists[one(e,'variable').value]||[],e,c,s,p)),
+ primitive('any_in_list',(c,s,e,p)=>any(c.lists?.[one(e,'variable').value]||[],e,c,s,p)),
  primitive('is_target_in_global_variable_list',(c,s,e,p)=>(world.globals[val(e,'name',c,s,p)]||[]).includes(val(e,'target',c,s,p))),
  primitive('is_target_in_variable_list',(c,s,e,p)=>(c.lists[val(e,'name',c,s,p)]||[]).includes(val(e,'target',c,s,p))),
  primitive('tgp_is_minister_title',(c,s,e)=>(c.ministry&&!c.id.startsWith('e_WJ_'))===(e.value==='yes')),
@@ -105,6 +107,7 @@ const primitives=Object.fromEntries([
 function executeList(items,e,c,s,p){for(const x of [...items]){const old=s.prev;s.prev=c;try{if(engine.check(e.children.find(n=>n.key==='limit')?.children||[],x,s,p))engine.execute(e.children.filter(n=>!['limit','variable','count'].includes(n.key)),x,s,p);}finally{s.prev=old;}}}
 const boundary=new Set(['WJ_title_style_reconcile','WJ_reconcile_contract_privileges_effect','WJ_sync_grand_secretariat_effect','WJ_temp_official_clear_effect','WJ_clear_owned_appointment_timeout_effect','WJ_mt_clear_draft','WJ_mr_failure','WJ_ty_picker_init']); // Picker sorting is checked in tingyi_picker.cjs.
 engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
+ if(e.key==='WJ_gs_file'){docket.file(engine,c,s);return true;}
  const k=e.key;
  if(k==='WJ_ty_reward_capture_votes'){
   Object.assign(s,{wj_ty_manager_allowed:Number(world.managerApproves),wj_ty_final_score:world.voteScore,wj_ty_final_threshold:700});
@@ -112,7 +115,7 @@ engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
  }
  if(k==='WJ_ty_reward_broadcast'){world.outcomes.push(one(e,'RESULT').value);return true;}
  if(k==='WJ_ty_memorial_cleanup'){delete c.vars.wj_ty_memorial;delete c.vars.wj_ty_open;return true;}
- if(k==='WJ_ty_mem_payment_toast')return true;
+ if(k==='WJ_ty_mem_payment_toast'||k==='tgp_step_down_title_recipient_tooltip_effect')return true;
  if(k==='send_interface_message'){world.staleMessages=(world.staleMessages||0)+1;return true;}
  if(k==='add_prestige'){c.prestige+=Number(e.value);return true;}
  if(boundary.has(k)){world.boundaries.push(k);return true;}
@@ -168,7 +171,7 @@ engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
  if(k==='remove_title_law'){c.laws=c.laws.filter(x=>x!==e.value);return true;}
  if(k==='remove_trait'){c.traits=c.traits.filter(x=>x.id!==e.value);return true;}
  if(k==='remove_character_modifier'){c.modifiers=c.modifiers.filter(x=>x!==e.value);return true;}
- if(k==='add_character_flag'){c.flags.push(e.value);return true;}
+ if(k==='add_character_flag'&&!e.children){c.flags.push(e.value);return true;}
  if(k==='add_realm_law_skip_effects'){c.laws.push(e.value);return true;}
  if(k==='end_diarchy'){delete c.diarch;return true;}
  if(k==='vassal_contract_set_obligation_level'){c.contracts[val(e,'type',c,s,p).replace(/^WJ_/,'')]=val(e,'level',c,s,p);return true;}
@@ -177,7 +180,7 @@ engine=runner({effects,triggers,values:localValues,primitives,onEffect(e,c,s,p){
  if(k==='WJ_dd_reconcile_core_effect'){world.boundaries.push(k);return true;} // district suite owns the core algorithm
  if(k==='WJ_dd_dissolve_core_effect'){world.boundaries.push(k);delete c.vars.wj_dd_last_holder;return true;}
 }});
-const char=id=>({id,vars:{},lists:{},titles:[],counties:[],traits:[],posts:new Map(),contracts:{},flags:[],modifiers:[],laws:[],reasons:new Set(),is_alive:true,treasury:123,influence:100});
+const char=id=>({id,vassal_count:0,vars:{},lists:{},titles:[],counties:[],traits:[],posts:new Map(),contracts:{},flags:[],modifiers:[],laws:[],reasons:new Set(),is_alive:true,treasury:123,influence:100});
 function title(id,tier=2,opts={}){return {id,vars:{},lists:{},tier,holder:undefined,ministry:false,is_noble_family_title:false,is_landless_type_title:false,laws:[],counties:[],...opts};}
 function hold(t,c){if(t.holder)t.holder.titles=t.holder.titles.filter(x=>x!==t);t.holder=c;if(c&&!c.titles.includes(t))c.titles.push(t);for(const x of world.people){x.primary_title=[...x.titles].sort((a,b)=>b.tier-a.tier)[0];x.highest_held_title_tier=x.primary_title?.tier||0;}}
 function setup(){
@@ -328,8 +331,11 @@ test('real imperial non-seat ministers petition the assessment range; kingdom au
   engine.execute(one(publicGuis.WJ_ty_gui_memorial_submit,'effect').children,w.operator,w.scopes);
   assert.equal(w.operator.prestige,legal?50:100);
   assert.equal(!!w.operator.vars.wj_ty_memorial_cooldown,legal);
+  assert.equal(w.nativeRetireCalls||0,0);
+  assert.equal(!!w.scopes.pendingCase,legal);
+  if(legal)docket.hear(engine,w.operator,w.scopes);
   assert.equal(w.nativeRetireCalls||0,succeeds?1:0);
-  assert.equal(!!w.target.vars.wj_ty_local_cooldown,succeeds);
+  assert.equal(!!w.target.flags?.includes('wj_ty_recent_dismiss'),succeeds);
   assert.equal(governor.holder,succeeds||outcome==='stale'?w.heir:w.target);
   assert.deepEqual(w.outcomes,legal?[succeeds?'local_retired':{minister:'local_manager_refused',votes:'local_votes_refused'}[outcome]]:[]);
  }
@@ -382,8 +388,13 @@ test('ordinary self-resignation still opens the original event before any title 
  const w=setup(),province=local(w);
  engine.execute(one(retirement,'effect').children,w.target,{root:w.target});
  assert(w.retirementEvents[0]===w.target);assert.equal(province.holder,w.target);assert(!w.nativeRetireCalls);
- const option=retirementEvent.children.find(x=>x.key==='option'&&x.children.some(y=>y.key==='WJ_apply_governorship_renunciation'));
- engine.execute(option.children.filter(x=>!['trigger','name','tgp_step_down_title_recipient_tooltip_effect'].includes(x.key)),w.target,{root:w.target});
+ const option=retirementEvent.children.find(x=>x.key==='option'&&x.children.some(y=>y.key==='if'&&y.children.some(z=>z.key==='WJ_apply_governorship_renunciation')));
+ const accept=one(option,'if');
+  w.target.modifiers.push('WJ_tenure_modifier');
+ engine.execute([accept],w.target,{root:w.target});assert(!w.nativeRetireCalls);w.target.modifiers.pop();
+ const protectedTitle=w.titles.e_WJ_minister_cheng_xiang;
+ hold(protectedTitle,w.target);engine.execute([accept],w.target,{root:w.target});assert(!w.nativeRetireCalls);hold(protectedTitle,undefined);
+ engine.execute([accept],w.target,{root:w.target});
  assert.equal(w.nativeRetireCalls,1);assert.equal(province.holder,w.heir);
 });
 test('punitive retirement transfers personal holdings and preserves other barons',()=>{
@@ -496,7 +507,9 @@ test('local preview validates the selected target, lists lost offices, and retai
  const body=one(one(one(preview,'effect'),'show_as_tooltip'),'if');
  const guard=body.children.find(n=>n.key==='if');
  assert(one(guard,'limit').children.some(n=>n.key==='scope:wj_ty_target'),'Qualification must run on the selected target, including emperor-originated drafts');
- const details=guard.children.find(n=>n.key==='if'&&one(n,'limit').children.some(x=>x.key==='var:wj_ty_dismiss_kind'&&x.value==='2'));
+ assert.equal(one(guard,'WJ_ty_removal_preview_lines').value,'yes');
+ const details=one(effects.WJ_ty_removal_preview_lines,'if');
+ assert.equal(one(one(details,'limit'),'var:wj_ty_dismiss_kind').value,'2');
  const target=one(details,'scope:wj_ty_target');assert.equal(one(target,'tgp_step_down_title_recipient_tooltip_effect').value,'yes');
  assert(one(target,'every_held_title').children.some(n=>n.key==='custom_tooltip'&&n.value==='WJ_ty_preview_office_loss'));
  const nativeName='tgp_step_down_title_recipient_tooltip_effect';
@@ -619,7 +632,7 @@ test('display uses the reviewed set and changing target replaces the old affecte
  const old=w.target;w.heir.posts.set('WJ_dasima_court_position',w.emperor);w.heir.posts.set('court_physician_court_position',old);w.operator.vars.wj_ty_target=w.heir;review(w);
  assert.deepEqual(w.operator.lists.wj_ty_selected_court_positions,['WJ_dasima_court_position']);assert(valid(w));
  assert(read('gui/WJ_tingyi.gui').includes("[GetScriptedGui('WJ_ty_gui_removal_result').BuildTooltip"));
- assert(JSON.stringify(effects.WJ_ty_removal_apply).includes('wj_ty_selected_court_positions'),'native consequences still use the reviewed position set');
+ assert(JSON.stringify(effects.WJ_ty_removal_apply).includes('WJ_ty_selected_posts_revoke')&&one(one(effects.WJ_ty_selected_posts_revoke,'every_in_list'),'variable').value==='wj_ty_selected_court_positions','native consequences still use the reviewed position set');
  assert.equal(old.posts.get('favored_minister_court_position'),w.emperor);assert.equal(w.heir.posts.get('court_physician_court_position'),old);
 });
 test('removal results use top-left anchored siblings and a bounded viewport above the footer',()=>{
@@ -644,7 +657,8 @@ test('removal results use top-left anchored siblings and a bounded viewport abov
  assert(pos[0][1]>=36+34+8,'results must begin below the fixed mode row');
  for(let i=0;i<2;i++){assert(size[i][1]>0);assert(pos[i][1]+size[i][1]+6<=confirmTop,'both profiles end above the fixed footer');assert(pos[i][0]+size[i][0]<=586);}
  assert(!section.includes('WJ_ty_included_court_positions'));
- assert(section.includes("GetScriptedGui('WJ_ty_gui_opinion_result').BuildTooltip"));
+ assert(section.includes('WJ_ty_opinion_consequences = {'));
+ assert(src.slice(src.indexOf('type WJ_ty_opinion_consequences'),src.indexOf('type WJ_ty_opinion_consequences')+800).includes("GetScriptedGui('WJ_ty_gui_opinion_result').BuildTooltip"));
 });
 test('native employer queries are guarded by literal matching held-position checks before they execute',()=>{
  const branches=triggers.WJ_ty_court_position_employed.children.filter(n=>['trigger_if','trigger_else_if'].includes(n.key));

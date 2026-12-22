@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
 const effects=defs('common/scripted_effects/WJ_mufu_effects.txt');
+Object.assign(effects,defs('common/scripted_effects/WJ_life_memory_effects.txt'));
 const values={...defs('common/script_values/WJ_mufu_values.txt'),...defs('common/script_values/WJ_recommendation_values.txt'),...defs('common/script_values/00_scheme_values.txt'),major_influence_value:100,medium_prestige_value:150};
 const modifiers=defs('common/modifiers/WJ_mufu_modifiers.txt');
 const opinions=defs('common/opinion_modifiers/WJ_mufu_opinions.txt');
@@ -96,9 +97,13 @@ for(let i=1;i<=5;i++){
  for(const source of ['wj_mufu_owner',...[1,2,3,4,5].map(i=>'wj_mufu_slot_'+i)]){
   assert(payrollLoc.includes("Var('"+source+"').Char.GetShortUIName"));
  }
- assert.equal(hud.match(/Add_CFixedPoint\(InGameTopbar.GetGoldBalance, GetPlayer.MakeScope.ScriptValue\('WJ_mufu_payroll_balance_delta'\)\)/g)?.length,4);
- assert(hud.includes("Add_CFixedPoint(ValueBreakdown.GetFixedPointValue, GetPlayer.MakeScope.ScriptValue('WJ_mufu_member_salary'))"));
- assert(hud.includes("Subtract_CFixedPoint(ValueBreakdown.GetFixedPointValue, GetPlayer.MakeScope.ScriptValue('WJ_mufu_salary_total'))"));
+ for(const [metric,operation,count] of [['payroll_balance_delta','Add_CFixedPoint(InGameTopbar.GetGoldBalance',4],['member_salary','Add_CFixedPoint(ValueBreakdown.GetFixedPointValue',1],['salary_total','Subtract_CFixedPoint(ValueBreakdown.GetFixedPointValue',1]]){
+  const name='WJ_mufu_gui_'+metric,guard=one(values[name],'if');
+  assert.equal(one(values[name],'value').value,'0');
+  assert.equal(one(one(guard,'limit'),'exists').value,'scope:hd_gui_player');
+  assert.equal(one(guard,'add').value,'scope:hd_gui_player.WJ_mufu_'+metric);
+  assert.equal(hud.split(operation+", GuiScope.AddScope('hd_gui_player', GetPlayer.MakeScope).ScriptValue('"+name+"'))").length-1,count);
+ }
 }
 {
  const o=owner(),m=member(1,o);

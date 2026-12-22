@@ -13,6 +13,13 @@ assert.equal(choices.length, 2);
 assert.deepEqual(choices.map(n => Number(one(one(n, 'ai_chance'), 'base').value)), [0, 100]);
 // Native engine operations are supplied below; eligibility, dispatch and fixed-name application
 // execute the production definitions. This is not an engine or GUI test.
+const defs=f=>byName(parse(read(f)));
+triggers.WJ_qin_hegemony_male_only=defs('common/scripted_triggers/WJ_qin_succession_triggers.txt').WJ_qin_hegemony_male_only;
+triggers.WJ_inner_emperor_trigger=defs('common/scripted_triggers/WJ_inner_court_triggers.txt').WJ_inner_emperor_trigger;
+triggers.WJ_miaoshi_imperial_title=defs('common/scripted_triggers/WJ_tianjia_miaoshi_triggers.txt').WJ_miaoshi_imperial_title;
+triggers.WJ_name_actual_emperor_trigger=defs('common/scripted_triggers/WJ_name_triggers.txt').WJ_name_actual_emperor_trigger;
+effects.WJ_miaoshi_record_founder=defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt').WJ_miaoshi_record_founder;
+effects.WJ_qin_ensure_law=defs('common/scripted_effects/WJ_qin_succession_effects.txt').WJ_qin_ensure_law;
 const engine = runner({effects, triggers, values: {}, primitives: {
   game_start_date: (_, scopes, node) => scopes.start === node.value,
   has_ach_dlc_trigger: c => c.dlc,
@@ -20,6 +27,7 @@ const engine = runner({effects, triggers, values: {}, primitives: {
   has_realm_law: (c,s,n) => c.laws.includes(n.value),
   any_de_jure_county: () => true,
 }, onEffect(n,c,s) {
+  if (n.key==='add_realm_law_skip_effects') { c.laws.push(n.value);return true; }
   if (n.key === 'end_tributary') { c.is_tributary = false; c.tributeEnds = (c.tributeEnds || 0) + 1; return true; }
   if (n.key === 'add_realm_law') { c.laws = [n.value]; return true; }
   if (n.key === 'add_legitimacy') { c.legitimacy += Number(n.value); return true; }
@@ -31,16 +39,16 @@ const engine = runner({effects, triggers, values: {}, primitives: {
   }
   return false;
 }});
-const accepted = ['nanyang_liu','pengcheng_liu','pengcheng_liu_1','pengcheng_liu_2','pengcheng_liu_3','pubian_liu','zhuojun_liu'];
+const accepted = ['nanyang_liu','pengcheng_liu','pengcheng_liu_1','pengcheng_liu_2','pengcheng_liu_3','pubian_liu','zhuojun_liu','anzhong_liu','tanxian_liu','house_lecheng_liu'];
 const houses = Object.fromEntries(accepted.map(id => ['house:'+id, {id}]));
 const definitions = byName(parse(read('common/dynasty_houses/zz_historical_dynasty_houses.txt')));
 for (const id of accepted) assert.ok(definitions[id], 'Unknown approved house '+id);
 function monarch(id, tier=5, name='魏') {
   const title = {tier, vars:{}, name, is_noble_family_title:false, tgp_is_minister_title:false,
     is_landless_type_title:false};
-  return {...houses, vars:{}, house:houses['house:'+id] || {id}, dynasty:{vars:{}}, primary_title:title,
+  const c={...houses, titles:[title],vars:{}, house:houses['house:'+id] || {id}, dynasty:{vars:{}}, primary_title:title,
     is_alive:true, is_ai:false, is_landed:true, is_independent_ruler:true, is_tributary:false, highest_held_title_tier:tier,
-    governmentFlags:['government_is_celestial'], dlc:true, rules:[], laws:['uncrowned'], legitimacy:0};
+    governmentFlags:['government_is_celestial'], dlc:true, rules:[], laws:['uncrowned'], legitimacy:0};c.top_liege=c;title.holder=c;return c;
 }
 function complete(c, activity={vars:{wj_cr_investiture_done:true}}) {
   const scopes = {root:c, activity, start:'190.1.1'};

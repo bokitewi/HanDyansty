@@ -114,10 +114,8 @@ function play(properties = {}, agenda = {}) {
       if (n.key === 'WJ_ty_memorial_prepare_local') {ctx.vars.wj_ty_topic=4;steps.push('prepare local');return true;}
       if (n.key === 'WJ_ty_removal_snapshot') {steps.push(['review',ctx.vars.wj_ty_target]);return true;}
       if (n.key.startsWith('WJ_ty_pay_')) { steps.push([n.key, ctx.vars.wj_ty_lobby]); return true; }
-      if (n.key === 'WJ_ty_memorial_submit') {
-        steps.push(['submit', ctx.vars.wj_ty_target], 'close');
-        delete ctx.vars.wj_ty_memorial;
-        delete ctx.vars.wj_ty_reward_ai;
+    if (n.key === 'WJ_gs_file') {
+      steps.push(['file',ctx.vars.wj_ty_target]);
         return true;
       }
       if (n.key === 'WJ_ty_memorial_cleanup') { steps.push('close'); return true; }
@@ -131,30 +129,30 @@ function play(properties = {}, agenda = {}) {
 const greedy = { traits: ['greedy'] };
 const governor=character({localEligible:true,rival:true});
 const removal=play({highest_held_title_tier:5, random_vassal:[character({localEligible:false,rival:true}),governor]}, {managerOpposed:true, hook:true});
-assert.deepEqual(removal.steps,['WJ_ty_memorial_open','prepare local',['review',governor],['submit',governor],'close']);
+assert.deepEqual(removal.steps,['WJ_ty_memorial_open','prepare local',['review',governor],['file',governor],'close']);
 for (const props of [{}, { ...greedy, is_ai: false }, { ...greedy, vars: { wj_ty_open: 1 } },
   { ...greedy, is_imprisoned: true }]) assert.deepEqual(play(props).steps, []);
 assert.deepEqual(play({...greedy,prestige:0}).steps,[],'public filing still needs its base charge');
-{const seated=play({...greedy,prestige:0},{seated:true});assert(seated.steps.some(x=>Array.isArray(x)&&x[0]==='submit'),'seated deliberation has no base filing charge');}
+{const seated=play({...greedy,prestige:0},{seated:true});assert(seated.steps.some(x=>Array.isArray(x)&&x[0]==='file'),'seated deliberation has no base filing charge');}
 assert.deepEqual(play(greedy, { foreign: true }).steps, []);
 assert.deepEqual(play({ ...greedy, vars: { wj_ty_memorial_cooldown: 1 } }).steps, []);
 assert.deepEqual(play(greedy, { blocked: true }).steps, ['WJ_ty_memorial_open', 'close']);
 let s = play(greedy);
-assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
+assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['file', s.author], 'close']);
 s = play({ vars: { wj_kaoke_last_date: 800, wj_kaoke_last_grade: 4 } });
-assert.deepEqual(s.steps[1], ['submit', s.author]);
+assert.deepEqual(s.steps[1], ['file', s.author]);
 assert.deepEqual(play({ vars: { wj_kaoke_last_date: 600, wj_kaoke_last_grade: 4 } }).steps, []);
 const disciple = character();
 s = play({ disciple: [character({ foreign: true }), disciple] }, { seated: true });
-assert.deepEqual(s.steps, ['WJ_ty_reward_ai_open', ['submit', disciple], 'close']);
+assert.deepEqual(s.steps, ['WJ_ty_reward_ai_open', ['file', disciple], 'close']);
 s = play(greedy, { managerOpposed: true, hook: true });
 assert(!s.steps.some(x=>Array.isArray(x)&&x[0].startsWith('WJ_ty_pay_')));
 s = play(greedy, { score: 300, puppet: true });
-assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
+assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['file', s.author], 'close']);
 s = play({ ...greedy, gold: 159 }, { managerOpposed: true, manager: 10 });
 assert(!s.steps.some(x=>Array.isArray(x)&&x[0].startsWith('WJ_ty_pay_')));
 s = play(greedy, { score: 250, royal: -150, regent: -150 });
-assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['submit', s.author], 'close']);
+assert.deepEqual(s.steps, ['WJ_ty_memorial_open', ['file', s.author], 'close']);
 
 s = play(greedy, { score: 300, puppet: true, treasury: 200 });
 assert(!s.steps.some(x=>Array.isArray(x)&&x[0].startsWith('WJ_ty_pay_')));
@@ -230,12 +228,12 @@ assert(!gate('WJ_ty_memorial_can_open', { ...oldCourtier, is_independent_ruler: 
 console.log('PASS: annual AI route, motives, distinct signatures, bounded zero-transaction political calculation, formal filing and actor-local cleanup.');
 
 const merit=play({traits:['ambitious']});
-assert.deepEqual(merit.steps,['WJ_ty_memorial_open','prepare merit',['submit',merit.author],'close']);
+assert.deepEqual(merit.steps,['WJ_ty_memorial_open','prepare merit',['file',merit.author],'close']);
 assert.deepEqual(play({traits:['ambitious'],vars:{wj_ty_merit_cooldown:1},gold:400}).steps,[]);
 
 const protege=character({traits:['ambitious']});
 const sponsored=play({disciple:[protege]}, {seated:true});
-assert.deepEqual(sponsored.steps,['WJ_ty_reward_ai_open','prepare merit',['submit',protege],'close']);
+assert.deepEqual(sponsored.steps,['WJ_ty_reward_ai_open','prepare merit',['file',protege],'close']);
 
 // AI only stages offers that move the vote into a useful attitude band.
 for(const [properties,agenda,term] of [

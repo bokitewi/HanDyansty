@@ -42,7 +42,7 @@ for (const chancellor of [false, true]) for (const landed of [false, true]) for 
 }
 
 // Fixed capital: full production availability guards, with native geography iterators.
-const landGates = defs('common/scripted_triggers/WJ_real_fief_triggers.txt');
+const landGates = {...defs('common/scripted_triggers/WJ_real_fief_triggers.txt'),...defs('common/scripted_triggers/WJ_ty_peerage_land_triggers.txt')};
 const landFx = defs('common/scripted_effects/WJ_real_fief_effects.txt');
 delete landGates.WJ_rf_flow_valid; // Flow identity is covered by real_fief_x_country; here exercise capital fallback.
 let land;
@@ -59,7 +59,7 @@ for (const reason of ['', 'emperor-capital', 'foreign', 'other-fief', 'nominal',
   const emperor = { capital_county: { duchy: {} } }, target = { titles: [], top_liege: emperor };
   const duchy = { tier: 3, empire: {} }, county = { tier: 2, holder: target, duchy };
   duchy.counties = [county]; duchy.title_capital_county = county; target.capital_county = county;
-  const picker = { vars: { wj_rf_target: target, wj_rf_emperor: emperor, wj_rf_mode: 1 } }, s = { root: picker, wj_rf_recipient: target };
+  const picker = { is_ai: false, vars: { wj_rf_target: target, wj_rf_emperor: emperor, wj_rf_mode: 1 } }, s = { root: picker, wj_rf_recipient: target };
   if (reason === 'emperor-capital') emperor.capital_county.duchy = duchy;
   if (reason === 'foreign') duchy.title_capital_county = { tier: 2, holder: { top_liege: {} } };
   if (reason === 'other-fief') duchy.counties.push({ tier: 2, holder: { top_liege: emperor, titles: [{ vars: { wj_rf_rank: 1 } }] } });
@@ -88,11 +88,12 @@ for (const contract of Object.values(contracts)) for (const level of one(contrac
   if (level.children.some(n => n.key === 'flag' && n.value === 'vassal_contract_war_override')) enabled.push(level.key);
 }
 assert.deepEqual(enabled.sort(), ['WJ_chijie', 'WJ_huangyue_grant', 'WJ_shichijie']);
-for (const name of enabled) assert(read('localization/simp_chinese/mechanisms/WJ_laws_and_contracts_l_simp_chinese.yml').split('\n').some(line => line.includes(name + '_desc:') && line.includes('原生契约宣战权')));
+for (const name of enabled) assert(read('localization/simp_chinese/mechanisms/WJ_laws_and_contracts_l_simp_chinese.yml').split('\n').some(line => line.includes(name + '_desc:') && line.includes('依契约有自行宣战之权') && line.includes('宣战理由、停战代价及费用照常')));
 // The old custom decision/interaction are retired, not a second appointment route.
 assert(!defs('common/decisions/WJ_chengxiang_decision.txt').wj_create_cheng_xiang_decision);
 assert(!defs('common/character_interactions/WJ_appointment_recommendations.txt').WJ_tuiyi_gongqing_interaction);
-assert(defs('common/decisions/WJ_chengxiang_decision.txt').WJ_cx_hereditary_decision,'existing hereditary law is not retired with the old appointment entry');
+assert(!defs('common/decisions/WJ_chengxiang_decision.txt').WJ_cx_hereditary_decision,'retired standalone petition cannot bypass the fief succession workflow');
+assert(defs('common/scripted_triggers/WJ_real_fief_triggers.txt').WJ_fief_chancellor_successor);
 const gui=defs('common/scripted_guis/WJ_tingyi_guis.txt').WJ_ty_gui_office_1;
 assert(JSON.stringify(one(gui,'effect')).includes('wj_ty_appointment_ty38'),'TY38 remains in the deliberation entrance');
 console.log('PASS: fief-to-cabinet, chancellor protections, native war rights, retired legacy entries and retained TY38 GUI. Engine callbacks require in-game QA.');

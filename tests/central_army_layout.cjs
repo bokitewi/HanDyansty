@@ -24,7 +24,7 @@ const nativeTypes=s=>{
 const named=(tree,id)=>{const a=walk(tree).filter(n=>n.children?.some(c=>c.key==='name'&&[id,'"'+id+'"'].includes(c.value)));assert.equal(a.length,1,id);return a[0];};
 const type=(tree,id)=>one(one(tree,'types'),id),pair=(n,k)=>one(n,k).children.map(c=>Number(c.key));
 const block=(n,id)=>one(n,'block_'+id),over=(n,id)=>one(n,'blockoverride_'+id);
-const sources=Object.fromEntries(['hd_central_army_secondary','WJ_military_transfer','WJ_district_officers','WJ_district_military','WJ_military_people'].map(f=>[f,gui(read('gui/'+f+'.gui'))]));
+const sources=Object.fromEntries(['hd_central_army_secondary','WJ_military_transfer','WJ_district_officers','WJ_district_military','WJ_district_detail','WJ_military_people'].map(f=>[f,gui(read('gui/'+f+'.gui'))]));
 const central=sources.hd_central_army_secondary;
 const people=sources.WJ_military_people,profile=type(people,'WJ_mt_profile_card'),general=type(people,'WJ_mt_general_card'),tile=type(people,'WJ_mt_officer_tile');
 const layout=type(people,'WJ_mt_people_layout'),scroll=named(layout,'WJ_military_people_scroll'),left=named(layout,'WJ_military_left_fixed');
@@ -224,17 +224,30 @@ for(const card of [type(sources.WJ_military_transfer,'WJ_mt_officer_card')]){
 assert(!read('gui/WJ_military_people.gui').includes('type WJ_mt_native_detail_tooltip'),'the failing zero-height custom tooltip tree must be removed');
 assert(!walk(people).some(n=>n.key==='tooltipwidget'),'military cards use standard engine text tooltips, not nested proxy widgets');
 const district=sources.WJ_district_military;
-for(const id of ['WJ_dd_ui_manage_action','WJ_dd_ui_dissolve_action','WJ_dd_ui_create_action','WJ_dd_ui_officers_action']){
- const n=named(district,id);assert(!n.children.some(c=>c.key==='visible'),'observers retain '+id);
- assert(one(n,'tooltip').value.includes('hd_secondary_district_no_authority'));
- for(const allowed of [false,true])for(const active of [false,true])for(const valid of [false,true]){
-  const ctx={GetPlayer:{MakeScope:{}},Character:{MakeScope:{},IsPlayerInteractionValid:()=>valid},GuiScope:{SetRoot(){return{AddScope(){return this},End:{}}}},And:(a,b)=>a&&b,GetScriptedGui:key=>({IsShown:()=>key==='WJ_dd_ui_not_superseded'?active:allowed,IsValid:()=>active})};
-  const expected=allowed&&active&&(id==='WJ_dd_ui_create_action'||id==='WJ_dd_ui_officers_action'||valid);
-  assert.equal(evaluate(one(n,'enabled'),ctx),expected,id);
+const ddDetail=sources.WJ_district_detail;
+for(const [id,handler] of Object.entries({manage_action:'page_expand',dissolve_action:'page_dissolve',create_action:'page_create',officers_action:'officers_access'})){
+ const creating=handler==='page_create',officers=handler==='officers_access';
+ const n=named(creating?district:ddDetail,'WJ_dd_ui_'+id);
+ const key=(officers?'WJ_dd_ui_':'WJ_ty_gui_dd_')+handler;
+ const execute=one(n,'onclick').value;
+ assert(execute.includes("GetScriptedGui('"+key+"').Execute("));
+ const valid=execute.slice(2,-2).replace('.Execute(','.IsValid(');
+ assert(one(n,'enabled').value.includes(valid));
+ assert(one(n,'tooltip').value.includes(officers?'hd_secondary_district_no_authority':valid.replace('.IsValid(','.IsValidTooltip(')));
+ if(!creating)assert(!n.children.some(c=>c.key==='visible'),'observers retain '+id);
+ for(const shown of [false,true])for(const allowed of [false,true]){
+  const ctx={GetPlayer:{MakeScope:{}},Character:{MakeScope:{}},GuiScope:{SetRoot(){return{AddScope(){return this},End:{}}}},And:(a,b)=>a&&b,GetScriptedGui:k=>{assert.equal(k,key);return{IsShown:()=>shown,IsValid:()=>allowed}}};
+  assert.equal(evaluate(one(n,'enabled'),ctx),allowed&&(!officers||shown),id);
  }
 }
-for(const id of ['WJ_dd_members_toggle','WJ_dd_wars_toggle']){
- const n=named(district,id);assert(!n.children.some(c=>c.key==='enabled'));assert.equal(one(n,'onclick').value,'"[PdxGuiFoldOut.Toggle]"');
+const scrollPage=named(district,'WJ_dd_scroll');
+const ddAction=named(named(scrollPage,'WJ_dd_list_actions'),'WJ_dd_ui_create_action');
+assert.deepEqual(pair(ddAction,'size'),[510,46]);
+assert.equal(one(one(ddAction,'text_single'),'parentanchor').value,'center');
+assert(one(ddAction,'onclick').value.includes("WJ_ty_gui_dd_page_create"));
+for (const n of [scrollPage,ddAction]) assert(!n.children.some(x=>x.key==='visible'));
+for(const [tab,list] of [['members','wj_dd_members'],['wars','wj_dd_ui_defenders']]){
+ assert(one(named(ddDetail,'WJ_dd_'+tab+'_list'),'datamodel').value.includes("Title.MakeScope.GetList('"+list+"')"));
 }
 for(const file of ['gui/hd_central_army_secondary.gui','gui/hd_nobles_secondary.gui','gui/hd_baiguan_dragon_window.gui']){
  const parent=gui(read(file)),keys=walk(parent).filter(n=>n.key==='shortcut');
@@ -349,25 +362,22 @@ console.log('PASS: raised/larger compact names, native age/health at65%/100%, ce
  assert.equal(one(one(type(central,'WJ_ca_general_item'),'WJ_mt_compact_general_card'),'scale').value,'1');
  assert(!walk(type(central,'WJ_ca_general_item')).some(n=>n.key==='WJ_ca_district_button'));
  assert(!walk(type(central,'WJ_ca_small_item')).some(n=>n.key==='WJ_ca_district_button'));
- const emperor=type(central,'WJ_ca_emperor_card');assert.deepEqual(pair(emperor,'size'),[480,300]);
- const portrait=one(emperor,'portrait_button');assert.deepEqual(pair(portrait,'size'),[208,224]);
- assert(one(portrait,'portrait_texture').value.includes("'emperor'"));
- assert(walk(emperor).some(n=>n.key==='portrait_status_icons'));
- assert(walk(emperor).some(n=>n.key==='coa_realm_small_crown'));
- assert(!walk(emperor).some(n=>n.key==='WJ_ca_district_button'||n.key==='WJ_rank_background'));
+ const emperor=named(central,'WJ_ca_group_emperor');
+ assert(one(over(emperor,'group_roster'),'datamodel').value.includes("GetList('wj_ca_emperor')"));
+ assert.equal(one(over(emperor,'group_columns'),'datamodel_wrap').value,'1');
+ assert(one(one(over(emperor,'group_item'),'item'),'WJ_ca_general_item'));
+ assert(one(emperor,'visible').value.includes("Not(GetVariableSystem.HasValue('WJ_ca_page', 'external'))"));
  const vacancy=type(central,'WJ_ca_command_vacancy'),routes=walk(vacancy).filter(n=>n.key==='onclick').map(n=>n.value).join(' ');
  for(const key of ['WJ_ty_gui_open_empty','WJ_ty_gui_role_3','WJ_ty_gui_office_7','WJ_ca_ui_zhongwai_catalog'])assert(routes.includes(key));
  assert(!routes.includes('WJ_ca_ui_appoint_open'),'no retired direct grant route');
  const army=type(central,'WJ_ca_army_page');assert(!army.children.some(n=>n.key==='WJ_ca_army_row'));
  assert(read('gui/hd_central_army_secondary.gui').includes("GetList('wj_ca_personal_units')"));
  assert(read('gui/hd_central_army_secondary.gui').includes("GetList('wj_ca_title_armies')"));
- assert(one(one(walk(type(central,'WJ_ca_title_armies')).find(n=>n.key==='dynamicgridbox'),'item'),'WJ_ca_unit_item'));
- assert(walk(type(central,'WJ_ca_unit_item')).some(n=>n.key==='using'&&n.value==='regiment_container_text_tooltip'));
+ assert(one(one(walk(type(central,'WJ_ca_title_armies')).find(n=>n.key==='fixedgridbox'),'item'),'WJ_ca_unit_item'));
+ assert(!walk(type(central,'WJ_ca_unit_item')).some(n=>n.value==='regiment_container_text_tooltip'||n.value?.includes('Regiment.GetOwner')));
  assert(!walk(type(central,'WJ_ca_unit_item')).some(n=>n.key==='onclick'),'army display is read-only');
  const raw=read('gui/hd_central_army_secondary.gui');assert(raw.includes("Var('wj_ty_open').IsSet"),'Tingyi covers the army window without clearing its return flag');
  assert(!raw.includes('e_WJ_military_'));
- assert.equal(one(one(walk(emperor).find(n=>n.key==='widget'&&n.children?.some(c=>c.key==='coa_house_tiny')),'coa_house_tiny'),'scale').value,'1.285714');
- assert(!walk(emperor).filter(n=>n.key==='text_multi'&&n.children?.some(c=>c.key==='text'&&c.value?.includes('GetPrimaryTitle'))).some(n=>n.children.some(c=>c.key==='background')));
  for(const id of ['WJ_ca_large_item','WJ_ca_general_item']){
   const card=type(central,id),inner=one(card,'WJ_mt_compact_general_card');
   assert(!card.children.some(n=>n.key.startsWith('margin_')),'no fixed-size margin/client-area trap');
@@ -386,11 +396,9 @@ console.log('PASS: raised/larger compact names, native age/health at65%/100%, ce
  assert.equal(over(restored,'profile_family_content').children.length,0);
  assert.deepEqual(pair(over(restored,'profile_actions_layout'),'position'),[0,255]);
  assert(30+177.831819-1<208&&208+42<255&&255+32<=288&&5+288<=294,'enlarged footer remains inside both input and outer-card bounds');
- assert(!walk(emperor).some(n=>n.value==='WJ_ca_imperial_house'));
- assert(walk(named(emperor,'WJ_ca_emperor_palace')).some(n=>n.value?.includes('Illustration.GetTexture(Character.MakeScope)')));
 
- assert(!walk(type(people,'WJ_mt_compact_general_card')).some(n=>n.key==='text'&&n.value?.includes('GetPrimaryTitle')),'title labels are reserved for emperor');
- console.log('PASS: native emperor/hu layout and character-view palace, vacancy routes, district3 / outer3+3+5, plain bounded input ancestors and actual emperor MAA display. Engine NOT_RUN.');
+ assert(!walk(type(people,'WJ_mt_compact_general_card')).some(n=>n.key==='text'&&n.value?.includes('GetPrimaryTitle')),'compact cards use the shared caption');
+ console.log('PASS: shared emperor and general cards, vacancy routes, district3 / outer3+3+5, plain bounded input ancestors and actual emperor MAA display. Engine NOT_RUN.');
 }
 
 // Two prior geometry fixes failed in game. Assert separation of input layers, not simulated native clicking.

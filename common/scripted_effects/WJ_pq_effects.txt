@@ -33,6 +33,7 @@ WJ_pq_switch = {
  WJ_ty_invalidate = yes
 }
 WJ_pq_clear_offer = {
+ remove_variable = wj_pq_force_to
  remove_variable = wj_pq_offer_to
  remove_variable = wj_pq_offer_case
  remove_variable = wj_pq_offer_lead
@@ -41,42 +42,44 @@ WJ_pq_clear_offer = {
  remove_variable = wj_pq_chip_influence
  remove_variable = wj_pq_chip_hook
 }
-# 每封发给玩家的信携带自己的条件，答复时不再读取发信人的界面。
-WJ_pq_confirm_offer = {
- if = { limit = { WJ_pq_offer_ok = yes }
-  save_scope_as = wj_pq_pay_from
-  var:wj_pq_offer_to = { save_scope_as = wj_pq_pay_to }
-  if = { limit = { has_variable = wj_pq_chip_gold } save_scope_value_as = { name = wj_pq_pay_gold value = 1 } }
-  if = { limit = { has_variable = wj_pq_chip_prestige } save_scope_value_as = { name = wj_pq_pay_prestige value = 1 } }
-  if = { limit = { has_variable = wj_pq_chip_influence } save_scope_value_as = { name = wj_pq_pay_influence value = 1 } }
-  if = { limit = { has_variable = wj_pq_chip_hook } save_scope_value_as = { name = wj_pq_pay_hook value = 1 } }
-  if = { limit = { has_variable = wj_pq_offer_lead }
-   WJ_pq_register = yes
+WJ_pq_bind = {
+ scope:wj_pq = { add_to_variable_list = { name = wj_pq_bound target = prev } }
+ save_scope_as = wj_pq_bound_member
+ scope:wj_pq_sender = {
+  use_hook = scope:wj_pq_bound_member
+  add_house_unity_interaction_effect = {
+   CHARACTER = scope:wj_pq_sender
+   TARGET = scope:wj_pq_bound_member
+   VALUE = medium_unity_loss
+   DESC = clan_unity_forced_faction_joinage.desc
+   REVERSE_NON_HOUSE_TARGET = no
   }
-  else = {
-   var:wj_pq_view = { save_scope_as = wj_pq }
-   var:wj_pq_choice = { WJ_pq_ask = yes }
-   remove_variable = wj_pq_verify WJ_pq_picker_clear = yes
-  }
-  WJ_pq_clear_offer = yes
  }
-}
-WJ_pq_pay = {
- scope:wj_pq_pay_from ?= {
-  if = { limit = { exists = scope:wj_pq_pay_gold } remove_short_term_gold = 50 scope:wj_pq_pay_to = { add_gold = 50 } }
-  if = { limit = { exists = scope:wj_pq_pay_prestige } add_prestige = -150 scope:wj_pq_pay_to = { add_prestige = 150 } }
-  if = { limit = { exists = scope:wj_pq_pay_influence } change_influence = -100 scope:wj_pq_pay_to = { change_influence = 100 } }
-  if = { limit = { exists = scope:wj_pq_pay_hook } use_hook = scope:wj_pq_pay_to }
+ if = { limit = { is_ai = no }
+  send_interface_toast = { type = event_generic_neutral title = WJ_pq_compelled left_icon = scope:wj_pq_sender }
  }
+ clear_saved_scope = wj_pq_force
 }
 WJ_pq_lead_decision = {
- if = { limit = { is_ai = no } trigger_event = WJ_petition.1 }
- else_if = { limit = { OR = { exists = scope:wj_pq_pay_to WJ_pq_will >= 0 } }
+ if = { limit = { exists = scope:wj_pq_force }
   scope:wj_pq = { WJ_pq_accept = yes }
  }
+ else_if = { limit = { is_ai = no }
+  scope:wj_pq = {
+   if = { limit = { NOT = { has_variable = wj_pq_round } } set_variable = { name = wj_pq_round value = 0 } }
+   change_variable = { name = wj_pq_round add = 1 }
+   save_scope_value_as = { name = wj_pq_round value = var:wj_pq_round }
+  }
+  trigger_event = WJ_petition.1
+ }
+ else_if = { limit = { WJ_pq_will >= 0 } scope:wj_pq = { WJ_pq_accept = yes } }
  else = { scope:wj_pq = { WJ_pq_void = { WHY = WJ_pq_refused } } }
 }
+# 领袖亲提、建言交互、廷议改道、剧情和 AI 都在创建故事前复核。
 WJ_pq_register = {
+ if = { limit = { WJ_pq_clan_free = yes } WJ_pq_create_request = yes }
+}
+WJ_pq_create_request = {
  save_scope_as = wj_pq_writer
  create_story = { type = WJ_pq_request save_scope_as = wj_pq }
  scope:wj_pq = { save_scope_as = wj_gs_dest }
@@ -91,7 +94,6 @@ WJ_pq_register = {
   WJ_gs_caption = yes
   set_variable = { name = wj_ty_pq_id value = title:h_china.var:wj_pq_serial }
   set_variable = { name = wj_ty_pq_author value = scope:wj_pq_writer }
-  if = { limit = { exists = scope:wj_pq_pay_to } set_variable = wj_pq_terms }
   set_variable = { name = wj_ty_pq_clan value = scope:wj_pq_writer.house.house_confederation }
   set_variable = { name = wj_ty_proposer value = scope:wj_pq_leader }
   set_variable = { name = wj_ty_open value = 1 }
@@ -144,7 +146,6 @@ WJ_pq_register = {
 }
 WJ_pq_accept = {
  if = { limit = { WJ_pq_lead_valid = yes }
-  if = { limit = { has_variable = wj_pq_terms } WJ_pq_pay = yes remove_variable = wj_pq_terms }
   remove_variable = wj_pq_waiting set_variable = wj_pq_collecting set_variable = wj_pq_started
   if = { limit = { NOT = { has_variable = wj_pq_year } }
    set_variable = { name = wj_pq_year value = 1 years = 1 }
@@ -152,6 +153,9 @@ WJ_pq_accept = {
   }
   if = { limit = { NOT = { is_target_in_variable_list = { name = wj_pq_heads target = var:wj_ty_proposer } } } add_to_variable_list = { name = wj_pq_heads target = var:wj_ty_proposer } }
   if = { limit = { NOT = { is_target_in_variable_list = { name = wj_pq_direct target = var:wj_ty_pq_author } } } add_to_variable_list = { name = wj_pq_direct target = var:wj_ty_pq_author } }
+  if = { limit = { exists = scope:wj_pq_force var:wj_ty_proposer = scope:wj_pq_force }
+   var:wj_ty_proposer = { WJ_pq_bind = yes }
+  }
   WJ_pq_refresh = yes
   var:wj_ty_pq_author = { if = { limit = { is_ai = no } send_interface_toast = { type = event_generic_neutral title = WJ_pq_started right_icon = scope:wj_pq.var:wj_ty_proposer } } }
  }
@@ -196,8 +200,31 @@ WJ_pq_count = {
     else = { change_variable = { name = wj_pq_power add = var:wj_pq_loose_value } }
    }
   }
-  else_if = { limit = { NOT = { is_target_in_variable_list = { name = wj_pq_asked target = scope:wj_pq_person } } }
+  else_if = { limit = {
+   NOT = { is_target_in_variable_list = { name = wj_pq_pending target = scope:wj_pq_person } }
+   NOT = { is_target_in_variable_list = { name = wj_pq_declined target = scope:wj_pq_person } }
+  }
    add_to_variable_list = { name = wj_pq_candidates target = scope:wj_pq_person }
+  }
+ }
+}
+WJ_pq_refresh_changed_heads = {
+ if = { limit = { exists = title:h_china.holder title:h_china = { has_variable_list = wj_pq_requests } }
+  title:h_china = {
+   every_in_list = { variable = wj_pq_requests
+    limit = {
+     has_variable = wj_pq_collecting has_variable = wj_pq_year
+     NOT = { has_variable = wj_pq_admitted }
+     OR = {
+      any_in_list = { variable = wj_pq_heads hd_fb_is_leader_trigger = no }
+      any_in_list = { variable = wj_pq_direct hd_fb_is_leader_trigger = yes
+       NOT = { prev = { is_target_in_variable_list = { name = wj_pq_heads target = prev } } }
+      }
+     }
+     WJ_pq_live = yes
+    }
+    WJ_pq_refresh = yes
+   }
   }
  }
 }
@@ -216,6 +243,20 @@ WJ_pq_refresh = {
  }
  every_in_list = { variable = wj_pq_direct limit = { WJ_pq_person = no }
   scope:wj_pq = { remove_list_variable = { name = wj_pq_direct target = prev } }
+ }
+ # A personal signature becomes collective when its signer takes the leadership.
+ every_in_list = { variable = wj_pq_direct
+  limit = { hd_fb_is_leader_trigger = yes WJ_pq_member = yes
+   scope:wj_pq = { NOT = { is_target_in_variable_list = { name = wj_pq_heads target = prev } } }
+  }
+  scope:wj_pq = { add_to_variable_list = { name = wj_pq_heads target = prev } }
+ }
+ every_in_list = { variable = wj_pq_bound
+  limit = { scope:wj_pq = { NOR = {
+   is_target_in_variable_list = { name = wj_pq_heads target = prev }
+   is_target_in_variable_list = { name = wj_pq_direct target = prev }
+  } } }
+  scope:wj_pq = { remove_list_variable = { name = wj_pq_bound target = prev } }
  }
  var:wj_ty_pq_author = { WJ_pq_add_person = yes }
  clear_variable_list = wj_pq_coheads
@@ -315,6 +356,19 @@ WJ_pq_check = {
     set_variable = { name = wj_pq_threshold value = scope:wj_pq_threshold }
    }
   }
+  if = { limit = {
+    exists = scope:wj_pq_urging scope:wj_pq_urging = scope:wj_pq.var:wj_ty_pq_author
+    scope:wj_pq_urging = { var:wj_pq_view = scope:wj_pq WJ_pq_nudge_ok = yes }
+   }
+   scope:wj_pq = { set_variable = wj_pq_urged }
+   if = { limit = { is_ai = yes }
+    scope:wj_pq = { save_scope_as = wj_pq_submit }
+   }
+   else = { send_interface_toast = {
+    type = event_generic_neutral title = WJ_pq_nudge_received left_icon = scope:wj_pq_urging
+    custom_tooltip = WJ_pq_nudge_message
+   } }
+  }
   if = { limit = { exists = scope:wj_pq_submit scope:wj_pq_submit = scope:wj_pq
      OR = { is_ai = no AND = { WJ_gs_sponsor_willing = yes
        WJ_ty_total >= { value = WJ_ty_threshold multiply = 0.6 subtract = var:wj_ty_pq_bonus }
@@ -334,28 +388,39 @@ WJ_pq_link_case = {
   clear_variable_list = wj_pq_candidates clear_variable_list = wj_pq_asked
  }
 }
-WJ_pq_answer = {
- if = { limit = { WJ_pq_answer_valid = yes }
-  if = { limit = { exists = scope:wj_pq_group }
-   scope:wj_pq = { add_to_variable_list = { name = wj_pq_heads target = prev } }
-  }
-  else = { scope:wj_pq = { add_to_variable_list = { name = wj_pq_direct target = prev } } }
-  WJ_pq_pay = yes
-  scope:wj_pq = { WJ_pq_refresh = yes }
+WJ_pq_sign = {
+ if = { limit = { hd_fb_is_leader_trigger = yes }
+  scope:wj_pq = { add_to_variable_list = { name = wj_pq_heads target = prev } }
  }
+ else = { scope:wj_pq = { add_to_variable_list = { name = wj_pq_direct target = prev } } }
+ scope:wj_pq = { remove_list_variable = { name = wj_pq_pending target = prev } }
+ if = { limit = { exists = scope:wj_pq_force this = scope:wj_pq_force } WJ_pq_bind = yes }
+ scope:wj_pq = { WJ_pq_refresh = yes }
+}
+WJ_pq_answer = {
+ if = { limit = { WJ_pq_answer_valid = yes } WJ_pq_sign = yes }
 }
 WJ_pq_ask = {
- if = { limit = { WJ_pq_signer = yes OR = { is_ai = no exists = scope:wj_pq_pay_to WJ_pq_will >= 0 } }
+ if = { limit = { WJ_pq_signer = yes exists = scope:wj_pq_sender
+   OR = { is_ai = no exists = scope:wj_pq_force WJ_pq_will >= 0 }
+  }
   clear_saved_scope = wj_pq_group
+  clear_saved_scope = wj_pq_whole_bloc
+  save_scope_value_as = { name = wj_pq_sent_on value = current_date }
   if = { limit = { hd_fb_is_leader_trigger = yes } house.house_confederation = { save_scope_as = wj_pq_group } save_scope_value_as = { name = wj_pq_whole_bloc value = 1 } }
-  scope:wj_pq = { add_to_variable_list = { name = wj_pq_asked target = prev } remove_list_variable = { name = wj_pq_candidates target = prev } }
-  if = { limit = { is_ai = no } trigger_event = WJ_petition.2 }
+  scope:wj_pq = {
+   add_to_variable_list = { name = wj_pq_pending target = prev days = 30 }
+   remove_list_variable = { name = wj_pq_candidates target = prev }
+  }
+  if = { limit = { is_ai = no NOT = { exists = scope:wj_pq_force } } trigger_event = WJ_petition.2 }
   else = { WJ_pq_answer = yes }
  }
 }
 WJ_pq_pulse = {
  save_scope_as = wj_pq
  if = { limit = { has_variable = wj_pq_filed } }
+ else_if = { limit = { WJ_pq_displaced = yes } WJ_pq_void = { WHY = WJ_pq_superseded } }
+ else_if = { limit = { has_variable = wj_pq_terms } WJ_pq_void = { WHY = WJ_pq_lapsed } }
  else_if = { limit = { has_variable = wj_pq_admitted } WJ_pq_void = { WHY = WJ_pq_incomplete } }
  else_if = { limit = { has_variable = wj_pq_collecting NOT = { has_variable = wj_pq_year } }
   WJ_pq_void = { WHY = WJ_pq_expired }
@@ -397,7 +462,14 @@ WJ_pq_pulse = {
     if = { limit = { NOT = { exists = scope:wj_pq_wanted } }
      random_in_list = { variable = wj_pq_candidates limit = { WJ_pq_signer = yes } save_scope_as = wj_pq_wanted }
     }
-    scope:wj_pq_wanted ?= { WJ_pq_ask = yes }
+    var:wj_ty_proposer = { save_scope_as = wj_pq_sender }
+    scope:wj_pq_wanted ?= {
+     if = { limit = { is_ai = yes WJ_pq_will < 0
+       scope:wj_pq_sender = { has_strong_usable_hook = scope:wj_pq_wanted }
+       scope:wj_pq = { NOT = { is_target_in_variable_list = { name = wj_pq_bound target = scope:wj_pq_sender } } }
+      } save_scope_as = wj_pq_force }
+     WJ_pq_ask = yes
+    }
    }
   }
   else = { WJ_pq_refresh = yes }
@@ -496,6 +568,15 @@ WJ_pq_ai_consider = {
   }
  }
  if = { limit = { exists = var:wj_ty_target WJ_pq_draft_ok = yes WJ_gs_sponsor_willing = yes }
+  if = { limit = { NOT = { this = scope:wj_pq_chief } has_strong_usable_hook = scope:wj_pq_chief
+    scope:wj_pq_chief = { is_ai = yes }
+   }
+   save_temporary_scope_as = wj_pq_inviter_ui
+   if = { limit = { scope:wj_pq_chief = { WJ_pq_will < 0 } }
+    save_scope_as = wj_pq_sender
+    scope:wj_pq_chief = { save_scope_as = wj_pq_force }
+   }
+  }
   WJ_pq_register = yes
  }
  WJ_ty_close = yes
@@ -531,6 +612,7 @@ WJ_pq_picker_start = {
  WJ_pq_picker_rebuild = yes
 }
 WJ_pq_picker_rebuild = {
+ WJ_pq_clear_offer = yes
  clear_variable_list = wj_pq_rows
  save_scope_as = wj_pq_viewer
  save_scope_as = wj_kaoke_filter_viewer
@@ -538,7 +620,7 @@ WJ_pq_picker_rebuild = {
   WJ_pq_picker_project = { POOL = hd_fb_ui_founders }
  }
  else_if = { limit = { has_variable = wj_pq_inviting exists = var:wj_pq_view }
-  var:wj_pq_view = { WJ_pq_picker_project = { POOL = wj_pq_candidates } }
+  var:wj_pq_view = { save_scope_as = wj_pq WJ_pq_picker_project = { POOL = wj_pq_candidates } }
  }
 }
 WJ_pq_picker_project = {
@@ -558,7 +640,7 @@ WJ_pq_picker_project = {
   }
   order_by = {
    value = current_military_strength
-   if = { limit = { scope:wj_pq_viewer = { has_variable = wj_pq_inviting var:wj_pq_pick_sort = 0 } } value = WJ_pq_army }
+   if = { limit = { scope:wj_pq_viewer = { has_variable = wj_pq_inviting var:wj_pq_pick_sort = 0 } } value = WJ_pq_added_army }
    if = { limit = { scope:wj_pq_viewer.var:wj_pq_pick_sort = 1 } value = "opinion(scope:wj_pq_viewer)" }
    else_if = { limit = { scope:wj_pq_viewer.var:wj_pq_pick_sort = 2 } value = highest_held_title_tier }
    else_if = { limit = { scope:wj_pq_viewer.var:wj_pq_pick_sort = 3 } value = age }

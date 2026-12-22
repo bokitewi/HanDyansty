@@ -5,7 +5,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f))),walk=n=>[n,...(n.children||[]).flatMap(walk)];
 const traits=defs('common/traits/WJ_military_rank_traits.txt');
-const effects={...defs('common/scripted_effects/WJ_military_rank_names.txt'),...defs('common/scripted_effects/WJ_military_rank_workflow.txt')};
+const effects={...defs('common/scripted_effects/WJ_mingshi_effects.txt'),...defs('common/scripted_effects/WJ_military_rank_names.txt'),...defs('common/scripted_effects/WJ_military_rank_workflow.txt')};
 const values=defs('common/script_values/WJ_military_rank_values.txt');
 const structural=new Set(['category','icon','flag','monthly_prestige']);
 const modifiers=id=>Object.fromEntries(traits[id].children.filter(n=>!structural.has(n.key)).map(n=>[n.key,Number(n.value)]));
@@ -17,7 +17,7 @@ for(const file of files('localization/simp_chinese').filter(f=>f.endsWith('.yml'
   if(m){counts[m[1]]=(counts[m[1]]||0)+1;loc[m[1]]=m[2];}
  }
 }
-assert.equal(Object.keys(traits).length,286);
+assert.equal(Object.keys(traits).length,287);
 for(const [id,t]of Object.entries(traits)){
  const keys=t.children.map(n=>n.key);assert.equal(new Set(keys).size,keys.length,'duplicate trait property '+id);
  assert.equal(one(t,'category').value,'fame');assert.equal(one(t,'flag').value,'WJ_mr_rank');
@@ -35,7 +35,7 @@ for(const [id,t]of Object.entries(traits)){
  assert(!/※|[一二三四五六七八九]品|WJ_mr_|\{名\}|\{向\}/.test(d),'old or unfinished prose '+id);
  assert(d.length>=65&&d.length<300,'bounded readable tooltip '+id);descriptions.add(d);
 }
-assert.equal(descriptions.size,286);assert(combinations.size>=100,'offices need more than rank-scaled copies');
+assert.equal(descriptions.size,287);assert(combinations.size>=100,'offices need more than rank-scaled copies');
 assert(fields.size>=30,'duty diversity must survive consolidation');
 // User-approved representative packages are independent expectations, not a generated fixture.
 const expected={
@@ -57,7 +57,8 @@ for(const group of ['zheng','zhen','ping','an']){
 }
 // Every existing choice still replaces all rank traits and sends one result letter.
 let engine;
-engine=runner({effects,triggers:{},values,primitives:{has_trait:(c,s,n)=>c.traits.includes(n.value)},onEffect(n,c){
+engine=runner({effects,triggers:{},values,primitives:{WJ_mingshi_current_office:c=>c.traits.some(id=>traits[id]),has_trait:(c,s,n)=>c.traits.includes(n.value)},onEffect(n,c){
+ if(n.key==='add_character_flag'){(c.flags??=[]).push(n.value);return true;}
  if(n.key==='remove_trait'){c.traits=c.traits.filter(t=>t!==n.value);return true;}
  if(n.key==='add_trait'){assert(!c.traits.includes(n.value));c.traits.push(n.value);return true;}
  if(n.key==='trigger_event'){c.notifications.push(n.value);return true;}
@@ -65,14 +66,17 @@ engine=runner({effects,triggers:{},values,primitives:{has_trait:(c,s,n)=>c.trait
  return false;
 }});
 const grants=walk(effects.WJ_mr_apply_selected_rank).filter(n=>n.key==='if'&&n.children.some(c=>c.key==='add_trait'));
+const reserved='WJ_mr_jiangjun_fuhan';
+assert.equal(one(defs('common/scripted_triggers/WJ_military_rank_names.txt')[reserved+'_available'],'always').value,'no');
+assert.deepEqual(new Set(grants.map(n=>one(n,'add_trait').value)),new Set(Object.keys(traits).filter(k=>k!==reserved)));
 assert.equal(grants.length,286);const choices=new Set();
 for(const n of grants){
  const id=one(n,'add_trait').value,choice=Number(one(one(n,'limit'),'var:WJ_mr_choice').value);assert(!choices.has(choice));choices.add(choice);
  const c={traits:Object.keys(traits).filter(t=>t!==id),vars:{WJ_mr_choice:choice},primary_title:{},notifications:[]};c.top_liege=c;
- engine.run('WJ_mr_apply_selected_rank',c,{root:c});assert.deepEqual(c.traits,[id]);assert.deepEqual(c.notifications,['WJ_mr.4']);
+ engine.run('WJ_mr_apply_selected_rank',c,{root:c});assert.deepEqual(c.traits,[id,'WJ_mingshi_trait']);assert.deepEqual(c.notifications,['WJ_mr.4']);
  assert.equal(engine.number(values.WJ_mr_current_rank,c),Number(one(traits[id],'monthly_prestige').value)*10,'existing rank is preserved');
- assert.deepEqual(c.traits.reduce((out,t)=>Object.assign(out,modifiers(t)),{}),modifiers(id),'no old rank remains to contribute modifiers');
- engine.run('WJ_mr_clear_rank',c);assert.deepEqual(c.traits,[]);
+ assert.deepEqual(c.traits.filter(t=>traits[t]).reduce((out,t)=>Object.assign(out,modifiers(t)),{}),modifiers(id),'no old rank remains to contribute modifiers');
+ engine.run('WJ_mr_clear_rank',c);assert.deepEqual(c.traits,['WJ_mingshi_trait']);
 }
 const game=process.env.CK3_GAME_PATH||'E:/SteamLibrary/steamapps/common/Crusader Kings III/game';
 if(fs.existsSync(game+'/common/modifier_definition_formats')){
@@ -85,5 +89,5 @@ if(fs.existsSync(game+'/common/modifier_definition_formats')){
  for(const d of Object.values(loc))for(const m of d.matchAll(/\[([a-zA-Z0-9_]+)\|E\]/g))assert(concepts.has(m[1]),'missing concept '+m[1]);
  console.log('PASS: native modifier formats/lifestyle examples and every inserted description concept verified against this installed game.');
 }else console.log('SKIP: optional installed-game reference check; production assertions above still ran.');
-console.log('PASS: 286 native fame traits, '+combinations.size+' distinct packages, '+fields.size+' modifier fields, unique descriptions and one Chinese authority each.');
-console.log('PASS: ten approved prototypes, four compass families, all 286 production replacements/clear operations and single result letters. Native engine/rendering NOT_RUN.');
+console.log('PASS: 287 native fame traits, '+combinations.size+' distinct packages, '+fields.size+' modifier fields, unique descriptions and one Chinese authority each.');
+console.log('PASS: ten approved prototypes, four compass families, all 286 regular production replacements/clear operations and single result letters. Native engine/rendering NOT_RUN.');

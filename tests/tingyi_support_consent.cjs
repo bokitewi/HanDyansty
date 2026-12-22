@@ -148,18 +148,23 @@ for(const strong of [false,true]){
 const cooldown=person('cooldown');cooldown.hooks.set(player,{strong:true,cooldown:false});const qCold=send(cooldown,['hook']);cooldown.hooks.get(player).cooldown=true;const used=uses;reply(qCold);assert.equal(uses,used);assert.equal(paid(player,cooldown),0);
 const manual=person('manual',false);const qManual=send(manual,['gold','prestige','influence']);reply(qManual);assert.equal(manual.influence,800);assert.equal(player.influence,1200);assert.equal(paid(player,manual),70,'Manual six-chip values retained except the agreed favor/hook correction');
 
-// Actual supervisor threshold selects the lowest viable package tier, never assumes consent.
+// Exercise the standalone support catalogue. Filed-case invitations have a separate entry below.
+function quoteManager(actor,scope){
+ r.run('WJ_ty_ai_lobby_clear',actor,scope);
+ actor.vars.wj_ty_ai_lobby_active=1;
+ r.run('WJ_ty_support_ai_manager',actor,scope,{QUOTE:'yes'});
+}
 for(const [attitude,regentRole,gain] of [[-30,true,20],[0,false,50],[10,false,20],[-40,false,100]]){
  independentQuote();
  const ai=person('ai'+attitude+regentRole);draft(ai,[]);ai.currentAttitude=attitude;
  if(regentRole)ai.vars.wj_ty_seat_1=ai;
  ai.hooks.set(player,{strong:false,cooldown:false});const count=replies.length;
- r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert(ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,count+1);assert.equal(replies.at(-1).wj_ty_support_gain,gain);assert(replies.at(-1).wj_ty_support_package);reply(replies.at(-1),false);
+ quoteManager(ai,{root:ai});assert(ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,count+1);assert.equal(replies.at(-1).wj_ty_support_gain,gain);assert(replies.at(-1).wj_ty_support_package);reply(replies.at(-1),false);
 }
 independentQuote();
-const unnecessary=person('already ready');draft(unnecessary,[]);unnecessary.managerReady=true;const countBefore=replies.length;r.run('WJ_ty_ai_lobby_begin',unnecessary,{root:unnecessary});assert.equal(replies.length,countBefore+1,'Favorable human still must consent');assert(unnecessary.vars.wj_ty_ai_player_gate);reply(replies.at(-1));
-const count=replies.length;r.run('WJ_ty_ai_lobby_begin',unnecessary,{root:unnecessary});assert.equal(replies.length,count,'Live consent and sufficient actual stance avoid a repeated request');assert(!unnecessary.vars.wj_ty_ai_player_gate);
-const impossible=person('impossible');draft(impossible,[]);impossible.currentAttitude=-200;impossible.hooks.set(player,{strong:false,cooldown:false});r.run('WJ_ty_ai_lobby_begin',impossible,{root:impossible});assert(impossible.vars.wj_ty_ai_player_gate);assert.equal(replies.length,count,'Unreachable manager threshold does not buy an offer');
+const unnecessary=person('already ready');draft(unnecessary,[]);unnecessary.managerReady=true;const countBefore=replies.length;quoteManager(unnecessary,{root:unnecessary});assert.equal(replies.length,countBefore+1,'Favorable human still must consent');assert(unnecessary.vars.wj_ty_ai_player_gate);reply(replies.at(-1));
+const count=replies.length;quoteManager(unnecessary,{root:unnecessary});assert.equal(replies.length,count,'Live consent and sufficient actual stance avoid a repeated request');assert(!unnecessary.vars.wj_ty_ai_player_gate);
+const impossible=person('impossible');draft(impossible,[]);impossible.currentAttitude=-200;impossible.hooks.set(player,{strong:false,cooldown:false});quoteManager(impossible,{root:impossible});assert(impossible.vars.wj_ty_ai_player_gate);assert.equal(replies.length,count,'Unreachable manager threshold does not buy an offer');
 const silent=person('silent');draft(silent,[]);silent.currentAttitude=-50;r.run('WJ_ty_ai_lobby_clear',silent,{});silent.vars.wj_ty_ai_lobby_active=1;r.run('WJ_ty_reward_ai_lobby_seat',silent,{root:silent},{SEAT:2});assert(!silent.lists.wj_ty_ai_offer_gold&&!silent.lists.wj_ty_ai_offer_weak,'Old AI lobby never assumes human consent');
 // The same controller resolution as production attitude scoring must receive the quote.
 {
@@ -168,7 +173,7 @@ const silent=person('silent');draft(silent,[]);silent.currentAttitude=-50;r.run(
  draft(ai,[],{wj_ty_seat_1:ai,wj_ty_seat_2:puppet,wj_ty_seat_3:player});ai.currentAttitude=-30;
  const before=replies.length,money=[balances(ai),balances(king),balances(player)];
  assert.equal(r.number(values.WJ_ty_controller_seat,ai,{wj_ty_observer:puppet}),3);
- r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});
+ quoteManager(ai,{root:ai});
  assert(ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,before+1);
  assert.equal(replies.at(-1).recipient,player);assert.equal(replies.at(-1).wj_ty_support_package,1);
  assert.deepEqual([balances(ai),balances(king),balances(player)],money,'No payment before controller accepts');
@@ -177,7 +182,36 @@ const silent=person('silent');draft(silent,[]);silent.currentAttitude=-50;r.run(
 const floorRunner=runner({values:{WJ_ty_independent_agreement:-200,...{WJ_ty_effective_independent_agreement:values.WJ_ty_effective_independent_agreement}}});
 assert.equal(floorRunner.number(values.WJ_ty_effective_independent_agreement,{},{}),-200,'No forced support floor');
 for(const file of ['WJ_ty_reward_ai_effects.txt','WJ_ty_personnel_ai_effects.txt','WJ_ty_peerage_effects.txt','WJ_ty_new_matters_ai_effects.txt']){
- const source=read('common/scripted_effects/'+file);assert(source.includes('NOT = { has_variable = wj_ty_ai_player_gate }'),file+' gates submission before any other payment');
+ const src=read('common/scripted_effects/'+file);assert(src.includes('WJ_gs_file = yes'),file+' uses the docket');
+}
+const gs=defs('common/scripted_effects/WJ_gs_effects.txt');
+assert(JSON.stringify(gs.WJ_gs_file).includes('WJ_gs_invite'));
+const letters=[];
+const invite=runner({effects:gs,primitives:{
+ WJ_ty_support_ai_refused:(c,s,n)=>!!c.refused===(n.value==='yes'),
+ WJ_ty_support_ai_contacted:(c,s,n)=>!!c.contacted===(n.value==='yes'),
+},onEffect(n,c,s){
+ if(n.key==='WJ_ty_support_clear_choices'||n.key==='WJ_gs_cancel')return true;
+ if(n.key.startsWith('WJ_ty_support_choose_')){c.vars.wj_ty_auto_package=Number(n.key.split('_').pop());return true;}
+ if(n.key==='run_interaction'){
+  assert.equal(one(n,'interaction').value,'WJ_gs_support_interaction');
+  assert.equal(c.vars.wj_gs_letter,s.wj_gs_case);
+  letters.push([c.vars.wj_gs_lobby,c.vars.wj_gs_dir,c.vars.wj_ty_auto_package]);return true;
+ }
+}});
+for(const [scenario,score,expect] of [['ready',400,0],['normal',350,1],['combined',220,2],['short',190,0],['puppet',300,0],['refused',300,0],['contacted',300,0],['partial',100,1]]){
+ const sponsor=person('sponsor');draft(sponsor,[]);sponsor[scenario]=true;
+ const count=replies.length,prior=letters.length;
+ r.run('WJ_ty_ai_lobby_begin',sponsor,{root:sponsor});
+ assert.equal(replies.length,count,'no player quote on a draft');assert(!sponsor.vars.wj_ty_ai_player_gate);
+ const doc={vars:{wj_gs_manager:2,wj_gs_voter_2:player,wj_ty_seat_2:scenario==='puppet'?regent:player,
+  wj_gs_voter_5:player,wj_gs_stance_2:0,wj_gs_stance_5:0,wj_gs_weight_2:100,wj_gs_weight_5:100,
+  wj_gs_score:score,wj_gs_threshold:400}};
+ if(scenario!=='partial')doc.vars.wj_gs_permitted=1;
+ invite.run('WJ_gs_invite',sponsor,{root:sponsor,wj_gs_case:doc});
+ assert.equal(letters.length-prior,Number(expect>0),scenario);
+ if(expect){assert.deepEqual(letters.at(-1),[player,expect,expect===1?20:50]);assert.equal(doc.vars.wj_gs_offer_weight,200);}
+ assert.equal(!!doc.vars.wj_gs_partial_offer,scenario==='partial');
 }
 console.log('Tingyi support consent: callbacks, atomic payment, actor isolation, hooks, weighted AI offers and four AI gates passed; engine delivery/serialization/MP remain to test.');
 
@@ -190,13 +224,13 @@ const qevent=queued.find(x=>x.actor===a);assert(qevent&&qevent.days===7&&qevent.
 const event=defs('events/WJ_ty_support_events.txt')['WJ_ty_support.1'];assert.equal(one(event,'hidden').value,'yes');
 const qScope={...qevent.scopes,root:a};a.inRealm=true;r.execute(one(event,'immediate').children,a,qScope);assert.deepEqual(reconsidered.at(-1),{actor:a,member:player});
 assert.equal(queued.filter(x=>x.actor===a).length,1,'Duplicate acceptance schedules no second opportunity');
-const refusedAgain=person('blocked despite old support');draft(refusedAgain,[]);refusedAgain.managerReady=true;(player.lists.WJ_ty_lobby_weak||=[]).push(refusedAgain);(player.lists.WJ_ty_support_refused||=[]).push(refusedAgain);const countBlocked=replies.length;r.run('WJ_ty_ai_lobby_begin',refusedAgain,{root:refusedAgain});assert(refusedAgain.vars.wj_ty_ai_player_gate);assert.equal(replies.length,countBlocked);assert(!refusedAgain.vars.wj_ty_ai_political_capacity&&!refusedAgain.lists.wj_ty_ai_persuaded,'Refusal stops before other voters are considered');
-const noLoop=person('reconsider needs more support');draft(noLoop,[]);noLoop.currentAttitude=-40;const noLoopCount=replies.length;r.run('WJ_ty_ai_lobby_begin',noLoop,{root:noLoop,wj_ty_reconsider_member:player});assert(noLoop.vars.wj_ty_ai_player_gate);assert.equal(replies.length,noLoopCount,'A reconsideration never opens another quotation');
+const refusedAgain=person('blocked despite old support');draft(refusedAgain,[]);refusedAgain.managerReady=true;(player.lists.WJ_ty_lobby_weak||=[]).push(refusedAgain);(player.lists.WJ_ty_support_refused||=[]).push(refusedAgain);const countBlocked=replies.length;quoteManager(refusedAgain,{root:refusedAgain});assert(refusedAgain.vars.wj_ty_ai_player_gate);assert.equal(replies.length,countBlocked);assert(!refusedAgain.vars.wj_ty_ai_political_capacity&&!refusedAgain.lists.wj_ty_ai_persuaded,'Refusal stops before other voters are considered');
+const noLoop=person('reconsider needs more support');draft(noLoop,[]);noLoop.currentAttitude=-40;const noLoopCount=replies.length;quoteManager(noLoop,{root:noLoop,wj_ty_reconsider_member:player});assert(noLoop.vars.wj_ty_ai_player_gate);assert.equal(replies.length,noLoopCount,'A reconsideration never opens another quotation');
 const ordinary=person('NPC-only, no resources');draft(ordinary,[],{wj_ty_seat_2:regent});ordinary.gold=ordinary.prestige=ordinary.influence=0;ordinary.total=0;const ordinaryBalances=[balances(ordinary),balances(regent),balances(king)];r.run('WJ_ty_ai_lobby_begin',ordinary,{root:ordinary});r.run('WJ_ty_reward_ai_lobby_seat',ordinary,{root:ordinary},{SEAT:2});assert(inList(ordinary,'wj_ty_ai_persuaded',regent));r.run('WJ_ty_ai_lobby_commit',ordinary,{});assert(ordinary.vars.wj_ty_ai_lobby_active);assert.equal(r.number(values.WJ_ty_ai_persuasion_score,ordinary,{wj_ty_observer:regent}),20,'Political support survives into formal capture');assert.deepEqual([balances(ordinary),balances(regent),balances(king)],ordinaryBalances);r.run('WJ_ty_ai_lobby_clear',ordinary,{});assert(!ordinary.vars.wj_ty_ai_lobby_active&&!ordinary.lists.wj_ty_ai_persuaded);
 console.log('PASS consent/refusal/timeout, seven-day one-shot, live-consent exemption, no re-asking, and zero-transaction NPC persuasion.');
 
 independentQuote();
-const hopeless=person('no possible total');draft(hopeless,[]);hopeless.total=0;hopeless.currentAttitude=0;const beforeHopeless=replies.length;const trial={root:hopeless};r.run('WJ_ty_ai_lobby_begin',hopeless,trial);assert(hopeless.vars.wj_ty_ai_player_gate);assert.equal(replies.length,beforeHopeless,'Player quote also needs a viable political total, never NPC affordability');assert.equal(trial.wj_ty_ai_support_preview_gain,0,'Temporary human prediction is reset');
+const hopeless=person('no possible total');draft(hopeless,[]);hopeless.total=0;hopeless.currentAttitude=0;const beforeHopeless=replies.length;const trial={root:hopeless};quoteManager(hopeless,trial);assert(hopeless.vars.wj_ty_ai_player_gate);assert.equal(replies.length,beforeHopeless,'Player quote also needs a viable political total, never NPC affordability');assert.equal(trial.wj_ty_ai_support_preview_gain,0,'Temporary human prediction is reset');
 const oldLetter=person('pre-update pending letter');const qLegacy=send(oldLetter,['prestige']);delete qLegacy.wj_ty_support_auto;delete qLegacy.wj_ty_support_deadline;delete qLegacy.wj_ty_support_family;const beforeLegacy=queued.length;reply(qLegacy);assert.equal(queued.length,beforeLegacy,'Old pending letters do not acquire invented automatic provenance');assert.equal(oldLetter.prestige,850);
 assert(r.check(one(event,'trigger').children,a,{...qevent.scopes,root:a}));a.is_ai=false;assert(!r.check(one(event,'trigger').children,a,{...qevent.scopes,root:a}),'Human takeover cancels background action');a.is_ai=true;player.inner=false;assert(!r.check(one(event,'trigger').children,a,{...qevent.scopes,root:a}),'Lost seat cancels the queued opportunity');player.inner=true;
 console.log('PASS impossible-total quotation guard, zeroed projection, legacy pending letters and delayed-role invalidation.');
@@ -207,7 +241,7 @@ console.log('PASS impossible-total quotation guard, zeroed projection, legacy pe
  const first=send(payer,['treasury','prestige']),next=send(payer,['treasury','prestige'],{wj_ty_lobby:second,wj_ty_seat_2:second});const before=player.gold,royal=king.treasury;
  reply(first);reply(next);assert.equal(payer.treasury,0);assert.equal(player.gold,before+150);assert.equal(second.gold,1000);assert.equal(payer.prestige,850);assert.equal(king.treasury,royal,'Shared local quote never falls back to imperial funds');
 }
-const otherHuman=person('other manager',false),moved=person('changed portfolio');draft(moved,[]);const beforeMoved=replies.length;r.run('WJ_ty_ai_lobby_begin',moved,{root:moved,wj_ty_reconsider_member:otherHuman});assert(moved.vars.wj_ty_ai_player_gate);assert(!moved.vars.wj_ty_ai_political_capacity);assert.equal(replies.length,beforeMoved);
+const otherHuman=person('other manager',false),moved=person('changed portfolio');draft(moved,[]);const beforeMoved=replies.length;quoteManager(moved,{root:moved,wj_ty_reconsider_member:otherHuman});assert(moved.vars.wj_ty_ai_player_gate);assert(!moved.vars.wj_ty_ai_political_capacity);assert.equal(replies.length,beforeMoved);
 // Execute the actual consideration guard; only the extra attempt cooldown is bypassed.
 const personnelGate=one(one(defs('common/scripted_effects/WJ_ty_personnel_ai_effects.txt').WJ_ty_personnel_ai_consider,'if'),'limit').children;
 const guardRunner=runner({triggers:{},values:{},primitives:{WJ_ty_personnel_ai_can_consider:c=>c.legal,WJ_ty_personnel_ai_seeks_chancellor:(c,s,n)=>n.value==='no',WJ_ty_inner:(c,s,n)=>c.inner===(n.value==='yes')}});
@@ -232,7 +266,7 @@ function packageQuote(id,options={},initialStress=150){
  const item=[6,20,24].includes(id)?artifact(ai,({6:'common',20:'famed',24:'masterwork'})[id]):null;
  player.stress=initialStress;player.modifiers=player.modifiers.filter(x=>!x.startsWith('WJ_ty_support_health'));
  chosenPackage=id;king.treasury=10000;const before=replies.length;
- r.run('WJ_ty_ai_lobby_begin',ai,{root:ai,current_date:now});chosenPackage=null;
+ quoteManager(ai,{root:ai,current_date:now});chosenPackage=null;
  assert.equal(replies.length,before+1,'Catalogue entry must reach actual native send: '+id);
  const q=replies.at(-1);assert.equal(q.wj_ty_support_package,id);return{ai,q,item};
 }
@@ -408,9 +442,9 @@ console.log('PASS send-time exact recruit, no early transfer/payment, refusal/de
 // Cooldown gates only new automatic offers, not the answer to its own letter or live support.
 {
  const {ai,q}=packageQuote(7),sent=replies.length;draft(ai,[]);ai.currentAttitude=0;
- r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert.equal(replies.length,sent);
+ quoteManager(ai,{root:ai});assert.equal(replies.length,sent);
  assert(r.check(one(interaction,'can_send').children,ai,q),'The six-month send marker must not invalidate its own reply');reply(q);
- draft(ai,[]);ai.managerReady=true;r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert(!ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,sent);
+ draft(ai,[]);ai.managerReady=true;quoteManager(ai,{root:ai});assert(!ai.vars.wj_ty_ai_player_gate);assert.equal(replies.length,sent);
  // New package in the same tier is unavailable for a year; higher tiers can still add their own gain.
  draft(ai,[]);assert(!r.check(triggers.WJ_ty_support_offer_available.children,ai,{},{PACKAGE:8}));
  const op=person('other sender');draft(op,[]);
@@ -447,11 +481,11 @@ console.log('PASS 24 native-sent reward packages, rare physician weighting, exac
 // Native timed flags use 30-day months in this fixture only.
 {
  const {ai,q}=packageQuote(7);reply(q);const began=now;draft(ai,[]);ai.currentAttitude=-40;ai.managerReady=false;
- const sent=replies.length;now=began+179;r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});assert.equal(replies.length,sent);
+ const sent=replies.length;now=began+179;quoteManager(ai,{root:ai});assert.equal(replies.length,sent);
  const other=person('different sender up to expiry');draft(other,[]);other.currentAttitude=-40;
- r.run('WJ_ty_ai_lobby_begin',other,{root:other});assert.equal(replies.length,sent);
+ quoteManager(other,{root:other});assert.equal(replies.length,sent);
  now=began+180;
- chosenPackage=15;r.run('WJ_ty_ai_lobby_begin',ai,{root:ai});chosenPackage=null;assert.equal(replies.length,sent+1);assert.equal(replies.at(-1).wj_ty_support_gain,100);
+ chosenPackage=15;quoteManager(ai,{root:ai});chosenPackage=null;assert.equal(replies.length,sent+1);assert.equal(replies.at(-1).wj_ty_support_gain,100);
  reply(replies.at(-1),false);
  const markedUntil=player.expiryFlags[contactFlag];
  assert.equal(markedUntil,now+180);

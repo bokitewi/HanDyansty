@@ -9,7 +9,7 @@ const effects=defs('common/scripted_effects/WJ_yinshi_effects.txt');
 const triggers={...defs('common/scripted_triggers/WJ_yinshi_triggers.txt'),...defs('common/scripted_triggers/hd_party_triggers.txt')};
 const values=defs('common/script_values/WJ_yinshi_values.txt');
 const opt=(n,k)=>n.children?.find(x=>x.key===k);
-const skip=new Set(['name','trigger','show_as_unavailable','show_unlock_reason','ai_chance','trait']);
+const skip=new Set(['name','trigger','show_as_unavailable','show_unlock_reason','ai_chance','trait','flavor']);
 const old=new Set([1001,1004,2003,2007,3003,3007,4004]);
 const ids=Object.keys(events).filter(id=>/^WJ_yinshi\.\d+$/.test(id)&&!old.has(Number(id.split('.')[1])));
 assert.equal(ids.length,28);
@@ -24,6 +24,7 @@ engine=runner({effects,triggers,values,primitives:{
  num_of_personality_traits:()=>0,
  can_set_relation_friend_trigger:(c)=>!c.alreadyFriend,
 },onEffect(n,c,s,p){
+ if(n.key==='add_gold'){c.gold+=engine.number(n,c,s,p);return true;}
  if(n.key==='random_list'){
  const choices=n.children.filter(x=>/^\d+$/.test(x.key));
  const index=plan[cursor++];if(index===undefined)throw new NeedDie(choices.map((_,i)=>i).filter(i=>!opt(choices[i],'trigger')||engine.check(opt(choices[i],'trigger').children,c,s,p)));

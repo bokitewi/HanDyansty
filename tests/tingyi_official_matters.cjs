@@ -1,4 +1,5 @@
 'use strict';
+const docket=require('./helpers/tingyi_docket');
 // node tests/tingyi_official_matters.cjs
 // Production branches; native title/office subsystems, rendering and natural AI timing remain engine checks.
 const assert=require('node:assert/strict');
@@ -38,6 +39,8 @@ r=runner({effects,triggers,values,primitives:{
  WJ_ty_new_ai_portfolio:c=>c.portfolio===5||c.universal===true,
  WJ_ty_close_relation:(c,s,n,p)=>(c.friends||[]).includes(r.resolve(one(n,'OTHER').value,c,s,p)),
 },onEffect(n,c,s,p){
+ if(n.key==='WJ_gs_file'){docket.file(r,c,s);return true;}
+ if(n.key==='remove_short_term_gold'){c.gold-=r.number(n,c,s,p);return true;}
  if(n.key==='create_character_memory')return true; // Native memory insertion, outside case mechanics.
  if(n.key==='WJ_mingshi_on_formal_office')return true; // Separate formal-office prestige/mingshi callback.
  if(n.key.startsWith('WJ_life_'))return true; // Separate life-record module boundary.
@@ -83,8 +86,9 @@ for(const modifier of ['WJ_ty_disbarred_modifier'])for(const road of [null,'WJ_m
 }
 // Fee/CD on actual filing even when refused; no silent grants and no second commit after cleanup.
 for(const score of [1000,649]){
- const w=world({publicCase:true,score});assert(check('WJ_ty_memorial_can_submit',w));run('WJ_ty_memorial_submit',w);
- assert.equal(w.author.gold,90);assert.equal(w.author.prestige,80);assert.equal(w.author.vars.wj_ty_memorial_cooldown,1);assert.equal(w.author.toasts,1);
+ const w=world({publicCase:true,score});assert(check('WJ_ty_memorial_can_submit',w));docket.file(r,w.author,w.scopes);
+ assert.equal(w.author.gold,90);assert.equal(w.author.prestige,80);assert.equal(w.author.vars.wj_ty_memorial_cooldown,1);assert(!w.observer.messages);
+ docket.hear(r,w.author,w.scopes);assert.equal(w.author.gold,90);assert.equal(w.author.prestige,80);
  assert.equal(w.observer.messages[0].form,1);assert.equal(w.observer.messages[0].result,score===1000?'granted':'refused');
  assert.equal(w.target.modifiers.includes('WJ_ty_disbarred_modifier'),score!==1000);run('WJ_ty_commit',w);assert.equal(w.author.gold,90);assert.equal(w.observer.messages.length,1);
 }
@@ -107,7 +111,7 @@ for(const mod of ['WJ_maocai_modifier','WJ_bizhao_modifier','WJ_ty_disbarred_mod
 {const w=world();w.author.vars.wj_ty_topic=8;w.author.vars.wj_ty_target=w.emperor;r.execute(one(guis.WJ_ty_gui_official_2,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,8);assert.equal(w.author.vars.wj_ty_target,w.emperor);}
 {const w=world();w.author.vars.wj_ty_topic=8;delete w.author.vars.wj_ty_target;r.execute(one(guis.WJ_ty_gui_official_2,'effect').children,w.author,w.scopes);assert.equal(w.author.vars.wj_ty_topic,9);assert(!w.author.vars.wj_ty_target);}
 // Explicit AI dispatch supports both public self applications and seated proposals, without another queue.
-for(const publicCase of [false,true]){const w=world({action:2,publicCase});w.author.is_ai=true;w.author.portfolio=5;w.author.pickSecond=true;run('WJ_ty_official_ai_consider',w);assert(w.author.modifiers.includes('WJ_maocai_modifier'));assert.equal(w.observer.messages[0].form,publicCase?1:0);assert.equal(w.observer.messages[0].type,publicCase?'WJ_ty_memorial_result_message':'WJ_ty_deliberation_result_message');assert(w.author.lobbyAttempts>0);assert(!w.author.hooks);}
+for(const publicCase of [false,true]){const w=world({action:2,publicCase});w.author.is_ai=true;w.author.portfolio=5;w.author.pickSecond=true;run('WJ_ty_official_ai_consider',w);assert(!w.observer.messages);docket.hear(r,w.author,w.scopes);assert(w.author.modifiers.includes('WJ_maocai_modifier'));assert.equal(w.observer.messages[0].form,publicCase?1:0);assert.equal(w.observer.messages[0].type,publicCase?'WJ_ty_memorial_result_message':'WJ_ty_deliberation_result_message');assert(w.author.lobbyAttempts>0);assert(!w.author.hooks);}
 {const w=world({action:2});w.author.is_ai=true;w.author.portfolio=3;run('WJ_ty_official_ai_consider',w);assert(!w.author.modifiers.includes('WJ_maocai_modifier'));assert(!w.observer.messages);}
 // Notification references use the established explicit SCOPE context and minister-name route.
 {const w=world({publicCase:true});w.author.vars.wj_ty_lobby=w.observer;
@@ -146,7 +150,7 @@ for(const mode of ['manager','score','native']){
 for(const [rival,poor,vengeful,tier]of [[true,false,false,1],[false,true,false,1],[true,true,false,2],[true,true,true,3]]){
  const w=censure();w.author.is_ai=true;w.author.portfolio=5;w.author.vars.wj_ty_new_ai=1;w.emperor.vassals=[w.target];
  if(rival)w.target.rivals=[w.author];if(poor){w.target.vars.wj_kaoke_last_date=900;w.target.vars.wj_kaoke_last_grade=1;}if(vengeful)w.author.traits=['vengeful'];
- run('WJ_ty_censure_ai_consider',w);assert.equal(w.observer.messages[0].censureTier,tier);assert(w.author.lobbyAttempts>0);assert(w.author.closed>0);
+ run('WJ_ty_censure_ai_consider',w);assert(!w.observer.messages);docket.hear(r,w.author,w.scopes);assert.equal(w.observer.messages[0].censureTier,tier);assert(w.author.lobbyAttempts>0);assert(w.author.closed>0);
 }
 {const w=censure();w.author.is_ai=true;w.author.portfolio=3;w.author.vars.wj_ty_new_ai=1;w.target.rivals=[w.author];w.emperor.vassals=[w.target];run('WJ_ty_censure_ai_consider',w);assert(!w.observer.messages);}
 for(const [date,grade]of [[600,1],[900,2],[900,undefined]]){

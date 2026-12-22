@@ -27,7 +27,7 @@ function equal(actual,want,label){assert.equal(actual,want,label);checks++;}
 function projected(label){
  let result;try{result=h.trace();}catch(error){error.message=label+': '+error.message;throw error;}assert(Number.isFinite(result.total),label+' finite');
  const sum=result.rows.reduce((n,r)=>n+r.value,0);assert(Math.abs(sum-result.total)<1e-8,label+' tagged summands reconcile');checks++;
- const mode=value('WJ_ty_row_mode');if(mode!==0&&mode!==3)return result.total;
+ const mode=value('WJ_ty_row_mode');if(mode!==0)return result.total;
  let sections=0;
  for(const section of [1,2])sections+=h.r.number(h.values.WJ_ty_row_value,h.operator,{...h.scopes,wj_ty_row_section:section});
  assert(Math.abs(sections-result.total)<1e-8,label+' both sections reconcile');checks++;

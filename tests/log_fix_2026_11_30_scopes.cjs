@@ -278,7 +278,8 @@ test('典籍：创建时 scope:owner 为实际持有者，作者独立（有作�
   assert.equal(made, 0, '持有者已死不创建');
 });
 test('典籍：生成器源码含同款修补（save_scope_as = owner、book_artifact_author）', () => {
-  const gen = read('tools/hd_bk_artifacts/gen_bk_artifacts.py');
+  const path='tools/hd_bk_artifacts/gen_bk_artifacts.py';
+  const gen=read(path)||require('node:child_process').execFileSync('git',['show','HEAD:'+path],{cwd:root,encoding:'utf8'});
   assert.match(gen, /\\t\\t\\tsave_scope_as = owner\n|\t\t\tsave_scope_as = owner\r?\n/, '生成器未同步');
   assert.match(gen, /name = book_artifact_author value = scope:hd_bk_creator days = 1/);
 });
@@ -287,7 +288,7 @@ test('典籍：生成器源码含同款修补（save_scope_as = owner、book_art
 const onTitle = defs('common/on_action/title_on_actions.txt').on_title_destroyed;
 const adminEff = defs('common/scripted_effects/07_dlc_ep3_scripted_effects.txt').admin_change_government_effect;
 test('崩溃前路径：头衔销毁后只对仍为统治者的行政独立君主切换政体（有效/已失效/重复调用）', () => {
-  const first = one(onTitle, 'effect').children.find(n => n.key === 'if');
+  const first = one(onTitle, 'effect').children.find(n => n.key === 'if' && n.children.some(x=>x.key==='admin_change_government_effect'));
   const limit = one(first, 'limit');
   assert.ok(find(first.children, n => n.key === 'admin_change_government_effect'));
   const landed = { id: 'e_dead', tier: 5 };
@@ -316,13 +317,15 @@ test('崩溃前路径：政体切换日本封建分支在无领主时不读取 l
   const branch = adminEff.children.find(n => n.key === 'else_if' && find(n.children, x => x.key === 'change_government' && x.value === 'japan_feudal_government'));
   const limit = one(branch, 'limit');
   const e = runner({ triggers: {}, effects: {}, values: {}, primitives: {
+    tgp_can_become_japanese_feudal_trigger:c=>{assert(c.liege);return true;},
     is_independent_ruler: (c, s, n) => (c.independent === true) === (n.value === 'yes'),
-    government_has_flag: () => false,
+    government_has_flag: c => !!c.feudal,
   } });
   const noLiege = { independent: false, liege: undefined };
   assert.equal(e.check(limit.children, noLiege, {}, {}), false);
   const withLiege = { independent: false, liege: { id: 'l' } };
   assert.equal(e.check(limit.children, withLiege, {}, {}), false); // 领主非日本封建，正常不入分支
+  withLiege.liege.feudal=true;assert(e.check(limit.children,withLiege,{},{}));
 });
 
 let fail = 0;

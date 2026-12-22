@@ -431,7 +431,7 @@ const southern=defs('common/flavorization/WJ_hanjin_land_titles.txt');
 for(const gender of ['male','female']){
  const n=southern['WJ_southern_tribal_count_'+gender];
  assert.equal(one(n,'tier').value,'county');assert.deepEqual(one(n,'governments').children.map(x=>x.key),['tribal_government']);
- assert.deepEqual(one(n,'de_jure_liege').children.map(x=>x.key),['k_uuii_jingzhou','k_uuii_yizhou','k_uuii_yangzhou','k_uuii_jiaozhou']);
+ assert.deepEqual(one(n,'de_jure_liege').children.map(x=>x.key),['k_uuii_jingzhou','k_uuii_yizhou','k_uuii_yangzhou','k_hd_yizhou','k_uuii_jiaozhou']);
  assert(names.includes('WJ_southern_tribal_count_'+gender+':0 "渠帅"'));
 }
 console.log('PASS: 31 historical local offices, 10 demesne handovers and uniform direct governments; one-off native family allocation/no duplicate house; native secretariat base label and separate actual-emperor identity guards; low-tier county/baron pass boundaries and promotion cleanup; paired historical seats/IDs/capitals, startup gate and existing kaifu/profile/district checks. Native family allocation, setup, rendering and performance remain untested.');

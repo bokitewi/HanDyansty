@@ -41,7 +41,8 @@ for(const p of files(path.join(root,'localization/simp_chinese')).filter(p=>p.en
 }
 for(const key of refs){
  const a=occurrences.get(key)||[];assert.equal(a.length,1,key+' missing/ambiguous final localization: '+a.map(x=>x.file));
- assert(a[0].text.length,key+' empty');
+ if(key==='WJ_claimant_faction_empty_hint')assert.equal(a[0].text,'','no additional gender warning when eligible');
+ else assert(a[0].text.length,key+' empty');
  if(/\.(desc|adviser|[abcd])$/.test(key))assert(!/POINTS|scope:|有效立场|不额外增加压力|程序|不会重复领取/.test(a[0].text),key+' technical prose');
 }
 assert(!occurrences.get('hd_hanfl.1022.d')[0].text.includes('[wj_duty_sponsor.'),'an unavailable option cannot read an absent sponsor');

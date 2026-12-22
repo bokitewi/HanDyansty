@@ -128,12 +128,12 @@ assert.equal(engine.resolve('WJ_gs_mine',unvoted,{wj_gs_viewer:{}}),-2);
 function hearing({score=650,permission=true,valid=true,newEmperor=false,proposerAlive=true,manager=true,topic=3,lawCurrent=true,reason}={}) {
   const ruler={is_alive:true},court={holder:newEmperor?{}:ruler};
   const author={is_imprisoned:false,vars:{wj_ty_topic:11,wj_ty_target:player,wj_ty_open:true},is_alive:proposerAlive,'title:h_china':court};
-  const doc={story_owner:author,vars:{wj_ty_emperor:ruler,wj_ty_proposer:author,wj_ty_topic:topic,wj_ty_target:regent,wj_gs_gate:0.5,wj_gs_score:score,wj_gs_threshold:650}};
+  const doc={story_owner:author,'title:h_china':court,vars:{wj_ty_emperor:ruler,wj_ty_proposer:author,wj_ty_topic:topic,wj_ty_target:regent,wj_gs_gate:0.5,wj_gs_score:score,wj_gs_threshold:650}};
   if(permission) doc.vars.wj_gs_permitted=true;
   if(topic===8) Object.assign(doc.vars,{wj_ty_law_kind:9,wj_ty_law_before:'old',wj_ty_law_selected:'new'});
   const input={root:author,wj_gs_case:doc};
   let delivered=0,notices=0;
-  const trial=runner({effects,values,primitives:{has_variable_list:()=>false,WJ_gs_legal:()=>valid,
+  const trial=runner({effects,values,triggers:{WJ_gs_stale:triggers.WJ_gs_stale,WJ_gs_proxy_case:triggers.WJ_gs_proxy_case,WJ_gs_proxy_lost:triggers.WJ_gs_proxy_lost},primitives:{has_variable_list:()=>false,WJ_gs_legal:()=>valid,
     WJ_gs_manager_present:(_,__,e)=>manager===(e.value==='yes'),WJ_ty_session:(_,__,e)=>e.value==='yes',WJ_ty_roster_current:(_,__,e)=>e.value==='yes',
     WJ_ty_law_previous_current:(_,__,e)=>lawCurrent===(e.value==='yes'),WJ_ty_law_review_conditions:(_,__,e)=>e.value==='yes'},onEffect(e,ctx,scope){
     switch(e.key) {
@@ -205,9 +205,9 @@ for(const family of ['new_matters','reward','personnel']) {
 assert.doesNotMatch(read('common/scripted_triggers/WJ_ty_justice_triggers.txt')+read('common/scripted_effects/WJ_ty_justice_effects.txt'),/wj_ty_house_arrest_cooldown/);
 // Only a number crosses the GUI boundary. Lookup uses the live court list, never a prebound story.
 const block=(e,key)=>e.children.find(x=>x.key===key).children;
-const court={vars:{},lists:{wj_gs_cases:[]}};
+const court={holder:{},vars:{},lists:{wj_gs_cases:[]}};
 const reader={vars:{wj_ty_open:true,wj_ty_topic:8},'title:h_china':court};
-const nav=runner({effects,values,primitives:{
+const nav=runner({effects,values,triggers:{...triggers,WJ_gs_reader:undefined},primitives:{
  WJ_gs_reader:viewer=>viewer===reader,
 },onEffect(e,owner,s) {
  if(e.key==='every_in_list'){
@@ -225,7 +225,7 @@ const nav=runner({effects,values,primitives:{
 }});
 const assign=effects.WJ_gs_file.children.flatMap(n=>n.children||[]).find(n=>n.key==='title:h_china');
 for(const doc of [a,b,c]){
- doc['title:h_china']=court;
+ doc['title:h_china']=court;doc.vars.wj_ty_emperor=court.holder;
  nav.execute([assign],reader,{root:reader,wj_gs_case:doc});
 }
 assert.deepEqual(court.lists.wj_gs_cases.map(doc=>doc.vars.wj_gs_serial),[1,2,3]);
@@ -367,7 +367,9 @@ for (const side of ['yes','other']) {
 const parent={...defs('common/scripted_effects/WJ_tingyi_effects.txt'),...defs('common/scripted_effects/WJ_pq_effects.txt')};
 assert.ok(parent.WJ_ty_refresh_seats.children.some(x=>x.key==='WJ_ty_read_seats'));
 assert.ok(parent.WJ_ty_read_seats);
-assert.ok(read('common/story_cycles/WJ_guoshi.txt').includes('WJ_ty_read_seats = yes'));
+assert.ok(read('common/story_cycles/WJ_guoshi.txt').includes('WJ_gs_refresh_seats = yes'));
+assert.ok(read('common/scripted_guis/WJ_gs_guis.txt').includes('WJ_gs_refresh_seats = yes'));
+assert.deepEqual(block(effects.WJ_gs_refresh_seats,'story_owner').map(n=>n.key),['WJ_gs_stow','WJ_ty_read_seats','WJ_gs_roster','WJ_gs_restore']);
 assert.equal((guoshi.match(/tooltip = WJ_gs_score_tt\b/g)||[]).length,3);
 assert.doesNotMatch(guoshi,/wj_gs_effect\b|WJ_gs_detail_appointment/);
 for(const key of ['WJ_ty_appointment_summary','WJ_ty_removal_result_heading','WJ_ty_law_before_after','WJ_ty_peer_result_4','WJ_ty_budget_selected_preview','WJ_ty_era_preview','WJ_ty_nine_preview'])
@@ -422,7 +424,7 @@ const previewLetter=(vars,withGift=true)=>{
  if(withGift)terms.wj_ty_support_package=2;
  const preview=runner({readOnly:true,values:scoreValues,effects:{...effects,...defsForRemoval,...districtDefs,...chargeDefs},
   primitives:{has_variable_list:(ctx,s,e)=>!!ctx.vars[e.value]?.length,has_subject_contract_group:ctx=>!!ctx.contract,
-   WJ_contract_kaifu_eligible_trigger:ctx=>ctx.eligible,WJ_ty_court_position_employed:()=>true},onEffect(e,ctx,scopes){
+   has_trait:(ctx,s,n)=>ctx.rank===n.value,WJ_contract_kaifu_eligible_trigger:ctx=>ctx.eligible,WJ_ty_court_position_employed:()=>true},onEffect(e,ctx,scopes){
   if(e.key==='every_in_list'){
    const list=e.children.find(n=>n.key==='variable').value;
    for(const member of ctx.vars[list])preview.execute(e.children.filter(n=>n.key!=='variable'),member,scopes);
@@ -472,7 +474,7 @@ const districtAI=runner({effects:{...districtDefs,...defs('common/scripted_effec
  onEffect:e=>['WJ_ty_peer_land_clear','WJ_ty_new_matters_clear','WJ_ty_appointment_clear','WJ_ty_removal_clear',
  'WJ_ty_clear_reward_hooks','WJ_ty_invalidate','WJ_ty_new_ai_finish'].includes(e.key)});
 for(const [size,rank] of [[39,1],[40,2]]){
- const official={is_ai:true,realm_size:size,primary_title:{},contract:false,vars:{wj_ty_memorial:true}};
+ const official={is_ai:true,WJ_mr_current_rank:5,realm_size:size,primary_title:{},contract:false,vars:{wj_ty_memorial:true}};
  official.vars.wj_ty_proposer=official;
  districtAI.run('WJ_ty_new_ai_district',official,{},{ACTION:1});
  const stored={vars:{}};
@@ -482,7 +484,7 @@ for(const [size,rank] of [[39,1],[40,2]]){
  official.vars.wj_ty_jie=3;
  assert(previewLetter(stored.vars).includes('WJ_ty_dd_notice_jie_'+rank));
 }
-const prefect={contract:true,'vassal_contract_obligation_level:WJ_sanjie':0,'vassal_contract_obligation_level:WJ_kaifu':0,eligible:true};
+const prefect={WJ_mr_current_rank:5,contract:true,'vassal_contract_obligation_level:WJ_sanjie':0,'vassal_contract_obligation_level:WJ_kaifu':0,eligible:true};
 const district={wj_ty_topic:6,wj_ty_tier:1,wj_ty_target:prefect,wj_ty_dd_head_title:{}};
 for(const tier of [1,2,3]){
  const fields=previewLetter({...district,wj_ty_jie:tier});
@@ -492,6 +494,12 @@ for(const tier of [1,2,3]){
 }
 assert(previewLetter(district).includes('WJ_ty_dd_jie_required'));
 prefect.eligible=false;
+prefect.WJ_mr_current_rank=0;
+const rankPreview=previewLetter({...district,wj_ty_dd_rank:43});
+assert(rankPreview.includes('WJ_ty_dd_rank_43')&&rankPreview.includes('WJ_ty_preview_kaifu_grant'));
+prefect.rank='WJ_mr_jiangjun_wuwei';
+assert(previewLetter({...district,wj_ty_dd_rank:43}).includes('WJ_ty_dd_rank_keep'));
+delete prefect.rank;
 assert(previewLetter(district).includes('WJ_ty_preview_kaifu_not_eligible'));
 prefect['vassal_contract_obligation_level:WJ_kaifu']=1;
 prefect['vassal_contract_obligation_level:WJ_sanjie']=2;
@@ -641,7 +649,7 @@ for(const level of [0.5,1]){
 const initVoter={is_ai:false,is_imprisoned:false,is_alive:true,vars:{}};
 const initCase=docket(), origin={vars:{wj_ty_seat_0:initVoter}};
 const initRead={root:origin,wj_ty_operator:origin,wj_gs_case:initCase};
-const seated=runner({effects,triggers,values:{...values,WJ_ty_row_mode:0,WJ_ty_agreement_0:36.7,
+const seated=runner({effects,triggers,primitives:{has_variable_list:()=>false},values:{...values,WJ_ty_row_mode:0,WJ_ty_agreement_0:36.7,
   WJ_ty_attitude_0:0.5,WJ_ty_weight_0:255},onEffect:ballotLists});
 seated.run('WJ_gs_seat',origin,initRead,{I:0});
 assert.equal(initCase.vars.wj_gs_stance_0,0.5);

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p))),walk=n=>[n,...(n.children||[]).flatMap(walk)];
 const guis=defs('common/scripted_guis/WJ_military_transfer_guis.txt');
-const effects={...defs('common/scripted_effects/WJ_central_army_effects.txt'),...defs('common/scripted_effects/WJ_district_people_effects.txt'),...defs('common/scripted_effects/WJ_military_transfer_effects.txt')};
+const effects={...defs('common/scripted_effects/WJ_district_ui_effects.txt'),...defs('common/scripted_effects/WJ_central_army_effects.txt'),...defs('common/scripted_effects/WJ_district_people_effects.txt'),...defs('common/scripted_effects/WJ_military_transfer_effects.txt')};
 const triggers={...defs('common/scripted_triggers/WJ_military_transfer_triggers.txt'),...defs('common/scripted_triggers/WJ_military_rank_names.txt')};
 const values=defs('common/script_values/WJ_military_rank_values.txt');
 let engine;

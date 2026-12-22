@@ -156,7 +156,13 @@ for(const [member,head,expected]of [[true,false,false],[true,true,true],[false,f
   assert(!item.children.some(n=>n.key==='send_option'));
   assert.equal(one(one(item,'needs_confirmation'),'always').value,name==='execute'?'yes':'no');
   assert.equal(one(one(item,'is_valid'),guard).value,'yes');
-  assert(!item.children.some(n=>['is_valid_showing_failures_only','can_send'].includes(n.key)));
+  assert(!item.children.some(n=>n.key==='can_send'));
+for(const [section,rule] of [['use_diplomatic_range','hd_gx_range_use_engine_trigger'],['is_valid_showing_failures_only','hd_gx_range_valid_trigger']]){
+ const range=one(item,section);
+ assert.deepEqual(range.children.map(x=>x.key),[rule]);
+ assert.deepEqual(one(range,rule).children.map(x=>[x.key,x.value]),[['ACTOR','scope:actor'],['RECIPIENT','scope:recipient']]);
+}
+
   const engine=runner({effects:{WJ_dd_resolve_order_effect:combined.WJ_dd_resolve_order_effect},
    primitives:{[guard]:(c,s)=>s.recipient.eligible},onEffect(n,c,s){
     if(n.key===effect){assert.equal(s.wj_dd_commander,s.actor);assert.equal(s.wj_dd_beneficiary,s.actor);assert.equal(s.wj_dd_target,s.recipient);s.outcome='executed';return true;}

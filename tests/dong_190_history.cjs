@@ -196,7 +196,8 @@ for(const [id,county,trait]of [['huang_fu_song','c_uuii_p_896','WJ_mr_zhonglang_
  assert.equal(in218[county].holder,'hd_fill_c5_s218_c_uuii_p_901','later generated opening ownership remains');
  assert.equal(in218[county].liege,'d_shiping');
  assert.equal(after218[county].holder,'cao_cao','next dated historical row remains');
- assert(characters[id].children.some(n=>n.key==='trait'&&n.value===trait),'existing military trait retained');
+ assert(one(characters[id],'184.1.1').children.some(n=>n.key==='trait'&&n.value===trait),'rank granted in 184');
+ assert(!characters[id].children.some(n=>n.key==='trait'&&n.value===trait),'no early rank in the 160 start');
  const title={},c={titles:[title],['title:'+county]:title};
  const effect=one(one(characters[id],'189.1.1'),'effect');assert(effect,'contract is in character history');
  assert(!contains(effect,'change_title_holder'),'history owns the dated grant');

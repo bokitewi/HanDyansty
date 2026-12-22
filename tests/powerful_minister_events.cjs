@@ -51,14 +51,18 @@ assert(!runtime.check(regency.WJ_powerful_minister.children, officer));
 officer.seat = true;
 assert(runtime.check(regency.WJ_powerful_minister.children, officer));
 
-const disaster = defs('events/zz_hd_hanfl_tianren_events.txt')['hd_hanfl.1101'];
+const tianren = read('events/zz_hd_hanfl_tianren_events.txt');
+assert(!byName(parse(tianren))['hd_hanfl.1101']);
+const disaster = byName(parse(tianren.replace(/^# POL_OFF /gm,'')))['hd_hanfl.1101'];
 const disasterSetup = one(disaster, 'immediate');
 for (const pool of [one(disasterSetup, 'ordered_vassal'), one(one(disasterSetup, 'if'), 'ordered_courtier')]) {
   assert(includes(one(pool, 'limit'), 'WJ_powerful_minister', 'no'));
 }
 const blame = disaster.children.find(n => n.key === 'option' && one(n, 'name').value === 'hd_hanfl.1101.b');
 assert(includes(one(blame, 'trigger'), 'WJ_powerful_minister', 'no'));
-assert(includes(one(blame, 'send_interface_toast'), 'WJ_powerful_minister', 'no'));
+const referral = one(one(one(blame,'if'),'hidden_effect'),'hd_hm_dismiss_effect');
+assert.equal(one(referral,'WHO').value, 'scope:hd_hanfl_sangong');
+assert(includes(one(one(blame, 'else'), 'send_interface_toast'), 'WJ_powerful_minister', 'no'));
 assert(includes(native.can_be_fired_from_council_trigger, 'WJ_powerful_minister', 'no'));
 const retirement = defs('events/dlc/ep3/ep3_decisions_events.txt')['ep3_decisions_event.4090'];
 assert.equal(one(one(retirement, 'trigger'), 'WJ_powerful_minister').value, 'no');
