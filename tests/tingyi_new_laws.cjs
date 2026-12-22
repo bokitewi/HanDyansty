@@ -7,6 +7,9 @@ const effects = {...defs('common/scripted_effects/WJ_ty_law_matters_effects.txt'
 effects.WJ_ty_note_recent=defs('common/scripted_effects/WJ_tingyi_effects.txt').WJ_ty_note_recent;
 effects.WJ_ty_law_record_success = defs('common/scripted_effects/WJ_tingyi_effects.txt').WJ_ty_law_record_success;
 const triggers = defs('common/scripted_triggers/WJ_ty_law_matters_triggers.txt');
+triggers.WJ_regency_authority_three=defs('common/scripted_triggers/WJ_regency_manual_triggers.txt').WJ_regency_authority_three;
+triggers.WJ_ty_no_selected_target=defs('common/scripted_triggers/WJ_tingyi_triggers.txt').WJ_ty_no_selected_target;
+triggers.WJ_chengxiang_court_active=defs('common/scripted_triggers/WJ_court_context_triggers.txt').WJ_chengxiang_court_active;
 const values = {...defs('common/script_values/WJ_ty_law_matters_values.txt'),
  WJ_ty_manager_index:defs('common/script_values/WJ_ty_new_matters_values.txt').WJ_ty_manager_index,
  ...defs('common/script_values/zz_hd_yizu_policy_values.txt'),
@@ -21,6 +24,10 @@ const groups = [
 ];
 let r;
 r = runner({effects,triggers,values,primitives:{
+ tgp_has_access_to_ministry_trigger:()=>true,
+ has_council_position:(c,s,n)=>c.job===n.value,
+ is_councillor_of:(c,s,n,p)=>c.employer===r.resolve(n.value,c,s,p),
+ is_diarch_valid_trigger:c=>!!c.fit,
  WJ_ty_session:c=>c.session, WJ_ty_roster_current:c=>c.current,
  has_realm_law:(c,s,n)=>c.laws.has(n.value),
  has_trait:(c,s,n)=>(c.traits||[]).includes(n.value),
@@ -33,6 +40,8 @@ r = runner({effects,triggers,values,primitives:{
   s.wj_ty_final_score=c.score; s.wj_ty_final_threshold=650;
  } else if(n.key==='add_realm_law') {
   if(!c.reject) { c.laws=new Set([n.value]); c.applied.push(n.value); }
+  // The on_pass handoff is native. Simulate both outcomes and check the production result trigger.
+  if(n.value==='WJ_grand_chengxiang_law'&&c.install)c.diarch=c['title:e_WJ_minister_cheng_xiang'].holder;
  } else if(n.key==='WJ_ty_law_notice') {
   c.notices.push({result:one(n,'RESULT').value,id:s.wj_ty_law_notice_id});
  } else if(n.key==='WJ_ty_law_prepare') {
@@ -43,6 +52,32 @@ r = runner({effects,triggers,values,primitives:{
  return true;
 }});
 let count=0;
+for(const install of [false,true]){
+ const emperor={vars:{},is_ai:false,gold:0,prestige:0,piety:0,influence:0,treasury:0,laws:new Set(['grand_marshal_law','celestial_bureaucracy_2']),applied:[],governmentFlags:['government_is_celestial'],diarch:{},install};
+ const author={is_ai:false,vars:{wj_ty_emperor:emperor,wj_ty_topic:8,wj_ty_law_kind:3,wj_ty_tier:1},session:true,current:true,score:750,managerAllowed:true,notices:[]};
+ author.vars.wj_ty_proposer=author;
+ const seat={holder:null},office='title:e_WJ_minister_cheng_xiang';
+ const minister={is_alive:true,employer:emperor,liege:emperor,job:'WJ_minister_cheng_xiang',fit:true};
+ author[office]=emperor[office]=seat;
+ author['title:h_china']=emperor['title:h_china']={holder:emperor,vars:{}};
+ emperor.titles=[author['title:h_china']];
+ const scopes={root:author};
+ const canChoose=()=>r.check(one(guis.WJ_ty_gui_law_WJ_grand_chengxiang_law,'is_valid').children,author,scopes);
+ assert(!canChoose(),'vacant');
+ seat.holder=minister;assert(canChoose());
+ minister.fit=false;assert(!canChoose());minister.fit=true;
+ delete minister.job;assert(!canChoose(),'title without seat');minister.job='WJ_minister_cheng_xiang';
+ emperor.laws.delete('celestial_bureaucracy_2');assert(!canChoose());emperor.laws.add('celestial_bureaucracy_2');
+ author.vars.wj_ty_law_selected='flag:WJ_grand_chengxiang_law';
+ r.run('WJ_ty_law_bind_subject',author,scopes);r.run('WJ_ty_law_capture_before',author,scopes);
+ assert.equal(author.vars.wj_ty_law_candidate,minister);
+ const ready=()=>r.check(triggers.WJ_ty_law_ready.children,author,scopes);
+ assert(ready());seat.holder={...minister};assert(!ready(),'replacement invalidates the draft');seat.holder=minister;
+ r.run('WJ_ty_law_submit',author,scopes);
+ assert.deepEqual(emperor.applied,['WJ_grand_chengxiang_law']);
+ assert.deepEqual(author.notices.at(-1),{id:54,result:install?'executed':'incomplete'});
+}
+
 // Run the production draft initializer instead of the simplified AI fixture below.
 // BuildTooltip skips writes; it must also skip reads that depend on those writes.
 const initEffects={...effects};

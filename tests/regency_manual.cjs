@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
-const triggers={...defs('common/scripted_triggers/WJ_tingyi_native_routes.txt'),...defs('common/scripted_triggers/WJ_regency_manual_triggers.txt'),...defs('common/scripted_triggers/WJ_name_triggers.txt'),...defs('common/scripted_triggers/WJ_tenure_triggers.txt'),...defs('common/scripted_triggers/WJ_inner_court_triggers.txt')};
+const triggers={WJ_ty_law_time_waived:defs('common/scripted_triggers/WJ_ty_law_matters_triggers.txt').WJ_ty_law_time_waived,...defs('common/scripted_triggers/WJ_ty_personnel_ai_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_native_routes.txt'),...defs('common/scripted_triggers/WJ_regency_manual_triggers.txt'),...defs('common/scripted_triggers/WJ_name_triggers.txt'),...defs('common/scripted_triggers/WJ_tenure_triggers.txt'),...defs('common/scripted_triggers/WJ_inner_court_triggers.txt')};
 let engine;
 engine=runner({triggers,primitives:{
  custom_tooltip:(c,s,n,p)=>engine.check(n.children.filter(x=>x.key!=='text'),c,s,p),
@@ -44,7 +44,7 @@ for(let level=1;level<=4;level++){
  for(const law of activeLaws){
   const pass=one(law,'can_pass'),s={root:f.emperor};
   const office=pass.children.find(x=>x.key==='exists').value.split('.')[0];f.emperor[office]={holder:f.other};
-  assert.equal(engine.check(pass.children,f.emperor,s),level>=3);
+  assert.equal(engine.check(pass.children,f.emperor,s),law.key!=='WJ_grand_chengxiang_law'||level>=3);
   assert(!JSON.stringify(one(law,'on_pass')).includes('WJ_regency_authority_three'),'automatic law effects must stay ungated');
  }
  for(const moving of [true,false]){

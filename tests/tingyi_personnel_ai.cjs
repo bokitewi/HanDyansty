@@ -75,12 +75,14 @@ test('a kingdom official cannot use personnel petitions, while a real imperial n
  assert(r.check(triggers.WJ_ty_memorial_personnel_author.children,w.op,w.s));
  r.run('WJ_ty_refresh_seats',w.op,w.s);review(w);
  assert(r.check(triggers.WJ_ty_memorial_can_submit.children,w.op,w.s));
- r.run('WJ_ty_memorial_submit',w.op,w.s);
+ const docket=require('./helpers/tingyi_docket');
+ docket.file(r,w.op,w.s);assert(!w.target.council_task);assert.equal(w.op.prestige,50);
+ docket.hear(r,w.op,w.s);
  assert.equal(w.op.prestige,50);assert.equal(w.target.council_task?.position,positions[2]);assert.equal(w.s.personnel_notice,'flag:personnel_appointed');assert(w.op.vars.wj_ty_memorial_cooldown);
  const local=world();local.op.is_ai=false;local.emp.diarch=local.regent;local.op.highest_held_title_tier=4;
  assert(!r.check(triggers.WJ_ty_memorial_personnel_author.children,local.op,local.s));
 });
-test('the actual puppeteer can seek a vacant chancellorship with or without a seat of their own',()=>{
+test('ordinary TY38 follows the regent seat and 60 swing, independent of the old puppeteer',()=>{
  const w=ready();
  assert(r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,w.op,w.s));
  r.run('WJ_ty_personnel_ai_seek_chancellor',w.op,w.s);
@@ -90,19 +92,19 @@ test('the actual puppeteer can seek a vacant chancellorship with or without a se
  assert.equal(w.op.council_task?.position,positions[1]);assert.equal(w.s.personnel_notice,'flag:personnel_appointed');
  const outside=ready();outside.emp.diarch=outside.regent;outside.op.merit_level=0;delete outside.op.vars.wj_peer_rank;
  r.run('WJ_ty_refresh_seats',outside.op,outside.s);outside.op.vars.wj_ty_memorial=1;
- assert(r.check(triggers.WJ_ty_personnel_ai_can_consider.children,outside.op,outside.s));
- r.run('WJ_ty_personnel_ai_seek_chancellor',outside.op,outside.s);
- assert(!outside.op.vars.wj_ty_memorial);
- assert(r.check(triggers.WJ_ty_personnel_ai_case_legal.children,outside.op,outside.s));
- r.run('WJ_ty_personnel_ai_submit',outside.op,outside.s);
- assert.equal(outside.op.council_task?.position,positions[1]);
- for(const invalid of ['occupied','not-puppeteer','imprisoned','emperor','other-nominee','low-score']){
+ assert(!r.check(triggers.WJ_ty_personnel_ai_can_consider.children,outside.op,outside.s));
+ assert(!r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,outside.op,outside.s),'control cannot replace the actual regent seat');
+ outside.emp.diarch=outside.op;outside.emp.diarchy_swing=59;
+ assert(!r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,outside.op,outside.s));
+ outside.emp.diarchy_swing=60;
+ assert(r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,outside.op,outside.s));
+ for(const invalid of ['occupied','not-regent','imprisoned','emperor','other-nominee','low-score']){
   const x=ready();delete x.op.vars.wj_ty_target;r.run('WJ_ty_appointment_snapshot',x.op,x.s);
   if(invalid==='occupied')assign(x.old,x.emp,positions[1],x.s);
-  if(invalid==='not-puppeteer')x.emp.puppeteer=x.regent;
-  if(invalid==='imprisoned')x.op.is_imprisoned=true;
+  if(invalid==='not-regent')x.emp.diarch=x.regent;
+  if(invalid==='imprisoned'){x.op.is_imprisoned=true;assert(!r.check(triggers.WJ_ty_personnel_ai_can_consider.children,x.op,x.s));}
   if(invalid==='emperor'){x.emp.vars={...x.op.vars,wj_ty_proposer:x.emp};x.op=x.emp;}
-  if(['occupied','not-puppeteer','imprisoned','emperor'].includes(invalid))assert(!r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,x.op,x.s),invalid);
+  if(['occupied','not-regent','emperor'].includes(invalid))assert(!r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,x.op,x.s),invalid);
   r.run('WJ_ty_personnel_ai_seek_chancellor',x.op,x.s);
   if(invalid==='other-nominee'){x.op.vars.wj_ty_target=x.target;assert(!r.check(triggers.WJ_ty_personnel_ai_session.children,x.op,x.s));}
   if(invalid==='low-score')x.op.score=0;
@@ -114,9 +116,8 @@ test('hooks on a player emperor neither qualify the claimant nor get spent',()=>
  const w=ready();
  w.emp.is_ai=false;delete w.emp.puppeteer;w.op.strongHook=w.emp;
  const canSeek=()=>r.check(triggers.WJ_ty_personnel_ai_seeks_chancellor.children,w.op,w.s);
- assert(!canSeek());
- w.emp.puppeteer=w.op;
- assert(canSeek());
+ w.emp.diarch=w.regent;assert(!canSeek());
+ w.emp.diarch=w.op;assert(canSeek(),'a qualified regent may propose even without control');
  r.run('WJ_ty_personnel_ai_seek_chancellor',w.op,w.s);
  r.run('WJ_ty_personnel_ai_submit',w.op,w.s);
  assert.equal(w.op.council_task?.position,positions[1]);
@@ -130,15 +131,15 @@ test('AI selection uses actual job skills and bounded merit/power considerations
  delete x.emp.diarch;r.run('WJ_ty_refresh_seats',x.op,x.s);
  assert(!r.check(triggers.WJ_ty_personnel_ai_case_legal.children,x.op,x.s),'TY38 requires the actual regent supervisor');
 });
-test('emperor/regent AI may consider all implemented portfolios; other seats stay in their own portfolio and public petition rights remain',()=>{
- for(const [office,appointment,removal,reward]of [[10,false,true,true],[7,false,false,false],[6,false,false,false],[8,false,false,true],[9,false,false,false]]){
+test('all seven seats can consider personnel and gold; non-seated imperial ministers retain their public petition rights',()=>{
+ for(const office of [10,7,6,8,9]){
   const w=world();delete w.op.vars.wj_ty_open;w.emp.diarch=w.regent;
   if([7,8,9].includes(office)){if(office===8)assign(w.op,w.emp,positions[13],w.s);w.op.court[positions[office]]=w.emp;w.emp.courtHolders[positions[office]]=w.op;}
   else assign(w.op,w.emp,positions[office],w.s);
-  assert.equal(r.check(triggers.WJ_ty_personnel_ai_appointment_portfolio.children,w.op,w.s),appointment,positions[office]);
-  assert.equal(r.check(triggers.WJ_ty_personnel_ai_removal_portfolio.children,w.op,w.s),removal,positions[office]);
-  assert.equal(r.check(triggers.WJ_ty_reward_ai_can_open.children,w.op,w.s),reward,positions[office]);
-  assert.equal(r.check(triggers.WJ_ty_personnel_ai_can_consider.children,w.op,w.s),appointment||removal,positions[office]);
+  assert.equal(r.check(triggers.WJ_ty_personnel_ai_appointment_portfolio.children,w.op,w.s),true,positions[office]);
+  assert.equal(r.check(triggers.WJ_ty_personnel_ai_removal_portfolio.children,w.op,w.s),true,positions[office]);
+  assert.equal(r.check(triggers.WJ_ty_reward_ai_can_open.children,w.op,w.s),true,positions[office]);
+  assert.equal(r.check(triggers.WJ_ty_personnel_ai_can_consider.children,w.op,w.s),true,positions[office]);
  }
  const w=ready();assert(r.check(triggers.WJ_ty_personnel_ai_appointment_portfolio.children,w.op,w.s));
  Object.assign(w.op.vars,{wj_ty_topic:4,wj_ty_dismiss_kind:1,wj_ty_removal_mode:1});

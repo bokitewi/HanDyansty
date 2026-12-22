@@ -305,7 +305,8 @@ const deferredGrant = one(one(ministerBranch, 'limit'), 'NOT');
 const powerEffects = defs('common/scripted_effects/WJ_fief_power_succession_effects.txt');
 const staffTriggers = defs('common/scripted_triggers/WJ_mufu_triggers.txt');
 const appoint = runner({
- triggers: { ...triggers, ...defs('common/scripted_triggers/WJ_chancellor_triggers.txt') },
+ triggers: { ...triggers, ...defs('common/scripted_triggers/WJ_chancellor_triggers.txt'),
+      WJ_ty_chancellor_approved: defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt').WJ_ty_chancellor_approved },
  effects: {
   ...powerEffects,
   WJ_cx_apply_lifetime_law: defs('common/scripted_effects/WJ_chancellor_lifecycle_effects.txt').WJ_cx_apply_lifetime_law,

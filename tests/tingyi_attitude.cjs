@@ -387,7 +387,7 @@ expect(agreement(2),30,'paid support to this proposer');expect(agreement(5),30,'
 scopes.current_date=365;expect(agreement(2),0,'expired support removed');scopes.current_date=0;
 operator.vars.wj_ty_proposer=w.incumbent;expect(agreement(2),0,'support cannot be used by a different proposer');
 operator.vars.wj_ty_proposer=w.observer;expect(agreement(2),100,'proposer self override');delete operator.vars.wj_ty_seat_5;expect(agreement(5),100,'absent seat ignores prior temporary observer');
-operator.vars.wj_ty_proposer=w.proposer;w.emperor.puppeteer=w.proposer;expect(agreement(0),1000,'actual controlled emperor adds a bonus alongside normal sources');
+operator.vars.wj_ty_proposer=w.proposer;w.emperor.puppeteer=w.proposer;expect(agreement(0),0,'unseated controller grants no automatic points');
 w.emperor.puppeteer=w.observer;operator.vars.wj_ty_seat_1=w.observer;
 expect(agreement(0),agreement(1),'puppet emperor follows actual regent through nonrecursive path');
 for(let i=0;i<7;i++)expect(core('WJ_ty_tt_total_'+i),core('WJ_ty_contribution_'+i)+(core('WJ_ty_tt_military_seat')===i?core('WJ_ty_military_score'):0),'seat contribution remains one sum');
@@ -514,18 +514,17 @@ assert.equal(trace.filter(x=>x.source==='WJ_ty_bd_merit'&&x.subject===w.incumben
 assert(!trace.some(x=>x.source==='WJ_ty_bd_status_council'),'actual appointments already account for office stake');checks+=3;
 expect(section(2),-34,'swap: target merit18 - incumbent merit12 - two post changes40');checkProjectedRows('unique post swap');
 
-// A controlled emperor adds an explicit +1000 and still judges the same people,
-// event, actual loss and paid support. Self and empty seats remain replacements.
+// An unseated controller gets only the usual social and issue effects.
 w=world();w.emperor.puppeteer=w.proposer;operator.vars.wj_ty_seat_2=w.emperor;
 w.emperor.opinions.set(w.proposer,-100);w.emperor.opinions.set(w.target,60);
 Object.assign(w.target,{merit_level:7,diplomacy:12,councilEmployer:w.emperor,council_task:{name:'尚书令'}});operator.vars.wj_ty_removal_mode=1;
-expect(row(1,'controlled'),1000,'controller bonus is an explicit single proposer source');
+expect(row(1,'controlled'),0,'no standalone controller bonus');
 expect(row(1,'opinion'),-40,'controlled emperor still dislikes the proposer');
-expect(section(1),960,'controlled proposer subtotal includes ordinary social sources');expect(section(2),-106,'controlled emperor still considers real removal losses and cause');expect(agreement(0),854,'controlled bonus plus normal judgment');expect(agreement(2),854,'duplicated controlled person retains the same attitude');
-expect(project('WJ_ty_row_mode'),3,'controlled mode enables ordinary detail instead of replacing it');
+expect(section(1),-40,'controlled proposer subtotal includes ordinary social sources');expect(section(2),-106,'controlled emperor still considers real removal losses and cause');expect(agreement(0),-146,'normal judgment without bonus');expect(agreement(2),-146,'duplicated controlled person retains the same attitude');
+expect(project('WJ_ty_row_mode'),0,'controlled mode enables ordinary detail instead of replacing it');
 w.emperor.lists.WJ_ty_lobby_gold=[w.proposer];w.emperor.lists.WJ_ty_lobby_prestige=[w.proposer];
-expect(row(9,'support'),50,'accepted support is displayed as one total');expect(section(1),1010,'controller and support each enter proposer subtotal once');expect(agreement(2),904,'controlled member includes paid support');
-trace=emitted();assert.equal(trace.filter(x=>x.source==='WJ_ty_bd_controlled').length,1);assert.equal(trace.filter(x=>x.source==='WJ_ty_bd_support').length,1);assert(!trace.some(x=>/^WJ_ty_bd_lobby_/.test(x.source)));checks+=3;
+expect(row(9,'support'),50,'accepted support is displayed as one total');expect(section(1),10,'opinion and support enter the proposer subtotal once');expect(agreement(2),-96,'controlled member includes paid support');
+trace=emitted();assert.equal(trace.filter(x=>x.source==='WJ_ty_bd_controlled').length,0);assert.equal(trace.filter(x=>x.source==='WJ_ty_bd_support').length,1);assert(!trace.some(x=>/^WJ_ty_bd_lobby_/.test(x.source)));checks+=3;
 w.emperor.expiry.WJ_ty_lobby_gold=new Map([[w.proposer,365]]);scopes.current_date=365;expect(row(9,'support'),20,'aggregation keeps original per-item expiry');scopes.current_date=0;
 operator.vars.wj_ty_proposer=w.emperor;trace=emitted();expect(agreement(2),100,'self proposer ignores punitive issue and controller/paid sources');assert.deepEqual(trace.map(x=>[x.source,x.value]),[['WJ_ty_bd_self',100]]);checks++;
 delete operator.vars.wj_ty_seat_2;trace=emitted();expect(agreement(2),100,'empty seat stays exactly100');assert.deepEqual(trace.map(x=>[x.source,x.value]),[['WJ_ty_bd_empty',100]]);checks++;
@@ -559,7 +558,7 @@ w.observer.is_imprisoned=true;
 expect(agreement(0),-50,'free emperor considers the case independently');
 expect(agreement(2),100,'imprisoned controller contributes as absent');
 w.observer.is_imprisoned=false;w.emperor.is_ai=false;
-expect(agreement(0),-50,'a human character never follows a controller');
+expect(agreement(0),-90,'an actual puppet follows the seated controller even after a player takeover');
 w.emperor.is_ai=true;
 operator.vars.wj_ty_lobby=w.observer;
 operator.vars.wj_ty_choice_hook=1;

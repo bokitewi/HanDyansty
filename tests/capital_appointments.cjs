@@ -41,6 +41,7 @@ r=runner({effects,triggers,values:{...defs('common/script_values/WJ_tingyi_value
  any_noble_family:(c,s,x,p)=>(c.noble_families||[]).some(t=>r.check(x.children,t,{...s,prev:c},p)),
  hd_holds_any_ministry_title_trigger:(c,s,x)=>c.titles.some(t=>t.minister)===(x.value==='yes'),
  WJ_ty_draft_valid:(c,s)=>c.session&&c.manager&&r.check(capital.WJ_ty_capital_ready.children,c,s),
+ WJ_ty_manager_ready:c=>c.manager,
  hd_warlord_trigger:c=>!!c.primary_title?.vars?.hd_warlord,
  WJ_dd_contract_head_lock_trigger:c=>!!c.districtHead,
  NAND:(c,s,x,p)=>!r.check(x.children,c,s,p),

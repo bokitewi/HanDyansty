@@ -19,10 +19,29 @@ const walk=n=>[n,...(n.children||[]).flatMap(walk)];
 for(const key of ['wj_hchar_try_one_effect']){
  assert(!walk(effects[key]).some(n=>n.key==='create_character'));
 }
-assert(!walk(core.hd_hb_spawn_new_effect).some(n=>n.key==='create_character'));
-assert(!walk(core.hd_hb_spawn_effect).some(n=>n.key==='hd_hb_spawn_new_effect'));
-for(const file of ['common/scripted_effects/WJ_historical_arrival_effects.txt','common/scripted_effects/zz_hd_hbirth_core_effects.txt'])
- assert(/#\s+create_character/.test(fs.readFileSync(file,'utf8')),'paused code retained in comments');
+assert(/#\s+create_character/.test(fs.readFileSync('common/scripted_effects/WJ_historical_arrival_effects.txt','utf8')));
+assert(walk(core.hd_hb_spawn_new_effect).some(n=>n.key==='create_character'));
+// Normal births are live. Pre-start catch-up can only adopt, and the switch must expire before scheduling.
+for(const [start,year] of [['190.1.1',189],['218.1.1',217],['218.1.1',218]]){
+ const ctx={vars:{},'global_var:hd_hb_sweep':year},person={is_alive:false};
+ let adopt=false,created=0;
+ const hb=runner({effects:core,primitives:{
+  game_start_date:(_c,_s,n)=>n.value===start,has_global_variable:(_c,_s,n)=>n.value==='hd_hb_adopt_only'&&adopt
+ },onEffect(n,c,s){
+  if(n.key==='set_global_variable'){assert.equal(one(n,'name').value,'hd_hb_adopt_only');adopt=true;return true;}
+  if(n.key==='remove_global_variable'){assert.equal(n.value,'hd_hb_adopt_only');adopt=false;return true;}
+  if(n.key==='hd_hb_dispatch_now_effect'){spawn(s);return true;}
+  if(n.key==='hd_hb_spawn_new_effect'){created++;return true;}
+ }});
+ const spawn=s=>hb.execute(core.hd_hb_spawn_effect.children,ctx,s,{ID:'sample'});
+ hb.run('hd_hb_dispatch_now_wrap_effect',ctx,{});
+ assert.equal(created,year<parseInt(start)?0:1);assert(!adopt);
+ const previous=created;
+ spawn({});assert.equal(created,previous+1,'normal birth still dispatched');
+ ctx['character:sample']=person;
+ const scopes={};spawn(scopes);assert.equal(scopes.hd_hb_person,person);
+ assert.equal(created,previous+1,'never recreate deceased characters');
+}
 
 const history = {};
 for (const file of fs.readdirSync('history/characters').filter(f=>f.endsWith('.txt'))) {
@@ -82,7 +101,7 @@ for(const n of Object.values(templates)){
   if(expected.length)assert.deepEqual(history[canonical].children.filter(c=>c.key===key).map(c=>c.value.replace(/^"|"$/g,'')),expected,id+':'+key);
  }
 }
-console.log('PASS: both generators commented out including queued leaf calls; historical mappings retained, optimized adult templates match history.');
+console.log('PASS: adoption only for pre-start years and historical arrivals, scheduled births retained; historical mappings retained, optimized adult templates match history.');
 
 // The existing birthday supplement must use the same optimized adult data.
 const traitDefs={};

@@ -29,28 +29,17 @@ console.log('PASS: V6 full inventories/counter-offers, real party links and curr
  const ca=guiTree(read('gui/hd_central_army_secondary.gui')),people=guiTree(read('gui/WJ_military_people.gui'));
  const kind=(tree,id)=>one(one(tree,'types'),id),block=(n,k)=>one(n,'block_'+k);
  const locate=(tree,id)=>{const list=walk(tree).filter(n=>n.children?.some(c=>c.key==='name'&&[id,'"'+id+'"'].includes(c.value)));assert.equal(list.length,1,id);return list[0];};
- const emperor=kind(ca,'WJ_ca_emperor_card'),palace=locate(emperor,'WJ_ca_emperor_palace');
- assert(walk(palace).some(n=>n.key==='datacontext'&&n.value.includes("GetIllustration('character_view_bg')")));
- assert(walk(palace).some(n=>n.key==='texture'&&n.value.includes('Illustration.GetTexture(Character.MakeScope)')));
- assert(!walk(emperor).some(n=>n.value==='WJ_ca_imperial_house'));
- assert.deepEqual(pair(emperor,'size'),[480,300]);
+ const emperor=locate(ca,'WJ_ca_group_emperor');
+ assert(one(one(one(emperor,'blockoverride_group_item'),'item'),'WJ_ca_general_item'));
+ assert(one(one(emperor,'blockoverride_group_roster'),'datamodel').value.includes("GetList('wj_ca_emperor')"));
  const armies=locate(ca,'WJ_ca_group_armies'),page=kind(ca,'WJ_ca_army_page');
  const buttons=walk(armies).filter(n=>n.key==='blockoverride_rank_tab_text').map(n=>one(n,'text').value);
  assert.deepEqual(buttons,['WJ_ca_north_army','WJ_ca_south_army']);
  assert(one(block(page,'army_page_visible'),'visible').value.includes("HasValue('WJ_ca_army_page', 'south')"));
  assert(walk(armies).some(n=>n.key==='visible'&&n.value.includes("Not(GetVariableSystem.HasValue('WJ_ca_army_page', 'south'))")));
  const caSource=read('gui/hd_central_army_secondary.gui');assert(caSource.includes("on_start = \"[GetVariableSystem.Clear('WJ_ca_army_page')]\""));
- const titleGroup=kind(ca,'WJ_ca_title_armies');assert.deepEqual(pair(titleGroup,'size'),[916,0]);
- const titleGrid=one(titleGroup,'dynamicgridbox');assert.equal(one(titleGrid,'datamodel_wrap').value,'4');
- assert(one(titleGrid,'datamodel').value.includes("Title.MakeScope.GetList('wj_ca_title_units')"));
- // A wrap count alone fills the native grid downwards; both regiment grids must flip.
- const southGrid=one(block(page,'army_page_content'),'dynamicgridbox');
- for(const grid of [titleGrid,southGrid]){
-  assert.equal(one(grid,'flipdirection').value,'yes','native regiment grid fills left to right');
-  assert.equal(one(grid,'datamodel_wrap').value,'4','keep the existing army-card column count');
- }
- const titles=walk(armies).find(n=>n.key==='dynamicgridbox'&&n.children.some(c=>c.key==='datamodel'&&c.value.includes("GetList('wj_ca_title_armies')")));
- assert.equal(one(titles,'flipdirection').value,'yes');assert.equal(one(titles,'datamodel_wrap').value,'1','title sections stack vertically');
+ // Check the actual fixed grids and their variable-height parent, including each empty state.
+ require('./central_army_sizing.cjs');
  const caCanvas=locate(ca,'hd_secondary_canvas'),scroller=locate(ca,'WJ_ca_roster_scroll'),heading=locate(ca,'WJ_ca_roster_heading');
  const [sx,sy]=pair(scroller,'position'),[sw,sh]=pair(scroller,'size');
  assert.deepEqual([sx,sy,sw,sh],[536,523,952,474]);
@@ -60,20 +49,14 @@ console.log('PASS: V6 full inventories/counter-offers, real party links and curr
  const close=one(caCanvas,'button_close'),[cx,cy]=pair(close,'position'),[cw,ch]=pair(close,'size');
  assert(cx+cw<sx+sw-12&&cy+ch<sy,'close button is inset, above the native scrollbar');
  const headingLines=heading.children.filter(n=>n.key==='text_single');
- assert.deepEqual(headingLines.map(n=>Number(one(n,'fontsize').value)),[32,18]);
+ assert.deepEqual(headingLines.map(n=>Number(one(n,'fontsize').value)),[32]);
  assert.equal(Number(one(one(page,'text_single'),'fontsize').value),17);
  const armyTabs=one(armies,'widget');assert.equal(one(one(armyTabs,'hbox'),'scale').value,'1.2');
  assert(36*1.2<=pair(armyTabs,'size')[1],'enlarged tabs stay in their own row');
- const unit=kind(ca,'WJ_ca_unit_item'),card=locate(unit,'WJ_ca_native_unit_card');
- assert.deepEqual(pair(unit,'size'),[228,214]);assert.deepEqual(pair(card,'size'),[212,200]);assert(228*4<=916);
-
- assert(walk(card).some(n=>n.key==='using'&&n.value==='regiment_container_text_tooltip'));
- for(const api of ['Regiment.GetNameNoTooltip','Regiment.GetMAAType.GetIcon','Regiment.BuildCurrentRegimentCountString','Regiment.CalcMenCount','Regiment.CalcMenAliveCount'])assert(walk(card).some(n=>n.value?.includes(api)),api);
- assert(walk(card).some(n=>n.value?.includes('GetHorizontalImageForCulture(Regiment.GetOwner.GetCulture)')));
- assert(!walk(card).some(n=>n.key==='onclick'),'read-only troop list cannot mutate a regiment');
- for(const child of card.children.filter(n=>n.children?.some(c=>c.key==='position'))){
-  const [x,y]=pair(child,'position'),[w,h]=pair(child,'size');assert(x>=0&&y>=0&&x+w<=212&&y+h<=200,'all regiment information fits its card');
- }
+ // Owner-bound native tooltips and capacity labels were retired on cross-character displays.
+ require('./central_army_units.cjs');
+ const unit=kind(ca,'WJ_ca_unit_item');
+ assert(!walk(unit).some(n=>n.key==='onclick'),'read-only troop list cannot mutate a regiment');
  const military=kind(people,'WJ_mt_military_profile_card'),figure=locate(military,'WJ_mt_military_figure');
  assert.deepEqual(pair(block(military,'military_profile_size'),'size'),[236,284]);
  assert.deepEqual(pair(block(figure,'military_figure_layout'),'position'),[0,34]);

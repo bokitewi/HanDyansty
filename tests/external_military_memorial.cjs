@@ -90,6 +90,19 @@ function person(tier=4,independent=true){
 }
 function setup(){delete globalVars.count;const crown=person(6),a=person(3),b=person(4);hanTitle=crown.primary_title;b.is_ai=true;a.suzerain=b.suzerain=crown;crown.tributaries=[a,b];const s={actor:a,recipient:b,root:a,current_date:0};for(const f of ['offer_gold','offer_prestige','offer_influence','offer_hook','ask_gold','ask_prestige','ask_influence','use_hook'])s['wj_mr_'+f]=false;return{crown,a,b,s};}
 const run=(key,c,s,p)=>e.run(key,c,s,p),valid=(key,c,s)=>e.check(triggers[key].children,c,s);
+// Tooltip evaluation visits sibling conditions even if a preceding existence check fails.
+{
+ const subject=triggers.WJ_mr_external_subject_valid;
+ assert.deepEqual(subject.children.map(n=>n.key),['trigger_if','trigger_else']);
+ const guard=one(one(subject,'trigger_if'),'limit').children;
+ assert(guard.some(n=>n.key==='has_variable'&&n.value==='WJ_mr_external_kind'));
+ assert(guard.some(n=>n.key==='exists'&&n.value==='var:WJ_mr_realm.holder'));
+ const {b,crown,s}=setup();
+ for(const vars of [{},{WJ_mr_realm:crown.primary_title},{WJ_mr_external_kind:2},{WJ_mr_external_kind:3,WJ_mr_realm:{}}]){
+  b.vars=vars;
+  assert.equal(valid('WJ_mr_external_subject_valid',b,s),false);
+ }
+}
 function prepare(x,kind=2){
  x.s.recipient=kind===1?x.crown:x.b;delete x.s.secondary_recipient;delete x.s.wj_mr_external_final;
  const c=kind===1?x.a:x.b,def=interactions['WJ_mr_external_'+(kind===1?'self':'other')];
@@ -148,7 +161,7 @@ for(const name of ['WJ_mr_external_self','WJ_mr_external_other']){assert.equal(o
 x=setup();x.b.is_independent_ruler=false;assert(!e.check(triggers.WJ_mr_external_candidate.children,x.b,x.s,{CROWN:x.crown}));x.b.is_independent_ruler=true;x.b.suzerain=foreignCourt;assert(!e.check(triggers.WJ_mr_external_candidate.children,x.b,x.s,{CROWN:x.crown}));
 // Real picker tiers, all current rank traits: no contract, geography, suzerain or draft can change the prefix.
 function pickerTier(key,seen=new Set()){assert(!seen.has(key),key);seen.add(key);const def=triggers[key],direct=def?.children.find(n=>n.key==='primary_title')?.children.find(n=>n.key==='tier');if(direct)return {tier_county:2,tier_duchy:3,tier_kingdom:4}[direct.value];for(const n of def?.children||[])if(n.key.endsWith('_eligible')&&triggers[n.key])return pickerTier(n.key,seen);assert.fail('Missing actual selection tier '+key);}
-const rankTraits=Object.keys(defs('common/traits/WJ_military_rank_traits.txt'));for(const trait of rankTraits){const c=person(4);c.traits=[trait];const rank=e.number(values.WJ_mr_current_rank,c,{});assert(rank>0,trait);const tier=pickerTier(trait+'_eligible');for(const t of [1,2,3,4,5,6]){c.primary_title.tier=t;assert.equal(valid('WJ_mr_tier_suitable',c,{}),t===tier,trait+' tier '+t);}}
+const rankTraits=Object.keys(defs('common/traits/WJ_military_rank_traits.txt'));for(const trait of rankTraits){const c=person(4);c.traits=[trait];const rank=e.number(values.WJ_mr_current_rank,c,{});assert(rank>0,trait);const tier=pickerTier(trait+'_eligible');for(const t of [1,2,3,4,5,6]){c.primary_title.tier=t;assert.equal(valid('WJ_mr_tier_suitable',c,{}),t===tier,trait+' tier '+t);}delete c.primary_title;assert(!valid('WJ_mr_tier_suitable',c,{}),trait+' without a primary title');}
 const loc=defs('common/customizable_localization/WJ_military_rank_loc.txt');assert(walk(loc.WJMRName).some(n=>n.key==='WJ_mr_tier_suitable'));assert(!walk(loc.WJMRName).some(n=>n.key==='WJ_mr_suitable'));
 // All three resource contributions pass from proposer to handler, never from the recommended beneficiary.
 for(const resource of ['gold','prestige','influence']){const direction='offer';
@@ -236,6 +249,10 @@ assert(!grant.children.some(n=>['cost','cooldown','cooldown_against_recipient'].
 assert.equal(one(grant,'ai_min_reply_days').value,'0');assert.equal(one(grant,'ai_max_reply_days').value,'0');assert.equal(one(grant,'ai_maybe').value,'no');assert.equal(one(grant,'can_send_despite_rejection').value,'no');assert.equal(one(one(one(grant,'auto_accept'),'scope:recipient'),'is_ai').value,'no','human beneficiary waits for the named offer, while AI keeps scored acceptance');
 x=courtSetup();const actualRegent=person(5,false);actualRegent.prestige=500;actualRegent.top_liege=actualRegent.liege=x.crown;x.crown.diarch=actualRegent;
 ms=ministers(x);ms.zw.prestige=500;x.crown.primary_title.vars={hd_court_regent:ms.zw};x.b.inChina=false;
+assert(!grantCheck('is_shown',ms.zw,x.b),'stale court record alone grants no authority');
+x.crown.puppeteer=actualRegent;
+assert(!grantCheck('is_shown',ms.zw,x.b),'another controller cannot authorize the recorded minister');
+x.crown.puppeteer=ms.zw;
 for(const actor of [actualRegent,ms.zw])for(const divided of [true,false]){assert(grantCheck('is_shown',actor,x.b,{divided}));assert(grantCheck('is_valid',actor,x.b,{divided}));assert(grantCanSend(actor,x.b,{divided}));}
 assert(!grantCheck('is_shown',ms.dasima,x.b),'petition handler priority is not active court-grant authority');
 assert(grantCheck('is_shown',x.crown,x.b),'actual Zhongwai disables but does not hide the emperor entry');assert(!grantCheck('is_valid',x.crown,x.b));assert(!grantCanSend(x.crown,x.b));ms.zw.traits=[];assert(grantCheck('is_shown',x.crown,x.b),'a stale cached Zhongwai pointer without the trait cannot block the emperor');
@@ -281,7 +298,7 @@ for(const [treasury,gold,canPay,remainingTreasury,remainingGold]of [[300,0,true,
 x=courtSetup();x.b.treasury=300;x.b.gold=200;assert(grantCanSend(x.crown,x.b));x.b.treasury=0;executeCourtGrant(x.crown,x.b);assert.equal(x.b.gold,50);assert.equal(x.crown.gold,250);
 // Unrelated court menus keep the identical actor/recipient after the new petition queries.
 for(const actorKind of ['emperor','regent']){
- x=setup();let courtActor=x.crown;if(actorKind==='regent'){ms=ministers(x);x.crown.primary_title.vars={hd_court_regent:ms.zw};courtActor=ms.zw;}
+ x=setup();let courtActor=x.crown;if(actorKind==='regent'){ms=ministers(x);x.crown.primary_title.vars={hd_court_regent:ms.zw};x.crown.puppeteer=ms.zw;courtActor=ms.zw;}
  const menu={...x.s,actor:courtActor,recipient:x.b};assert(e.check(one(grant,'is_shown').children,courtActor,menu));
  const originalTarget=menu.recipient;for(const name of ['WJ_mr_external_self','WJ_mr_external_other'])e.execute(one(interactions[name],'redirect').children,courtActor,menu);
  assert.equal(menu.actor,courtActor);assert.equal(menu.recipient,originalTarget);assert.equal(menu.secondary_recipient,undefined);assert.equal(menu.WJ_mr_target,undefined);assert(e.check(one(grant,'is_shown').children,courtActor,menu));
@@ -294,7 +311,13 @@ const grantAcceptance=one(grant,'ai_accept');for(const [stance,expected]of [['zu
 }
 assert.equal(one(one(grantAcceptance,'opinion_modifier'),'desc').value,'hd_court_rank_reason_opinion');assert.equal(one(one(grantAcceptance,'opinion_modifier'),'multiplier').value,'0.5');
 for(const file of ['localization/simp_chinese/hd_court_l_simp_chinese.yml','localization/english/zz_tr_hd_court_l_english.yml']){const source=read(file);assert(source.startsWith('\ufeff'));const lines=source.split(/\r?\n/);const reasonLines=lines.filter(l=>/^ hd_court_reason_/.test(l));assert(reasonLines.some(l=>l.startsWith(' hd_court_reason_moni:')));for(const line of reasonLines)assert(line.includes('$VALUE|=+0$'),line);assert.equal(lines.filter(l=>l.startsWith(' hd_court_rank_no_zhongwai_tt:')).length,1);}
-assert.equal(one(one(grant,'is_valid'),'hd_court_rank_grant_valid_trigger').value,'yes');assert(!grant.children.some(n=>['is_valid_showing_failures_only','can_send'].includes(n.key)));assert(walk(triggers.hd_court_rank_grant_valid_trigger).some(n=>n.key==='hd_court_rank_no_zhongwai_trigger'));assert(walk(triggers.hd_court_rank_no_zhongwai_trigger).some(n=>n.key==='text'&&n.value==='hd_court_rank_no_zhongwai_tt'));
+assert.equal(one(one(grant,'is_valid'),'hd_court_rank_grant_valid_trigger').value,'yes');assert(!grant.children.some(n=>n.key==='can_send'));
+for(const [section,rule] of [['use_diplomatic_range','hd_gx_range_use_engine_trigger'],['is_valid_showing_failures_only','hd_gx_range_valid_trigger']]){
+ const range=one(grant,section);
+ assert.deepEqual(range.children.map(x=>x.key),[rule]);
+ assert.deepEqual(one(range,rule).children.map(x=>[x.key,x.value]),[['ACTOR','scope:actor'],['RECIPIENT','scope:recipient']]);
+}
+assert(walk(triggers.hd_court_rank_grant_valid_trigger).some(n=>n.key==='hd_court_rank_no_zhongwai_trigger'));assert(walk(triggers.hd_court_rank_no_zhongwai_trigger).some(n=>n.key==='text'&&n.value==='hd_court_rank_no_zhongwai_tt'));
 // No eligible suzerain or cross-court target: hide. Other failures still show their reason.
 for(const mode of ['no_requester_tribute','wrong_requester_suzerain','low_requester_tier','cooldown','pending'])for(const kind of ['self','other']){
  x=setup();if(mode==='no_requester_tribute')delete x.a.suzerain;if(mode==='wrong_requester_suzerain')x.a.suzerain=foreignCourt;if(mode==='low_requester_tier')x.a.primary_title.tier=x.a.highest_held_title_tier=2;

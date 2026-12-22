@@ -35,23 +35,61 @@ for (const key of ["SetMapMode('wj_dd_territory')","WJ_dd_military_page = {}","G
 for (const tab of ['owned_armies','title_troops','mercenary'])assert(win.includes("Set('wj_dd_return_tab', '"+tab+"')"));
 assert(military.includes("MilitaryView.SetActiveTab(GetVariableSystem.Get('wj_dd_return_tab'))"));
 assert(read('gui/window_situation_list.gui').includes("SituationItem.GetSituation.MakeScope.Var('wj_dd_atlas_owner').IsSet"));
+const detail=read('gui/WJ_district_detail.gui');
 const page=one(one(guiTree(entry),'types'),'WJ_dd_military_page');
+const tree=guiTree(detail),body=one(one(tree,'types'),'WJ_dd_detail_body');
 const walk=n=>[n,...(n.children||[]).flatMap(walk)];
-const named=id=>walk(page).find(n=>n.children?.some(p=>p.key==='name'&&p.value==='"'+id+'"'));
-const header=named('district_header');
-assert.equal(one(header,'spacing').value,'8');
-assert.deepEqual(header.children.filter(n=>n.key==='widget').map(n=>+one(n,'size').children[0].key),[136,0,36,56]);
-assert.equal(val(one(named('district_header_name'),'text_single'),'elide'),'right');
-assert.equal(named('wj_dd_color_palette').children.filter(n=>n.key==='button_standard').length,8);
+const named=(id,base=body)=>walk(base).find(n=>n.children?.some(p=>p.key==='name'&&p.value==='"'+id+'"'));
+const header=one(body,'header_pattern');
+const nameBox=one(header,'blockoverride_header_text');
+assert.equal(val(nameBox,'text'),'WJ_dd_ui_district_name');
+assert(!walk(nameBox).some(n=>['onclick','onrightclick'].includes(n.key)));
+// A flexible hbox distributed the controls over the title at runtime. Each now has its own anchor.
+const headerRange=id=>{
+ const button=named('district_header_'+id,header);
+ const width=+one(button,'size').children[0].key;
+ const x=+one(button,'position').children[0].key;
+ const left=val(button,'parentanchor')==='top|right'?500-width+x:x;
+ return [left,left+width];
+};
+const [go,pen,shade]=['goto','rename','color'].map(headerRange);
+const titleHalf=Number(val(nameBox,'max_width'))/2;
+assert(go[1]<250-titleHalf && pen[0]>250+titleHalf && pen[1]<shade[0] && shade[1]<462);
+assert.equal(val(one(header,'blockoverride_button_close'),'margin_right'),'-11');
+const paletteBox=named('wj_dd_color_palette');
+assert.equal(paletteBox.children.filter(n=>n.key==='button_standard').length,8);
+assert(entry.includes("Title.Custom('WJDDColor')")&&!entry.includes('map_sample'));
+assert(!effects.WJ_dd_map_sample_fill_effect);
+assert(read('common/scripted_effects/WJ_district_ui_effects.txt').includes('situation:wj_dd_map_sample ?= { end_situation = yes }'));
+assert(entry.includes("Clear('wj_dd_color_picker')")&&detail.includes("on_start = \"[GetVariableSystem.Clear('wj_dd_color_picker')]\""));
+const card=one(one(guiTree(entry),'types'),'WJ_dd_list_card');
+assert(named('WJ_dd_list_card_open',card).children.some(n=>n.key==='onclick'&&n.value.includes("Clear('wj_dd_color_picker')")));
+assert(win.includes("Clear('wj_dd_detail_open')"));
+const visible=JSON.parse(val(one(tree,'window'),'visible')).slice(1,-1);
+for(const [atlasOpen,militaryOpen,tab,requested,selected,expected] of [
+ [true,false,true,true,true,true],[false,true,true,true,true,true],
+ [false,true,false,true,true,false],[true,false,true,true,false,false],
+ [false,false,false,true,true,false],[true,false,true,false,true,false]
+]){
+ const ctx={And:(a,b)=>a&&b,Or:(a,b)=>a||b,IsGameViewOpen:k=>k==='military'&&militaryOpen,
+  GetVariableSystem:{Exists:k=>k==='wj_dd_tab'?tab:k==='wj_dd_detail_open'&&requested},
+  GetPlayer:{IsValid:true,MakeScope:{Var:k=>({IsSet:k==='wj_dd_atlas'&&atlasOpen})}},
+  GuiScope:{AddScope:()=>({End:{}})},GetScriptedGui:k=>({IsShown:()=>k==='WJ_dd_ui_detail_visible'&&selected})};
+ assert.equal(require('node:vm').runInNewContext(visible,ctx),expected);
+}
 assert.equal(val(one(guiTree(win),'window'),'name'),'"'+windowName+'"');
-// The mod supplies exactly one private overlay. No native mode, including
-// dynastic_cycle, may be replaced or receive the abandoned hover callback.
+// Only the district overlay may use district data. The independent realm gradient stays intact.
 const fs=require('node:fs'),modeRoot='gfx/map/map_modes/';
 const modes=fs.readdirSync(modeRoot).filter(f=>f.endsWith('.txt')).map(f=>read(modeRoot+f)).join('\n');
 assert(!fs.existsSync(modeRoot+'map_modes.txt'));
 const territory=read(modeRoot+'zz_wj_dd_territory.txt');
 assert.equal(modes.split('wj_dd_territory = {').length,2);
-assert(!/^(dynastic_cycle|situation|realms|council_grow_settlements_task)\s*=/m.test(modes));
+assert(!/^(dynastic_cycle|situation|council_grow_settlements_task)\s*=/m.test(modes));
+for(const f of fs.readdirSync(modeRoot).filter(f=>f.endsWith('.txt')&&f!=='zz_wj_dd_territory.txt')){
+ const mode=read(modeRoot+f);
+ assert(!/wj_dd_/i.test(mode),f+' must not depend on district state');
+ if(/^realms\s*=/m.test(mode))assert(/^realms\s*=\s*\{\s*color_mode\s*=\s*selected_character_realms/m.test(mode));
+}
 assert(territory.includes('color_mode = situation')&&!/barony_description|@/.test(territory));
 assert(territory.includes('small_map_names = duchies'));
 assert(territory.includes('large_map_names = selected_character_realms'));
@@ -59,42 +97,40 @@ assert.deepEqual([...territory.matchAll(/zoom_step = (\d+)/g)].map(m=>+m[1]),[2,
 assert(!/WJ_dd_territory_/.test(loc)&&!win.includes('wj_dd_unanchored_labels'));
 assert(!/wj_dd_(?:probe_|prev_|compare_maps|seat_card|seat_probe|capital_marker)/i.test(entry+win+loc));
 if(fs.existsSync('gui/map_icon_layer.gui'))assert(!/wj_dd_/i.test(read('gui/map_icon_layer.gui')));
-assert(entry.includes("GetList('wj_dd_ui_members')"));
+assert(detail.includes("GetList('wj_dd_members')") && detail.includes("WJ_dd_ui_state_seat"));
 assert(!win.includes('ObjectsEqual(SituationWindow.GetSituation'));
 assert(!win.includes('dynastic_cycle')&&win.includes("'realms', GetCurrentMapMode.GetKey"));
 assert(read('gui/window_tgp_dynastic_cycle.gui').includes("SetMapMode( 'dynastic_cycle' )"));
-assert.equal(val(one(one(named('district_header_rename'),'button_standard'),'button_edit_text'),'alwaystransparent'),'yes');
-assert(!entry.includes('flat_icons/edit_text.dds'));
+assert(!detail.includes('flat_icons/edit_text.dds'));
 assert(win.includes('wj_dd_atlas_dirty')&&win.includes("GetScriptedGui('WJ_dd_atlas_sync').Execute")&&win.includes("SetMapMode('situation')"));
-assert(!entry.includes("OpenPlayerInteraction('wj_dd_dissolve_interaction')"));
-assert(entry.includes("GetScriptedGui('WJ_ty_gui_dd_page_dissolve').Execute"));
-assert(!/WJ_ty_gui_dd_[^']+'\)\.BuildTooltip/.test(entry));
-const nameBox=named('district_header_name');
-assert(!walk(nameBox).some(n=>n.key==='onclick'||n.key==='onrightclick'));
-assert.equal(val(one(nameBox,'button_standard'),'alwaystransparent'),'yes');
-assert.equal(val(nameBox,'tooltip'),'WJ_dd_ui_district_full');
-const feather=one(named('district_header_rename'),'button_standard');
+assert(!(entry+detail).includes("OpenPlayerInteraction('wj_dd_dissolve_interaction')"));
+assert(detail.includes("GetScriptedGui('WJ_ty_gui_dd_page_dissolve').Execute"));
+assert(!/WJ_ty_gui_dd_[^']+'\)\.BuildTooltip/.test(entry+detail));
+const feather=named('district_header_rename');
+assert.equal(feather.key,'button_edit_text');
 for(const [event,action] of [['onclick','rename'],['onrightclick','reset_name']]) {
  const call="GetScriptedGui('WJ_dd_ui_"+action+"').Execute";
  assert(feather.children.some(n=>n.key===event&&n.value.includes(call)));
- assert.equal(entry.split(call).length,2);
+ assert.equal((entry+detail).split(call).length,2);
 }
-assert.equal(val(one(nameBox,'text_single'),'autoresize'),'no');
-assert(val(one(nameBox,'text_single'),'align').startsWith('center'));
-assert(entry.indexOf('district_header_rename')<entry.indexOf('district_header_color'));
+assert(detail.indexOf('district_header_rename')<detail.indexOf('district_header_color'));
 const inline=read('gui/event_windows/WJ_dd_rename_window.gui');
 assert(!inline.includes('WJ_miaoshi_minor_window')&&inline.includes('EventOption.Select'));
-assert(!inline.includes('EventOption.GetTooltip')&&inline.includes("GetValue('wj_dd_edit_y')"));
-assert(read('gui/event_window_widgets/WJ_dd_name_field.gui').includes('EventWindowWidgetEnterText.OnEdit'));
-// From the right edge, 655 - 40 - 15 - 136 - 8 = 456 to the start of the name.
+assert(!inline.includes('EventOption.GetTooltip'));
 const editor=one(guiTree(inline),'window');
+for(const axis of ['x','y']){
+ assert(detail.includes("AddScope('wj_dd_row_"+axis+"'"));
+ assert(val(editor,'position').includes("GetValue('wj_dd_edit_"+axis+"')"));
+}
+assert.equal(val(editor,'widgetanchor'),'top|left');
+assert.equal(val(editor,'parentanchor'),'top|left');
 const width=n=>+one(n,'size').children[0].key;
-const right=-Number(val(editor,'position').match(/\(float\)(-?\d+)/)[1]);
-const innerWidth=width(one(editor,'hbox'));
-const pad=(width(editor)-innerWidth)/2;
-assert.equal(right+pad+innerWidth,655-40-15-width(named('district_header_order'))-Number(val(header,'spacing')));
-assert.equal(right+pad,13+40+20);
-assert(pad>=0 && right>=13+40+12);
+const pad=(width(editor)-width(one(editor,'hbox')))/2;
+const offset=detail.match(/GetX_CVector2i\(PdxGuiWidget\.GetUnscaledMousePositionInteger\)\), '\(int32\)(\d+)'/);
+assert(offset,'editor must move back into the detail window when the feather is on the right');
+const start=pen[0]-Number(offset[1])-pad;
+assert.equal(pad,4);
+assert(start>=0 && start+width(editor)<=500-40);
 const palette = slots.map((slot,i)=>{
  const rgb = one(slot,'map_color').children.map(x=>+x.key);
  const key = 'wj_dd_atlas_sub_region_'+slot.key;
@@ -371,11 +407,11 @@ const currentName=()=>val(names.children.find(n=>n.key==='text'&&
  (!field(n,'trigger')||vm.check(one(n,'trigger').children,seat,{root:seat}))),'localization_key');
 assert.equal(currentName(),'WJ_dd_name_one');
 for(const slot of [1,2,1]){
- const draft={root:ruler,head,wj_dd_row_y:120};
+ const draft={root:ruler,head,wj_dd_row_x:645,wj_dd_row_y:120};
  vm.execute(one(gui.WJ_dd_ui_rename,'effect').children,ruler,draft);
  assert.equal(ruler.renameEvent,'WJ_district_expansion.'+slot);
  assert(draft.wj_dd_rename_core===seat&&draft.wj_dd_rename_head===head);
- assert.equal(draft.wj_dd_edit_y,120);
+ assert.equal(draft.wj_dd_edit_x,645);assert.equal(draft.wj_dd_edit_y,120);
  const flow=renames[ruler.renameEvent];
  const [accept,cancel]=flow.children.filter(x=>x.key==='option');
  const widget=one(flow,'widget'),data=one(one(widget,'controller'),'data');

@@ -6,6 +6,7 @@ const {parse, byName, one, runner} = require('./helpers/ck3_effect_harness');
 const base = path.resolve(__dirname, '..');
 const read = p => fs.readFileSync(path.join(base,p),'utf8');
 const effects = byName(parse(read('common/scripted_effects/WJ_abdication_effects.txt')));
+Object.assign(effects,byName(parse(read('common/scripted_effects/WJ_pq_effects.txt'))));
 const successionEffects=byName(parse(read('common/scripted_effects/WJ_ty_official_matters_effects.txt')));
 for(const k of ['WJ_ty_succession_clear','WJ_ty_succession_completed'])effects[k]=successionEffects[k];
 const successionTriggers={...byName(parse(read('common/scripted_triggers/WJ_ty_official_matters_triggers.txt'))),...byName(parse(read('common/scripted_triggers/WJ_qin_succession_triggers.txt')))};

@@ -85,6 +85,10 @@ function bloc(realm,cohesion){
  const owner={top_liege:realm,house:{},vars:{}},other={top_liege:realm};
  const group={leading_house:{house_head:owner},cohesion,vars:{},members:[{house_head:other}]};
  group.members.push(group.leading_house);
+ const local={top_liege:realm,titles:['province']};
+ owner.titles=['duchy'];
+ group.members[0].members=[other,{top_liege:realm,titles:['family']},{top_liege:{},titles:['foreign']}];
+ group.leading_house.members=[owner,local];
  group['list_size:confederation_member_house']=group.members.length;
  owner.house.house_confederation=group;
  return group;
@@ -93,6 +97,7 @@ const own=bloc(a,32),high=bloc(a,90),medium=bloc(a,62),foreign=bloc(b,77);
 const groups=[medium,foreign,own,high,{vars:{}}];
 const engine=runner({effects,primitives:{
  tgp_uses_house_blocs_trigger:()=>true,
+ is_alive:c=>true,any_held_title:c=>!!c.titles?.length,
  has_leading_house:c=>!!c.leading_house,
  is_target_in_variable_list:(c,sc,e)=>(c[one(e,'name').value]||[]).includes(engine.resolve(one(e,'target').value,c,sc)),
 },onEffect(e,c,sc){
@@ -100,10 +105,10 @@ const engine=runner({effects,primitives:{
  if(e.key==='clear_variable_list'){c[e.value]=[];return true;}
  if(e.key==='add_to_variable_list'){c[one(e,'name').value].push(engine.resolve(one(e,'target').value,c,sc));return true;}
  if(e.key==='hd_fb_ui_prepare_bloc_effect')return true; // cosmetic relation icons
- if(['ordered_confederation','every_confederation_member_house'].includes(e.key)){
+ if(['ordered_confederation','every_confederation_member_house','every_house_member'].includes(e.key)){
   const sort=e.key==='ordered_confederation';
   const body=e.children.filter(n=>!['limit','order_by','max','check_range_bounds'].includes(n.key));
-  const list=(sort?groups:c.members).filter(x=>engine.check(one(e,'limit').children,x,{...sc,prev:c}));
+  const list=(sort?groups:c.members).filter(x=>e.key==='every_confederation_member_house'||engine.check(one(e,'limit').children,x,{...sc,prev:c}));
   if(sort){
    const score=x=>engine.number(one(e,'order_by'),x,sc);
    list.sort((x,y)=>score(y)-score(x));
@@ -119,7 +124,7 @@ function check(player,...expected){
  assert.equal(player.hd_fb_ui_blocs.length,expected.length);
  expected.forEach((x,i)=>{
   assert.equal(player.hd_fb_ui_blocs[i],x.leading_house.house_head);
-  assert.deepEqual(x.hd_fb_ui_members,[x.members[0].house_head]);
+  assert.deepEqual(x.hd_fb_ui_members,[x.members[0].members[1],x.leading_house.members[1]].filter(c=>c.top_liege===player.top_liege));
  });
 }
 check(p,high,medium,own);

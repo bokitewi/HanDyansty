@@ -11,12 +11,14 @@ const triggers=defs('common/scripted_triggers/zz_hd_hanfl_triggers.txt');
 const values={WJ_kaoke_days_value:c=>c.days,medium_gold_value:180,minor_gold_value:60,major_prestige_gain:350,minor_prestige_loss:-75,minor_stress_impact_gain:15,minor_stress_impact_loss:-15,medium_stress_impact_gain:30};
 let engine,roll=0,notices=[],created=0;
 engine=runner({effects,triggers,values,primitives:{
+ has_treasury:(c,s,n)=>(c.treasury!==undefined)===(n.value==='yes'),
  WJ_kaoke_eligible_trigger:(c,s,n)=>c.eligible===(n.value==='yes'),
  WJ_has_entry_road_trigger:(c,s,n)=>n.value==='yes',
  is_available_adult:(c,s,n)=>Boolean(c.is_alive&&c.is_adult&&!c.is_imprisoned&&!c.is_incapable&&!c.unavailable)===(n.value==='yes'),
  is_imprisoned_by:(c,s,n,p)=>c.is_imprisoned&&c.imprisoner===engine.resolve(n.value,c,s,p),
  vassal_contract_has_flag:(c,s,n)=>(c.contractFlags||[]).includes(n.value),
 },onEffect(n,c,s,p){
+ if(n.key==='remove_treasury'){const v=engine.number(n,c,s,p);assert(c.treasury>=v);c.treasury-=v;return true;}
  if(n.key==='create_character'){
   created++;
   const woman={is_alive:true,is_adult:true,is_ai:true,is_ruler:false,is_imprisoned:false,vars:{},flags:[],gold:0,traits:n.children.filter(x=>x.key==='trait').map(x=>x.value)};
@@ -79,7 +81,7 @@ const opts=event.children.filter(x=>x.key==='option');
 function prepare(expectedWealth=180){
  created=0;notices=[];
  const realm={},emperor={is_alive:true,vars:{},primary_title:realm};
- const c={is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,is_incapable:false,is_ruler:true,eligible:true,days:100,gold:1000,prestige:1000,stress:0,traits:[],flags:[],courtiers:[],vars:{wj_kaoke_start:0,wj_kaoke_window_epoch:4,wj_kaoke_realm:realm,wj_kaoke_schema_version:2,wj_kaoke_choice_count:0,wj_kaoke_choice_points:0},top_liege:emperor};
+ const c={is_alive:true,is_adult:true,is_ai:false,is_imprisoned:false,is_incapable:false,is_ruler:true,eligible:true,days:100,treasury:1000,gold:1000,prestige:1000,stress:0,traits:[],flags:[],courtiers:[],vars:{wj_kaoke_start:0,wj_kaoke_window_epoch:4,wj_kaoke_realm:realm,wj_kaoke_schema_version:2,wj_kaoke_choice_count:0,wj_kaoke_choice_points:0},top_liege:emperor};
  c.location={culture:{},faith:{},rite:{}};
  const county={tier:2,holder:c,vars:{},title_province:{culture:{},faith:{},rite:{}}};c.titles=[county];
  const x={c,county,emperor,s:{root:c}};
@@ -118,14 +120,14 @@ for(const [i,die,points,title]of [[0,0,0,'a.result'],[1,0,20,'b.result'],[2,0,-2
  if(i===4){assert.equal(x.woman.employer,x.c);assert(!x.woman.pool);assert.equal(x.c.prestige,925);}
  else if(x.woman.is_alive){assert(x.woman.pool);assert.equal(x.woman.location,x.county.title_province);assert.equal(x.woman.employer,undefined);}
  if(i===2){assert.equal(x.c.gold,1180);assert.equal(x.woman.gold,0);assert.deepEqual(x.woman.opinions,[{target:x.c,value:-40}]);}
- else{assert.equal(x.c.gold,i===3?940:1000);assert.equal(x.woman.gold,180);}
+ else{assert.equal(x.c.gold,1000);assert.equal(x.c.treasury,i===3?940:1000);assert.equal(x.woman.gold,180);}
  if(i===0){assert.equal(x.c.prestige,1350);assert.deepEqual(x.county.modifiers,[{id:'hd_hanfl_revenge_mercy_modifier',years:5}]);}
  if(i===1){assert.equal(x.county.control,10);assert.equal(x.c.add_stewardship_lifestyle_xp,200);}
  if(i===3){assert.equal(x.c.add_learning_lifestyle_xp,die===0?300:100);assert.equal(x.c.merit||0,die===0?150:0);}
  // Replaying the same result cannot grant money, points or recruit/kill twice.
- const before=JSON.stringify({gold:x.c.gold,prestige:x.c.prestige,stress:x.c.stress,merit:x.c.merit,count:x.c.vars.wj_kaoke_choice_count,points:x.c.vars.wj_kaoke_choice_points,alive:x.woman.is_alive,employed:x.woman.employer===x.c});
+ const before=JSON.stringify({gold:x.c.gold,treasury:x.c.treasury,prestige:x.c.prestige,stress:x.c.stress,merit:x.c.merit,count:x.c.vars.wj_kaoke_choice_count,points:x.c.vars.wj_kaoke_choice_points,alive:x.woman.is_alive,employed:x.woman.employer===x.c});
  choose(x,i,die);assert.deepEqual(notices,['hd_hanfl.1003.invalid.result']);
- assert.equal(JSON.stringify({gold:x.c.gold,prestige:x.c.prestige,stress:x.c.stress,merit:x.c.merit,count:x.c.vars.wj_kaoke_choice_count,points:x.c.vars.wj_kaoke_choice_points,alive:x.woman.is_alive,employed:x.woman.employer===x.c}),before);
+ assert.equal(JSON.stringify({gold:x.c.gold,treasury:x.c.treasury,prestige:x.c.prestige,stress:x.c.stress,merit:x.c.merit,count:x.c.vars.wj_kaoke_choice_count,points:x.c.vars.wj_kaoke_choice_points,alive:x.woman.is_alive,employed:x.woman.employer===x.c}),before);
 }
 const staleCases=[
  ['period',x=>x.c.vars.wj_kaoke_window_epoch++],['county',x=>x.county.holder={}],['realm',x=>x.c.top_liege={primary_title:{}}],
@@ -145,9 +147,9 @@ for(const[name,mutate]of staleCases)for(let i=0;i<5;i++){
 x=prepare();x.county.holder={};assert(engine.check(one(opts[5],'trigger').children,x.c,x.s));choose(x,5);assert.deepEqual(notices,['hd_hanfl.1003.invalid.result']);assert.equal(x.c.vars.wj_kaoke_choice_count,0);
 // Preview and execution both check the real payer/fixed fee. A late resource loss
 // pays/awards nothing and does not convert a still-valid ordinary prisoner into a free reward.
-for(const [i,mutate]of [[2,x=>x.woman.gold=0],[3,x=>x.c.gold=0]]){
+for(const [i,mutate]of [[2,x=>x.woman.gold=0],[3,x=>x.c.treasury=0]]){
  x=prepare();mutate(x);assert(!engine.check(one(opts[i],'trigger').children,x.c,x.s));choose(x,i);
- assert.deepEqual(notices,['hd_hanfl.1003.invalid.result']);assert.equal(x.c.vars.wj_kaoke_choice_count,0);assert.equal(x.c.gold,i===3?0:1000);assert(x.woman.is_imprisoned);
+ assert.deepEqual(notices,['hd_hanfl.1003.invalid.result']);assert.equal(x.c.vars.wj_kaoke_choice_count,0);assert.equal(x.c.treasury,i===3?0:1000);assert.equal(x.c.gold,1000);assert(x.woman.is_imprisoned);
 }
 const loc=read('localization/simp_chinese/zz_hd_hanfl_l_simp_chinese.yml');assert.equal(loc.charCodeAt(0),0xfeff);
 for(const definition of [event,...Object.values(effects).filter(n=>n.key.startsWith('hd_hanfl_revenge_'))])for(const n of walk(definition))if(['name','title','desc','custom_tooltip'].includes(n.key)&&/^hd_hanfl\.1003\./.test(n.value||''))assert(loc.includes(' '+n.value+':0'),n.value);

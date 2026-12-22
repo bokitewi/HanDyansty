@@ -164,3 +164,9 @@ console.log('PASS: native right-mouse mask, actual Tingyi 740×720 art/layout, 6
  assert(read('localization/simp_chinese/replace/zz_WJ_military_terms_l_simp_chinese.yml').includes('game_concept_title_men_at_arms:0 "朝廷军队"'));
 }
 console.log('PASS: real bank failure tooltips, native check/cross verdicts, signed threshold margins including -0.1/+0.0 and self, no remaining old Chinese terminology. Native rendering NOT_RUN.');
+{
+ const source=read('gui/WJ_military_transfer.gui');
+ assert.equal(source.split("SelectLocalization(Character.IsValid, 'WJ_mt_bound_name', 'WJ_mt_pair_choose')").length-1,3);
+ assert(!/Var\('wj_mt_[ab]'\)\.Char\.Custom/.test(source));
+ assert(source.includes('block "pair_modes_style" { fontsize = 12 fontsize_min = 10 }'));
+}

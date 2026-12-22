@@ -27,7 +27,7 @@ assert.equal(one(one(seat, 'valid_character'), 'has_title').value, 'title:e_WJ_m
 assert.equal(one(one(seat, 'valid_position'), 'tgp_has_access_to_ministry_trigger').value, 'yes');
 assert.equal(one(one(seat, 'valid_position'), 'exists').value, 'title:e_WJ_minister_cheng_xiang.holder', 'only a held office activates the native position');
 let e;
-e = runner({ effects: { ...ministry, ...zw, ...fief, ...lifecycle }, triggers: gates, values: {
+e = runner({ effects: { ...ministry, ...zw, ...fief, ...lifecycle, ...defs('common/scripted_effects/hd_court_regent_effects.txt') }, triggers: gates, values: {
   WJ_zw_support_seats: c => c.support,
 }, primitives: {
   WJ_ty_can_open:c=>!c.is_ai,
@@ -49,6 +49,13 @@ e = runner({ effects: { ...ministry, ...zw, ...fief, ...lifecycle }, triggers: g
   is_diarch_valid_trigger: c => c.eligibleRegent,
   any_vassal: (c, s, n, p) => c.vassals.some(v => e.check(n.children, v, { ...s, prev: c }, p)),
 }, onEffect(n, c, s, p) {
+  if (n.key === 'set_puppet') {
+      c.controlTarget=e.resolve(one(n,'target').value,c,s);
+      if(c.controlTarget.is_ai)c.controlTarget.puppeteer=c;
+      return true;
+    }
+  if (n.key === 'clear_puppet_status') { delete c.puppeteer;return true; }
+  if (n.key === 'remove_puppet_modifiers_effect') return true;
   if (n.key === 'WJ_ty_open' || n.key === 'WJ_ty_military_prepare') { c.sessionOpened=true; return true; }
   if (n.key === 'create_title_and_vassal_change') { s[one(n,'save_scope_as').value] = {}; return true; }
   if (n.key === 'resolve_title_and_vassal_change') { assert(e.resolve(n.value,c,s,p)); return true; }
@@ -115,7 +122,7 @@ e = runner({ effects: { ...ministry, ...zw, ...fief, ...lifecycle }, triggers: g
 function setup(ai = true) {
   const emperor = { vars: {}, is_ai: false, events: [], titles: [], vassals: [], highest_held_title_tier: 6,
     governmentFlags: ['government_is_celestial'], law: 'grand_marshal_law', diarchy: 'grand_secretariat', get diarchy_swing() { return this.swing; }, swing: 30 };
-  const han = { holder: emperor }, title = {};
+  const han = { holder: emperor, vars: {} }, title = {};
   const candidate = { vars: {}, titles: [], traits: [], events: [], grants: 0, failures: 0, axe: 0, support: 0,
     is_ai: ai, is_alive: true, governmentFlags: ['government_is_celestial'], liege: emperor,
     contractAvailable: true, appointmentSucceeds: true, eligibleRegent: true };
@@ -129,6 +136,16 @@ function setup(ai = true) {
 }
 const params = { OFFICE: 'e_WJ_minister_cheng_xiang', POSITION: 'WJ_minister_cheng_xiang', LAW: 'WJ_grand_chengxiang_law' };
 {
+  const {c,emperor,title,s}=setup();
+  emperor.is_ai=true;
+  c.vars.wj_fief_restoring_office=title;
+  c.vars.wj_cx_court=c['title:h_china'];
+  c.titles=[title]; title.holder=c;
+  c.position=params.POSITION; c.councilLiege=emperor;
+  e.run('WJ_cx_finish_appointment',c,s);
+  assert.equal(emperor.puppeteer,c,'a seated heir takes control without inherited control from the predecessor');
+}
+{
  const {c,title,s}=setup(true);c['character:dong_zhuo_2']=c;s.startDate='190.1.1';s.current_date='190.1.1';
  e.run('WJ_install_historical_secretariat_effect',c,s,params);
  assert.equal(c.vars.wj_cx_name,'flag:WJ_cx_name_xiangguo');
@@ -140,8 +157,9 @@ for (const ai of [false, true]) {
   e.run('WJ_install_historical_secretariat_effect', c, s, params);
   assert.equal(c['title:e_WJ_minister_cheng_xiang'].name, 'WJ_cx_name_chengxiang');
   assert.equal(c.axe, 1); assert.deepEqual(c.traits, ['WJ_zhongwai']);
+  assert.equal(c.controlTarget,emperor,'both appointees request control on the same native callback');
   assert.equal(emperor.vars.wj_zw_holder, c); assert.equal(c.vars.wj_zw_emperor, emperor);
-  assert.equal(emperor.swing, 100); assert.equal(old.axe, 0); assert.deepEqual(old.traits, []);
+  assert.equal(emperor.swing, 60); assert.equal(old.axe, 0); assert.deepEqual(old.traits, []);
   assert.equal(c.vars.wj_zw_contract_write, undefined);
   e.run('WJ_install_historical_secretariat_effect', c, s, params);
   assert.equal(c.grants, 1); assert.deepEqual(emperor.events, ['WJ_zhongwai.0002']);

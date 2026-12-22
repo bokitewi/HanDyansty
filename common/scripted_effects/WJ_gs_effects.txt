@@ -99,6 +99,7 @@ WJ_gs_copy = {
  WJ_gs_field = { KEY = hook_target }
  WJ_gs_field = { KEY = hook_tier }
  WJ_gs_field = { KEY = incumbent }
+ WJ_gs_field = { KEY = dd_rank }
  WJ_gs_field = { KEY = jie }
  WJ_gs_field = { KEY = law_before }
  WJ_gs_field = { KEY = law_candidate }
@@ -277,6 +278,7 @@ WJ_gs_clear = {
 WJ_gs_save_draft = {
  create_story = { type = WJ_gs_buffer save_scope_as = wj_gs_buffer }
  scope:wj_gs_buffer = { save_scope_as = wj_gs_dest }
+ if = { limit = { exists = var:wj_pq_nominee } scope:wj_gs_buffer = { set_variable = { name = wj_pq_nominee value = prev.var:wj_pq_nominee } } }
  WJ_gs_copy = yes
  WJ_gs_clear = yes
 }
@@ -289,9 +291,60 @@ WJ_gs_restore = {
  WJ_gs_clear = yes
  remove_variable = wj_gs_resolving
  save_scope_as = wj_gs_dest
+ if = { limit = { exists = scope:wj_gs_buffer.var:wj_pq_nominee } set_variable = { name = wj_pq_nominee value = scope:wj_gs_buffer.var:wj_pq_nominee } }
  scope:wj_gs_buffer = { WJ_gs_copy = yes end_story = yes }
 }
 
+
+# 只在重读席次时留存实际表态。同一案内按人查找，离席再入、换席或兼席均沿用原决定。
+WJ_gs_find_ballot = {
+ clear_saved_scope = wj_gs_ballot
+ if = { limit = { has_variable_list = wj_gs_ballots }
+  every_in_list = {
+   variable = wj_gs_ballots
+   limit = { exists = var:wj_gs_voice var:wj_gs_voice = scope:wj_gs_voter }
+   save_scope_as = wj_gs_ballot
+  }
+ }
+}
+WJ_gs_keep_ballot = {
+ if = { limit = { has_variable = wj_gs_vote_$I$ exists = var:wj_gs_voter_$I$ }
+  var:wj_gs_voter_$I$ = { save_scope_as = wj_gs_voter }
+  WJ_gs_find_ballot = yes
+  if = { limit = { NOT = { exists = scope:wj_gs_ballot } }
+   story_owner = { create_story = { type = WJ_gs_buffer save_scope_as = wj_gs_ballot } }
+   scope:wj_gs_ballot = { set_variable = { name = wj_gs_voice value = scope:wj_gs_voter } }
+   add_to_variable_list = { name = wj_gs_ballots target = scope:wj_gs_ballot }
+  }
+  scope:wj_gs_ballot = {
+   set_variable = { name = wj_gs_stance value = prev.var:wj_gs_stance_$I$ }
+   if = { limit = { prev = { has_variable = wj_gs_paid_$I$ } }
+    set_variable = { name = wj_gs_raw value = prev.var:wj_gs_raw_$I$ }
+    set_variable = { name = wj_gs_lobby_add value = prev.var:wj_gs_lobby_add_$I$ }
+   }
+   if = { limit = { prev = { has_variable = wj_gs_lock_$I$ } } set_variable = wj_gs_lock }
+   if = { limit = { prev = { has_variable = wj_gs_promise_$I$ } }
+    set_variable = { name = wj_gs_promise value = prev.var:wj_gs_promise_$I$ }
+   }
+  }
+ }
+}
+WJ_gs_resume_ballot = {
+ WJ_gs_find_ballot = yes
+ if = { limit = { exists = scope:wj_gs_ballot }
+  set_variable = wj_gs_vote_$I$
+  set_variable = { name = wj_gs_stance_$I$ value = scope:wj_gs_ballot.var:wj_gs_stance }
+  if = { limit = { exists = scope:wj_gs_ballot.var:wj_gs_lobby_add }
+   set_variable = wj_gs_paid_$I$
+   set_variable = { name = wj_gs_lobby_add_$I$ value = scope:wj_gs_ballot.var:wj_gs_lobby_add }
+   set_variable = { name = wj_gs_raw_$I$ value = scope:wj_gs_ballot.var:wj_gs_raw }
+  }
+  if = { limit = { exists = scope:wj_gs_ballot.var:wj_gs_lock } set_variable = wj_gs_lock_$I$ }
+  if = { limit = { exists = scope:wj_gs_ballot.var:wj_gs_promise }
+   set_variable = { name = wj_gs_promise_$I$ value = scope:wj_gs_ballot.var:wj_gs_promise }
+  }
+ }
+}
 
 # 经手人取一次原廷议权重与同意度。换席时只替换发生变化的身份。
 WJ_gs_seat = {
@@ -313,6 +366,7 @@ WJ_gs_seat = {
   if = { limit = { var:wj_gs_military = $I$ } change_variable = { name = wj_gs_weight_$I$ add = scope:wj_gs_military_weight } }
   if = { limit = { OR = {
    NOT = { has_variable = wj_gs_mode_$I$ }
+   AND = { exists = var:wj_gs_voter_$I$ NOT = { exists = scope:wj_gs_voter } }
    NOT = { AND = { exists = var:wj_gs_mode_$I$ var:wj_gs_mode_$I$ = scope:wj_gs_mode } }
    AND = { exists = scope:wj_gs_voter NOT = { AND = { exists = var:wj_gs_voter_$I$ var:wj_gs_voter_$I$ = scope:wj_gs_voter } } }
    AND = { exists = scope:wj_ty_operator.var:wj_ty_seat_$I$ NOT = { AND = { exists = var:wj_ty_seat_$I$ var:wj_ty_seat_$I$ = scope:wj_ty_operator.var:wj_ty_seat_$I$ } } }
@@ -333,10 +387,7 @@ WJ_gs_seat = {
    set_variable = { name = wj_gs_stance_$I$ value = scope:wj_gs_read_attitude_$I$ }
    if = { limit = { exists = scope:wj_gs_voter }
     set_variable = { name = wj_gs_voter_$I$ value = scope:wj_gs_voter }
-    # 未亲自表态时沿用廷议原有的五档折算。
-    if = { limit = { scope:wj_gs_voter = { is_ai = no } }
-     set_variable = wj_gs_player_$I$
-    }
+    WJ_gs_resume_ballot = { I = $I$ }
    }
   }
   # Old law / era case, unchanged seat. Re-read default agreement without losing a paid or personal vote.
@@ -351,6 +402,11 @@ WJ_gs_seat = {
     set_variable = { name = wj_gs_stance_$I$ value = scope:wj_gs_read_attitude_$I$ }
    }
   }
+  # 接管或断线只更换操作方，不丢失既有决定。
+  if = { limit = { exists = scope:wj_gs_voter scope:wj_gs_voter = { is_ai = no } }
+   set_variable = wj_gs_player_$I$
+  }
+  else = { remove_variable = wj_gs_player_$I$ }
  }
 }
 WJ_gs_roster = {
@@ -374,6 +430,13 @@ WJ_gs_roster = {
  save_scope_value_as = { name = wj_gs_base_6 value = WJ_ty_tt_base_6 }
  save_scope_value_as = { name = wj_gs_manager_bonus_6 value = WJ_ty_tt_manager_6 }
  scope:wj_gs_case = {
+  WJ_gs_keep_ballot = { I = 0 }
+  WJ_gs_keep_ballot = { I = 1 }
+  WJ_gs_keep_ballot = { I = 2 }
+  WJ_gs_keep_ballot = { I = 3 }
+  WJ_gs_keep_ballot = { I = 4 }
+  WJ_gs_keep_ballot = { I = 5 }
+  WJ_gs_keep_ballot = { I = 6 }
   set_variable = { name = wj_gs_age value = scope:wj_gs_age }
   set_variable = { name = wj_gs_diplomacy value = scope:wj_gs_diplomacy }
   set_variable = { name = wj_gs_stewardship value = scope:wj_gs_stewardship }
@@ -610,6 +673,41 @@ WJ_gs_lapse_reason = {
  }
  else = { scope:wj_gs_case = { set_variable = { name = wj_gs_reason value = flag:WJ_gs_why_invalid } } }
 }
+# 仅终止未议决的本案。独立保存案号，以免改写正在派发已准结果的 wj_gs_case。
+WJ_gs_expire_case = {
+ if = { limit = { NOT = { has_variable = wj_gs_result } }
+  set_variable = { name = wj_gs_result value = 3 }
+  save_scope_as = wj_gs_expiring
+  if = { limit = { exists = var:wj_ty_pq_link }
+   var:wj_ty_pq_link = { WJ_pq_void = { WHY = WJ_pq_lapsed } }
+  }
+  if = { limit = { has_variable = wj_gs_special exists = var:wj_ty_target }
+   var:wj_ty_target = {
+    if = { limit = { exists = var:wj_gs_pending var:wj_gs_pending = scope:wj_gs_expiring }
+     remove_variable = wj_gs_pending
+    }
+   }
+  }
+  story_owner ?= { if = { limit = { is_alive = yes is_ai = no } send_interface_toast = { type = event_generic_neutral title = WJ_gs_lapsed } } }
+  end_story = yes
+ }
+}
+# 在解除傀儡关系之前调用。只关本天子、本代拟人尚未办结的案子。
+WJ_gs_revoke_proxy = {
+ if = { limit = { exists = puppeteer title:h_china = { has_variable_list = wj_gs_cases } }
+  save_scope_as = wj_gs_old_crown
+  title:h_china = { every_in_list = {
+   variable = wj_gs_cases
+   limit = {
+    NOT = { has_variable = wj_gs_result }
+    WJ_gs_proxy_case = yes var:wj_ty_emperor = scope:wj_gs_old_crown
+    story_owner = scope:wj_gs_old_crown.puppeteer
+   }
+   WJ_gs_expire_case = yes
+  } }
+  clear_saved_scope = wj_gs_old_crown
+ }
+}
 # 1 议准，2 议驳，3 失效。先封卷再派发，原事项负责公布实际执行结果。
 WJ_gs_resolve = {
  if = { limit = { exists = scope:wj_gs_case scope:wj_gs_case = { story_owner = root NOT = { has_variable = wj_gs_result } } }
@@ -617,7 +715,7 @@ WJ_gs_resolve = {
   title:h_china = {
    remove_list_variable = { name = wj_gs_cases target = scope:wj_gs_case }
   }
-  if = { limit = { exists = title:h_china.holder scope:wj_gs_case.var:wj_ty_emperor = title:h_china.holder
+  if = { limit = { scope:wj_gs_case = { WJ_gs_stale = no }
     exists = scope:wj_gs_case.var:wj_ty_proposer scope:wj_gs_case.var:wj_ty_proposer = { is_alive = yes }
    }
    WJ_gs_stow = yes
@@ -629,6 +727,9 @@ WJ_gs_resolve = {
     if = { limit = { scope:wj_gs_case = { has_variable = wj_gs_permitted var:wj_gs_score >= var:wj_gs_threshold } }
      scope:wj_gs_case = { set_variable = { name = wj_gs_result value = 1 } set_variable = { name = wj_gs_reason value = flag:WJ_gs_why_passed } }
      WJ_gs_dispatch = yes
+     if = { limit = { exists = scope:wj_gs_case.var:hd_disaster_source scope:wj_gs_case.var:wj_ty_topic = 4 exists = scope:wj_ty_removal_success scope:wj_ty_removal_success = yes }
+      hd_disaster_dismissed_effect = yes
+     }
      scope:wj_gs_case = {
       if = { limit = { has_variable = wj_gs_special NOT = { has_variable = wj_gs_applied } }
        set_variable = { name = wj_gs_result value = 3 }
@@ -663,7 +764,8 @@ WJ_gs_resolve = {
   }
   else = {
    scope:wj_gs_case = {
-    if = { limit = { exists = var:wj_ty_proposer var:wj_ty_proposer = { is_alive = yes } } set_variable = { name = wj_gs_reason value = flag:WJ_gs_why_crown } }
+    if = { limit = { WJ_gs_proxy_lost = yes } set_variable = { name = wj_gs_reason value = flag:WJ_gs_why_proxy } }
+    else_if = { limit = { exists = var:wj_ty_proposer var:wj_ty_proposer = { is_alive = yes } } set_variable = { name = wj_gs_reason value = flag:WJ_gs_why_crown } }
     else = { set_variable = { name = wj_gs_reason value = flag:WJ_gs_why_author } }
    }
   }
@@ -674,6 +776,7 @@ WJ_gs_resolve = {
     else_if = { limit = { NOT = { has_variable = wj_pq_delayed } } WJ_pq_complete = yes }
    }
   }
+# POL_OFF   scope:wj_gs_case = { if = { limit = { exists = var:hd_ecp_origin } hd_ecp_docket_closed_effect = yes } }
   WJ_gs_close_notice = yes
   if = { limit = { scope:wj_gs_case = { has_variable = wj_gs_special } exists = scope:wj_gs_case.var:wj_ty_target }
    scope:wj_gs_case.var:wj_ty_target = { WJ_gs_after_prosecution = yes }
@@ -731,6 +834,15 @@ WJ_gs_cancel = {
  remove_variable = wj_gs_influence
  remove_variable = wj_gs_weak
  remove_variable = wj_gs_hook
+}
+WJ_gs_refresh_seats = {
+ save_scope_as = wj_gs_case
+ story_owner = {
+  WJ_gs_stow = yes
+  WJ_ty_read_seats = yes
+  WJ_gs_roster = yes
+  WJ_gs_restore = yes
+ }
 }
 WJ_gs_open = {
  remove_variable = wj_gs_read_only

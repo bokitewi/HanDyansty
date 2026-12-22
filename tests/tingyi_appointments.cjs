@@ -1,4 +1,5 @@
 'use strict';
+const docket=require('./helpers/tingyi_docket');
 // node tests/tingyi_appointments.cjs
 // Executes production appointment AST, actual valid_character, on_title_gain,
 // and the COMPLETE current got_minister_position_effect override. Engine
@@ -27,7 +28,7 @@ Object.assign(effects,defs('common/scripted_effects/WJ_tingyi_removal_effects.tx
 effects.WJ_ty_picker_clear=defs('common/scripted_effects/WJ_tingyi_picker_effects.txt').WJ_ty_picker_clear;
 effects.WJ_ty_local_picker_clear=defs('common/scripted_effects/WJ_tingyi_picker_effects.txt').WJ_ty_local_picker_clear;
 const sg={...defs('common/scripted_guis/WJ_tingyi_guis.txt'),...defs('common/scripted_guis/WJ_tingyi_native_picker_guis.txt')};
-const triggers={...defs('common/scripted_triggers/WJ_gs_triggers.txt'),...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'),...defs('common/scripted_triggers/WJ_court_context_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt')};
+const triggers={...defs('common/scripted_triggers/WJ_pq_triggers.txt'),...defs('common/scripted_triggers/WJ_gs_triggers.txt'),...defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt'),...defs('common/scripted_triggers/WJ_court_context_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt')};
 Object.assign(triggers,defs('common/scripted_triggers/WJ_chancellor_triggers.txt'));
 triggers.WJ_ty_pinned_merit_allowed=defs('common/scripted_triggers/WJ_ty_official_matters_triggers.txt').WJ_ty_pinned_merit_allowed;
 Object.assign(triggers,defs('common/scripted_triggers/WJ_regency_manual_triggers.txt'),defs('common/scripted_triggers/WJ_zhongwai_triggers.txt'));
@@ -63,7 +64,8 @@ for(const name of ['WJ_dasima_revoke_effect','WJ_dasima_clear_effect'])effects[n
 const dasimaDefinition=defs('common/court_positions/types/WJ_dasima_court_position.txt').WJ_dasima_court_position;
 effects.fired_from_council_position_effect=defs(native+'common/scripted_effects/00_councillor_effects.txt').fired_from_council_position_effect;
 effects.got_council_position_effect=defs(native+'common/scripted_effects/00_councillor_effects.txt').got_council_position_effect;
-effects.hd_court_refresh_puppet_effect=defs('common/scripted_effects/hd_court_regent_effects.txt').hd_court_refresh_puppet_effect;
+Object.assign(effects,defs('common/scripted_effects/hd_court_regent_effects.txt'));
+Object.assign(effects,defs('common/scripted_effects/WJ_chancellor_lifecycle_effects.txt'));
 effects.hd218_grant_chengxiang_effect=defs('common/scripted_effects/zz_hd_218_startup_effects.txt').hd218_grant_chengxiang_effect;
 // Parent owns draft routing. This narrow adapter supplies its approval contract;
 // all candidate, snapshot, manager, threshold and dispatch logic below is production.
@@ -101,6 +103,8 @@ const external={
  has_pam_dlc_trigger:()=>false,
  has_opinion_modifier:()=>false,
  is_diarch_valid_trigger:c=>c.regentEligible,
+ has_active_diarchy:(c,s,n)=>!!c.diarch===(n.value==='yes'),
+ has_diarchy_type:(c,s,n)=>c.diarchy===n.value,
  hd_cycle_phase_is_struggle_trigger:c=>c.phase==='chaos',
  hd_cycle_phase_is_standoff_trigger:c=>c.phase==='standoff',
  has_global_variable:(c,s,n)=>s.globals.includes(n.value),
@@ -174,6 +178,11 @@ function nativeAssign(c,emp,task,s,quiet=false){
  if(!r.check(one(definition,'valid_character').children,c,inner))return;
  if(quiet){s.pairWrites=(s.pairWrites||0)+1;if(s.failPairWrite===s.pairWrites)return;}
  if(!quiet&&s.failAssign==='before')return;
+ if(!quiet&&s.failAssign==='after_source'){
+  if(c.council_task)release(c,s);
+  if(s.incomingReplacement)assign(s.incomingReplacement,emp,positions[13],s);
+  return;
+ }
  if(task.councillor&&task.councillor!==c)release(task.councillor,s,s.runCouncilLossCallbacks);
  if(!quiet&&s.failAssign==='after_destination')return;
  if(c.council_task&&c.council_task!==task&&!s.leaveSource)release(c,s,s.runCouncilLossCallbacks);
@@ -187,7 +196,10 @@ function nativeAssign(c,emp,task,s,quiet=false){
  const onGet=one(definition,'on_get_position').children.find(n=>n.key==='got_minister_position_effect');
  assert(onGet);r.execute([onGet],c,inner);
 }
+Object.assign(effects,{WJ_gs_revoke_proxy:defs('common/scripted_effects/WJ_gs_effects.txt').WJ_gs_revoke_proxy});
+external.has_variable_list=()=>false;
 r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
+ if(n.key==='WJ_gs_file'){docket.file(r,c,s);return true;}
  if(n.key==='remove_hook'){assert.equal(c.strongHook??c.weakHook,r.resolve(one(n,'target').value,c,s,p));delete c.strongHook;delete c.weakHook;return true;}
  // Memory module has its own suite; retain that module callback as an explicit fixture boundary.
  if(n.key.startsWith('WJ_life_record_')){s.effectCalls.push(n.key);return true;}
@@ -226,7 +238,7 @@ r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
  // Separate subsystems are explicit boundaries; they never grant a council seat,
  // ministry title or court membership in this fixture.
  if(['hd_fb_minister_on_get_effect','WJ_sync_grand_secretariat_effect','WJ_cx_finish_appointment','WJ_reconcile_contract_privileges_effect','WJ_zw_grant_chancellor','WJ_tenure_manual_council_completed'].includes(k)){
-  s.effectCalls.push({name:k,character:c});if(k==='WJ_cx_finish_appointment')s.calls.push('full:chancellor');return true;
+  s.effectCalls.push({name:k,character:c});if(k==='WJ_cx_finish_appointment'){s.calls.push('full:chancellor');r.run('WJ_cx_take_control',c,s);} return true;
  }
  if(k==='add_title_law'){(c.laws||=[]).push(n.value);return true;}
  if(k==='add_character_modifier'){c.modifiers.push(n.value);return true;}
@@ -264,6 +276,7 @@ r=runner({effects,triggers,values,primitives:external,onEffect(n,c,s,p){
   if(target.court.favored_minister_court_position===c){delete target.court.favored_minister_court_position;delete c.courtHolders.favored_minister_court_position;s.calls.push('invalidated:favored_minister_court_position');}
   return true;
  }
+ if(k==='remove_puppet_modifiers_effect')return true;
  if(k==='clear_puppet_status'){delete c.puppeteer;return true;}
  if(k==='set_puppet'){arg(n,'target',c,s,p).puppeteer=c;return true;}
  if(k==='while'){
@@ -363,11 +376,11 @@ function world(id=2,occupied=false){
  if(id===8)assign(target,emp,positions[13],s);if(id===9)target.eunuch=true;
  if(occupied){if(id===7||id===8||id===9){emp.courtHolders[positions[id]]=old;old.court[positions[id]]=emp;}else assign(old,emp,positions[id],s);}
  // The operator is an admitted human diarch; use the actual entry, then candidate recapture.
- op.is_ai=false;op.vars.wj_ty_open=1;emp.diarch=op;
+ op.is_ai=false;op.vars.wj_ty_open=1;emp.diarch=op;emp.diarchy='grand_secretariat';emp.diarchy_swing=60;
  if(id===1)delete op.vars.wj_ty_target;
  r.execute(one(sg['WJ_ty_gui_office_'+id],'effect').children,op,s);op.vars.wj_ty_target=target;
  // Settlement/tenure fixtures retain their original AI boundary; entry tests explicitly admit a human below.
- op.is_ai=true;emp.diarch=regent;
+ op.is_ai=true;emp.diarch=id===1?target:regent;
  s.calls=[];r.run('WJ_ty_appointment_snapshot',op,s);op.vars.wj_ty_confirmed=1;return{emp,op,target,old,regent,s,char,all,cx};
 }
 const valid=w=>r.check(triggers.WJ_ty_appointment_valid.children,w.op,w.s);
@@ -481,9 +494,11 @@ test('TY38 entry survives candidate capture, clears on exit, and retains full ch
  r.run('WJ_ty_candidates',w.op,w.s);assert.deepEqual(w.op.lists.wj_ty_candidates,[w.target]);
  w.op.vars.wj_ty_target=w.target;r.run('WJ_ty_appointment_snapshot',w.op,w.s);w.op.vars.wj_ty_confirmed=1;
  assert(valid(w));assert.equal(value('WJ_ty_threshold',w),800);
- w.target.weakHook=w.emp;w.emp.jailer=w.old;assert(!valid(w));commit(w);
+ w.target.weakHook=w.emp;w.emp.jailer=w.old;assert(valid(w),'custody is independent of candidacy');w.emp.diarchy_swing=59;assert(!valid(w));commit(w);
  assert.equal(w.s.wj_ty_appointment_success,false);assert(!w.cx.holder);
- w.emp.jailer=w.target;review(w);commit(w);assert.equal(w.s.wj_ty_appointment_success,true);assert(w.s.calls.includes('full:chancellor'));
+ w.emp.diarchy_swing=60;w.emp.is_imprisoned=false;delete w.emp.jailer;review(w);
+ w.op.vars.wj_gs_resolving={'title:h_china':w.emp['title:h_china'],vars:{...w.op.vars,wj_gs_result:1}};
+ commit(w);assert.equal(w.s.wj_ty_appointment_success,true);assert(w.s.calls.includes('full:chancellor'));
  assert.equal(w.target.weakHook,w.emp);assert.equal(w.emp.puppeteer,w.target);
  assert.equal(w.target.council_task.owner,w.emp);assert.equal(w.cx.holder,w.target);
  for(const name of ['WJ_ty_gui_topic_1','WJ_ty_gui_topic_2']){
@@ -578,6 +593,46 @@ test('empty-seat shortcut eligibility and jump preserve the selected person for 
 });
 test('chancellor cannot be moved or replaced by ordinary appointment',()=>{let w=world(2);assign(w.target,w.emp,positions[1],w.s);assert(!candidate(w));w=world(1,true);assert(!candidate(w));for(const id of [2,3,4,6,10,13,14,15,16]){w=world(id,true);w.old.titles.push(w.cx);assert(candidate(w),'protected incumbent must not empty pool');assert(!valid(w));}});
 test('chancellor uses full script and reviewed military handoff',()=>{const w=world(1);w.target.merit_level=7;w.emp.vars.wj_zw_holder=w.old;r.run('WJ_ty_appointment_snapshot',w.op,w.s);w.op.vars.wj_ty_confirmed=1;assert(valid(w));commit(w);assert(w.s.calls.indexOf('clear:zhongwai')>w.s.calls.indexOf('full:chancellor'));assert(w.s.calls.includes('full:chancellor'));assert(w.s.effectCalls.some(x=>x.name==='WJ_cx_finish_appointment'&&x.character===w.target));for(const phase of ['recovery','collapse']){const z=world(1);z.target.phase=phase;assert(!candidate(z));}const z=world(1);z.target.phase='standoff';assert(candidate(z));});
+test('chancellor nomination expires on disqualification, even after review',()=>{
+ for(const change of [{is_alive:false},{is_adult:false},{is_imprisoned:true},{is_incapable:true},{governmentFlags:[]}]){
+  const w=world(1);delete w.emp.puppeteer;review(w);assert(valid(w));
+  Object.assign(w.target,change);assert(!candidate(w));assert(!valid(w));commit(w);
+  assert(!w.cx.holder&&!w.emp.puppeteer&&!w.s.wj_ty_appointment_success);
+ }
+});
+test('office rollback stops on a new emperor, holder, occupied seat or completed grant',()=>{
+ for(const scenario of ['emperor','holder','seat','complete','cleanup']){
+  const w=world(1),han=w.emp['title:h_china'];
+  w.cx.holder=w.target;w.cx.is_title_created=true;w.target.titles.push(w.cx);
+  if(scenario==='emperor')han.holder=w.old;
+  if(scenario==='holder'){w.target.titles=[];w.cx.holder=w.old;w.old.titles.push(w.cx);}
+  if(scenario==='seat')w.emp['council_task:'+positions[1]].councillor=w.old;
+  if(scenario==='complete')w.target.vars.wj_cx_court=han;
+  if(scenario==='cleanup')han.vars.wj_cx_cleaning=w.old;
+  r.run('WJ_cx_check_new_office',w.target,w.s,{EMPEROR:w.emp});
+  assert.equal(w.s.destroyed.length,0,scenario);
+  assert.equal(w.cx.holder,scenario==='holder'?w.old:w.target);
+  assert.equal(han.vars.wj_cx_cleaning,scenario==='cleanup'?w.old:undefined);
+ }
+});
+test('a failed first grant is not a dismissal, and a successor keeps the reviewed seat',()=>{
+ for(const scenario of ['before','after_source','replacement','priorBenefit','destroyRefused']){
+  const w=world(1);delete w.emp.puppeteer;
+  assign(w.target,w.emp,positions[13],w.s);w.emp.vars.wj_zw_holder=w.regent;review(w);assert(valid(w));
+  if(scenario==='priorBenefit')w.target.modifiers.push('minister_scheme_slots_modifier');
+  w.s.failAssign=['after_source','replacement'].includes(scenario)?'after_source':'before';
+  if(scenario==='replacement')w.s.incomingReplacement=w.old;
+  w.s.failDestroy=scenario==='destroyRefused';commit(w);
+  assert(!w.s.wj_ty_appointment_success&&!w.emp.puppeteer&&w.emp.vars.wj_zw_holder===w.regent);
+  assert(w.s.destroyed.length===1&&w.s.destroyed[0]===w.cx);
+  assert.equal(w.cx.holder===w.target,w.s.failDestroy);
+  assert.equal(w.s.logs.some(x=>String(x).includes('WJ_CX_ROLLBACK_INCOMPLETE')),w.s.failDestroy);
+  assert.equal(r.check(triggers.WJ_ty_chancellor_vacant.children,w.op,w.s),!w.s.failDestroy);
+  assert.equal(w.target.modifiers.includes('minister_scheme_slots_modifier'),scenario==='priorBenefit');
+  assert(w.emp['council_task:'+positions[13]].councillor===(scenario==='replacement'?w.old:w.target));
+  assert(!w.emp['title:h_china'].vars.wj_cx_cleaning&&!w.target.flags.includes('wj_cx_formal_grant'));
+ }
+});
 test('vacant/occupied/holder/emperor/target/office snapshots never silently refresh',()=>{for(const change of ['fill','vacate','replace','dead','emperor','target','office']){const w=world(2,change!=='fill');if(change==='fill')assign(w.old,w.emp,positions[2],w.s);if(change==='vacate')release(w.old,w.s);if(change==='replace')assign(w.regent,w.emp,positions[2],w.s);if(change==='dead')w.old.is_alive=false;if(change==='emperor')w.op['title:h_china'].holder=w.old;if(change==='target')w.op.vars.wj_ty_target=w.old;if(change==='office')w.op.vars.wj_ty_office=3;w.s.calls=[];assert(!valid(w),change);commit(w);assert.equal(w.s.calls.length,0,change);}const w=world(1);w.emp.vars.wj_zw_holder=w.old;assert(!valid(w));});
 test('court and dasima incumbent identity also rechecked',()=>{for(const id of [7,8,9]){const w=world(id,true);{delete w.old.court[positions[id]];w.emp.courtHolders[positions[id]]=w.regent;w.regent.court[positions[id]]=w.emp;}assert(!valid(w));commit(w);assert.equal(w.s.calls.length,0);}});
 test('reviewed source job and employer cannot change before execution',()=>{
@@ -938,7 +993,15 @@ function nativeWorld(){
  const w=world(2,true);assign(w.target,w.emp,positions[13],w.s);w.op.is_ai=false;w.op.vars.wj_ty_open=1;w.emp.diarch=w.op;
  r.run('WJ_ty_refresh_seats',w.op,w.s);review(w);w.s.wj_ty_native_owner=w.emp;w.s.wj_ty_native_task=w.emp['council_task:'+positions[2]];w.s.calls=[];return w;
 }
-const guiRun=(name,w)=>r.execute(one(sg[name],'effect').children,w.op,w.s);
+function guiRun(name,w){
+ const before=w.s.calls.length;
+ r.execute(one(sg[name],'effect').children,w.op,w.s);
+ if(w.s.pendingCase){
+  assert.equal(name,'WJ_ty_gui_execute');
+  assert.equal(w.s.calls.length,before,'filing cannot appoint or notify');
+  docket.playerHearing(r,w.op,w.s);
+ }
+}
 const guiValid=(name,w)=>r.check(one(sg[name],'is_valid').children,w.op,w.s);
 test('a human can confirm and enact the same Dasima succession as incumbent or as a third party',()=>{
  const position=positions[7];
@@ -977,7 +1040,7 @@ test('a human can confirm and enact the same Dasima succession as incumbent or a
    assert.equal(w.old.court[position],undefined);
    assert(!w.op.vars.wj_ty_appointment_failed);
    assert(!w.s.logs.some(line=>line.includes('WJ_TY_DASIMA')));
-   assert.equal(w.op.vars.wj_ty_target,undefined,'completed human case clears its target');assert.equal(w.op.vars.wj_ty_open,1);assert.equal(w.op.vars.wj_ty_topic,0);
+   assert.equal(w.op.vars.wj_ty_target,undefined,'completed human case clears its target');assert(w.op.vars.wj_ty_open);assert.equal(w.op.vars.wj_ty_topic,0);
    assert.equal(w.s.calls.filter(call=>call==='notification:success').length,1);
   }
  } finally {
@@ -987,17 +1050,17 @@ test('a human can confirm and enact the same Dasima succession as incumbent or a
 });
 test('Dasima replacement reports which real seat survived a native refusal',()=>{
  for(const failure of ['rejectBeforeRevocation','rejectAfterRevocation']){
-  const w=world(7,true);
+  const w=world(7,true);w.op.is_ai=false;w.emp.diarch=w.op;r.run('WJ_ty_refresh_seats',w.op,w.s);
   w.target.liege=w.op;
   w.target.liege_or_court_owner=w.op;
   w.old.vars.wj_dasima_emperor=w.emp;
   w.emp.vars.wj_dasima_holder=w.old;
   review(w);
-  w.s[failure]=true;
+  w.s[failure]=true;assert(guiValid('WJ_ty_gui_execute',w));
   guiRun('WJ_ty_gui_execute',w);
   assert.equal(w.op.vars.wj_ty_appointment_failed,undefined,'finalized failure does not leave a stale draft flag');
   assert(!w.s.calls.includes('notification:success'));
-  assert(!w.target.vars.wj_ty_appoint_cooldown);
+  assert(!w.target.flags.includes('wj_ty_recent_appointment'));
   assert(w.s.logs.some(line=>line.includes('after replace')));
   assert.equal(w.s.errorScopes.wj_ty_reviewed_dasima,w.old);
   assert.equal(w.s.errorScopes.wj_ty_successor_liege,w.op);
@@ -1030,7 +1093,7 @@ test('Dasima moves an indirect vassal before native assignment and compensates f
    assert(!w.target.court[position]);
    assert.equal(w.emp.courtHolders[position],occupied?w.old:undefined);
    assert.equal(w.s.wj_ty_appointment_success,false);
-   assert(!w.target.vars.wj_ty_appoint_cooldown);
+   assert(!w.target.flags.includes('wj_ty_recent_appointment'));
   }
  }
 });
@@ -1084,7 +1147,7 @@ test('real native swap callback exchanges only ministry titles and completion co
  engineSwap(w);assert.equal(src.councillor,w.old);assert.equal(dst.councillor,w.target);assert.equal(privateTitle.holder,w.target);
  assert.equal(src.councillor,w.old);assert.equal(dst.councillor,w.target,'any delayed handoff must keep the already exchanged jobs');
  assert(r.check(triggers.WJ_ty_native_swap_result.children,w.op,w.s));guiRun('WJ_ty_native_swap_finish',w);
- assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);assert(!w.op.vars.wj_ty_native_swap_authorized);assert(w.op.vars.wj_ty_open);assert.equal(w.op.vars.wj_ty_topic,0);assert.equal(w.op.vars.wj_ty_target,undefined,'completed reciprocal appointment has no retained draft person');assert(!w.op.vars.wj_ty_cooldown);assert(w.target.vars.wj_ty_appoint_cooldown);assert(w.old.vars.wj_ty_appoint_cooldown);
+ assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);assert(!w.op.vars.wj_ty_native_swap_authorized);assert(w.op.vars.wj_ty_open);assert.equal(w.op.vars.wj_ty_topic,0);assert.equal(w.op.vars.wj_ty_target,undefined,'completed reciprocal appointment has no retained draft person');assert(!w.op.vars.wj_ty_cooldown);assert(w.target.flags.includes('wj_ty_recent_appointment'));assert(w.old.flags.includes('wj_ty_recent_appointment'));
  guiRun('WJ_ty_native_swap_finish',w);assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);
 });
 test('a partial swap or missing title callback is not published as a completed appointment',()=>{
@@ -1162,7 +1225,7 @@ test('a participating player may swap out of an inner seat and still settle the 
  const w=nativeWorld();assign(w.op,w.emp,positions[10],w.s);w.emp.diarch=w.regent;r.run('WJ_ty_refresh_seats',w.op,w.s);
  guiRun('WJ_ty_gui_remove_target',w);w.s.candidate=w.op;assert(guiValid('WJ_ty_gui_target',w));guiRun('WJ_ty_gui_target',w);w.op.vars.wj_ty_confirmed=1;assert(guiValid('WJ_ty_gui_execute',w));guiRun('WJ_ty_gui_execute',w);
  assert.equal(w.op.council_task.position,positions[2]);assert.equal(w.old.council_task.position,positions[10]);assert.equal(w.s.calls.filter(x=>x==='notification:success').length,1);
- assert(w.op.vars.wj_ty_open);assert.equal(w.op.vars.wj_ty_target,undefined);assert.equal(w.op.vars.wj_ty_topic,0);assert(!guiValid('WJ_ty_gui_execute',w),'losing the final inner role cannot grant further execution');
+ assert(w.op.vars.wj_ty_open);assert.equal(w.op.vars.wj_ty_topic,0);assert.equal(w.op.vars.wj_ty_target,undefined);assert(!guiValid('WJ_ty_gui_execute',w),'losing the final inner role cannot grant further execution');
 });
 test('project callback guards prevent retirement even if quiet position hooks leak through',()=>{
  const w=nativeWorld();w.s.leakyPairCallbacks=true;w.s.titleCallbacks=true;commit(w);assert(w.s.wj_ty_appointment_success);
@@ -1207,7 +1270,10 @@ assert.equal((pairSource.match(/change_title_holder =/g)||[]).length,4,'two revi
 assert(!/got_minister_position_effect|every_held_title|random_held_title|change_liege|\bfire_councillor\s*=/.test(pairSource),'no normal transfer/retirement path inside the pair operation');
 assert(!/\bfire_councillor\s*=/.test(source.slice(source.indexOf('WJ_ty_appointment_clear ='))),'appointment does not use ordinary firing');
 assert(!/transfer_safe|property_preserved|rollback|vassal_count|WJ_rf_has_fief/.test(source+qualification));
-assert(source.includes('got_minister_position_effect = { MINISTER_TITLE = e_WJ_minister_cheng_xiang'));
+assert(source.includes('WJ_cx_grant_vacancy = { EMPEROR = scope:wj_ty_emperor }'));
+const grant=one(one(effects.WJ_cx_grant_vacancy,'if'),'got_minister_position_effect');
+assert.equal(one(grant,'MINISTER_TITLE').value,'e_WJ_minister_cheng_xiang');
+assert.equal(one(grant,'MINISTER_POSITION').value,'WJ_minister_cheng_xiang');
 assert(source.includes('got_minister_position_effect = { MINISTER_TITLE = $TITLE$ MINISTER_POSITION = $POSITION$ }'));
 assert(!/WJ_rec_participants\s*=|WJ_appointment_nominee_range\s*=|liege\s*=\s*scope:wj_ty_proposer/.test(qualification));
 assert(!/send_interface|trigger_event|cooldown/.test(source),'parent owns success mail/cooldown/close');

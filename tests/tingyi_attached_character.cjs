@@ -23,7 +23,12 @@ const crown = {name:'crown',is_ai:false,vars:{},dynasty:'imperial',diarch:{name:
 const throne = {holder:crown}, chancellor = {holder:null};
 crown['title:h_china']=throne;
 let snapshots=0, r;
+triggers.WJ_qin_gender_eligible=defs('common/scripted_triggers/WJ_qin_succession_triggers.txt').WJ_qin_gender_eligible;
+triggers.WJ_ty_chancellor_player_entry=defs('common/scripted_triggers/WJ_tingyi_appointment_triggers.txt').WJ_ty_chancellor_player_entry;
 const primitives = {
+ WJ_qin_hegemony_male_only:(c,s,n)=>!!c.fixedMale===(n.value==='yes'),
+ WJ_ty_chancellor_regent_available:()=>!!chancellor.holder,
+ WJ_ty_appointment_chancellor:c=>c.offices.includes(1),
  always:(c,s,n)=>n.value==='yes',
  WJ_ty_session:c=>c.session,
  WJ_ty_memorial_personnel_author:c=>c.personnel,
@@ -64,6 +69,23 @@ const valid = (id,c)=>r.check(one(guis[id],'is_valid').children,c,scopes(c));
 const click = (id,c)=>r.execute(one(guis[id],'effect').children,c,scopes(c));
 
 // Every ordinary office independently keeps this same person; parent picks none.
+{
+ const mem=defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt');
+ const office=defs('common/scripted_triggers/WJ_ty_personnel_ai_triggers.txt').WJ_ty_ordinary_office;
+ const env=runner({triggers:{...triggers,WJ_ty_session:base.WJ_ty_session,WJ_ty_memorial_session:mem.WJ_ty_memorial_session,WJ_ty_ordinary_office:office},primitives});
+ const actor=op();Object.assign(actor.vars,{wj_ty_memorial:1,wj_ty_open:1,wj_ty_topic:3,wj_ty_proposer:actor,wj_ty_office:0,wj_ty_tier:1});
+ const allowed=id=>env.check(one(guis['WJ_ty_gui_'+id],'is_valid').children,actor,scopes(actor));
+ for(const action of ['appointment_public','capital','office_6']){
+  assert(allowed(action),action+' while choosing an office');
+  actor.personnel=false;assert(!allowed(action),'local official');actor.personnel=true;
+  actor.vars.wj_gs_resolving=1;assert(!allowed(action),'cannot resolve with office 0');delete actor.vars.wj_gs_resolving;
+ }
+ for(const post of [1,5,11,12,17]){actor.vars.wj_ty_office=post;assert(!allowed('appointment_public'),'not a memorial appointment '+post);}
+ for(const post of [2,6,10,13,16,18]){actor.vars.wj_ty_office=post;assert(allowed('appointment_public'));}
+ const filing=mem.WJ_ty_memorial_can_submit.children.find(x=>x.key==='trigger_else');
+ assert(JSON.stringify(filing).includes('WJ_ty_ordinary_office'));
+}
+
 const offices=[2,3,4,6,7,8,9,10,13,14,15,16];
 for(const office of offices){
  const target=person([office]),c=op(target);
@@ -98,7 +120,8 @@ const protectedLaws=Object.keys(guis).filter(id=>id.startsWith('WJ_ty_gui_law_')
  read('common/scripted_guis/WJ_ty_law_matters_guis.txt').slice(guis[id].start,guis[id].end)
  .includes('WJ_ty_no_selected_target = yes') &&
  /KIND = (1|2|3)\b/.test(read('common/scripted_guis/WJ_ty_law_matters_guis.txt').slice(guis[id].start,guis[id].end)));
-assert.equal(protectedLaws.length,16);
+assert.equal(protectedLaws.length,17);
+assert(protectedLaws.includes('WJ_ty_gui_law_WJ_grand_chengxiang_law'));
 for(const id of [...protectedLaws,'WJ_ty_gui_amnesty','WJ_ty_gui_era']){
  target=person();c=op(target);assert(!valid(id,c),id);
  const before={...c.vars};click(id,c);assert.deepEqual(c.vars,before,id+' rejects direct Execute');
@@ -179,7 +202,13 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
  emperor.dynasty={};emperor.children=[];emperor.consorts=[];
  Object.assign(emperor,engineTypes);
  let e,shots=0;
- const native={
+ tr.WJ_royal_heir_vacant=defs('common/scripted_triggers/WJ_tianjia_royal_triggers.txt').WJ_royal_heir_vacant;
+tr.WJ_harem_empress_vacant=defs('common/scripted_triggers/WJ_harem_triggers.txt').WJ_harem_empress_vacant;
+const native={
+ is_councillor_of:(c,s,n,p)=>c.councilEmployer===e.resolve(n.value,c,s,p),
+ WJ_has_crown_heir_trait:c=>c.royalAction===2,
+ WJ_fief_powerless:(c,s,n)=>!!c.powerless===(n.value==='yes'),
+ has_council_position:(c,s,n)=>c.job===n.value,
   always:(c,s,n)=>n.value==='yes',WJ_ty_session:c=>c.session,
   WJ_ty_memorial_session:c=>c.session,
   WJ_ty_memorial_in_realm:c=>c.top_liege===emperor,
@@ -306,7 +335,7 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
 
  // Final7 parents: exact recipient/cooldown and action-driven identity, without default selection.
  for(const publicCase of [false,true]){t=who();o=operator(t);if(publicCase)o.vars.wj_ty_memorial=1;
-  const id=publicCase?'WJ_ty_gui_memorial_gold':'WJ_ty_gui_topic_2';t.vars.wj_ty_gold_cooldown=1;blocked(id,o);o.vars.wj_ty_topic=2;blocked('WJ_ty_gui_tier_1',o);
+  const id=publicCase?'WJ_ty_gui_memorial_gold':'WJ_ty_gui_topic_2';t.vars.wj_ty_gold_cooldown=1;assert(is(id,o),'retired recipient cooldown cannot block a new proposal');o.vars.wj_ty_topic=2;assert(is('WJ_ty_gui_tier_1',o));
   delete t.vars.wj_ty_gold_cooldown;assert(is(id,o));go(id,o);assert.equal(o.vars.wj_ty_target,t);assert.equal(o.vars.wj_ty_tier,0);
  }
  t=who();t.localAllowed=true;o=operator(t);o.vars.wj_ty_memorial=1;o.canLocal=true;assert(is('WJ_ty_gui_memorial_local',o));go('WJ_ty_gui_memorial_local',o);assert.equal(o.vars.wj_ty_target,t);assert.equal(o.vars.wj_ty_topic,4);
@@ -355,7 +384,7 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
  const militaryLaws=Object.keys(sg).filter(id=>id.startsWith('WJ_ty_gui_law_')&&/KIND = (4|5|6)\b/.test(lawSource.slice(sg[id].start,sg[id].end)));
  assert.equal(militaryLaws.length,12);
  const commandLaws=Object.keys(sg).filter(id=>id.startsWith('WJ_ty_gui_law_')&&/KIND = 7\b/.test(lawSource.slice(sg[id].start,sg[id].end)));assert.equal(commandLaws.length,5);
- const militaryWatched=new Set([...commandLaws,'WJ_ty_gui_district','WJ_ty_gui_middle_command',...[1,2,3].flatMap(i=>['WJ_ty_gui_new_6_'+i,'WJ_ty_gui_jie_'+i]),'WJ_ty_gui_new_7_1','WJ_ty_gui_new_7_2',...militaryLaws,'WJ_ty_gui_war','WJ_ty_gui_arrest','WJ_ty_gui_arrest_1','WJ_ty_gui_arrest_2','WJ_ty_gui_penalty_15','WJ_ty_gui_penalty_16']);
+ const militaryWatched=new Set([...commandLaws,'WJ_ty_gui_district','WJ_ty_gui_middle_command',...[1,2,3].flatMap(i=>['WJ_ty_gui_new_6_'+i,'WJ_ty_gui_jie_'+i]),'WJ_ty_gui_new_7_1','WJ_ty_gui_new_7_2',...militaryLaws,'WJ_ty_gui_war','WJ_ty_gui_justice_family','WJ_ty_gui_arrest_1','WJ_ty_gui_arrest_2','WJ_ty_gui_penalty_15','WJ_ty_gui_penalty_16']);
  const checkedMilitary=new Set();
  const finalWatched=['WJ_ty_gui_peer_family','WJ_ty_gui_peer_tab_0','WJ_ty_gui_peer_tab_1','WJ_ty_gui_peer_tab_2','WJ_ty_gui_peer_land','WJ_ty_gui_nine_gifts','WJ_ty_gui_law_kind_10','WJ_ty_gui_law_kind_12','WJ_ty_gui_budget_open',...[1,2,3,4,5,6].map(i=>'WJ_ty_gui_peer_'+i),...[0,1,2,3,4].map(i=>'WJ_ty_gui_royal_'+i)];
  const watched=new Set([...finalWatched,...militaryWatched,...laws,'WJ_ty_gui_dismiss_preview_1','WJ_ty_gui_removal_mode_1','WJ_ty_gui_removal_mode_2',
@@ -479,7 +508,8 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
   WJ_ty_can_open:c=>!!c.canOpen,WJ_ty_memorial_can_open:c=>!!c.canPublic,WJ_ty_memorial_can_request_local:()=>false,
   WJ_ty_inner:c=>!!c.inner,WJ_ty_target:c=>c.is_alive&&c.top_liege===emperor&&c!==emperor,
   WJ_ty_memorial_in_realm:c=>c.top_liege===emperor,WJ_ty_memorial_recipient:c=>c.is_alive&&c.top_liege===emperor&&c!==emperor,
-  WJ_ty_memorial_session:c=>c.session,WJ_dd_head_candidate_trigger:c=>c.headCandidate,WJ_dd_head_trigger:c=>c.head,
+  WJ_ty_memorial_session:c=>c.session,WJ_dd_head_candidate_trigger:c=>c.headCandidate,WJ_dd_room_for_new_trigger:c=>!c.full,
+ any_in_list:(c,s,n,p)=>(c.lists?.[one(n,'variable').value]||[]).some(item=>e.check(n.children.filter(x=>x.key!=='variable'),item,{...s,prev:c},p)),WJ_dd_head_trigger:c=>c.head,
   is_vassal_of:(c,s,n,p)=>c.liege===e.resolve(n.value,c,s,p),has_subject_contract_group:(c,s,n)=>c.contracts.includes(n.value),
   has_trait:(c,s,n)=>c.traits.includes(n.value),WJ_dd_king_official_trigger:c=>c.localOfficial,
   WJ_dd_touches_core_trigger:(c,s,n,p)=>c.touches.includes(e.resolve(one(n,'CORE').value,c,s,p)),
@@ -500,14 +530,14 @@ console.log('PASS attached character: 12 ordinary offices + capital, independent
   if(n.key==='WJ_ty_law_prepare'){delete c.vars.wj_ty_target;c.vars.wj_ty_topic=8;return true;}
   if(n.key==='WJ_dd_add_effect'){nativeAdds++;return true;}
  }});
- function who(){return {...titles,vars:{},lists:{},titles:[],traits:[],contracts:['celestial_vassal'],governmentFlags:['government_is_celestial'],
+ function who(){const person={...titles,vars:{},lists:{},titles:[],traits:[],contracts:['celestial_vassal'],governmentFlags:['government_is_celestial'],
   is_ai:false,is_alive:true,top_liege:emperor,liege:emperor,headCandidate:false,head:false,localOfficial:false,
-  primary_title:{vars:{},touches:[]},canOpen:true,canPublic:true,inner:true,session:true};}
+  primary_title:{vars:{},touches:[]},canOpen:true,canPublic:true,inner:true,session:true};person.primary_title.holder=person;return person;}
  function op(t){const c=who();Object.assign(c.vars,{wj_ty_open:1,wj_ty_emperor:emperor,wj_ty_proposer:c,wj_ty_topic:0,wj_ty_tier:0,wj_ty_target:t,wj_ty_attached_entry:1});return c;}
  const sc=c=>({root:c}),is=(id,c,s={})=>e.check(one(sg[id],'is_valid').children,c,{...sc(c),...s}),go=(id,c,s={})=>e.execute(one(sg[id],'effect').children,c,{...sc(c),...s});
  const blocked=(id,c)=>{const before={...c.vars};assert(!is(id,c),id);go(id,c);assert.deepEqual(c.vars,before,id+' no mutation');};
  let t=who(),c=op(t);blocked('WJ_ty_gui_district',c);blocked('WJ_ty_gui_middle_command',c);
- t.headCandidate=true;assert(is('WJ_ty_gui_district',c));go('WJ_ty_gui_district',c);assert.equal(c.vars.wj_ty_target,t);assert.equal(c.vars.wj_ty_tier,0);
+ t.headCandidate=true;assert(is('WJ_ty_gui_district',c));emperor.full=true;blocked('WJ_ty_gui_district',c);emperor.full=false;go('WJ_ty_gui_district',c);assert.equal(c.vars.wj_ty_target,t);assert.equal(c.vars.wj_ty_tier,0);
  assert(is('WJ_ty_gui_new_6_1',c));blocked('WJ_ty_gui_new_6_2',c);blocked('WJ_ty_gui_new_6_3',c);
  go('WJ_ty_gui_new_6_1',c);assert.equal(c.vars.wj_ty_dd_head_title,t.primary_title);assert(!Object.hasOwn(c.vars,'wj_ty_jie'));
  for(let i=1;i<=3;i++){assert(is('WJ_ty_gui_jie_'+i,c));go('WJ_ty_gui_jie_'+i,c);assert.equal(c.vars.wj_ty_jie,i);assert.equal(c.vars.wj_ty_target,t);}

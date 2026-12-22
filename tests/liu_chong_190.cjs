@@ -140,7 +140,7 @@ for (const start of ['184.1.1', date, '218.1.1']) {
   assert.equal(engine.check(canKeepPuppet, prince, scopes), start === date);
   if (start === date) {
     assert.deepEqual(prince.contract, ['celestial_provinces', 'celestial_province_military']);
-    assert.equal(chancellor.swing, 100);
+    assert.equal(chancellor.swing, 60);
     engine.execute(history.children, prince, scopes);
     assert.equal(prince.startArmies, 1, 'The army can only be awarded once');
   }

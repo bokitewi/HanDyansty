@@ -28,6 +28,7 @@ engine = runner({effects, triggers, values:{activity_general_ai_will_do_value:c=
  if(e.key==='change_merit'){c.merit=(c.merit||0)+engine.number(e,c,s,p);return true;}
  if(e.key==='add_prestige')return true; // Native prestige is unchanged in this batch.
  if(e.key==='add_gold'){c.gold=(c.gold||0)+engine.number(e,c,s,p);return true;}
+  if(e.key==='remove_short_term_gold'){c.gold=(c.gold||0)-engine.number(e,c,s,p);return true;}
  if(e.key==='add_stress'){c.stress=(c.stress||0)+engine.number(e,c,s,p);return true;}
  if(/^add_(learning|diplomacy)_lifestyle_xp$/.test(e.key)){c[e.key]=(c[e.key]||0)+engine.number(e,c,s,p);return true;}
  // Native laws of one group replace each other; no custom law mirror in production.
@@ -92,7 +93,8 @@ assert(/^ grand_secretariat_diarch_title:0 "录尚书事"$/m.test(loc),'plain ba
 assert(!/WJ_diarch_role_|RELATION_DIARCH:|DIARCH_RELATION:/.test(loc),'relations use native GetDiarchTitle / DIARCH_TITLE, not a duplicate route');
 for(const key of ['game_concept_grand_secretariat_director','game_concept_grand_secretariat','game_concept_grand_secretariat_system','game_concept_grand_secretariat_possessive','game_concept_grand_secretariat_director_desc','grand_secretariat_laws','tgp_interaction_event.0041.desc']){
  const line=loc.split('\n').find(l=>l.startsWith(' '+key+':'));
- assert(line?.includes('录尚书事')&&!line.includes('首辅'),key+' must follow the base name');
+ const label=['game_concept_grand_secretariat','game_concept_grand_secretariat_system'].includes(key)?'尚书台摄政':key==='grand_secretariat_laws'?'录尚书事任职':'录尚书事';
+  assert(line?.includes(label)&&!line.includes('首辅'),key+' must identify the office or institution');
 }
 assert(!/^\s*(?:regency|temporary_regency|entrenched_regency|vizierate|co_emperorship|junior_emperorship)_diarch_title:/m.test(loc),'other native diarchy names stay untouched');
 const gui=read('gui/window_character.gui');

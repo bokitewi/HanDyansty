@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=f=>byName(parse(read(f)));
 const triggers=defs('common/scripted_triggers/WJ_ty_war_triggers.txt');
+Object.assign(triggers,defs('common/scripted_triggers/hd_strategic_ai_triggers.txt'));
+triggers.hd_court_defender_is_held_emperor_trigger=defs('common/scripted_triggers/hd_court_triggers.txt').hd_court_defender_is_held_emperor_trigger;
 const effects={...defs('common/scripted_effects/WJ_ty_war_effects.txt'),...defs('common/scripted_effects/hd_strategic_ai_effects.txt')};
 const warActions=defs('common/on_action/WJ_ty_war_on_actions.txt');
 let r;
@@ -35,7 +37,8 @@ function world(){
  const c={vars:{},is_ai:true,is_alive:true,is_imprisoned:false,is_incapable:false,is_in_debt:false,is_at_war:false,
   courtValid:true,belowCap:true,hasCB:true,approved:true};
  const throne={vars:{},holder:c};c['title:h_china']=throne;
- const target={vars:{}};
+ Object.assign(c,{current_military_strength:2000,gold:200,has_treasury:false,war_chest_gold:0,war_chest_gold_maximum:500});
+ const target={vars:{},titles:[],'title:h_china':throne,current_military_strength:1000,has_treasury:false,gold:50};
  return {c,s:{root:c,hd_strat_actor:c,hd_strat_target:target,actor:c,recipient:target}};
 }
 for(const state of ['approved','refused','draft','prison','incapable','debt','cooldown','invalid-court','war-cap']){
@@ -75,7 +78,13 @@ for(const state of ['approved','refused','draft','prison','incapable','debt','co
 const governance=defs('common/on_action/WJ_ty_new_matters_ai_on_actions.txt');
 const general=defs('common/scripted_effects/WJ_ty_new_matters_ai_effects.txt');
 const pulse=governance.WJ_ty_governance_ai_pulse;
-const cg=runner({primitives:{WJ_ty_memorial_court:c=>c.courtValid,WJ_ty_actual_seat:c=>c.seated}});
+const cg=runner({triggers:defs('common/scripted_triggers/WJ_ty_justice_triggers.txt'),primitives:{WJ_ty_memorial_court:c=>c.courtValid,WJ_ty_actual_seat:c=>c.seated}});
+{
+ const {c,s}=world();c.seated=true;c.vars.wj_ty_governance_ai_considered=1;
+ c['title:h_china'].holder['cp:minister_grand_marshal']=c;
+ assert(cg.check(one(pulse,'trigger').children,c,s),'marshal may review cases during governance cooldown');
+ assert(!cg.check(one(one(general.WJ_ty_new_ai_consider,'if'),'limit').children,c,s),'review does not grant another governance draw');
+}
 for(const state of ['ready','local','draft','cooldown','player','prison']){
  const {c,s}=world();c.seated=state!=='local';
  if(state==='draft')c.vars.wj_ty_open=1;

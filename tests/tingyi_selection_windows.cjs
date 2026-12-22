@@ -279,7 +279,7 @@ for (const match of ticketBindings) {
 }
 
 const ast = parse(landGui.replace(/\bblockoverride\s+"([^"]+)"\s*\{/g,'blockoverride_$1 = {'));
-const landWindow = one(ast,'window');
+assert.equal(ast.children.filter(n=>n.key==='window').length,2);
 const hasName = (node, name) => node.children?.some(child=>child.key==='name' && child.value==='"'+name+'"');
 const named = (scope, name) => {
  const matches = scope.children.filter(node=>hasName(node,name));
@@ -287,6 +287,15 @@ const named = (scope, name) => {
  return matches[0];
 };
 const pair = (node,key) => one(node,key).children.map(item=>Number(item.key));
+const landWindow = named(ast,'WJ_ty_land_picker_window');
+const rankWindow = named(ast,'WJ_ty_dd_rank_picker_window');
+const ranks = named(rankWindow,'WJ_ty_dd_rank_options');
+assert.equal(value(one(rankWindow,'button_close'),'shortcut'),'"close_window"');
+assert(value(one(rankWindow,'button_close'),'onclick').includes('WJ_ty_gui_dd_rank_cancel'));
+const rankGrid=one(one(ranks,'blockoverride_scrollbox_content'),'fixedgridbox');
+assert.equal(value(rankGrid,'datamodel_wrap'),'4');
+assert(4*Number(value(rankGrid,'addcolumn'))+24<=pair(ranks,'size')[0]);
+assert(pair(ranks,'position')[1]+pair(ranks,'size')[1]<=pair(rankWindow,'size')[1]);
 const pathbar = named(landWindow, 'WJ_ty_land_pathbar');
 assert.equal(value(pathbar,'parentanchor'),'top|left');
 assert.deepEqual(pair(pathbar,'position'),[27,80]);

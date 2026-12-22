@@ -12,11 +12,12 @@ const triggers={...crown,...defs('common/scripted_triggers/WJ_inner_court_trigge
  ...defs('common/scripted_triggers/WJ_han_jin_office_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_zhongwai_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_military_rank_workflow.txt'),
- WJ_mr_eligible:defs('common/scripted_triggers/WJ_military_rank_names.txt').WJ_mr_eligible,
+ ...defs('common/scripted_triggers/WJ_military_rank_names.txt'),
  ...defs('common/scripted_triggers/WJ_court_context_triggers.txt'),
  ...defs('common/scripted_triggers/WJ_peerage_triggers.txt'),
  ...Object.fromEntries(['hd_chinese_naming_eligible_trigger','tgp_use_chinese_naming_trigger','tgp_chinese_naming_tier_trigger'].map(k=>[k,naming[k]]))};
 const effects=defs('common/scripted_effects/WJ_chinese_coronation_effects.txt');
+Object.assign(effects,defs('common/scripted_effects/WJ_real_fief_effects.txt'));
 Object.assign(effects,defs('common/scripted_effects/zz_hd_218_history_effects.txt'));
 const events=defs('events/WJ_chinese_coronation_events.txt');
 const nativeEvents=defs('events/dlc/tgp/tgp_dynastic_cycle_events.txt');
@@ -28,7 +29,13 @@ const activity=defs('common/activities/activity_types/WJ_chinese_coronation.txt'
 const style=defs('common/scripted_effects/WJ_title_display_effects.txt').WJ_title_style_reconcile;
 let engine;
 const body=n=>n.children.filter(x=>!['limit','name'].includes(x.key));
+triggers.WJ_qin_hegemony_male_only=defs('common/scripted_triggers/WJ_qin_succession_triggers.txt').WJ_qin_hegemony_male_only;
+triggers.WJ_miaoshi_imperial_title=defs('common/scripted_triggers/WJ_tianjia_miaoshi_triggers.txt').WJ_miaoshi_imperial_title;
+effects.WJ_miaoshi_record_founder=defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt').WJ_miaoshi_record_founder;
+effects.WJ_qin_ensure_law=defs('common/scripted_effects/WJ_qin_succession_effects.txt').WJ_qin_ensure_law;
 engine=runner({effects,triggers,values:{},primitives:{
+ is_tributary:(c,s,n)=>!!c.is_tributary===(n.value==='yes'),
+ game_start_date:(c,s,n)=>s.startDate===n.value,
  has_ach_dlc_trigger:c=>c.dlc,
  has_game_rule:(c,s,n)=>c.rules.includes(n.value),
  has_realm_law:(c,s,n)=>c.laws.includes(n.value),
@@ -46,6 +53,7 @@ engine=runner({effects,triggers,values:{},primitives:{
 },onEffect(n,c,s){
  if(n.key==='trigger_event'){(c.queued||=[]).push({id:n.value||one(n,'id').value,scopes:{...s}});return true;}
  if(n.key==='add_character_flag'){(c.flags||=[]).push(n.value);return true;}
+ if(n.key==='add_realm_law_skip_effects'){c.laws.push(n.value);return true;}
  if(n.key==='add_realm_law'){c.laws=[n.value];return true;}
  if(n.key==='add_legitimacy'){c.legitimacy+=Number(n.value);return true;}
  if(n.key==='set_primary_title_to'){c.primary_title=engine.resolve(n.value,c,s);return true;}
@@ -57,7 +65,8 @@ engine=runner({effects,triggers,values:{},primitives:{
   for(const r of s.independentRulers||[])if(r.is_independent_ruler&&engine.check(one(n,'limit').children,r,s))engine.execute(body(n),r,{...s,prev:c});
   return true;
  }
- if(n.key==='set_title_name_dynamic'){c.name=s.root.vars.new_realm_title_name||s.enteredName;return true;}
+ if(n.key==='set_title_name_custom_text'){assert.equal(n.value,'new_realm_title_name_entered_text');c.name=s.enteredName;return true;}
+ if(n.key==='set_title_name_dynamic'){c.name=s.root.vars.new_realm_title_name;return true;}
  if(n.key==='set_definitive_form'){c.definitive=n.value;return true;}
  if(n.key==='clear_variable_list'){delete(c.lists||{})[n.value];return true;}
  if(n.key==='WJ_title_style_reconcile'){
@@ -67,7 +76,10 @@ engine=runner({effects,triggers,values:{},primitives:{
  }
  if(['WJ_rf_refresh_holder','WJ_miaoshi_initialize_effect','WJ_mr_end_request','WJ_mr_clear_rank','coronation_disburse_rewards_effect',
  'coronation_upgrade_oath_value_effect','create_artifact_dynastic_imperial_seal_effect'].includes(n.key)){(c.calls||=[]).push(n.key);return true;}
- if(n.key==='set_global_variable'){s.globals[n.value||one(n,'name').value]=true;return true;}
+ if(n.key==='set_global_variable'){
+  const args=Object.fromEntries((n.children||[]).map(x=>[x.key,x.value]));
+  s.globals[n.value||args.name]=args.value===undefined?true:Number(args.value);return true;
+ }
  if(n.key==='hd_world_news_send_effect'){(c.news||=[]).push(one(n,'EVENT').value);return true;}
  if(n.key==='debug_log')return true;
  return false;
@@ -162,7 +174,7 @@ assert(!engine.check(crown.WJ_cr_can_plan.children,liu));
 liu.flags.push('hd_sg218_jianzuo_allowed');assert(engine.check(crown.WJ_cr_can_plan.children,liu));
 sun.is_ai=false;assert(engine.check(crown.WJ_cr_can_plan.children,sun,{current_date:'218.1.1'}));
 const history=defs('common/scripted_effects/zz_hd_218_history_effects.txt');
-engine.execute(history.hd_sg218_liu_bei_emperor_effect.children.filter(n=>n.key!=='debug_log'),liu,{root:liu});
+engine.execute(history.hd_sg218_liu_bei_emperor_effect.children.filter(n=>n.key!=='debug_log'),liu,{root:liu,globals:{}});
 assert(liu.vars.wj_cr_independent_king,'Historical acceptance only prepares the rite');
 const oldHan=ruler(6);liu['title:h_china']={holder:oldHan};liu.vars.wj_cr_founded_this_accession=true;
 liu['global_var:hd218_hanzhong_title']=liu.primary_title;liu.is_ai=false;

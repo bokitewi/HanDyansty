@@ -77,7 +77,7 @@ function context(){
  for(const person of [c,friend])Object.assign(person.vars,{hd_party_my_court:court,hd_party_my_group:'flag:shizu',hd_party_my_stance:'flag:jinqu'});
  return {c,friend,county,court,s:{root:c,wj_yinshi_subject:c,wj_yinshi_friend:friend,wj_kaoke_choice_start:0,wj_kaoke_choice_epoch:4,wj_kaoke_choice_realm:realm,wj_kaoke_duty_county:county}};
 }
-const metadata=new Set(['name','trigger','show_as_unavailable','show_unlock_reason','ai_chance','trait']);
+const metadata=new Set(['name','trigger','show_as_unavailable','show_unlock_reason','ai_chance','trait','flavor']);
 function run(key,index,x,roll=0){
  notices=[];rolls=[roll];const option=events[key].children.filter(n=>n.key==='option')[index];
  engine.execute(option.children.filter(n=>!metadata.has(n.key)),x.c,x.s);return notices;

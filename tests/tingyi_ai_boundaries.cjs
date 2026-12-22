@@ -151,11 +151,16 @@ for(const [file,key,current] of [
  ['common/character_interactions/zzzz_WJ_district_acceptance_00_prison_interactions.txt','release_from_prison_interaction',release],
 ]){
  const original=byName(parse(execFileSync('git',['show','HEAD:'+file],{encoding:'utf8',maxBuffer:8e6})))[key];
- const accept=one(current,'on_accept');
- const guarded=one(current===release?one(accept,'else'):accept,'if').children.filter(n=>n.key!=='limit');
- const baseline=one(original,'on_accept').children;
- const wrapped=baseline.length===1&&baseline[0].key==='if'&&one(baseline[0],'limit').children.some(n=>JSON.stringify(n).includes('WJ_ty_'));
- assert.deepEqual(guarded.map(shape),(wrapped?baseline[0].children.filter(n=>n.key!=='limit'):baseline).map(shape),'tracked settlement retained '+key);
+ const accept=one(current,'on_accept'),prior=one(original,'on_accept');
+ if(current===release){
+  for(const a of [accept,prior]){
+   const vote=one(a,'if');
+   assert.equal(one(one(one(vote,'limit'),'WJ_prison_needs_vote'),'ORDER').value,'5');
+   assert.equal(one(one(vote,'WJ_prison_native_request'),'ORDER').value,'5');
+  }
+ }
+ const ordinary=a=>shape(current===release?one(a,'else'):a);
+ assert.deepEqual(ordinary(accept),ordinary(prior),'tracked settlement retained '+key);
 }
 
 // Same native pulse, court-vs-memorial split, then common deliberation for topic 24.

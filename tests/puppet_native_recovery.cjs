@@ -15,6 +15,18 @@ const addedActions={WJ_edict_puppet_action:'wj_huangdi_zhaoshu_interaction',WJ_t
 for(const t of nativeTypes){
  const local=structuredClone(one(localTypes,t.key));
  if(t.key==='external_ruler_puppet'){
+  const gate=one(local.children,'can_have');
+  assert.equal(gate.children.length,1);
+  const paths=one(gate.children,'OR').children;
+  assert.deepEqual(paths.map(n=>n.key),['can_have_external_ruler_puppet_trigger','AND','AND','AND']);
+  const [,chancellor,young,chen]=paths;
+  assert.equal(one(chancellor.children,'has_title').value,'title:e_WJ_minister_cheng_xiang');
+  assert.equal(one(chancellor.children,'has_council_position').value,'WJ_minister_cheng_xiang');
+  assert.equal(one(one(chancellor.children,'trigger_if').children,'is_councillor_of').value,'title:h_china.holder');
+  assert.equal(one(young.children,'exists').value,'var:wj_ep_young_emperor');
+  assert.equal(one(chen.children,'hd_hw_chen_start_layout_trigger').value,'yes');
+  assert.equal(one(one(chen.children,'liege').children,'diarch').value,'character:liu_chong_4');
+  gate.children=[paths[0]];
   const actions=one(local.children,'actions');
   for(const key of Object.keys(addedActions))one(actions.children,key);
   actions.children=actions.children.filter(x=>!Object.hasOwn(addedActions,x.key));
@@ -29,10 +41,26 @@ for(const f of fs.readdirSync(game+'/common/puppets/actions').filter(f=>f.endsWi
 const native=new Map();
 for(const f of fs.readdirSync(game+'/common/character_interactions').filter(f=>f.endsWith('.txt')))
  for(const n of definitions(game+'/common/character_interactions/'+f))if(keys.has(n.key))native.set(n.key,n);
+// The local interactions launch vanilla events. They preview the cost, the events apply it.
+const interactions=definitions('common/character_interactions/00_puppet_interactions.txt');
+const puppetEvents=definitions(game+'/events/dlc/pam/pam_interactions_events.txt');
+for(const [name,id] of [['make_external_clerical_puppet_interaction','0120'],['make_external_ruler_puppet_interaction','0121']]){
+ const actor=one(one(one(interactions,name).children,'on_accept').children,'scope:actor');
+ equal(actor,one(one(native.get(name).children,'on_accept').children,'scope:actor'),name+' preview');
+ const event='pam_interactions_events.'+id;
+ assert.equal(one(actor.children,'trigger_event').value,event);
+ const immediate=one(one(puppetEvents,event).children,'immediate');
+ assert.equal(one(immediate.children,'pam_generic_set_puppet_interaction_side_effects').value,'yes');
+}
+// Collect all drift, even when the first unrelated project override differs.
+const drift=[];
+function compareSource(actual,expected,label){
+ if(!require('node:util').isDeepStrictEqual(clean(actual),clean(expected)))drift.push(label);
+}
 let checked=0;
 for(const f of fs.readdirSync('common/character_interactions').filter(f=>f.endsWith('.txt')))
  for(const n of definitions('common/character_interactions/'+f))if(native.has(n.key)){
-  equal(n,native.get(n.key),f+'/'+n.key);checked++;
+  compareSource(n,native.get(n.key),f+'/'+n.key);checked++;
  }
 assert(!fs.existsSync('common/puppets/actions/hd_court_puppet_actions.txt'));
 assert(!fs.existsSync('common/puppets/actions/WJ_puppet_appointments.txt'));
@@ -137,7 +165,7 @@ for(const [file,names] of dependencies){
    character.children=parse('hd_has_matching_realm_state_faith_trigger = yes').children;
    adapted++;
   } else restored++;
-  equal(actual,expected,file+'/'+name);
+  compareSource(actual,expected,file+'/'+name);
  }
 }
 
@@ -181,4 +209,6 @@ for(const proxy of [false,true])for(const currency of ['gold','piety'])for(const
  assert.equal((proxy?actor:puppet).piety,1000);
  paymentCases++;
 }
+console.log('Puppet types, external event previews, custom actions and '+paymentCases+' payment cases passed.');
+assert.equal(drift.length,0,'Native definition differences ('+drift.length+'): '+drift.join(', '));
 console.log('PASS: '+checked+' native interaction definitions; both custom actions; '+restored+' native shared definitions, '+adapted+' Han adaptations, '+retained+' retained exception; '+paymentCases+' payment cases. Engine/UI acceptance remains pending.');

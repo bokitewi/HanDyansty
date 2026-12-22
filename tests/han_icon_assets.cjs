@@ -3,9 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const mod=path.resolve(__dirname,'..');
 const defs=f=>byName(parse(read(f)));
-const icons={xiaowei:'WJ_copper_turtle.dds',zhonglang:'WJ_silver_leopard.dds',jiangjun:'WJ_gold_tiger.dds'};
+const icons={duwei:'WJ_silver_leopard.dds',xiaowei:'WJ_copper_turtle.dds',zhonglang:'WJ_silver_leopard.dds',jiangjun:'WJ_gold_tiger.dds'};
 const military=defs('common/traits/WJ_military_rank_traits.txt');
-assert.equal(Object.keys(military).length,282);
+assert.equal(Object.keys(military).length,287);
 for(const [id,trait] of Object.entries(military))assert.equal(JSON.parse(one(trait,'icon').value),icons[id.split('_')[2]],id);
 const fv=one(one(defs('common/traits/WJ_peerage_traits.txt').WJ_peerage_trait,'icon'),'first_valid');
 const engine=runner({effects:{},triggers:{},values:{},primitives:{
@@ -42,5 +42,5 @@ for(const file of [...assets.map(x=>'gfx/interface/icons/traits/'+x),'gfx/interf
 }
 assert.equal(JSON.parse(one(defs('common/traits/WJ_zhongwai_traits.txt').WJ_zhongwai,'icon').value),'WJ_zhongwai.dds');
 assert(read('gui/WJ_baiguan_sidebar.gui').includes('gfx/interface/icons/WJ_han_seals/WJ_jade_dragon.dds'));
-console.log('PASS: 282 military mappings, peer ranks/princess/deceased/no-root icon selection, eight DDS sizes and sidebar reference. In-game rendering remains to be tested.');
+console.log('PASS: 287 military mappings, peer ranks/princess/deceased/no-root icon selection, eight DDS sizes and sidebar reference. In-game rendering remains to be tested.');
 

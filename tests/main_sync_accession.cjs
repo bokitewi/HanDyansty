@@ -5,9 +5,13 @@ const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const defs=p=>byName(parse(read(p)));
 const all=n=>[n,...(n.children||[]).flatMap(all)];
 const triggers=defs('common/scripted_triggers/zz_WJ_chinese_coronation_triggers.txt');
+triggers.WJ_miaoshi_imperial_title=defs('common/scripted_triggers/WJ_tianjia_miaoshi_triggers.txt').WJ_miaoshi_imperial_title;
+triggers.WJ_name_actual_emperor_trigger=defs('common/scripted_triggers/WJ_name_triggers.txt').WJ_name_actual_emperor_trigger;
 Object.assign(triggers,defs('common/scripted_triggers/hd_baiguan_triggers.txt'));
 const effects={...defs('common/scripted_effects/WJ_chinese_coronation_effects.txt'),
+ WJ_miaoshi_record_founder:defs('common/scripted_effects/WJ_tianjia_miaoshi_effects.txt').WJ_miaoshi_record_founder,
  ...defs('common/scripted_effects/zz_hd_218_history_effects.txt')};
+Object.assign(effects,defs('common/scripted_effects/WJ_real_fief_effects.txt'));
 effects.hd_apply_fixed_realm_name_effect=defs('common/scripted_effects/10_dlc_tgp_dynastic_cycle_scripted_effects.txt').hd_apply_fixed_realm_name_effect;
 const events=defs('events/WJ_chinese_coronation_events.txt');
 const activity=defs('common/activities/activity_types/coronation.txt').activity_coronation;
@@ -27,7 +31,12 @@ const nativeCalls=['WJ_miaoshi_initialize_effect','coronation_disburse_rewards_e
  'coronation_upgrade_oath_value_effect','coronation_chosen_oath_setup_effect','WJ_mr_end_request',
  'WJ_mr_clear_rank','WJ_title_style_reconcile','create_artifact_dynastic_imperial_seal_effect','WJ_rf_refresh_holder'];
 const dateValue=v=>v.split('.').reduce((a,b)=>a*100+Number(b),0);
+triggers.WJ_qin_hegemony_male_only=defs('common/scripted_triggers/WJ_qin_succession_triggers.txt').WJ_qin_hegemony_male_only;
+triggers.WJ_inner_emperor_trigger=defs('common/scripted_triggers/WJ_inner_court_triggers.txt').WJ_inner_emperor_trigger;
+effects.WJ_qin_ensure_law=defs('common/scripted_effects/WJ_qin_succession_effects.txt').WJ_qin_ensure_law;
 engine=runner({effects,triggers,values:{},primitives:{
+ is_tributary:(c,s,n)=>!!c.is_tributary===(n.value==='yes'),
+ game_start_date:(c,s,n)=>s.startDate===n.value,
  always:(c,s,n)=>n.value==='yes',
  has_ach_dlc_trigger:c=>c.dlc,
  has_game_rule:(c,s,n)=>c.rules.includes(n.value),
@@ -39,23 +48,27 @@ engine=runner({effects,triggers,values:{},primitives:{
  if(nativeCalls.includes(n.key)){(c.calls||=[]).push(n.key);return true;}
  if(n.key==='debug_log')return true;
  if(n.key==='add_character_flag'){(c.flags||=[]).push(n.value);return true;}
+ if(n.key==='add_realm_law_skip_effects'){c.laws.push(n.value);return true;}
  if(n.key==='add_realm_law'){c.laws=[n.value];return true;}
  if(n.key==='add_legitimacy'){c.legitimacy+=Number(n.value);return true;}
- if(n.key==='set_global_variable'){s.globals[n.value]=true;return true;}
+ if(n.key==='set_global_variable'){
+  const args=Object.fromEntries((n.children||[]).map(x=>[x.key,x.value]));
+  s.globals[n.value||args.name]=args.value===undefined?true:Number(args.value);return true;
+ }
  if(n.key==='trigger_event'){(c.queued||=[]).push(n.value||one(n,'id').value);return true;}
  if(n.key==='set_title_name_dynamic'){c.name=s.root.vars.new_realm_title_name;return true;}
  if(n.key==='hd_world_news_send_effect'){(c.news||=[]).push(one(n,'EVENT').value);return true;}
  return false;
 }});
-const houses=['nanyang_liu','pengcheng_liu','pengcheng_liu_1','pengcheng_liu_2','pengcheng_liu_3','pubian_liu','zhuojun_liu'];
+const houses=['nanyang_liu','pengcheng_liu','pengcheng_liu_1','pengcheng_liu_2','pengcheng_liu_3','pubian_liu','zhuojun_liu','anzhong_liu','tanxian_liu','house_lecheng_liu'];
 const houseMap=Object.fromEntries(houses.map(h=>['house:'+h,{id:h}]));
 for(const h of houses)assert(defs('common/dynasty_houses/zz_historical_dynasty_houses.txt')[h]);
 function ruler(h,king=true){
  const t={tier:5,vars:{},name:'旧国',is_noble_family_title:false,tgp_is_minister_title:false,is_landless_type_title:false};
  const c={...houseMap,is_alive:true,is_ai:false,is_landed:true,is_independent_ruler:true,
-  highest_held_title_tier:5,primary_title:t,governmentFlags:['government_is_celestial'],
+  highest_held_title_tier:5,primary_title:t,titles:[t],governmentFlags:['government_is_celestial'],
   vars:king?{wj_cr_independent_king:true}:{},flags:[],laws:['uncrowned'],rules:[],dlc:true,legitimacy:0,
-  house:houseMap['house:'+h]||{id:h},dynasty:{vars:{}}};t.holder=c;return c;
+  house:houseMap['house:'+h]||{id:h},dynasty:{vars:{}}};t.holder=c;c.top_liege=c;return c;
 }
 const valid=c=>engine.check(triggers.WJ_cr_can_plan.children,c);
 // All HUD/viewer routes resolve the court owner, not the viewer's personal rank.
@@ -67,9 +80,11 @@ assert(!canView(court));assert(!canView(vassal));
 assert(!engine.check(one(baiguan.hd_baiguan_open_effect,'is_valid').children,court));
 assert(!engine.check(hud.children,{},{}),'Observer has no owner');
 delete court.vars.wj_cr_independent_king;
-assert(canView(court));assert(canView(vassal),'Normal imperial heir does not need a coronation law');
+assert(!canView(court));assert(!canView(vassal),'The court window requires a hegemony');
 court.highest_held_title_tier=6;court.primary_title.tier=6;court.primary_title.is_landless_type_title=true;court.is_landed=false;
 assert(canView(court),'Keep main landless hegemon exception');
+assert(canView(vassal),'vassal uses the same hegemonic court');
+court.is_independent_ruler=false;assert(!canView(court));court.is_independent_ruler=true;
 court.governmentFlags=[];assert(!canView(court));
 for(const file of ['gui/hd_baiguan_window.gui','gui/hd_baiguan_dragon_window.gui',
  'gui/hd_central_army_secondary.gui','gui/hd_royal_secondary.gui','gui/hd_nobles_secondary.gui'])
@@ -107,7 +122,7 @@ for(const h of houses){
 }
 const ai=ruler('cao');ai.is_ai=true;ai.vars.wj_cr_218_historical_king=true;
 ai['character:sun_quan']=ai;
-assert(!valid(ai));engine.run('hd_sg218_jianzuo_allow_effect',ai,{root:ai});assert(valid(ai));
+assert(!valid(ai));engine.run('hd_sg218_jianzuo_allow_effect',ai,{root:ai,globals:{}});assert(valid(ai));
 assert(!engine.check(triggers.WJ_cr_can_plan.children,ai,{date:'228.1.1'}));
 assert(ai.vars.wj_cr_independent_king);assert.equal(ai.primary_title.name,'旧国');
 const player=ruler('cao');player.vars.wj_cr_218_historical_king=true;assert(valid(player));
@@ -130,4 +145,4 @@ for(const h of ['pubian_liu','cao']){
 const coverGui=read('gui/hd_baiguan_council_button.gui'), entryGui=read('gui/WJ_baiguan_sidebar.gui');
 const covers=new Set([...coverGui.slice(coverGui.indexOf('name = "hd_baiguan_native_cover_on"')).matchAll(/IsGameViewOpen\('([^']+)'\)/g)].map(m=>m[1]));
 for(const name of covers)assert(entryGui.includes("CloseGameView('"+name+"')"),'unclosed native cover: '+name);
-console.log('PASS: native-only activity, king entry/early law/retry/final promotion, six Han houses +3000 once, ordinary heir, DLC/rule/vassal gates, historical permit and post-choice history settlement; baiguan cover/close parity');
+console.log('PASS: native-only activity, king entry/early law/retry/final promotion, ten Han houses +3000 once, ordinary heir, DLC/rule/vassal gates, historical permit and post-choice history settlement; baiguan cover/close parity');

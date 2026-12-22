@@ -35,9 +35,11 @@ for(const key of ['WJ_rf_dissolve_title','WJ_rf_restore_destroyed_fief','WJ_fief
 delete triggers.not_involved_activity_trigger;
 delete triggers.WJ_ty_heavy_crime; // Concrete native charges are covered by tingyi_justice.cjs.
 let r;
-const list=(c,k)=>k.includes('consort')?c.consorts||[]:k.includes('child')?c.children||[]:k.includes('artifact')?c.artifacts||[]:k.includes('held_title')?c.titles||[]:k==='every_character_task_contract'?c.taskContracts||[]:k==='every_character_active_contract'?c.activeContracts||[]:c.players||[];
+const list=(c,k)=>k==='any_owned_story'?c.stories||[]:k.includes('consort')?c.consorts||[]:k.includes('child')?c.children||[]:k.includes('artifact')?c.artifacts||[]:k.includes('held_title')?c.titles||[]:k==='every_character_task_contract'?c.taskContracts||[]:k==='every_character_active_contract'?c.activeContracts||[]:c.players||[];
 const iter=(c,s,n,p)=>list(c,n.key).some(x=>r.check(n.children,x,{...s,prev:c},p));
+Object.assign(effects,{WJ_gs_revoke_proxy:defs('common/scripted_effects/WJ_gs_effects.txt').WJ_gs_revoke_proxy});
 r=runner({effects,triggers,values,primitives:{
+ has_variable_list:()=>false,
  is_independent_ruler:(c,_s,n)=>(c.top_liege===c)===(n.value==='yes'),
  game_start_date:(_c,s,n)=>(s.bookmark??'218.1.1')===n.value, // This succession matrix exercises legacy fief dissolution; former_fief_return covers the 190 handover.
  WJ_fief_powerless:c=>Boolean(c.isPowerlessFief),
@@ -100,7 +102,7 @@ r=runner({effects,triggers,values,primitives:{
  WJ_has_entry_road_trigger:(c,s,n)=>c.modifiers.some(x=>['WJ_bizhao_modifier','WJ_xiaolian_modifier','WJ_maocai_modifier'].includes(x))===(n.value==='yes'),
  WJ_ty_court_position_employed:(c,s,n,p)=>c.posts.includes(r.resolve(one(n,'TYPE').value,c,s,p)),
  tgp_is_minister_title:(c,s,n)=>Boolean(c.tgp_is_minister_title)===(n.value==='yes'),
- any_child:iter,any_consort:iter,any_character_artifact:iter,
+ any_child:iter,any_consort:iter,any_character_artifact:iter,any_owned_story:iter,
 },onEffect(n,c,s,p){
  if(n.key.startsWith('WJ_life_'))return true; // Separate life-record module boundary.
 

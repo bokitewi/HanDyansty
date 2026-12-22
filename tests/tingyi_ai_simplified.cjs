@@ -133,9 +133,11 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
  const titleKey = 'title:e_WJ_minister_cheng_xiang';
  const puppetKey = 'puppet:external_ruler_puppet';
  const puppets = runner({
-  effects,
-  triggers: {[ready.key]: ready, WJ_cx_han_adult, WJ_regency_celestial_hegemon},
+  effects:{...effects,WJ_gs_revoke_proxy:defs('common/scripted_effects/WJ_gs_effects.txt').WJ_gs_revoke_proxy,...defs('common/scripted_effects/hd_court_regent_effects.txt'),...defs('common/scripted_effects/WJ_chancellor_lifecycle_effects.txt')},
+  triggers: {...defs('common/scripted_triggers/WJ_tingyi_memorial_triggers.txt'),...defs('common/scripted_triggers/WJ_tingyi_triggers.txt'),
+  ...defs('common/scripted_triggers/WJ_ty_personnel_ai_triggers.txt'),WJ_cx_han_adult,WJ_regency_celestial_hegemon},
   primitives: {
+   has_variable_list:()=>false,
    has_tgp_dlc_trigger: () => true, has_pam_dlc_trigger: () => true,
    tgp_has_access_to_ministry_trigger: () => true,
    can_have_external_ruler_puppet_trigger: () => false,
@@ -144,22 +146,32 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
    is_diarch_of_target: (c, s, n) => puppets.resolve(n.value, c, s).diarch === c,
    is_councillor_of: (c, s, n) => c.employer === puppets.resolve(n.value, c, s),
    has_council_position: (c, s, n) => c.position === n.value,
-   WJ_ty_personnel_ai_can_consider: c => c.is_ai,
-   WJ_ty_personnel_ai_seeks_chancellor: (c, s, n) => n.value === 'no',
-   WJ_ty_inner: (c, s, n) => n.value === 'no',
   },
   onEffect(n, c, s) {
    if (n.key === 'WJ_ty_personnel_ai_consider') { c.ordinaryConsidered = true; return true; }
-   if (n.key === 'got_minister_position_effect') {
+   if (n.key === 'destroy_title') {
+      const title=puppets.resolve(n.value,c,s);
+      assert(title===c[titleKey]&&title.holder===c&&!c.employer);
+      c.titles=c.titles.filter(t=>t!==title);title.is_title_created=false;delete title.holder;
+      return true;
+    }
+    if (n.key === 'got_minister_position_effect') {
     assert.equal(s.councillor_liege, c.top_liege);
     assert.equal(one(n, 'MINISTER_POSITION').value, position);
-    c.titles.push(c[titleKey]);
-    if (c.grantSeat) { c.position = position; c.employer = s.councillor_liege; }
+    c.titles.push(c[titleKey]); c[titleKey].is_title_created=true; c[titleKey].holder=c;
+    if (c.grantSeat) {
+      c.position = position; c.liege = c.employer = s.councillor_liege;
+      puppets.run('WJ_cx_take_control',c,s);
+     }
     return true;
    }
    if (n.key === 'WJ_zw_clear') { c.commandCleared = true; return true; }
    if (n.key === 'add_character_flag') { c.flags.push(n.value); return true; }
-   if (n.key === 'set_puppet') {
+   if (n.key === 'clear_puppet_status') { if(c.puppeteer)delete c.puppeteer[puppetKey];delete c.puppeteer;return true; }
+    if (n.key === 'remove_puppet_modifiers_effect') return true;
+    if (n.key === 'send_interface_toast') { assert.equal(s.wj_cx_freed,c.old);c.notices=(c.notices||0)+1;return true; }
+    if (n.key === 'set_puppet') {
+     c.attempts=(c.attempts||0)+1;
     assert.equal(one(n, 'type').value, 'external_ruler_puppet');
     assert(puppets.check(puppetType.children, c, s));
     const emperor = puppets.resolve(one(n, 'target').value, c, s);
@@ -178,8 +190,9 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
   const emperor = {is_ai: true, is_adult: false, is_incapable: false, is_imprisoned: false, has_active_diarchy: true,
    diarch: c, highest_held_title_tier: 6, governmentFlags, law: 'celestial_bureaucracy_2', vars: {wj_zw_holder: militaryHolder},
    ['council_task:' + position]: {}};
-  c.top_liege = emperor;
-  c['title:h_china'] = {holder: emperor};
+  c.top_liege = emperor; emperor.is_alive = true;
+  emperor['title:h_china']={holder:emperor};
+  c['title:h_china'] = {holder: emperor,vars:{}};
   c[titleKey] = {is_title_created: false};
   return {c, emperor, militaryHolder, s: {root: c}};
  };
@@ -189,8 +202,8 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
   ({emperor}) => { emperor.law = 'celestial_bureaucracy_3'; },
   ({emperor}) => { emperor.has_active_diarchy = false; },
   ({emperor}) => { emperor.diarch = {}; },
-  ({emperor}) => { emperor.puppeteer = {}; },
-  ({c}) => { c[puppetKey] = {}; },
+
+
   ({c}) => { c[titleKey].is_title_created = true; },
   ({emperor}) => { emperor['council_task:' + position].councillor = {}; },
  ]) {
@@ -198,10 +211,11 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
   boundary(trial);
   assert(!puppets.check(ready.children, trial.c, trial.s), boundary.toString());
  }
- for (const state of ['child', 'incapable adult', 'no seat', 'already controlled']) {
+ for (const state of ['child', 'incapable adult', 'no seat', 'already controlled', 'replace both']) {
   const {c, emperor, militaryHolder, s} = setup();
   if (state === 'incapable adult') Object.assign(emperor, {is_adult: true, is_incapable: true});
   if (state === 'no seat') c.grantSeat = false;
+  if(state==='replace both'){emperor.puppeteer={[puppetKey]:emperor};c.old=c[puppetKey]={puppeteer:c,'title:h_china':c['title:h_china']};}
   if (state === 'already controlled') { c[puppetKey] = emperor; emperor.puppeteer = c; }
   assert(puppets.check(one(pulse, 'trigger').children, c, s));
   puppets.execute(one(pulse, 'effect').children, c, s);
@@ -209,8 +223,14 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
   assert(!puppets.check(one(pulse, 'trigger').children, c, s));
   assert.equal(emperor.puppeteer === c, c.grantSeat, state);
   assert.equal(militaryHolder.commandCleared === true, c.grantSeat, state);
+  assert.equal(c.titles.includes(c[titleKey]),c.grantSeat,state);
+  assert.equal(c['title:h_china'].vars.hd_court_regent===c,c.grantSeat,state);
   assert(!c.flags.length);
   if (c.grantSeat) assert(puppets.check(puppetType.children, c, s));
+  if(state==='replace both'){assert(!c.old.puppeteer);assert.equal(c.notices,1);}
+  puppets.run('WJ_cx_take_control',c,s);
+  assert.equal(c.attempts||0,Number(c.grantSeat&&state!=='already controlled'));
+  assert.equal(c.notices||0,Number(state==='replace both'));
  }
  const {c, emperor, s} = setup();
  c.prestige = 50;
@@ -218,5 +238,5 @@ console.log('PASS: regency reform, nine gifts, and dedicated AI opportunities fo
  assert(puppets.check(one(pulse, 'trigger').children, c, s));
  puppets.execute(one(pulse, 'effect').children, c, s);
  assert.equal(c.ordinaryConsidered, true);
- console.log('PASS: scripted AI chancellor runs from the personnel pulse and only claims an unclaimed emperor after the seat is granted.');
+ console.log('PASS: scripted AI chancellor runs from the personnel pulse and transfers control exactly once after a real seat grant.');
 }

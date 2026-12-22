@@ -98,8 +98,9 @@ for(const [key,wrong] of [['wj_gs_result',2],['wj_ty_topic',5],['wj_ty_office',2
 }
 live.vars.wj_ty_proposer=other;assert(ready(), "the holder of the writ may be nominated by another official");
 delete candidate.vars.wj_pq_appointment_writ;assert(!ready());
-// Self-appointment uses the current office, the phase and swing. No prison or puppet fixture is provided.
-const roles=load('scripted_triggers',['tingyi_appointment_triggers','regency_manual_triggers']);
+// The actual regent still needs the basic qualifications of the office.
+const roles=load('scripted_triggers',['tingyi_appointment_triggers','regency_manual_triggers','chancellor_triggers']);
+Object.assign(candidate,{is_alive:true,is_adult:true,is_imprisoned:false,is_incapable:false,top_liege:crown,governmentFlags:['government_is_celestial']});
 const entry=runner({triggers:roles,values:{},primitives:{
  hd_cycle_phase_is_struggle_trigger:c=>c.phase==='struggle',hd_cycle_phase_is_standoff_trigger:c=>c.phase==='standoff',
  is_diarch_of_target:(c,s,n)=>entry.resolve(n.value,c,s).diarch===c,
@@ -261,7 +262,7 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
  }});
  target['title:h_china']=realm;other['title:h_china']=realm;
  const house={};
- const arrest=(tier,t)=>({vars:{wj_ty_topic:11,wj_ty_tier:tier,wj_ty_target:t},'title:h_china':realm});
+ const arrest=(tier,t)=>({vars:{wj_ty_emperor:realm.holder,wj_ty_topic:11,wj_ty_tier:tier,wj_ty_target:t},'title:h_china':realm});
  const who=()=>({vars:{},house,is_alive:true,is_imprisoned:false,'title:h_china':realm});
  const a=who(),b=who();realm.holder={};
  for(const [first,second] of [[1,2],[2,1],[2,2],[1,1]]){
@@ -273,7 +274,7 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
  }
  const free=c=>check.check(triggers.WJ_prison_unreserved.children,c);
  for(const action of [4,5]){
-  const doc={vars:{wj_ty_topic:25,wj_ty_tier:action,wj_ty_target:target},list:[]};
+  const doc={'title:h_china':realm,vars:{wj_ty_emperor:realm.holder,wj_ty_topic:25,wj_ty_tier:action,wj_ty_target:target},list:[]};
   realm.cases=[doc];assert(!free(target));assert(free(other));
   delete doc.vars.wj_ty_target;doc.list=[target,other];assert(!free(target));assert(!free(other));
   realm.cases=[];assert(free(target));
@@ -300,7 +301,7 @@ console.log('PASS proposal threshold, own and other portfolios, partial and suff
  assert(!can());province.neighbor=core;assert(can());
  province.tier=3;assert(!can());province.tier=4;member.local=false;assert(!can());member.local=true;
  province.vars.wj_dd_core=core;assert(!can());delete province.vars.wj_dd_core;
- const draft={vars:{wj_ty_topic:6,wj_ty_tier:2,wj_ty_dd_member:member},list:[]};
+ const draft={'title:h_china':han,vars:{wj_ty_emperor:emperor,wj_ty_topic:6,wj_ty_tier:2,wj_ty_dd_member:member},list:[]};
  han.cases=[draft];assert(!can());delete draft.vars.wj_ty_dd_member;draft.list=[member];assert(!can());
  han.cases=[];assert(can());
 }

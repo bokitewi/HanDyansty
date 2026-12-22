@@ -1,6 +1,6 @@
 'use strict';
 // node tests/hbirth_spawn_param_calls.cjs [generated_effects_override]
-// 2026-11-30 日志修复：历史出生生成脚本不得给无参数的 scripted effect 传参（hd_hb_spawn_new_effect 已暂停生成、不接受 ID）。
+// 2026-11-30 日志修复：历史出生生成脚本不得给无参数的 scripted effect 传参。
 // 1) 静态：hbirth 生成/核心文件里所有带子块的 scripted effect 调用，被调定义须用到每个传入的 $KEY$。
 // 2) 动态：每个旧档兜底效果（hd_hb_f_*）都从两个派发入口（年度补跑 hd_hb_c<年> / 月度排期 on_action hd_hb_o_*）可达，
 //    人物已存在时沿用并写指针，不存在时不生成任何人（只接管已存在人物）。
@@ -45,6 +45,8 @@ console.log('PASS 静态：hbirth 生成/核心效果无带参调用无参定义
 
 // 2) 动态：两个派发入口 × 人物存在/不存在
 const fallbacks = Object.keys(gen).filter(k => /^hd_hb_f_.+_effect$/.test(k));
+assert(genSrc.includes('fguard = (f\'exists = character:{cid} NOR'));
+for(const name of fallbacks)assert.equal(one(one(one(gen[name],'if'),'limit'),'exists').value,'character:'+name.slice(8,-7));
 assert(fallbacks.length >= 16, '旧档兜底效果数量异常 ' + fallbacks.length);
 const ona = byName(parse(read(onaPath)));
 const yearly = Object.keys(gen).filter(k => /^hd_hb_c\d+_effect$/.test(k));
@@ -75,10 +77,11 @@ for (const f of fallbacks) {
   const o = Object.keys(ona).find(k => callsOf(one(ona[k], 'effect')).includes(f));
   assert(o, f + ' 不在月度排期 on_action 里');
   for (const entry of ['now', 'schedule']) {
-    for (const exists of [true, false]) {
+    for (const state of ['alive','dead','absent']) {
+      const exists=state!=='absent';
       const globals = {};
       const world = {};
-      const person = {name: cid, vars: {}, flags: [], is_alive: true};
+      const person = {name: cid, vars: {}, flags: [], is_alive: state==='alive'};
       if (exists) world['character:' + cid] = person;
       const ctx = new Proxy({vars: {}}, {get: (t, k) => {
         if (typeof k === 'string' && k.startsWith('global_var:')) return globals[k.slice(11)];
@@ -107,7 +110,7 @@ for (const f of fallbacks) {
       else engine.execute(one(ona[o], 'effect').children, ctx, scopes);
       if (exists) {
         assert.equal(globals['hd_hb_p_' + cid], person, `${f}/${entry}: 已存在人物应被沿用并写指针`);
-        assert(person.flags.includes('hd_popclean_protect'), `${f}/${entry}: 沿用人物应加清理保护`);
+        assert.equal(person.flags.includes('hd_popclean_protect'),state==='alive', `${f}/${entry}: 沿用人物应加清理保护`);
       } else {
         assert(!Object.hasOwn(globals, 'hd_hb_p_' + cid), `${f}/${entry}: 人物不存在时不应写指针`);
       }
@@ -115,4 +118,4 @@ for (const f of fallbacks) {
     }
   }
 }
-console.log(`PASS 动态：${fallbacks.length} 个旧档兜底效果 × 2 入口 × 存在/不存在 = ${runs} 次，只接管已存在人物、不生成`);
+console.log(`PASS 动态：${fallbacks.length} 个旧档兜底效果 × 2 入口 × 在世/已故/不存在 = ${runs} 次，只接管已存在人物、不生成`);
