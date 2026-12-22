@@ -1,41 +1,114 @@
 ﻿# 冒险者落地：旧部改编为事件兵（2026-11-01 boki）。效果见 zz_hd_lmc_effects.txt。
-# 只追加，不占用原版钩子的 effect。两个钩子都只排队，延后 1 天统一执行（避开头衔/政体变更途中）。
-on_government_change = { on_actions = { hd_lmc_on_government_change } }
-on_title_gain = { on_actions = { hd_lmc_on_title_gain } }
+# 只在本人当过无地冒险者时认领营地，避免有地君主继承营地后被误转。
+on_game_start_after_lobby = { on_actions = { hd_lmc_starting_camps } }
+on_government_change = { on_actions = { hd_lmc_enter_camp hd_lmc_on_government_change } }
+on_title_gain = { on_actions = { hd_lmc_gain_camp hd_lmc_on_title_gain } }
+on_title_gain_inheritance = { on_actions = { hd_lmc_on_title_gain } }
+on_title_gain_usurpation = { on_actions = { hd_lmc_on_title_gain } }
+on_title_lost = { on_actions = { hd_lmc_on_camp_lost } }
+on_title_destroyed = { on_actions = { hd_lmc_on_camp_destroyed } }
+
+hd_lmc_starting_camps = {
+	effect = {
+		every_independent_ruler = {
+			limit = { government_has_flag = government_is_landless_adventurer is_landed = no }
+			hd_lmc_start_effect = yes
+		}
+	}
+}
+
+hd_lmc_enter_camp = {
+	trigger = {
+		is_alive = yes
+		government_has_flag = government_is_landless_adventurer
+		is_landed = no
+	}
+	effect = { hd_lmc_start_effect = yes }
+}
+
+# 建营时头衔变量可能尚未填入。营地继承人也从这里登记。
+hd_lmc_gain_camp = {
+	trigger = {
+		is_alive = yes
+		government_has_flag = government_is_landless_adventurer
+		is_landed = no
+		scope:title = { tier = tier_duchy is_landless_type_title = yes }
+	}
+	effect = { hd_lmc_start_effect = yes }
+}
 
 # 冒险者政体换成别的政体。ROOT = 角色；scope:old_government = 原政体。
 hd_lmc_on_government_change = {
 	trigger = {
 		is_alive = yes
 		scope:old_government = { government_type_has_flag = government_is_landless_adventurer }
+		NOT = { government_has_flag = government_is_landless_adventurer }
 	}
 	effect = { hd_lmc_queue_effect = yes }
 }
 
-# 兜底：拿到有地头衔时仍是冒险者政体（脚本授地不一定换政体）。ROOT = 新持有人；scope:title = 头衔。
+# 不按授地原因筛选。已换政体者凭本次冒险身份识别，不凭有无营地猜测。
 hd_lmc_on_title_gain = {
 	trigger = {
 		is_alive = yes
-		government_has_flag = government_is_landless_adventurer
-		scope:title = { is_landless_type_title = no }
+		OR = {
+			has_character_flag = hd_lmc_active
+			government_has_flag = government_is_landless_adventurer
+		}
+		scope:title = {
+			is_landless_type_title = no
+			is_noble_family_title = no
+			NOT = { has_variable = adventurer_creation_reason }
+		}
 	}
 	effect = { hd_lmc_queue_effect = yes }
 }
 
-# 延后执行。ROOT = 角色。
+# 交出营地和直接销毁营地分别提供 scope:title 和 scope:landed_title。
+hd_lmc_on_camp_lost = {
+	trigger = {
+		has_character_flag = hd_lmc_active
+		is_alive = yes
+		scope:title = { has_variable = adventurer_creation_reason }
+	}
+	effect = { hd_lmc_leave_camp_effect = { CAMP = scope:title } }
+}
+
+hd_lmc_on_camp_destroyed = {
+	trigger = {
+		has_character_flag = hd_lmc_active
+		is_alive = yes
+		scope:landed_title = { has_variable = adventurer_creation_reason }
+	}
+	effect = { hd_lmc_leave_camp_effect = { CAMP = scope:landed_title } }
+}
+
+# 首次转场后的第 1 至 7 天逐日核实。旧回调不能在新一轮排队当天结算。
 hd_lmc_convert = {
 	trigger = {
 		is_alive = yes
 		has_character_flag = hd_lmc_pending
+		NOT = { var:hd_lmc_check_date = current_date }
 	}
 	effect = {
-		remove_character_flag = hd_lmc_pending
+		change_variable = { name = hd_lmc_checks_left add = -1 }
 		if = {
-			limit = { is_landed = yes }
+			limit = {
+				is_landed = yes
+				has_any_landed_title_trigger = yes
+				OR = { exists = capital_province exists = location }
+			}
 			hd_lmc_convert_effect = yes
+			hd_lmc_clear_pending_effect = yes
+		}
+		else_if = {
+			limit = { var:hd_lmc_checks_left >= 1 }
+			set_variable = { name = hd_lmc_check_date value = current_date days = 8 }
+			trigger_event = { on_action = hd_lmc_convert days = 1 }
 		}
 		else = {
-			debug_log = "hd_lmc: queued but not landed, skipped"
+			hd_lmc_clear_pending_effect = yes
+			debug_log = "hd_lmc: no landed title or location within 7 days"
 		}
 	}
 }

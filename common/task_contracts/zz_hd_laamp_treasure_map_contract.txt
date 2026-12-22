@@ -1,0 +1,729 @@
+﻿laamp_treasure_map_contract = {
+	group = laamp_contracts_noticeboard_group #These are created in the Visit Local Settlement-decision
+	icon = "gfx/interface/icons/character_interactions/icon_contract_escort.dds"
+
+	# Validity Triggers
+	valid_to_create = {
+		# Standard triggers.
+		valid_laamp_basic_trigger = {
+			EMPLOYER = scope:employer
+			LAAMP = root
+		}
+		employer_has_treasury_to_offer_job_trigger = yes
+		valid_laamp_sensible_start_trigger = yes
+		# Specific flavour triggers.
+		#There can only be one contract of this type at a time
+		any_task_contract = {
+			NOT = { has_task_contract_type = laamp_treasure_map_contract }
+		}
+	}
+	valid_to_accept = {
+		# Standard triggers.
+		valid_laamp_basic_accept_only_trigger = yes
+		valid_laamp_basic_trigger = {
+			EMPLOYER = scope:employer
+			LAAMP = root
+		}
+		#We're not already enrolled in a treasure map contract
+		NOT = {
+			any_character_artifact = { has_variable = 1025_treasure_map }
+		}
+	}
+	valid_to_continue = {
+		#We haven't already located the treasure
+		trigger_if = {
+			limit = {
+				NOT = { has_variable = 0045_used_map }
+			}
+			root.task_contract_taker = {
+				any_character_artifact = { has_variable = 1025_treasure_map }
+			}
+		}
+		#The employer is still alive and free
+		root.task_contract_employer = {
+			is_alive = yes
+			is_imprisoned = no
+			is_incapable = no
+		}
+		# Standard triggers.
+		valid_laamp_basic_trigger = {
+			EMPLOYER = root.task_contract_employer
+			LAAMP = root.task_contract_taker
+		}
+	}
+	valid_to_keep = {
+		# Standard triggers.
+		valid_laamp_basic_trigger = {
+			EMPLOYER = root.task_contract_employer
+			LAAMP = root.task_contract_taker
+		}
+	}
+
+	weight = {
+		# Standard weights.
+		value = task_contract_weight_interesting_somewhat_rare_value
+		add = laamp_contracts_weight_up_transport_value
+		add = task_contract_weight_employer_contact_list_value
+		scope:employer = { multiply = task_contract_weight_by_tier_value }
+	}
+
+	# On_Actions
+	on_accepted = {
+		task_contract_taker = { play_sound_effect = "event:/DLC/EP3/SFX/UI/Contracts/ep3_ui_contracts_accept_contract" }
+		save_scope_as = task_contract
+		task_contract_taker = { save_scope_as = task_contract_taker }
+		task_contract_employer = { save_scope_as = task_contract_employer }
+
+		#Create quest item Treasure Map
+		scope:task_contract_taker = {
+			create_artifact = {
+				name = treasure_map
+				description = treasure_map_desc
+				modifier = artifact_monthly_minor_prestige_1_modifier
+				type = miscellaneous
+				visuals = pocket_map
+				max_durability = 10
+				history = {
+					type = given
+					actor = scope:task_contract_employer
+					recipient = scope:task_contract_taker
+					location = scope:task_contract.var:contract_picked_up_in_location
+				}
+				save_scope_as = newly_created_map
+			}
+			#Set variables
+			scope:newly_created_map ?= {
+				set_variable = 1025_treasure_map
+				set_variable = {
+					name = picked_up_in_location
+					value = scope:task_contract.var:contract_picked_up_in_location
+				}
+				set_variable = {
+					name = artifact_treasure_location
+					value = scope:task_contract.var:contract_treasure_location
+				}
+				if = {
+					limit = {
+						exists = var:picked_up_in_location
+						exists = var:artifact_treasure_location
+					}
+					set_artifact_description = treasure_map_desc
+				}
+			}
+			#Chuck the employer in there as well
+			add_courtier = scope:task_contract_employer
+			scope:task_contract_employer = {
+				add_character_flag = {
+					flag = blocked_from_leaving
+					years = 11 #The map should break first, and is set to 10 years
+				}
+			}
+			trigger_event = ep3_contract_event.0043
+		}
+	}
+
+	#Employer died? Map decayed?
+	on_invalidated = {
+		#Employer unavailable
+		if = {
+			limit = {
+				task_contract_employer = {
+					OR = {
+						is_alive = no
+						has_trait = incapable
+						is_imprisoned = yes
+					}
+				}
+			}
+			task_contract_employer = { save_scope_as = task_contract_employer }
+			#Save the location of the employer
+			var:contract_picked_up_in_location = { save_scope_as = original_contract_location }
+			#Save contract
+			save_scope_as = task_contract
+			#Save tier, realistically always 1
+			save_scope_value_as = {
+				name = task_contract_tier
+				value = root.task_contract_tier
+			}
+			#Save the destination
+			var:contract_treasure_location ?= { save_scope_as = task_contract_destination }
+			#Destroy the historical artifact if the LAAMP is an AI
+			if = {
+				limit = {
+					has_variable = has_unique_historical_artifact
+					task_contract_taker = { is_ai = yes }
+				}
+				var:has_unique_historical_artifact = { save_scope_as = historical_artifact }
+				hidden_effect = { destroy_artifact = scope:historical_artifact }
+			}
+			#Send the appropriate event
+			task_contract_taker = {
+				set_variable = {
+					name = invalidated_task_contract_type
+					value = flag:laamp_treasure_map_contract
+				}
+				#Dead
+				if = {
+					limit = {
+						scope:task_contract_employer = { is_alive = no }
+					}
+					trigger_event = ep3_contract_event.0041
+				}
+				#Incapable
+				if = {
+					limit = {
+						scope:task_contract_employer = { has_trait = incapable }
+					}
+					trigger_event = ep3_contract_event.0041
+				}
+				#Imprisoned
+				if = {
+					limit = {
+						scope:task_contract_employer = { is_imprisoned = yes }
+					}
+					#Save the invalidation flag
+					save_scope_value_as = {
+						name = task_contract_invalidation_reason
+						value = flag:unlanded_employer_is_imprisoned
+					}
+					trigger_event = ep3_contract_event.0012
+				}
+			}
+			#No longer excavating
+			remove_variable ?= ep3_laamp_decision_1000_is_excavating
+		}
+		#Decay-destroyed map is handled via on_artifact_broken_through_decay, leading to ep3_contract_event.0040
+	}
+
+	task_contract_reward = {
+		#Something to display in the Contract Reward window. Not actually used.
+		success_qualified = {
+			effect = {
+				save_scope_as = task_contract
+				if = { # Camp building extra Criminal Rewards: +50%.
+					limit = {
+						task_contract_taker.domicile ?= { has_domicile_parameter = camp_improved_criminal_contract_rewards }
+					}
+					save_scope_value_as = { name = extra_reward value = flag:yes }
+				}
+				else = { # Standard Reward.
+					save_scope_value_as = { name = extra_reward value = flag:no }
+				}
+				#Check for provision overflows
+				save_scope_value_as = {
+					name = provisions_to_add_value
+					value = {
+						value = task_contract_taker.domicile.max_provisions
+						max = old_adventurer_stashed_provisions_value
+					}
+				}
+				save_scope_value_as = {
+					name = total_provisions_after_reward_value
+					value = {
+						value = task_contract_taker.domicile.provisions
+						add = scope:provisions_to_add_value
+					}
+				}
+				#If there is an overflow
+				if = {
+					limit = { scope:total_provisions_after_reward_value > task_contract_taker.domicile.max_provisions }
+					save_scope_value_as = {
+						name = provisions_to_add_value
+						value = {
+							value = task_contract_taker.domicile.max_provisions
+							subtract = task_contract_taker.domicile.provisions
+						}
+					}
+					save_scope_value_as = {
+						name = provisions_overflow_value
+						value = {
+							value = scope:total_provisions_after_reward_value
+							subtract = task_contract_taker.domicile.max_provisions
+						}
+					}
+					save_scope_value_as = {
+						name = provisions_transformed_to_gold_value
+						value = {
+							value = scope:total_provisions_after_reward_value
+							subtract = task_contract_taker.domicile.max_provisions
+							multiply = 0.05
+						}
+					}
+				}
+				task_contract_taker = {
+					scope:task_contract.task_contract_employer = {
+						pay_short_term_gold = {
+							target = scope:task_contract.task_contract_taker
+							gold = {
+								value = {
+									value = old_adventurer_stashed_gold_value
+									#Extra rewards
+									if = {
+										limit = { scope:extra_reward = flag:yes }
+										multiply = task_contract_extra_reward_multiplier_value
+									}
+								}
+							}
+						}
+					}
+					stress_and_fulfillment_impact = {
+						base = major_stress_impact_loss
+						honest = minor_stress_impact_loss
+					}
+					#1000 seems like a fine, round number for some old adventurer to have stashed somewhere
+					domicile ?= {
+						change_provisions = {
+							#We're capped
+							if = {
+								limit = { provisions >= max_provisions }
+								value = 0 #No provisions, you're full
+							}
+							#We're not capped and our max cap is less than 1000
+							else_if = {
+								limit = { max_provisions < old_adventurer_stashed_provisions_value }
+								value = {
+									value = max_provisions
+									subtract = provisions
+								}
+							}
+							#We're not capped and our max cap is equal to -or more- than 1000
+							else = {
+								value = {
+									value = max_provisions
+									subtract = provisions
+									max = old_adventurer_stashed_provisions_value
+								}
+							}
+						}
+					}
+					#Inform the player about the overflow
+					if = {
+						limit = { exists = scope:provisions_transformed_to_gold_value }
+						custom_tooltip = {
+							text = overflowing_provisions_to_gold.tt
+							add_gold = scope:provisions_transformed_to_gold_value
+						}
+					}
+				}
+			}
+		}
+		#Handled in ep3_contract_event.0050
+		success_standard = {
+			visible = no
+			effect = {
+				task_contract_taker = { play_sound_effect = "event:/DLC/EP3/SFX/UI/Contracts/ep3_ui_contracts_success_on_contract" }
+				save_scope_as = task_contract
+				if = { # Camp building extra Criminal Rewards: +50%.
+					limit = {
+						task_contract_taker.domicile ?= { has_domicile_parameter = camp_improved_criminal_contract_rewards }
+					}
+					save_scope_value_as = { name = extra_reward value = flag:yes }
+				}
+				else = { # Standard Reward.
+					save_scope_value_as = { name = extra_reward value = flag:no }
+				}
+				#Check for provision overflows
+				if = {
+					limit = { task_contract_taker.domicile.max_provisions < old_adventurer_stashed_provisions_value }
+					save_scope_value_as = {
+						name = provisions_to_add_value
+						value = task_contract_taker.domicile.max_provisions
+					}
+				}
+				else = {
+					save_scope_value_as = {
+						name = provisions_to_add_value
+						value = old_adventurer_stashed_provisions_value
+					}
+				}
+				save_scope_value_as = {
+					name = total_provisions_after_reward_value
+					value = {
+						value = task_contract_taker.domicile.provisions
+						add = scope:provisions_to_add_value
+					}
+				}
+				#If there is an overflow
+				if = {
+					limit = { scope:total_provisions_after_reward_value > task_contract_taker.domicile.max_provisions }
+					save_scope_value_as = {
+						name = provisions_to_add_value
+						value = {
+							value = task_contract_taker.domicile.max_provisions
+							subtract = task_contract_taker.domicile.provisions
+						}
+					}
+					save_scope_value_as = {
+						name = provisions_overflow_value
+						value = {
+							value = scope:total_provisions_after_reward_value
+							subtract = task_contract_taker.domicile.max_provisions
+						}
+					}
+					save_scope_value_as = {
+						name = provisions_transformed_to_gold_value
+						value = {
+							value = scope:total_provisions_after_reward_value
+							subtract = task_contract_taker.domicile.max_provisions
+							multiply = 0.05
+						}
+					}
+				}
+				#The actual toast
+				task_contract_taker = {
+					send_interface_toast = {
+						title = laamp_transport_contract.success
+						left_icon = scope:task_contract.task_contract_taker
+						right_icon = scope:task_contract.task_contract_employer
+						#Historical Artifact 'transferred owner'
+						if = {
+							limit = {
+								scope:task_contract = { has_variable = has_unique_historical_artifact }
+							}
+							scope:task_contract = {
+								var:has_unique_historical_artifact = { save_scope_as = historical_artifact }
+							}
+							show_as_tooltip = {
+								scope:historical_artifact = { set_owner = scope:task_contract.task_contract_employer }
+							}
+						}
+						#Random Jewellry 'transferred owner'
+						if = {
+							limit = {
+								scope:task_contract = { has_variable = has_jewelry_artifact }
+							}
+							scope:task_contract = {
+								var:has_jewelry_artifact = { save_scope_as = jewelry_artifact }
+							}
+							show_as_tooltip = {
+								scope:jewelry_artifact = { set_owner = scope:task_contract.task_contract_employer }
+							}
+						}
+						#Gold reward
+						if = {
+							limit = { is_ai = no }
+							scope:task_contract.task_contract_employer = {
+								if = {
+									limit = { exists = scope:historical_artifact }
+									scope:task_contract.task_contract_employer = {
+										pay_short_term_gold = {
+											target = scope:task_contract.task_contract_taker
+											gold = {
+												value = {
+													value = old_adventurer_stashed_gold_value
+													multiply = 4
+													#Extra rewards
+													if = {
+														limit = { scope:extra_reward = flag:yes }
+														multiply = task_contract_extra_reward_multiplier_value
+													}
+												}
+											}
+										}
+									}
+								}
+								else_if = {
+									limit = { exists = scope:jewelry_artifact }
+									pay_short_term_gold = {
+										target = scope:task_contract.task_contract_taker
+										gold = {
+											value = {
+												value = old_adventurer_stashed_gold_value
+												multiply = {
+													value = scope:task_contract.var:has_jewelry_artifact.artifact_rarity
+													subtract = 1
+												}
+												#Extra rewards
+												if = {
+													limit = { scope:extra_reward = flag:yes }
+													multiply = task_contract_extra_reward_multiplier_value
+												}
+											}
+										}
+									}
+								}
+								else_if = {
+									limit = {
+										scope:task_contract = { has_variable = treasure_gold_great }
+									}
+									pay_short_term_gold = {
+										target = scope:task_contract.task_contract_taker
+										gold = {
+											value = {
+												value = old_adventurer_stashed_gold_value
+												multiply = 1.5
+												#Extra rewards
+												if = {
+													limit = { scope:extra_reward = flag:yes }
+													multiply = task_contract_extra_reward_multiplier_value
+												}
+											}
+										}
+									}
+								}
+								else_if = {
+									limit = {
+										scope:task_contract = {
+											has_variable = {
+												name = treasure_gold_mediocre
+												name = treasure_gold_poor
+											}
+										}
+									}
+									pay_short_term_gold = {
+										target = scope:task_contract.task_contract_taker
+										gold = {
+											value = {
+												value = old_adventurer_stashed_gold_value
+												multiply = 1.25
+												#Extra rewards
+												if = {
+													limit = { scope:extra_reward = flag:yes }
+													multiply = task_contract_extra_reward_multiplier_value
+												}
+											}
+										}
+									}
+								}
+								else_if = {
+									limit = {
+										scope:task_contract = { has_variable = treasure_pillaged }
+									}
+									pay_short_term_gold = {
+										target = scope:task_contract.task_contract_taker
+										gold = {
+											value = {
+												value = old_adventurer_stashed_gold_value
+												#Extra rewards
+												if = {
+													limit = { scope:extra_reward = flag:yes }
+													multiply = task_contract_extra_reward_multiplier_value
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+						#For AI
+						else = {
+							add_short_term_gold = {
+								value = {
+									value = old_adventurer_stashed_gold_value
+									#Extra rewards
+									if = {
+										limit = { scope:extra_reward = flag:yes }
+										multiply = task_contract_extra_reward_multiplier_value
+									}
+								}
+							}
+						}
+						#Prestige reward
+						if = {
+							limit = { exists = scope:historical_artifact }
+							add_prestige = {
+								value = {
+									value = major_prestige_gain
+									multiply = hd_adv_contract_prestige_mult
+									#Extra rewards
+									if = {
+										limit = { scope:extra_reward = flag:yes }
+										multiply = task_contract_extra_reward_multiplier_value
+									}
+								}
+							}
+						}
+						#Stress loss -- less stress loss if you gained more gold and vice versa (for doing a good thing)
+						if = {
+							limit = {
+								NOT = { exists = scope:historical_artifact }
+							}
+							if = {
+								limit = {
+									OR = {
+										exists = scope:jewelry_artifact
+										scope:task_contract = { has_variable = treasure_gold_great }
+									}
+								}
+								stress_and_fulfillment_impact = {
+									base = minor_stress_impact_loss
+									honest = minor_stress_impact_loss
+								}
+							}
+							else_if = {
+								limit = {
+									scope:task_contract = {
+										has_variable = {
+											name = treasure_gold_mediocre
+											name = treasure_gold_poor
+										}
+									}
+								}
+								stress_and_fulfillment_impact = {
+									base = medium_stress_impact_loss
+									honest = minor_stress_impact_loss
+								}
+							}
+							else_if = {
+								limit = {
+									scope:task_contract = { has_variable = treasure_pillaged }
+								}
+								stress_and_fulfillment_impact = {
+									base = major_stress_impact_loss
+									honest = minor_stress_impact_loss
+								}
+							}
+						}
+						#Lose some Gallowsbait xp
+						if = {
+							limit = {
+								#... you can't steal a view
+								NOT = {
+									scope:task_contract = { has_variable = has_scenic_riches }
+								}
+							}
+							#Lose some Gallowsbait xp
+							if = {
+								limit = {
+									has_trait = gallowsbait
+									has_trait_xp = {
+										trait = gallowsbait
+										track = thief
+										value > 0
+									}
+								}
+								laamp_rewards_apply_criminal_xp_effect = {
+									TRACK = thief
+									XP_MIN = negative_small_lifestyle_random_xp_low
+									XP_MAX = negative_small_lifestyle_random_xp_low
+								}
+							}
+						}
+						#Inform the player about the overflow
+						if = {
+							limit = { exists = scope:provisions_transformed_to_gold_value }
+							custom_tooltip = {
+								text = overflowing_provisions_to_gold.tt
+								add_gold = scope:provisions_transformed_to_gold_value
+							}
+						}
+						#Throw the historical artifact back in the pool
+						if = {
+							limit = { exists = scope:historical_artifact }
+							hidden_effect = { destroy_artifact = scope:historical_artifact }
+						}
+					}
+					#1000 seems like a fine, round number for some old adventurer to have stashed somewhere
+					domicile ?= {
+						change_provisions = {
+							#We're capped
+							if = {
+								limit = { provisions = max_provisions }
+								value = 0 #No provisions, you're full
+							}
+							#We're not capped and our max cap is less than 1000
+							else_if = {
+								limit = { max_provisions < old_adventurer_stashed_provisions_value }
+								value = {
+									value = max_provisions
+									subtract = provisions
+								}
+							}
+							#We're not capped and our max cap is equal to -or more- than 1000
+							else = {
+								value = {
+									value = max_provisions
+									subtract = provisions
+									max = old_adventurer_stashed_provisions_value
+								}
+							}
+						}
+					}
+					#Sweep, sweep.
+					hidden_effect = {
+						if = {
+							limit = {
+								any_character_artifact = { has_variable = 1025_treasure_map }
+							}
+							random_character_artifact = {
+								limit = { has_variable = 1025_treasure_map }
+								destroy_artifact = this
+							}
+						}
+					}
+					#No longer excavating
+					remove_variable ?= ep3_laamp_decision_1000_is_excavating
+				}
+			}
+		}
+		#Handled in ep3_contract_event.0045
+		failure_standard = {
+			positive = no
+			effect = {
+				task_contract_taker = { play_sound_effect = "event:/DLC/EP3/SFX/UI/Contracts/ep3_ui_contracts_failure_on_contract" }
+				save_scope_as = task_contract
+				scope:task_contract = {
+					if = {
+						limit = { has_variable = has_unique_historical_artifact }
+						task_contract_taker = { #Pretty inconsequential, since you couldn't really determine ahead of time
+							send_interface_toast = {
+								title = laamp_transport_contract.transport_failed
+								left_icon = scope:task_contract.task_contract_taker
+								right_icon = scope:task_contract.task_contract_employer
+								#And this adventurer doesn't want to see you again
+								progress_towards_rival_effect = {
+									REASON = rival_mia_contract
+									CHARACTER = scope:task_contract.task_contract_employer
+									OPINION = 0
+								}
+								reverse_add_opinion = {
+									modifier = stole_artifact_from_me
+									target = scope:task_contract.task_contract_employer
+									opinion = -50
+								}
+								add_prestige = medium_prestige_loss
+							}
+						}
+					}
+					else = {
+						task_contract_taker = { #Pretty inconsequential, since you couldn't really determine ahead of time
+							send_interface_toast = {
+								title = laamp_transport_contract.transport_failed
+								left_icon = scope:task_contract.task_contract_taker
+								right_icon = scope:task_contract.task_contract_employer
+								#And this adventurer doesn't want to see you again
+								hidden_effect = { #For narrative reasons. For mechanical reasons, this character won't get picked in Visit Settlement again
+									progress_towards_rival_effect = {
+										REASON = rival_mia_contract
+										CHARACTER = scope:task_contract.task_contract_employer
+										OPINION = 0
+									}
+								}
+								reverse_add_opinion = {
+									modifier = disappointed_opinion
+									target = scope:task_contract.task_contract_employer
+									opinion = -30
+								}
+								add_prestige = minor_prestige_loss
+							}
+						}
+					}
+					task_contract_taker = {
+						#Sweep, sweep. (Let the player know the map will be destroyed when failing)
+						if = {
+							limit = {
+								any_character_artifact = { has_variable = 1025_treasure_map }
+							}
+							random_character_artifact = {
+								limit = { has_variable = 1025_treasure_map }
+								destroy_artifact = this
+							}
+						}
+						#No longer excavating
+						remove_variable ?= ep3_laamp_decision_1000_is_excavating
+					}
+				}
+			}
+		}
+	}
+}

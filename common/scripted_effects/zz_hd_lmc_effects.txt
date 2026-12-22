@@ -4,36 +4,79 @@
 #   - 0 人的兵团直接删除，不生成。
 #   - 不动：原版荣誉兵团（accolade_maa_*，随骑士维护）、头衔兵团；生成器未收录的兵种保留原兵团并写 game.log。
 #   - 不在战争中时引擎只生成兵团、不出军队实体（进事件兵，开战随大军召集）；在战争中则在首府合成一支军队。
-# 钩子：zz_hd_lmc_on_actions.txt（换政体 / 冒险者政体下获得有地头衔，统一延后 1 天执行）。
+# 钩子：zz_hd_lmc_on_actions.txt（换政体、授地、拆营）。
 # 兵种分支：zz_hd_lmc_dispatch_effects.txt（tools/hd_lmc/gen_lmc_maa.py 生成）。
-# 诊断：game.log 搜 "hd_lmc:"。
+# 诊断：debug.log 搜 "hd_lmc:"。
 
-# 钩子调用。ROOT = 角色。同一时刻多个钩子只排一次。
-hd_lmc_queue_effect = {
+hd_lmc_clear_pending_effect = {
+	remove_character_flag = hd_lmc_pending
+	clear_variable_list = hd_lmc_regs
+	remove_variable = hd_lmc_check_date
+	remove_variable = hd_lmc_checks_left
+}
+
+# 重新成为无地冒险者才重置资格。建营和政体变更可能各通知一次。
+hd_lmc_start_effect = {
 	if = {
-		limit = { NOT = { has_character_flag = hd_lmc_pending } }
-		add_character_flag = { flag = hd_lmc_pending days = 3 }
-		trigger_event = { on_action = hd_lmc_convert days = 1 }
-		debug_log = "hd_lmc: queued"
-		debug_log_scopes = yes
+		limit = { NOT = { has_character_flag = hd_lmc_active } }
+		if = {
+			limit = { has_character_flag = hd_lmc_closed }
+			remove_character_flag = hd_lmc_closed
+			if = {
+				limit = { has_character_flag = hd_lmc_pending }
+				hd_lmc_clear_pending_effect = yes
+			}
+		}
+		add_character_flag = hd_lmc_active
 	}
 }
 
-# 改编本体。ROOT = 已有地的原冒险者。
+# 继承来的多余营地被销毁时，本人仍有自己的营地。
+hd_lmc_leave_camp_effect = {
+	if = {
+		limit = {
+			NOT = {
+				any_held_title = {
+					this != $CAMP$
+					has_variable = adventurer_creation_reason
+				}
+			}
+		}
+		hd_lmc_queue_effect = yes
+	}
+}
+
+# 首次授地、换政体或失去营地时只记录一次。即使没有旧兵，也不能在拆营时重扫新兵。
+hd_lmc_queue_effect = {
+	if = {
+		limit = { NOT = { has_character_flag = hd_lmc_closed } }
+		add_character_flag = hd_lmc_closed
+		remove_character_flag = hd_lmc_active
+		save_scope_as = hd_lmc_owner
+		every_maa_regiment = {
+			limit = { hd_lmc_eligible_regiment_trigger = yes }
+			scope:hd_lmc_owner = {
+				add_to_variable_list = { name = hd_lmc_regs target = prev days = 8 }
+			}
+		}
+		if = {
+			limit = { has_variable_list = hd_lmc_regs }
+			# 最多检查 7 次，正常完成立即清理。第 8 天的自动过期仅防回调中断。
+			set_variable = { name = hd_lmc_checks_left value = 7 days = 8 }
+			set_variable = { name = hd_lmc_check_date value = current_date days = 8 }
+			add_character_flag = { flag = hd_lmc_pending days = 8 }
+			trigger_event = { on_action = hd_lmc_convert days = 1 }
+			debug_log = "hd_lmc: queued"
+			debug_log_scopes = yes
+		}
+	}
+}
+
+# 改编本体。ROOT = 已有地的原冒险者。按结算时归属、兵种和实有人数处理。
 hd_lmc_convert_effect = {
 	save_scope_as = hd_lmc_owner
-	clear_variable_list = hd_lmc_regs
 	clear_variable_list = hd_lmc_done
 	set_variable = { name = hd_lmc_men value = 0 }
-
-	# 先收集，再生成、再删除（不在 every_maa_regiment 循环里删兵团）。
-	every_maa_regiment = {
-		limit = {
-			is_personal_maa_regiment = yes
-			hd_lmc_accolade_maa_trigger = no
-		}
-		scope:hd_lmc_owner = { add_to_variable_list = { name = hd_lmc_regs target = prev } }
-	}
 
 	if = { limit = { exists = capital_province } capital_province = { save_scope_as = hd_lmc_loc } }
 	else_if = { limit = { exists = location } location = { save_scope_as = hd_lmc_loc } }
@@ -45,6 +88,7 @@ hd_lmc_convert_effect = {
 		}
 		every_in_list = {
 			variable = hd_lmc_regs
+			limit = { hd_lmc_eligible_regiment_trigger = yes }
 			save_scope_as = hd_lmc_reg
 			hd_lmc_dispatch_effect = yes
 		}
@@ -71,7 +115,6 @@ hd_lmc_convert_effect = {
 		debug_log_scopes = yes
 	}
 
-	clear_variable_list = hd_lmc_regs
 	clear_variable_list = hd_lmc_done
 	remove_variable = hd_lmc_men
 }
