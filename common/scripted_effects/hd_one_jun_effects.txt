@@ -1,0 +1,143 @@
+﻿# 角色作用域。郡守取实际领主，刺史直辖地取本州，县令向上再查一级。
+hd_one_jun_record_effect = {
+	clear_saved_scope = hd_one_jun_authority
+	if = {
+		limit = { highest_held_title_tier = tier_kingdom }
+		primary_title = { save_scope_as = hd_one_jun_authority }
+	}
+	else_if = {
+		limit = { liege ?= { highest_held_title_tier >= tier_kingdom } }
+		liege.primary_title = { save_scope_as = hd_one_jun_authority }
+	}
+	else_if = {
+		limit = { liege.liege ?= { highest_held_title_tier >= tier_kingdom } }
+		liege.liege.primary_title = { save_scope_as = hd_one_jun_authority }
+	}
+	if = {
+		limit = { exists = scope:hd_one_jun_authority }
+		every_held_title = {
+			limit = {
+				tier >= tier_county
+				tier <= tier_duchy
+				is_landless_type_title = no
+				is_noble_family_title = no
+				# 同一人兼州时，保留仍归他掌握的原州职。
+				NOT = {
+					var:hd_one_jun_seat.holder ?= scope:hd_one_jun_authority.holder
+				}
+			}
+			set_variable = { name = hd_one_jun_seat value = scope:hd_one_jun_authority }
+		}
+	}
+}
+
+# 郡头衔作用域。迁任、考课共用；先核对第一顺位，再按本郡任命分递补。
+hd_one_jun_choose_effect = {
+	save_scope_as = hd_one_jun_drop
+	clear_saved_scope = hd_one_jun_heir
+	current_heir ?= {
+		if = {
+			limit = { hd_one_jun_successor_trigger = yes }
+			save_scope_as = hd_one_jun_heir
+		}
+	}
+	if = {
+		limit = { NOT = { exists = scope:hd_one_jun_heir } }
+		ordered_title_heir = {
+			limit = { hd_one_jun_successor_trigger = yes }
+			order_by = "appointment_candidate_score(scope:hd_one_jun_drop)"
+			max = 1
+			check_range_bounds = no
+			save_scope_as = hd_one_jun_heir
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_one_jun_heir }
+		scope:hd_one_jun_heir = { add_to_list = hd_one_jun_reserved }
+	}
+	else = {
+		scope:hd_one_jun_fallback = { save_scope_as = hd_one_jun_heir }
+	}
+}
+
+hd_one_jun_queue_refresh_effect = {
+	if = {
+		limit = { NOT = { has_variable = hd_one_jun_refresh_pending } }
+		set_variable = { name = hd_one_jun_refresh_pending value = yes days = 4 }
+		trigger_event = { on_action = hd_one_jun_refresh days = 3 }
+	}
+}
+
+# 按原版转封臣交易处理。只有辖下郡县都属于同一上级时才整人转属。
+hd_one_jun_move_effect = {
+	if = {
+		limit = {
+			liege != scope:hd_one_jun_destination.holder
+			any_sub_realm_county = {
+				count = all
+				var:hd_one_jun_seat ?= scope:hd_one_jun_destination
+			}
+			NOT = {
+				any_held_title = {
+					tier = tier_duchy
+					is_landless_type_title = no
+					is_noble_family_title = no
+					NOT = { var:hd_one_jun_seat ?= scope:hd_one_jun_destination }
+				}
+			}
+		}
+		create_title_and_vassal_change = {
+			type = granted
+			save_scope_as = hd_one_jun_move
+			add_claim_on_loss = no
+		}
+		change_liege = { liege = scope:hd_one_jun_destination.holder change = scope:hd_one_jun_move }
+		resolve_title_and_vassal_change = scope:hd_one_jun_move
+	}
+}
+
+# 新旧官职同日交接时，按各头衔原来的州职分别交还，不从新官的领主反推。
+hd_one_jun_settle_effect = {
+	create_title_and_vassal_change = {
+		type = stepped_down
+		save_scope_as = hd_one_jun_transfer
+		add_claim_on_loss = no
+	}
+	every_held_title = {
+		limit = {
+			tier >= tier_county
+			tier <= tier_duchy
+			hd_one_jun_returnable_trigger = yes
+		}
+		set_variable = { name = hd_one_jun_returning value = var:hd_one_jun_seat.holder days = 2 }
+		if = {
+			limit = { tier = tier_duchy }
+			change_title_holder = {
+				holder = var:hd_one_jun_seat.holder
+				change = scope:hd_one_jun_transfer
+			}
+		}
+		else = {
+			change_title_holder_include_vassals = {
+				holder = var:hd_one_jun_seat.holder
+				change = scope:hd_one_jun_transfer
+			}
+		}
+	}
+	every_vassal = {
+		limit = {
+			is_landed = yes
+			highest_held_title_tier = tier_county
+			primary_title = { hd_one_jun_returnable_trigger = yes }
+			any_sub_realm_county = {
+				count = all
+				var:hd_one_jun_seat ?= prev.primary_title.var:hd_one_jun_seat
+			}
+		}
+		change_liege = {
+			liege = primary_title.var:hd_one_jun_seat.holder
+			change = scope:hd_one_jun_transfer
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_one_jun_transfer
+}

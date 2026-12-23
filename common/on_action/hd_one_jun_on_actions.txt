@@ -1,32 +1,191 @@
-﻿# 一郡之制兜底（2026-12-03）
-# AI 经天朝制继承池（appointment_succession）兼领多郡时，
-# 1 天后让出其余各郡（连同郡内直辖的县、邑），保留这次新得的郡（迁任）。
-# 只认引擎任命继承；上级授予任命（appointment）、兼并征服、辞让（stepped_down）等一律不管，
-# 因为 mod 自己的实封、廷议对调、公卿交接、衣冠南渡、年度交还等脚本也用 appointment / stepped_down。
-# root = 新持有者；scope:title；scope:transfer_type
+﻿# 记录实际管辖的州职。卸任时前任可能已经升迁，同日也可能连续换人。
+on_game_start_after_lobby = { on_actions = { hd_one_jun_init } }
 on_title_gain = { on_actions = { hd_one_jun_on_title_gain } }
+on_vassal_change = { on_actions = { hd_one_jun_liege_changed } }
+
+hd_one_jun_init = {
+	effect = {
+		every_ruler = {
+			limit = { hd_one_jun_recordable_trigger = yes }
+			hd_one_jun_record_effect = yes
+		}
+	}
+}
+
+# 转封与授予等结算可能先于同日的卸任回调。等迁任交接完成再更新辖属。
+hd_one_jun_liege_changed = {
+	trigger = { hd_one_jun_recordable_trigger = yes }
+	effect = {
+		# 交接等待期间另有正式转封或征服时，以后发生的转属为准。
+		if = {
+			limit = {
+				OR = {
+					scope:transfer_type ?= flag:granted
+					scope:transfer_type ?= flag:conquest
+					scope:transfer_type ?= flag:conquest_claim
+					scope:transfer_type ?= flag:conquest_holy_war
+					scope:transfer_type ?= flag:conquest_populist
+					scope:transfer_type ?= flag:conquest_support
+					scope:transfer_type ?= flag:usurped
+				}
+			}
+			remove_variable ?= hd_one_jun_keep
+			remove_variable ?= hd_one_jun_check
+		}
+		# 刺史卸任时，原属太守可能只换了上级，自己的郡并没有换人。
+		if = {
+			limit = {
+				hd_one_jun_restricted_trigger = yes
+				primary_title = { hd_one_jun_office_trigger = yes }
+				NOT = { has_variable = hd_one_jun_keep }
+				primary_title.var:hd_one_jun_seat.holder ?= { this != root.liege }
+				OR = {
+					scope:transfer_type ?= flag:stepped_down
+					scope:transfer_type ?= flag:appointment_succession
+					scope:transfer_type ?= flag:appointment
+					AND = {
+						NOT = { exists = scope:transfer_type }
+						primary_title.var:hd_one_jun_seat = {
+							OR = {
+								recent_history = { type = stepped_down days = 1 }
+								recent_history = { type = appointment_succession days = 1 }
+								recent_history = { type = appointment days = 1 }
+							}
+						}
+					}
+				}
+			}
+			set_variable = { name = hd_one_jun_keep value = primary_title days = 2 }
+			trigger_event = { id = hd_one_jun.0001 days = 1 }
+		}
+		hd_one_jun_queue_refresh_effect = yes
+		# 太守整人转封时，县令本人的直属领主未变，不会收到另一次回调。
+		if = {
+			limit = { highest_held_title_tier = tier_duchy }
+			every_vassal = {
+				limit = { highest_held_title_tier = tier_county hd_one_jun_recordable_trigger = yes }
+				hd_one_jun_queue_refresh_effect = yes
+			}
+		}
+	}
+}
+
+hd_one_jun_refresh = {
+	effect = {
+		remove_variable ?= hd_one_jun_refresh_pending
+		if = {
+			limit = { hd_one_jun_recordable_trigger = yes }
+			if = {
+				limit = { has_variable = hd_one_jun_keep }
+				hd_one_jun_queue_refresh_effect = yes
+			}
+			else = {
+				if = {
+					limit = {
+						hd_one_jun_restricted_trigger = yes
+						var:hd_one_jun_check.holder ?= root
+						var:hd_one_jun_check.var:hd_one_jun_seat.holder ?= {
+							this != root.liege
+							top_liege = root.top_liege
+							NOT = { is_at_war_with = root }
+							NOT = { is_at_war_with = root.liege }
+						}
+					}
+					# 上次交接后仍未转属，整人转移不安全时交还异州辖地。
+					var:hd_one_jun_check.var:hd_one_jun_seat = { save_scope_as = hd_one_jun_destination }
+					hd_one_jun_move_effect = yes
+					if = {
+						limit = { liege != scope:hd_one_jun_destination.holder }
+						liege.primary_title = { save_scope_as = hd_one_jun_destination }
+						hd_one_jun_settle_effect = yes
+					}
+				}
+				remove_variable ?= hd_one_jun_check
+				hd_one_jun_record_effect = yes
+			}
+		}
+	}
+}
 
 hd_one_jun_on_title_gain = {
 	trigger = {
-		scope:transfer_type = flag:appointment_succession
 		scope:title = {
-			tier = tier_duchy
+			tier >= tier_county
+			tier <= tier_kingdom
 			is_landless_type_title = no
 			is_noble_family_title = no
 		}
-		hd_one_jun_restricted_trigger = yes
-		hd_one_jun_holds_multiple_trigger = yes
 	}
 	effect = {
-		# 同日连得多郡时以最后一个为准；事件里复查，第二次触发自然空转
-		set_variable = {
-			name = hd_one_jun_keep
-			value = scope:title
+		# 保护随本次持有结束。考课从卸任上级手里接郡仍是自动补缺。
+		if = {
+			limit = { scope:title.tier = tier_duchy }
+			scope:title = { remove_variable ?= hd_one_jun_protected }
+			if = {
+				limit = {
+					OR = {
+						scope:transfer_type = flag:granted
+						AND = {
+							scope:transfer_type = flag:appointment
+							NOT = { scope:title.var:wj_trial_jun_successor ?= root }
+							OR = {
+								scope:previous_holder ?= root.top_liege
+								AND = { exists = root.liege scope:previous_holder ?= root.liege }
+							}
+						}
+						scope:transfer_type = flag:usurped
+						scope:transfer_type = flag:conquest
+						scope:transfer_type = flag:conquest_claim
+						scope:transfer_type = flag:conquest_holy_war
+						scope:transfer_type = flag:conquest_populist
+						scope:transfer_type = flag:conquest_support
+					}
+				}
+				scope:title = { set_variable = { name = hd_one_jun_protected value = yes } }
+			}
+			scope:title = { remove_variable ?= wj_trial_jun_successor }
 		}
-		# 不在 on_title_gain 当场转移头衔，延后 1 天（先例：公卿交接延后 1 天）
-		trigger_event = {
-			id = hd_one_jun.0001
-			days = 1
+		if = {
+			limit = {
+				NOT = { scope:title.var:hd_one_jun_returning ?= root }
+				OR = {
+					scope:transfer_type = flag:appointment_succession
+					scope:transfer_type = flag:stepped_down
+					scope:transfer_type = flag:appointment
+				}
+				# 接任时政体、主头衔和封臣关系可能尚未结算，次日再作完整资格检查。
+				scope:title = {
+					OR = {
+						tier = tier_kingdom
+						hd_one_jun_office_trigger = yes
+					}
+				}
+			}
+			# 同日只结算一次，最后一任为准。升任州职时以实际掌握的州为准。
+			if = {
+				limit = { NOT = { has_variable = hd_one_jun_keep } }
+				trigger_event = { id = hd_one_jun.0001 days = 1 }
+			}
+			set_variable = { name = hd_one_jun_keep value = scope:title days = 2 }
+		}
+		else_if = {
+			limit = {
+				OR = {
+					scope:title = { has_variable = hd_one_jun_protected }
+					NOR = {
+						scope:transfer_type = flag:appointment_succession
+						scope:transfer_type = flag:stepped_down
+						scope:transfer_type = flag:appointment
+					}
+				}
+			}
+			# 主动授予、战争等形成新的实际归属，不能凭旧记录撤回。
+			scope:title = { remove_variable ?= hd_one_jun_seat }
+		}
+		scope:title = { remove_variable ?= hd_one_jun_returning }
+		if = {
+			limit = { hd_one_jun_recordable_trigger = yes }
+			hd_one_jun_queue_refresh_effect = yes
 		}
 	}
 }

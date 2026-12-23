@@ -68,6 +68,10 @@ hd_hi_eval_env_effect = {
 	# 三个蛰伏入口（hd_hi_go_effect、hd_hi.0200 b/c、hd_hi.2003）都以 env = bad 为前提，因此都不会走到；有地封臣起兵带原有封地（hd_hi_rise_effect）。
 	# 判定只在 j16 心跳运行时成立（hd_j16_hi_mode_trigger），非 j16 局照旧评估
 	if = {
+		limit = { hd_hi_160_frontier_trigger = yes }
+		scope:hd_hi_story = { set_variable = { name = hd_hi_env value = flag:ok } }
+	}
+	else_if = {
 		limit = { hd_j16_hi_env_ok_trigger = yes }
 		scope:hd_hi_story = { set_variable = { name = hd_hi_env value = flag:ok } }
 		debug_log = "hd_hi: env ok (j16 short-circuit)"
@@ -271,9 +275,9 @@ hd_hi_rise_effect = {
 	}
 	debug_log = "hd_hi: rise"
 	debug_log_scopes = yes
-	# 电脑：宣战并随之发兵；玩家：自行宣战，起兵时先发满额事件军
+	# Frontier acceptance launches the same conquest for AI and player; other player invasions remain manual.
 	if = {
-		limit = { is_ai = yes }
+		limit = { OR = { is_ai = yes hd_hi_160_frontier_trigger = yes } }
 		hd_hi_declare_effect = yes
 	}
 	else = {
@@ -550,6 +554,15 @@ hd_hi_declare_effect = {
 			exists = scope:hd_hi_defender
 			exists = scope:hd_hi_target
 		}
+		# Frontier tributaries must end tribute before invading their suzerain (Futai).
+		if = {
+			limit = {
+				hd_hi_160_frontier_trigger = yes
+				is_tributary = yes
+				suzerain ?= scope:hd_hi_defender
+			}
+			end_tributary = yes
+		}
 		start_war = {
 			cb = hd_hi_invasion_cb
 			target = scope:hd_hi_defender
@@ -565,6 +578,19 @@ hd_hi_declare_effect = {
 		if = {
 			limit = { exists = scope:hd_hi_war }
 			debug_log = "hd_hi: war declared"
+			# HHS Southern Xiongnu biography: unruly bands are not the Chanyu personally rebelling.
+			if = {
+				limit = {
+					var:hd_hi_key ?= flag:hd160_tanshihuai_166
+					NOT = { has_global_variable = hd_hi_160_jucheer_crisis_notified }
+					character:hd_160_ju_che_er ?= {
+						is_alive = yes
+						has_title = title:d_hexi
+					}
+				}
+				set_global_variable = { name = hd_hi_160_jucheer_crisis_notified value = yes }
+				character:hd_160_ju_che_er = { trigger_event = hd_hi_160_frontier.0001 }
+			}
 		}
 		else = {
 			debug_log = "hd_hi: start_war FAILED"
@@ -574,7 +600,16 @@ hd_hi_declare_effect = {
 		debug_log = "hd_hi: no defender found"
 	}
 	debug_log_scopes = yes
-	hd_hi_raise_army_effect = yes
+	# Landed frontier campaign: no free permanent army if the scripted war failed to start.
+	if = {
+		limit = {
+			OR = {
+				NOT = { hd_hi_160_frontier_trigger = yes }
+				exists = scope:hd_hi_war
+			}
+		}
+		hd_hi_raise_army_effect = yes
+	}
 	scope:hd_hi_story = { clear_variable_list = hd_hi_next }
 }
 
@@ -728,6 +763,15 @@ hd_hi_stage_check_effect = {
 				remove_variable = hd_hi_gate_wlog
 			}
 		}
+	}
+	# A historical frontier raid is a bounded campaign, not an endless renewed war.
+	# After a settlement, including white peace, release the story for later historical invasions.
+	else_if = {
+		limit = {
+			hd_hi_160_frontier_trigger = yes
+			hd_hi_in_invasion_war_trigger = no
+		}
+		scope:hd_hi_story = { end_story = yes }
 	}
 	else_if = {
 		limit = {

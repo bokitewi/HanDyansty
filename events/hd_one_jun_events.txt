@@ -1,101 +1,207 @@
 ﻿namespace = hd_one_jun
 
-# 一郡之制兜底（2026-12-03）：由 hd_one_jun_on_title_gain 延后 1 天触发
-# 保留 var:hd_one_jun_keep（经继承池新得的郡），其余实地郡连同郡内直辖头衔让出。
-# 接手人：该郡顺位候选人中按任命分最高、且不受一郡限制者（不含本人）；无人则交直属上级。
-# 转移类型用 stepped_down（与原版罢免总督同），不会再触发本兜底。
+# 先分清各州实际辖地，再处理同州兼任。前任无须死亡，接任人也可能已升为刺史。
 hd_one_jun.0001 = {
 	type = character_event
 	hidden = yes
 
 	trigger = {
 		exists = var:hd_one_jun_keep
-		var:hd_one_jun_keep.holder ?= root
-		hd_one_jun_restricted_trigger = yes
-		hd_one_jun_holds_multiple_trigger = yes
+		hd_one_jun_official_trigger = yes
 	}
 
-	on_trigger_fail = {
-		remove_variable ?= hd_one_jun_keep
-	}
+	on_trigger_fail = { remove_variable ?= hd_one_jun_keep }
 
 	immediate = {
 		var:hd_one_jun_keep = { save_scope_as = hd_one_jun_keep_title }
 		remove_variable = hd_one_jun_keep
-
-		every_held_title = {
-			limit = {
-				tier = tier_duchy
-				is_landless_type_title = no
-				is_noble_family_title = no
-				NOT = { this = scope:hd_one_jun_keep_title }
-			}
-			add_to_list = hd_one_jun_drop_titles
+		if = {
+			limit = { highest_held_title_tier = tier_kingdom }
+			primary_title = { save_scope_as = hd_one_jun_destination }
 		}
-
-		every_in_list = {
-			list = hd_one_jun_drop_titles
-			save_scope_as = hd_one_jun_drop
-
-			# 接手人：顺位里不受一郡限制的最高分者
-			ordered_title_heir = {
-				order_by = "appointment_candidate_score(scope:hd_one_jun_drop)"
-				limit = {
-					NOT = { this = root }
-					hd_one_jun_restricted_trigger = no
+		else_if = {
+			limit = {
+				hd_one_jun_restricted_trigger = yes
+				scope:hd_one_jun_keep_title.holder ?= root
+				scope:hd_one_jun_keep_title = { hd_one_jun_office_trigger = yes }
+				scope:hd_one_jun_keep_title.var:hd_one_jun_seat.holder ?= {
+					is_alive = yes
+					top_liege = root.top_liege
+					NOT = { is_at_war_with = root }
+					NOT = { is_at_war_with = root.liege }
 				}
-				max = 1
-				check_range_bounds = no
-				save_scope_as = hd_one_jun_heir
+			}
+			scope:hd_one_jun_keep_title.var:hd_one_jun_seat = { save_scope_as = hd_one_jun_destination }
+			# 受保护旧郡不能带往另一州。即使引擎已改隶，也按交接前记下的原州退回新郡。
+			random_held_title = {
+				limit = {
+					tier = tier_duchy
+					has_variable = hd_one_jun_protected
+					var:hd_one_jun_seat.holder ?= {
+						this != scope:hd_one_jun_destination.holder
+						top_liege = root.top_liege
+						NOT = { is_at_war_with = root }
+						NOT = { is_at_war_with = root.liege }
+					}
+				}
+				var:hd_one_jun_seat = { save_scope_as = hd_one_jun_origin }
 			}
 			if = {
-				limit = { NOT = { exists = scope:hd_one_jun_heir } }
-				root.liege = { save_scope_as = hd_one_jun_heir }
+				limit = { exists = scope:hd_one_jun_origin }
+				scope:hd_one_jun_origin = { save_scope_as = hd_one_jun_destination }
+			}
+			else_if = {
+				limit = {
+					liege != scope:hd_one_jun_destination.holder
+					# 新郡无随任直辖县，或尚有不能交出的郡县时，保留原隶属。
+					OR = {
+						any_held_title = {
+							tier = tier_duchy
+							has_variable = hd_one_jun_protected
+						}
+						NOT = {
+							any_held_title = {
+								tier = tier_county
+								var:hd_one_jun_seat ?= scope:hd_one_jun_destination
+							}
+						}
+						any_sub_realm_county = {
+							NOT = { var:hd_one_jun_seat ?= scope:hd_one_jun_destination }
+							hd_one_jun_returnable_trigger = no
+						}
+					}
+				}
+				liege.primary_title = { save_scope_as = hd_one_jun_destination }
+			}
+		}
+		if = {
+			limit = {
+				exists = scope:hd_one_jun_destination
+				OR = {
+					any_held_title = {
+						tier >= tier_county
+						tier <= tier_duchy
+						hd_one_jun_returnable_trigger = yes
+					}
+					any_vassal = {
+						highest_held_title_tier = tier_county
+						primary_title = { hd_one_jun_returnable_trigger = yes }
+					}
+				}
+			}
+			hd_one_jun_settle_effect = yes
+		}
+		if = {
+			limit = {
+				exists = scope:hd_one_jun_origin
+				hd_one_jun_restricted_trigger = yes
+				liege != scope:hd_one_jun_destination.holder
+			}
+			hd_one_jun_move_effect = yes
+		}
+		else_if = {
+			limit = {
+				hd_one_jun_restricted_trigger = yes
+				scope:hd_one_jun_keep_title.holder ?= root
+				exists = scope:hd_one_jun_destination.holder
+				liege != scope:hd_one_jun_destination.holder
+			}
+			set_variable = { name = hd_one_jun_check value = scope:hd_one_jun_keep_title days = 5 }
+			hd_one_jun_queue_refresh_effect = yes
+			hd_one_jun_move_effect = yes
+		}
+		if = {
+			limit = {
+				hd_one_jun_restricted_trigger = yes
+				hd_one_jun_holds_multiple_trigger = yes
+				scope:hd_one_jun_keep_title.holder ?= root
+				scope:hd_one_jun_keep_title = {
+					hd_one_jun_office_trigger = yes
+					OR = {
+						NOT = { exists = var:hd_one_jun_seat.holder }
+						var:hd_one_jun_seat.holder ?= root.liege
+					}
+				}
+			}
+			# 同州旧郡按原任命分递补，无人可接则交直属上级。
+			save_scope_as = hd_one_jun_outgoing
+			liege = { save_scope_as = hd_one_jun_fallback }
+			every_held_title = {
+				limit = {
+					hd_one_jun_office_trigger = yes
+					NOT = { this = scope:hd_one_jun_keep_title }
+					OR = {
+						NOT = { exists = var:hd_one_jun_seat.holder }
+						var:hd_one_jun_seat.holder ?= root.liege
+					}
+				}
+				add_to_list = hd_one_jun_drop_titles
 			}
 
+			# 若交出旧郡会失去全部直辖县，保留治所所在的旧郡，退回空缺的新郡。
 			if = {
-				limit = { exists = scope:hd_one_jun_heir }
-				root = {
-					create_title_and_vassal_change = {
-						type = stepped_down
-						save_scope_as = hd_one_jun_change
-						add_claim_on_loss = no
+				limit = {
+					capital_county.de_jure_liege ?= { is_in_list = hd_one_jun_drop_titles }
+					NOT = {
+						any_held_title = {
+							tier = tier_county
+							NOT = { de_jure_liege ?= { is_in_list = hd_one_jun_drop_titles } }
+						}
 					}
-					# 郡内本人直辖的县、邑一并交出（先入列表再转移，先例 yearly_on_actions 年度交还）
-					every_held_title = {
+				}
+				capital_county.de_jure_liege = { remove_from_list = hd_one_jun_drop_titles }
+				scope:hd_one_jun_keep_title = { add_to_list = hd_one_jun_drop_titles }
+			}
+
+			every_in_list = {
+				list = hd_one_jun_drop_titles
+				hd_one_jun_choose_effect = yes
+
+				if = {
+					limit = { exists = scope:hd_one_jun_heir }
+					root = {
+						create_title_and_vassal_change = {
+							type = stepped_down
+							save_scope_as = hd_one_jun_change
+							add_claim_on_loss = no
+						}
+						# 郡内本人直辖的县、邑一并交出（先入列表再转移，先例 yearly_on_actions 年度交还）
+						every_held_title = {
+							limit = {
+								tier < tier_duchy
+								is_landless_type_title = no
+								is_noble_family_title = no
+								# 县治男爵领随县转移，单独转会报 capital barony 错
+								NOT = { is_capital_barony = yes }
+								target_is_de_jure_liege_or_above = scope:hd_one_jun_drop
+							}
+							add_to_list = hd_one_jun_drop_sub
+						}
+					}
+					scope:hd_one_jun_drop = {
+						set_variable = { name = hd_one_jun_returning value = scope:hd_one_jun_heir days = 2 }
+						change_title_holder_include_vassals = {
+							holder = scope:hd_one_jun_heir
+							change = scope:hd_one_jun_change
+						}
+					}
+					# 列表跨郡累积，只取仍在本人手里、且属于当前这个郡的
+					every_in_list = {
+						list = hd_one_jun_drop_sub
 						limit = {
-							tier < tier_duchy
-							is_landless_type_title = no
-							is_noble_family_title = no
-							# 县治男爵领随县转移，单独转会报 capital barony 错
+							holder ?= root
 							NOT = { is_capital_barony = yes }
 							target_is_de_jure_liege_or_above = scope:hd_one_jun_drop
 						}
-						add_to_list = hd_one_jun_drop_sub
+						change_title_holder_include_vassals = {
+							holder = scope:hd_one_jun_heir
+							change = scope:hd_one_jun_change
+						}
 					}
+					root = { resolve_title_and_vassal_change = scope:hd_one_jun_change }
 				}
-				scope:hd_one_jun_drop = {
-					change_title_holder_include_vassals = {
-						holder = scope:hd_one_jun_heir
-						change = scope:hd_one_jun_change
-					}
-				}
-				# 列表跨郡累积，只取仍在本人手里、且属于当前这个郡的
-				every_in_list = {
-					list = hd_one_jun_drop_sub
-					limit = {
-						holder ?= root
-						NOT = { is_capital_barony = yes }
-						target_is_de_jure_liege_or_above = scope:hd_one_jun_drop
-					}
-					change_title_holder_include_vassals = {
-						holder = scope:hd_one_jun_heir
-						change = scope:hd_one_jun_change
-					}
-				}
-				resolve_title_and_vassal_change = scope:hd_one_jun_change
+				clear_saved_scope = hd_one_jun_heir
 			}
-			clear_saved_scope = hd_one_jun_heir
 		}
 	}
 }

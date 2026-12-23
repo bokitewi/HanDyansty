@@ -104,14 +104,17 @@ hd_zj_found_effect = {
 		}
 		create_story = story_hd_zjs
 	}
-	# 营地：改名「太平道」，用途切到「传道」
+	# 受书后沿用学者宗旨，缓行期间换过宗旨的营地在此改回。
 	if = {
 		limit = { title:d_hd_yellow_turbans.holder ?= scope:hd_zj_leader }
 		title:d_hd_yellow_turbans = { set_title_name = hd_zj_camp_taipingdao }
 	}
 	if = {
-		limit = { has_government = landless_adventurer_government }
-		add_realm_law_skip_effects = camp_purpose_hd_zj_chuandao
+		limit = {
+			has_government = landless_adventurer_government
+			NOT = { has_realm_law = camp_purpose_scholars }
+		}
+		add_realm_law = camp_purpose_scholars
 	}
 	# 营地所在的县是第一个太平道县
 	domicile ?= {
@@ -528,7 +531,7 @@ hd_zj_ready_check_effect = {
 			set_global_variable = { name = hd_zj_ready_months value = 0 }
 			debug_log = "HD_ZJ READY"
 		}
-		change_global_variable = { name = hd_zj_ready_months add = 1 }
+		# 主动起事先读已过的整月数，首次达标时为零。
 		if = {
 			limit = {
 				is_ai = yes
@@ -537,19 +540,23 @@ hd_zj_ready_check_effect = {
 			}
 			hd_zj_order_rise_effect = yes
 		}
-		else_if = {
-			limit = {
-				global_var:hd_zj_ready_months >= 6
-				NOR = {
-					exists = global_var:hd_zj_leaked
-					has_character_flag = hd_zj_leak_pending
-					has_character_flag = hd_zj_mustering
+		else = {
+			# 告密仍按原有月检次数和概率判定，玩家与电脑均可提前起事。
+			change_global_variable = { name = hd_zj_ready_months add = 1 }
+			if = {
+				limit = {
+					global_var:hd_zj_ready_months >= 6
+					NOR = {
+						exists = global_var:hd_zj_leaked
+						has_character_flag = hd_zj_leak_pending
+						has_character_flag = hd_zj_mustering
+					}
 				}
-			}
-			random = {
-				chance = hd_zj_leak_chance_value
-				add_character_flag = hd_zj_leak_pending
-				trigger_event = hd_zj.0401
+				random = {
+					chance = hd_zj_leak_chance_value
+					add_character_flag = hd_zj_leak_pending
+					trigger_event = hd_zj.0401
+				}
 			}
 		}
 	}
@@ -814,6 +821,10 @@ hd_zj_rise_failed_effect = {
 				limit = { NOT = { title:h_china.holder ?= { is_alive = yes NOT = { this = global_var:hd_zj_claimant } } } }
 				hd_zj_failure_notice_effect = { REASON = emperor }
 			}
+			else_if = {
+				limit = { is_independent_ruler = no }
+				hd_zj_failure_notice_effect = { REASON = liege }
+			}
 			else = { hd_zj_failure_notice_effect = { REASON = war } }
 		}
 	}
@@ -828,6 +839,8 @@ hd_zj_announce_war_effect = {
 	set_global_variable = { name = hd_zj_live_war value = scope:hd_zj_war }
 	set_global_variable = { name = hd_zj_qishi_months value = 0 }
 	add_character_flag = hd_yellow_turban_rebellion_started
+	# 160: actual war exists; the oath is checked once, never on a fixed date.
+	hd_160_peach_garden_on_rise_effect = yes
 	# 帝国的危机：起事爆发，民怨 +15、朝纲 +5（民变战争另由故事自己的局面目标值计入）
 	scope:hd_zj_emperor ?= {
 		hd_zj_ec_push_effect = { VALUE = unrest AMOUNT = 15 }
@@ -886,21 +899,24 @@ hd_zj_rising_land_effect = {
 		limit = { exists = scope:hd_zj_emperor }
 		clear_saved_scope = hd_zj_emperor
 	}
-	title:h_china.holder ?= { save_scope_as = hd_zj_emperor }
 	if = {
 		limit = { government_has_flag = government_is_landless_adventurer }
 		destroy_laamp_effect = { ADVENTURER = scope:hd_zj_leader }
 	}
-	hd_force_celestial_effect = yes
+	# 只有实际起事者脱离原领主。即使随后建战失败，也保留独立及已取得的头衔。
+	hd_force_independent_celestial_effect = yes
 	if = {
 		limit = { has_title = title:d_julu highest_held_title_tier <= tier_duchy }
 		set_primary_title_to = title:d_julu
 	}
-	# 宣战：目标天子与天下头衔
+	# 拆营和头衔交割后再验一次，不能以汉廷封臣身份开战。
+	title:h_china.holder ?= { save_scope_as = hd_zj_emperor }
 	if = {
 		limit = {
-			exists = scope:hd_zj_emperor
-			NOT = { scope:hd_zj_emperor = scope:hd_zj_leader }
+			is_independent_ruler = yes
+			has_title = title:d_julu
+			rite = rite:taipingdao
+			scope:hd_zj_emperor ?= { is_alive = yes NOT = { this = scope:hd_zj_leader } }
 		}
 		start_war = {
 			cb = hd_yellow_turban_rebellion_war
@@ -1074,6 +1090,7 @@ hd_zj_monthly_effect = {
 				limit = {
 					is_ai = yes
 					government_has_flag = government_is_landless_adventurer
+					has_realm_law = camp_purpose_scholars
 				}
 				hd_zj_ai_preach_effect = yes
 			}
