@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const {read,parse,byName,one,runner}=require('./helpers/ck3_effect_harness');
 const load=(dir,names)=>Object.assign({},...names.map(n=>byName(parse(read(`common/${dir}/${n}.txt`)))));
 const effects=load('scripted_effects',['WJ_tingyi_removal_effects','WJ_tingyi_appointment_effects','WJ_peerage_effects','WJ_real_fief_effects','WJ_chancellor_lifecycle_effects','WJ_contract_privilege_effects','WJ_zhongwai_effects','WJ_zhoumu_effects','WJ_inner_court_effects','WJ_military_rank_names','zz_hd_218_history_effects']);
-const triggers=load('scripted_triggers',['WJ_gs_triggers','WJ_pq_triggers','WJ_tingyi_court_position_triggers','WJ_tingyi_removal_triggers','WJ_tingyi_appointment_triggers','WJ_tenure_triggers','zz_hd_minister_gate_triggers','zz_WJ_tenure_native_triggers','WJ_regency_manual_triggers','WJ_real_fief_triggers','WJ_kaoke_triggers','WJ_kaoke_central_triggers']);
+const triggers=load('scripted_triggers',['hd_one_zhou_triggers','WJ_gs_triggers','WJ_pq_triggers','WJ_tingyi_court_position_triggers','WJ_tingyi_removal_triggers','WJ_tingyi_appointment_triggers','WJ_tenure_triggers','zz_hd_minister_gate_triggers','zz_WJ_tenure_native_triggers','WJ_regency_manual_triggers','WJ_real_fief_triggers','WJ_kaoke_triggers','WJ_kaoke_central_triggers']);
 // External policy/other-subsystem checks have their own suites; these are their
 // explicit fixture boundaries. All removal, title and private-property logic runs.
 // Appointment eligibility is outside this dismissal suite; dismissal runs its real native/tenure triggers.

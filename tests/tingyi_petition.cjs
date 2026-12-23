@@ -18,10 +18,10 @@ for(const [power,all,men,army,rate] of [[0,0,0,0,0],[240,1040,3000,20000,20.65],
 {
  const court={holder:{},wj_pq_requests:[],wj_gs_cases:[]};
  const clan={},other={};
- const person=group=>({'title:h_china':court,house:{house_confederation:group},vars:{}});
+ const person=group=>({is_ai:false,is_house_head:false,'title:h_china':court,house:{house_confederation:group},vars:{}});
  const author=person(clan),leader=person(clan),guest=person(other);
  const item=(id,extra={})=>({'title:h_china':court,vars:{wj_ty_pq_clan:clan,wj_ty_pq_id:id,
-  wj_ty_emperor:court.holder,wj_ty_pq_author:author,wj_ty_proposer:leader,wj_ty_topic:3,...extra}});
+  wj_ty_emperor:court.holder,wj_ty_pq_author:author,wj_ty_proposer:leader,wj_ty_topic:3,wj_ty_office:6,...extra}});
  const request=item(4,{wj_pq_waiting:1});
  let registered=0;
  const gate=runner({effects,triggers:{...triggers,WJ_pq_member:null,WJ_pq_public:null,WJ_pq_active:null,WJ_pq_person:null},
@@ -38,7 +38,16 @@ for(const [power,all,men,army,rate] of [[0,0,0,0,0],[240,1040,3000,20000,20.65],
  court.wj_pq_requests.push(request);
  assert(!can(author)&&!can(leader)&&!open(leader)&&!lost(request));
  gate.run('WJ_pq_register',leader,{wj_pq_force:leader});assert.equal(registered,0);
- guest.is_ai=true;assert(can(guest)&&open(guest));gate.run('WJ_pq_register',guest);assert.equal(registered,1);
+ guest.is_ai=true;assert(!can(guest),'non-head AI may not initiate');
+ guest.is_house_head=true;assert(can(guest)&&open(guest));
+ Object.assign(guest.vars,{wj_ty_topic:3,wj_ty_office:6,wj_ty_target:{house:{house_confederation:other}}});
+ const free=()=>gate.check(triggers.WJ_pq_kind_free.children,guest);
+ assert(!free(),'other bloc, same office, pending answer');
+ gate.run('WJ_pq_register',guest);assert.equal(registered,0);
+ guest.vars.wj_ty_office=2;assert(free());
+ gate.run('WJ_pq_register',guest);assert.equal(registered,1);
+ guest.vars.wj_ty_office=6;
+ assert(!free());
  const next=item(5,{wj_pq_waiting:1});court.wj_pq_requests.unshift(next);
  assert(lost(next)&&!lost(request),'earliest live serial wins regardless of list order');
  // Run the live daily cleanup before a stale reply can charge a hook.
@@ -57,9 +66,9 @@ for(const [power,all,men,army,rate] of [[0,0,0,0,0],[240,1040,3000,20000,20.65],
  assert(!can(leader),'leadership handover keeps its existing slot');
  delete request.vars.wj_pq_year;assert(can(leader),'a handover cannot extend the collection deadline');
  const docket=item(4);request.vars.wj_pq_admitted=docket;request.vars.wj_pq_filed=1;
- court.wj_gs_cases.push(docket);assert(!can(leader)&&lost(next));
+ court.wj_gs_cases.push(docket);assert(!can(leader)&&lost(next)&&!free());
  court.wj_pq_requests=[];assert(!can(leader),'pending court vote survives loss of the author story');
- docket.vars.wj_gs_result=1;court.wj_pq_requests=[request];assert(can(leader),'delayed execution is not an open petition');
+ docket.vars.wj_gs_result=1;assert(free());court.wj_pq_requests=[request];assert(can(leader),'delayed execution is not an open petition');
  delete docket.vars.wj_gs_result;court.holder={};assert(can(leader),'a previous court does not occupy this slot');
  leader.vars.wj_pq_used=1;assert(!can(leader)&&can(author),'personal yearly allowance stays independent');
 }
@@ -72,6 +81,36 @@ for(const [power,all,men,army,rate] of [[0,0,0,0,0],[240,1040,3000,20000,20.65],
  writer.vars.wj_ty_topic=20;assert(!eligible(),'nine gifts require the same bloc in a petition');
  writer.vars.wj_ty_target.house.house_confederation=bloc;assert(eligible());
  writer.vars.wj_ty_topic=17;writer.vars.wj_ty_target.house.house_confederation=other;assert(eligible());
+}
+{
+ const model=runner({triggers,primitives:{
+  any_in_list:(c,s,n)=>c[n.children[0].value].some(x=>model.check(n.children.slice(1),x,{...s,prev:c})),
+  is_target_in_variable_list:(c,s,n)=>c[n.children[0].value].includes(s.prev)
+ }});
+ const matches=(a,b)=>model.check(triggers.WJ_pq_same_kind.children,a,{wj_pq_subject:b});
+ for(const [topic,key] of [[3,'office'],[5,'tier'],[6,'tier'],[7,'tier'],[8,'law_kind'],[13,'tier']]){
+  const issue=v=>({vars:{wj_ty_topic:topic,['wj_ty_'+key]:v,wj_ty_target:{}}});
+  assert(matches(issue(1),issue(1))&&!matches(issue(1),issue(2)));
+ }
+ const minister={hd_is_any_ministry_title_trigger:true},other={hd_is_any_ministry_title_trigger:true};
+ const remove=(office,role)=>({vars:{wj_ty_topic:4,wj_ty_dismiss_kind:1,wj_ty_removal_mode:1,wj_ty_office:office},wj_ty_removal_official_titles:[role]});
+ assert(matches(remove(0,minister),remove(2,minister)));
+ assert(!matches(remove(0,minister),remove(0,other)));
+ assert(!matches(remove(4,minister),remove(2,other)));
+ const actor={is_ai:false,is_house_head:true,vars:{wj_ty_topic:20},house:{house_confederation:{}}};
+ actor['title:h_china']={holder:actor};
+ const court=runner({triggers:{...triggers,WJ_pq_member:null},primitives:{WJ_pq_member:()=>true,any_in_list:()=>false}});
+ const valid=k=>court.check(triggers[k].children,actor);
+ assert(valid('WJ_pq_can_start')&&valid('WJ_pq_initiative'));
+ actor.puppeteer={};assert(!valid('WJ_pq_can_start'));delete actor.puppeteer;
+ for(const fields of [{wj_ty_topic:20},{wj_ty_topic:5,wj_ty_tier:4},{wj_ty_topic:5,wj_ty_tier:6}]){
+  actor.vars=fields;actor.is_ai=true;assert(!valid('WJ_pq_initiative'));
+  actor.is_ai=false;assert(valid('WJ_pq_initiative'));
+ }
+ actor.vars.wj_ty_topic=17;assert(!valid('WJ_pq_initiative'));
+ const depose={vars:{wj_ty_topic:17},'title:h_china':actor['title:h_china']};
+ const maySign=who=>court.check(triggers.WJ_pq_may_sign.children,depose,{candidate:who},{WHO:'scope:candidate'});
+ assert(!maySign(actor)&&maySign({house:actor.house}));
 }
 const bands=[[0,50,5,300],[20,150,10,500],[40,300,20,800],[60,500,30,1200],[75,750,40,1600],[90,1000,50,2000]];
 for(let i=0;i<bands.length;i++)for(const pct of [bands[i][0],i===5?100:bands[i+1][0]-0.001]){
@@ -120,7 +159,7 @@ for (const view of ['hd_fb_blocs_tab','window_confederation'])assert(read('gui/'
   const vars={wj_ty_topic:topic,wj_ty_office:sub,wj_ty_tier:sub,wj_ty_law_kind:sub,wj_ty_dismiss_kind:id<=5?1:id-4,wj_ty_removal_mode:sub,wj_pq_catalog:true};
   const button=guis['WJ_pq_new_'+id].children.find(n=>n.key==='is_valid').children;
   for(const cohesion of [0,24,25,49,50,74,75,100]){
-   const row={vars,cohesion,'title:e_WJ_minister_cheng_xiang':{holder:{}}},pending={vars:{...vars,wj_pq_waiting:true,wj_ty_pq_clan:{cohesion}}};
+   const row={vars,cohesion,'title:h_china':{holder:{}},'title:e_WJ_minister_cheng_xiang':{holder:{}}},pending={vars:{...vars,wj_pq_waiting:true,wj_ty_pq_clan:{cohesion}}};
    for(const [nodes,ctx] of [[button,row],[triggers.WJ_pq_cohesion_ok.children,row],[triggers.WJ_pq_cohesion_ok.children,pending]])
     assert.equal(gate.check(nodes,ctx),cohesion>=min,'petition '+id+' at cohesion '+cohesion);
   }
@@ -128,13 +167,21 @@ for (const view of ['hd_fb_blocs_tab','window_confederation'])assert(read('gui/'
 }
 {
  const court={holder:{}},person={is_alive:true,is_adult:true,is_imprisoned:false,is_incapable:false,'title:h_china':court};
- const people=runner({triggers,primitives:{WJ_ty_memorial_in_realm:()=>true,WJ_mingshi_current_office:c=>!!c.office,WJ_ty_inner:c=>!!c.seated}});
+ const people=runner({triggers,primitives:{WJ_ty_memorial_in_realm:()=>true,is_councillor_of:c=>!!c.central,WJ_ty_inner:c=>!!c.seated,
+  hd_fb_is_leader_trigger:c=>!!c.leader}});
+ person.is_landed=false;person.titles=[];
  const eligible=c=>people.check(triggers.WJ_pq_person.children,c);
  assert(!eligible(person));person.house={house_head:person};assert(eligible(person));
  const other={...person,primary_title:{},highest_held_title_tier:1};
- assert(!eligible(other));other.office=true;assert(eligible(other));other.office=false;
- other.highest_held_title_tier=2;assert(eligible(other));
- other.is_imprisoned=true;assert(!eligible(other));court.holder=person;assert(!eligible(person));
+ assert(!eligible(other));other.office=true;assert(!eligible(other),'private staff');
+ other.seated=true;assert(eligible(other));other.seated=false;
+ const land={tier:1,is_landless_type_title:false,is_noble_family_title:false,hd_is_any_ministry_title_trigger:false};
+ other.titles=[{...land,hd_is_any_ministry_title_trigger:true}];other.central=true;assert(eligible(other));
+ other.central=false;other.is_landed=true;assert(!eligible(other));
+ other.titles=[{...land,is_landless_type_title:true,tier:4}];assert(!eligible(other));
+ other.titles=[{...land,tier:4,is_titular:true}];assert(!eligible(other));
+ other.titles=[land];assert(eligible(other),'real barony');
+ other.is_imprisoned=true;assert(!eligible(other));court.holder=person;assert(!eligible(person));person.leader=true;assert(eligible(person));
  assert.equal(engine.resolve('WJ_pq_army',{current_military_strength:1146}),1146);
  assert(!JSON.stringify(values.WJ_pq_army).includes('maa_current_troops_count'));
 }
@@ -163,6 +210,13 @@ for (const view of ['hd_fb_blocs_tab','window_confederation'])assert(read('gui/'
  writer.house={house_confederation:{leading_house:{house_head:leader}}};petition.heads=[leader];
  assert(role.check(triggers.WJ_pq_can_invite.children,writer));
  assert(!role.check(triggers.WJ_pq_view_leader.children,writer));
+ const follower={vars:{wj_pq_view:petition},house:writer.house};
+ leader.vars={wj_pq_view:petition};leader.house=writer.house;
+ const shown=(who,key)=>role.check(byName(guis['WJ_pq_'+key]).is_shown.children,who,{root:who});
+ const actions=who=>['withdraw','invitation_open','nudge','review'].filter(k=>shown(who,k));
+ assert.deepEqual(actions(writer),['withdraw','invitation_open','nudge']);
+ assert.deepEqual(actions(follower),['invitation_open']);
+ assert.deepEqual(actions(leader),['withdraw','invitation_open','review']);
  petition.heads=[];assert(!role.check(triggers.WJ_pq_can_invite.children,writer));
 }
 // Hover never opens the leader's draft. A click rechecks the new rate once; only AI can file in that check.
@@ -250,7 +304,7 @@ for(const x of ui.matchAll(/GetScriptedGui\('(WJ_pq_\w+)'\)/g))assert(guis[x[1]]
  const {WJ_pq_member,...checks}=triggers;
  const route=runner({effects:{},triggers:checks,primitives:{any_in_list:()=>false,WJ_pq_member:()=>true,WJ_ty_session:()=>true,hd_fb_cohesion_at_least_trigger:()=>true,hd_fb_is_leader_trigger:c=>c.leader}});
  const valid=guis.WJ_pq_switch_route.children.find(n=>n.key==='is_valid').children;
- const our={},other={},actor={'title:h_china':{},house:{house_confederation:our},vars:{wj_ty_topic:3,wj_ty_office:2}};
+ const our={},other={},actor={is_ai:false,'title:h_china':{holder:{}},house:{house_confederation:our},vars:{wj_ty_topic:3,wj_ty_office:2}};
  const canSwitch=()=>route.check(valid,actor,{root:actor});
  assert(canSwitch());
  actor.vars.wj_ty_target={house:{house_confederation:other}};
@@ -290,7 +344,7 @@ for(const x of ui.matchAll(/GetScriptedGui\('(WJ_pq_\w+)'\)/g))assert(guis[x[1]]
   },
   any_in_list:(c,sc,e)=>c.requests.some(x=>model.check(e.children.filter(x=>x.key!=='variable'),x,sc))
  }});
- // All eligible bloc members sign, but kinship alone is insufficient.
+ // Only current heads follow the bloc. A non-head may sign individually.
  const family={house_head:follower,house_confederation:{leading_house:{house_head:cohead}}};
  follower.house=family;
  const relative={house:family};
@@ -299,8 +353,12 @@ for(const x of ui.matchAll(/GetScriptedGui\('(WJ_pq_\w+)'\)/g))assert(guis[x[1]]
  family.house_head=relative;
  assert(signed(relative)&&!signed(follower));
  family.house_head=follower;
- assert(signed({house:family,office:true})&&signed({house:family,count:true}));
- for(const source of [effects.WJ_pq_refresh,values.WJ_pq_added_army])assert(JSON.stringify(source).includes('every_house_member'));
+ const minister={house:family,office:true};
+ assert(!signed(minister)&&!signed({house:family,count:true}));
+ petition.wj_pq_direct.push(minister);assert(signed(minister));petition.wj_pq_direct.pop();
+ assert(JSON.stringify(effects.WJ_pq_refresh).includes('every_house_member'));
+ assert(!JSON.stringify(values.WJ_pq_added_army).includes('every_house_member'));
+ assert(JSON.stringify(values.WJ_pq_added_army).includes('house_head'));
  function expectRow(player,expected){
   player['title:h_china']={requests:[petition]};
   for(const side of ['mine','other']){
@@ -575,8 +633,15 @@ assert(!names.includes('ValueBreakdown.GetFixedPointValue'));
  const confirmation=read('gui/interaction_confirmation.gui').split('name = "WJ_pq_confirmation"')[1].split('vbox_interaction_options =')[0];
  for(const k of ['widget_interaction_option_item','button_radio =','OptionItem.OnClick',"GetOptionItemByFlag('hook').HasOption","GetScriptValueBreakdown('WJ_pq_will')","ScriptValue('WJ_pq_will')"])assert(confirmation.includes(k),k);
  assert(!ui.includes('wj_pq_force_to')&&!draftUI.includes('wj_pq_force_to'));
- const nudge=read('gui/window_factions.gui').split('\n').find(l=>l.includes('text = WJ_pq_nudge_text'));
- assert(nudge.includes('WJ_pq_nudge_status')&&!nudge.includes('IsValidTooltip'));
+ const nudge=read('gui/window_factions.gui').split('\n').find(l=>l.includes("GetScriptedGui('WJ_pq_nudge').Execute("));
+ assert(nudge && nudge.includes('WJ_pq_nudge_status') && !nudge.includes('IsValidTooltip'));
+ assert(nudge.includes("GetScriptedGui('WJ_pq_nudge').IsShown(") && nudge.includes("GetScriptedGui('WJ_pq_nudge').IsValid("));
+ const card=read('localization/simp_chinese/WJ_petition_card_l_simp_chinese.yml');
+ assert(nudge.includes('text = WJ_pq_card_nudge') && /WJ_pq_card_nudge:.*\$WJ_pq_nudge_text\$/.test(card));
+ assert.match(card,/WJ_pq_card_army_points:.*\[wj_pq_military_power\|E\]/);
+ const votes=read('gui/WJ_guoshi.gui').split('\n').filter(l=>l.includes('tooltip =') && l.includes("GetScriptedGui('WJ_gs_vote_"));
+ for(let i=0;i<5;i++) assert(votes.some(l=>l.includes("GetScriptedGui('WJ_gs_vote_"+i+"').Execute(") &&
+  l.includes("GetScriptedGui('WJ_gs_bound_voice').IsShown(") && l.includes("'WJ_gs_vote_lock', 'WJ_gs_vote_preview_"+i+"'")));
  const charges=[];
  const binding=runner({effects,onEffect(n,c,s){
   if(n.key==='use_hook'){charges.push([c,s.wj_pq_bound_member]);return true;}

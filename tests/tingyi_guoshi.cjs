@@ -263,8 +263,8 @@ for(const invalid of [2,3,999,undefined]) {
 const outsider={vars:{},'title:h_china':court};
 click('WJ_gs_read',1,outsider);
 assert.equal(outsider.vars.wj_gs_view,undefined);
-assert.deepEqual(a.lists.wj_gs_yes_seats,[0,1,2,3,4,5,6]);
-assert.deepEqual(c.lists.wj_gs_other_seats,[1,4,5]);
+assert.deepEqual(a.lists.wj_gs_yes_seats,[1]);
+assert.deepEqual(c.lists.wj_gs_other_seats,[0,2,3,4,5,6]);assert.deepEqual(c.lists.wj_gs_no_seats,[1]);
 assert.equal(a.vars.wj_gs_lobby_add_1,30);
 assert.equal(b.vars.wj_gs_lobby_add_4,undefined);
 const guoshi=read('gui/WJ_guoshi.gui');
@@ -283,8 +283,8 @@ for(const i of [1,2]){
 }
 assert.match(guoshi,/type WJ_gs_ink = text_single \{\s*default_format = "#light_background"/);
 for (const scroll of guoshi.split(/(?:= scrollbox|scrollbox = )\s*\{/).slice(1))
- assert.match(scroll.slice(0,450),/blockoverride "scrollbox_content"/);
-assert.match(guoshi,/datamodel_wrap = 2 flipdirection = yes/);
+ assert.match(scroll.slice(0,650),/blockoverride "scrollbox_content"/);
+assert.match(guoshi,/flipdirection = yes datamodel_wrap = 2/);
 assert.equal((guoshi.match(/portrait_head_small = \{/g)||[]).length,7);
 assert.equal((guoshi.match(/blockoverride "coa" \{\}/g)||[]).length,7);
 assert.equal((guoshi.match(/WJ_ty_attitude_breakdown_tooltip = \{/g)||[]).length,7);
@@ -357,12 +357,14 @@ for(const key of ['salary','ministry','military']){
 assert.doesNotMatch(ui,/GetScriptedGui\('WJ_ty_gui_(?:execute|memorial_submit|era|law_\w+)'\)\.BuildTooltip/);
 assert.doesNotMatch(code+loc,/wj_gs_title\b|wj_gs_offer_(?:points|total)|所掌各席合计/);
 // The base scrollbox renders debug_square if the content override is lost on a new subtype.
-// Bind the two lists to direct scrollbox instances, as in window_change_law.gui.
+// All three columns share the same direct scrollbox. Empty seats stay in the middle.
 assert.doesNotMatch(guoshi,/type\s+\w+\s*=\s*scrollbox\b/);
-for (const side of ['yes','other']) {
- const wing=guoshi.split(/scrollbox\s*=\s*\{/).find(x=>x.includes("GetList('wj_gs_"+side+"_seats')"));
- assert.match(wing,/blockoverride "scrollbox_content"\s*\{\s*fixedgridbox/);
- assert.match(wing,/item = \{ WJ_gs_ballot_item = \{\} \}/);
+const wing=guoshi.split('type WJ_gs_seat_column =')[1].split('window =')[0];
+assert.match(wing,/blockoverride "scrollbox_content"\s*\{\s*fixedgridbox/);
+assert.match(wing,/item = \{ WJ_gs_ballot_item = \{\} \}/);
+for (const [side,width] of [['yes',2],['other',1],['no',2]]) {
+ const binding=guoshi.split('\n').find(line=>line.includes("GetList('wj_gs_"+side+"_seats')"));
+ assert(binding.includes('blockoverride "seat_list"')&&binding.includes('datamodel_wrap = '+width));
 }
 const parent={...defs('common/scripted_effects/WJ_tingyi_effects.txt'),...defs('common/scripted_effects/WJ_pq_effects.txt')};
 assert.ok(parent.WJ_ty_refresh_seats.children.some(x=>x.key==='WJ_ty_read_seats'));

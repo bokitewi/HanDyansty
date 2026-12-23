@@ -3,7 +3,83 @@
 
 yearly_global_pulse = { on_actions = { hd_fb_yearly } }
 on_imprison = { on_actions = { hd_fb_on_imprison } }
-on_death = { on_actions = { hd_fb_on_death } }
+on_death = { on_actions = { hd_fb_record_imperial_bloc hd_fb_on_death } }
+on_title_gain = { on_actions = { hd_fb_imperial_accession } }
+
+# 在世时记下本次帝位交接涉及的集团。退位者日后去世不会触发。
+hd_fb_record_imperial_bloc = {
+	trigger = { hd_fb_is_leader_trigger = yes hd_fb_is_emperor_trigger = yes exists = primary_title }
+	effect = {
+		primary_title = {
+			set_variable = { name = hd_fb_late_bloc value = root.house.house_confederation days = 2 }
+			set_variable = { name = hd_fb_late_holder value = root days = 2 }
+		}
+	}
+}
+
+hd_fb_imperial_accession = {
+	trigger = {
+		exists = scope:title
+		OR = {
+			scope:title = { exists = var:hd_fb_late_bloc }
+			AND = { scope:title = primary_title hd_fb_in_bloc_trigger = yes hd_fb_is_emperor_trigger = yes }
+		}
+	}
+	effect = {
+		# 新君本已同团就保留原团，不换名册、不重置凝聚力。
+		if = {
+			limit = {
+				exists = scope:previous_holder
+				scope:title.var:hd_fb_late_holder = scope:previous_holder
+				exists = scope:title.var:hd_fb_late_bloc
+				OR = { hd_fb_in_bloc_trigger = no NOT = { house.house_confederation = scope:title.var:hd_fb_late_bloc } }
+			}
+			scope:title.var:hd_fb_late_bloc = { save_scope_as = hd_fb_late_bloc }
+			# 等死亡和头衔交接回调退出后再解散。
+			trigger_event = { on_action = hd_fb_close_late_bloc days = 1 }
+		}
+		scope:title = {
+			remove_variable = hd_fb_late_holder
+			remove_variable = hd_fb_late_bloc
+		}
+		if = {
+			limit = { hd_fb_in_bloc_trigger = yes hd_fb_is_emperor_trigger = yes }
+			house = { save_scope_as = hd_fb_accession_house }
+			trigger_event = { on_action = hd_fb_take_leadership days = 1 }
+		}
+	}
+}
+
+hd_fb_close_late_bloc = {
+	trigger = {
+		exists = scope:hd_fb_late_bloc
+		OR = { hd_fb_in_bloc_trigger = no NOT = { house.house_confederation = scope:hd_fb_late_bloc } }
+	}
+	effect = { scope:hd_fb_late_bloc = { disband_confederation = yes } }
+}
+
+hd_fb_take_leadership = {
+	trigger = {
+		hd_fb_is_emperor_trigger = yes
+		house = scope:hd_fb_accession_house
+		exists = house.house_confederation
+	}
+	effect = {
+		if = { limit = { is_house_head = no } house = { set_house_head = prev } }
+		house.house_confederation = {
+			if = {
+				limit = { NOT = { leading_house = scope:hd_fb_accession_house } }
+				tgp_set_house_bloc_leading_house_effect = { LEADER = scope:hd_fb_accession_house }
+			}
+			else = {
+				hd_fb_refresh_display_effect = yes
+				hd_fb_refresh_member_effects_effect = yes
+				WJ_pq_refresh_changed_heads = yes
+			}
+		}
+	}
+}
+
 on_fired_from_council = { on_actions = { hd_fb_on_fired_from_council } }
 on_confederation_join = { on_actions = { hd_fb_ui_on_membership_changed } }
 on_confederation_leave = { on_actions = { hd_fb_ui_on_membership_changed } }
@@ -18,7 +94,7 @@ hd_fb_ui_on_membership_changed = {
 		exists = top_liege
 	}
 	effect = {
-		WJ_pq_refresh_changed_heads = yes
+		if = { limit = { exists = title:h_china.holder top_liege = title:h_china.holder } WJ_pq_refresh_changed_heads = yes }
 		top_liege = { save_temporary_scope_as = hd_fb_ui_changed_realm }
 		every_player = {
 			limit = { top_liege ?= scope:hd_fb_ui_changed_realm }
