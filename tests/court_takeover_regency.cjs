@@ -179,9 +179,7 @@ for (const [swing, acceptsSeat, isAi, nativeEligibility] of [[12, true, true, fa
 
 // A deposition may preserve the controller's real office, including a non-chancellor.
 {
-  const archived=read('common/scripted_effects/zz_hd_ecp_effects.txt');
-  assert(!byName(parse(archived)).hd_ecp_feili_resolve_effect);
-  const change=byName(parse(archived.replace(/^# POL_OFF /gm,''))).hd_ecp_feili_resolve_effect;
+  const change=byName(parse(read('common/scripted_effects/zz_hd_ecp_effects.txt'))).hd_ecp_feili_resolve_effect;
   const before=change.children.slice(0,change.children.findIndex(n=>n.key==='random'));
   const walk=n=>[n,...(n.children||[]).flatMap(walk)];
   const resume=walk(change).find(n=>n.key==='if'&&n.children.some(x=>x.key==='scope:hd_ecp_fl_deposer'&&x.children?.some(y=>y.key==='hd_court_prepare_regency_effect')));

@@ -80,3 +80,51 @@
 ## 开局姓名及司隶补正
 
 十二名新增历史人物均设明确家族，姓名本地化仅保留名；徐盛、左敏复用史载亲属的现有家族，其余建立独立姓氏分支（不推定皇室或其他同姓家系）。曹绍不沿用当前中文名为夏侯的曹节家族。韩演165年任司隶校尉有史料依据，依剧本要求提前到160年，保留桓帝对洛阳和河南郡的直接持有，韩演持司隶州号及河南、寿安、瀍涧三县，复用现行司隶契约。
+
+## 184/190 年地方官员回推（剧本推演）
+
+依据残存 184 剧本历史及 190.1.1 头衔持有人物，筛选 160.1.26 年满16岁、在世且没有其他实际领地或特殊开局身份的历史人物。原有史实官员不动；同州郡优先，冲突时选相邻空缺州郡。下表仅为可玩性推演，不表示史实已在160任官。
+
+| 人物 ID | 160 头衔 | 原虚构持有人 |
+|---|---|---|
+| bao_hong | d_fufeng | hd_160_gov_fufeng |
+| chen_ji_2 | d_pingyuan_jizhou | hd_160_gov_pingyuan_jizhou |
+| chenggu_chen_002 | d_bajun | hd_160_gov_bajun |
+| ding_yuan | k_uuii_bingzhou | hd_160_cishi_bingzhou |
+| gai_xun | d_xianyang | hd_160_gov_xianyang |
+| gao_jing | d_hanjia | hd_160_gov_hanjia |
+| gao_tian | d_shujun | hd_160_gov_shujun |
+| guo_dian | d_julu | hd_160_gov_julu |
+| guo_xun_3 | d_yuyang | hd_160_gov_yuyang |
+| han_sui | d_xiping | hd_160_gov_xiping |
+| hd184_char_guo_yi | d_kuaiji | hd_160_gov_kuaiji |
+| hd184_char_jiang_pei | d_xiapei | hd_160_gov_xiapei |
+| henan_zhong_003 | d_yingchuan_jingzhou | hd_160_gov_yingchuan_jingzhou |
+| huang_wan | k_uuii_yuzhou | hd_160_cishi_yuzhou |
+| li_can | d_taoxi1 | hd_160_gov_taoxi1 |
+| li_xie | d_anping | hd_160_gov_anping |
+| liu_biao | d_xiangyang | hd_160_gov_xiangyang |
+| liu_wei_4 | d_zhuojun | hd_160_gov_zhuojun |
+| liu_yan_5 | d_dongguanghan | hd_160_gov_dongguanghan |
+| lu_kang | d_luan | hd_160_gov_luan |
+| nanzheng_zhang_002 | d_guiyang_guangzhou | hd_160_gov_guiyang_guangzhou |
+| qixian_wang_003 | d_hongnong | hd_160_gov_hongnong |
+| runan_chen_yi | d_taishan | hd_160_gov_taishan |
+| runan_yuan_zhong | d_longkang | hd_160_gov_longkang |
+| shi_xie | k_uuii_jiaozhou | hd_160_cishi_jiaozhou |
+| shujun_zhao_005 | d_fengyi | hd_160_gov_fengyi |
+| taiyuan_wang_031 | d_daijun | hd_160_gov_daijun |
+| tao_qian | k_uuii_xuzhou | hd_160_cishi_xuzhou |
+| wang_cheng_3 | d_hepu | hd_160_gov_hepu |
+| wang_ji_ran | d_beidi | hd_160_gov_beidi |
+| xinye_lai_007 | d_hepu_jiaozhou | hd_160_gov_hepu_jiaozhou |
+| xu_guan | d_henan_yuzhou | hd_160_gov_henan_yuzhou |
+| yang_xu | d_lujiang | hd_160_gov_lujiang |
+| yang_yi_5 | d_rongyang | hd_160_gov_rongyang |
+| yang_zhong_4 | d_liaoxi | hd_160_gov_liaoxi |
+| yin_de | d_langya | hd_160_gov_langya |
+| yingchuan_li_009 | d_dongping | hd_160_gov_dongping |
+| yu_xin | d_jiuzhen | hd_160_gov_jiuzhen |
+
+## 马平（马腾之父）补任县令
+160年开局设为天水郡氐道令（ma_ping，c_uuii_p_3609）；正史仅记其桓帝时曾任天水兰干尉，地图没有独立兰干县，故为可玩性推演。不授世族头衔，不修改其家族或马腾生年。

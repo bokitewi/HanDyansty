@@ -154,7 +154,7 @@ for (const [style, key] of [
 ]) assert.equal(one(styles[style].children.find(rule => rule.key === 'text'), 'localization_key').value, key);
 // Replay the recorded paternal branches, including the dead intermediaries.
 const relatives = {};
-for (const file of ['01_peiguo_liu', 'east_asian_liangzhou_dead_before_180', 'east_asian_liangzhou_180_200']) {
+for (const file of ['01_peiguo_liu', '00_liangzhou']) {
   const records = defs('history/characters/' + file + '.txt');
   for (const id of Object.keys(records)) relatives[id] ??= make();
   for (const [id, record] of Object.entries(records)) {
@@ -454,9 +454,8 @@ const hooks=defs('common/on_action/WJ_qin_succession_on_actions.txt');
  for(const route of ['ecp','lc','qc']){
   const entry=route==='qc'?'hd_qc_depose_do_effect':'hd_'+route+'_abdicate_effect';
   const source=read('common/scripted_effects/zz_hd_'+route+'_effects.txt');
-  assert(!byName(parse(source))[entry],route+' suspended succession story is still active');
-  // Exercise the archived route in memory too, without re-enabling it in Beta.
-  const keys=steps(byName(parse(source.replace(route==='lc'?/^# LC_OFF /gm:/^# POL_OFF /gm,'')))[entry]);
+  assert.equal(Boolean(byName(parse(source))[entry]),route==='ecp',route);
+  const keys=steps(byName(parse(route==='ecp'?source:source.replace(route==='lc'?/^# LC_OFF /gm:/^# POL_OFF /gm,'')))[entry]);
   assert(!keys.includes('WJ_court_restore_inherited_cabinet'),route+' still calls the removed effect');
   assert.equal(keys.filter(k=>k==='WJ_qin_try_abdication').length,1);
   assert(keys.indexOf('WJ_qin_handover_capital')>keys.indexOf('WJ_qin_try_abdication'));

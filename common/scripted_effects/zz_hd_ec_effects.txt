@@ -211,7 +211,7 @@ hd_ec_clear_all_modifiers_effect = {
 	remove_character_modifier = hd_ec_fiscal_2_modifier
 }
 
-# 同一人兼任多职或同时是王国级以上直属封臣，只计一次。
+# 同一人兼任多职或同时是王国级以上封臣，只计一次。
 hd_ec_collect_official_effect = {
 	if = {
 		limit = {
@@ -268,7 +268,7 @@ hd_ec_monthly_court_effect = {
 				hd_ec_collect_official_effect = yes
 			}
 		}
-		every_vassal = {
+		every_vassal_or_below = {
 			limit = { highest_held_title_tier >= tier_kingdom }
 			hd_ec_collect_official_effect = yes
 		}
@@ -312,7 +312,7 @@ hd_ec_quarterly_effect = {
 		set_variable = { name = hd_ec_revival_checks value = 0 }
 	}
 	# hd_ecp 2026-12-14：崩溃路径的季检入口（路径名显示、看门狗、平息；无路径时入径与征兆），见 zz_hd_ecp_effects.txt
-# POL_OFF 	hd_ecp_quarterly_effect = yes
+	hd_ecp_quarterly_effect = yes
 	# 崩解：「亡」连续 4 次季检（约一年），或任意两条数值封顶
 	if = {
 		limit = {
@@ -322,13 +322,13 @@ hd_ec_quarterly_effect = {
 			}
 		}
 		# hd_ecp 2026-12-14：路径进行中时崩解让位给路径（由路径结局调解体，免得重复解体）；兜底见 hd_ecp_collapse_deferred_effect
-# POL_OFF 		if = {
-# POL_OFF 			limit = { hd_ecp_st_path_active_trigger = no }
+		if = {
+			limit = { hd_ecp_st_path_active_trigger = no }
 			hd_ec_collapse_effect = yes
-# POL_OFF 		}
-# POL_OFF 		else = {
-# POL_OFF 			hd_ecp_collapse_deferred_effect = yes
-# POL_OFF 		}
+		}
+		else = {
+			hd_ecp_collapse_deferred_effect = yes
+		}
 	}
 }
 
@@ -518,12 +518,12 @@ hd_ec_set_cooldown_effect = {
 ############################################################
 # 结局一：帝国崩解（root = 故事）
 ############################################################
-# 1. 打结算标记；2. 解体（hd_ec_dissolve_realm_effect）；3. 天朝循环同步到群雄逐鹿；
+# 1. 打结算标记；2. 解体（hd_ec_dissolve_realm_reselect_effect）；3. 天朝循环同步到群雄逐鹿；
 # 4. 玩家天子收全屏事件，其余玩家收通知；5. 冷却 30 年；6. 结束故事
 hd_ec_collapse_effect = {
 	set_variable = { name = hd_ec_ending value = 1 }
 	story_owner = { save_scope_as = hd_ec_emperor }
-	scope:hd_ec_emperor = { hd_ec_dissolve_realm_effect = yes }
+	scope:hd_ec_emperor = { hd_ec_dissolve_realm_reselect_effect = yes }
 	hd_ec_sync_cycle_chaos_effect = yes
 	if = {
 		limit = { scope:hd_ec_emperor = { is_ai = no } }
@@ -539,6 +539,171 @@ hd_ec_collapse_effect = {
 	end_story = yes
 }
 
+# root = 天子：解体。先收集、再改动。
+# 京畿以外州牧仍先独立。郡级封臣随后逐人重选归属（含原来隶属州牧者）。
+# 仅实际离去者罢官；无地世族、京畿内和天子直辖地不动。
+hd_ec_dissolve_realm_reselect_effect = {
+	save_scope_as = hd_ec_emperor
+	clear_saved_scope = hd_ec_jiji
+	capital_county ?= {
+		kingdom ?= { save_scope_as = hd_ec_jiji }
+	}
+	if = {
+		limit = { exists = scope:hd_ec_jiji }
+		every_vassal = {
+			limit = {
+				is_landed = yes
+				capital_county ?= {
+					NOT = { target_is_de_jure_liege_or_above = scope:hd_ec_jiji }
+				}
+			}
+			add_to_list = hd_ec_leavers
+			if = {
+				limit = {
+					OR = {
+						AND = {
+							highest_held_title_tier >= tier_kingdom
+							hd_ec_is_commandery_governor_trigger = no
+						}
+						vassal_contract_has_flag = WJ_zhoumu_granted
+					}
+				}
+				add_to_list = hd_ec_mu
+			}
+		}
+		# 直属郡守以旧有候选州牧为参考；间接郡守比较其现任直属上级。
+		every_vassal_or_below = {
+			limit = {
+				is_landed = yes
+				hd_ec_is_commandery_governor_trigger = yes
+				NOT = { is_in_list = hd_ec_leavers }
+				NOT = { vassal_contract_has_flag = WJ_zhoumu_granted }
+				capital_county ?= {
+					NOT = { target_is_de_jure_liege_or_above = scope:hd_ec_jiji }
+				}
+			}
+			add_to_list = hd_ec_indirect_governors
+		}
+		every_in_list = {
+			list = hd_ec_mu
+			limit = {
+				is_alive = yes
+				is_independent_ruler = no
+			}
+			hd_dc_kit_ten_strip_office_effect = yes
+			hd_ec_make_independent_effect = yes
+		}
+		every_in_list = {
+			list = hd_ec_leavers
+			limit = {
+				is_alive = yes
+				is_independent_ruler = no
+				NOT = { is_in_list = hd_ec_mu }
+			}
+			save_scope_as = hd_ec_member
+			clear_saved_scope = hd_ec_new_lord
+			clear_saved_scope = hd_ec_member_zhou
+			capital_county ?= {
+				kingdom ?= { save_scope_as = hd_ec_member_zhou }
+			}
+			if = {
+				limit = { exists = scope:hd_ec_member_zhou }
+				ordered_in_list = {
+					list = hd_ec_mu
+					limit = {
+						is_alive = yes
+						is_independent_ruler = yes
+						OR = {
+							highest_held_title_tier > scope:hd_ec_member.highest_held_title_tier
+							AND = {
+								scope:hd_ec_member = { hd_ec_is_commandery_governor_trigger = yes }
+								highest_held_title_tier >= tier_kingdom
+							}
+						}
+						OR = {
+							has_title = scope:hd_ec_member_zhou
+							capital_county ?= {
+								kingdom ?= scope:hd_ec_member_zhou
+							}
+						}
+					}
+					order_by = max_military_strength
+					save_scope_as = hd_ec_new_lord
+				}
+			}
+			if = {
+				limit = { hd_ec_is_commandery_governor_trigger = yes }
+				if = {
+					limit = { NOT = { exists = scope:hd_ec_new_lord } }
+					liege ?= { save_scope_as = hd_ec_new_lord }
+				}
+				if = {
+					limit = { exists = scope:hd_ec_new_lord }
+					hd_ec_reassign_governor_effect = { LORD = scope:hd_ec_new_lord }
+				}
+			}
+			else = {
+				# 非郡级直属封臣沿用原有崩解归属逻辑。
+				hd_dc_kit_ten_strip_office_effect = yes
+				if = {
+					limit = { exists = scope:hd_ec_new_lord }
+					hd_ec_governor_change_liege_effect = { LORD = scope:hd_ec_new_lord }
+				}
+				else = {
+					hd_ec_make_independent_effect = yes
+				}
+			}
+		}
+		every_in_list = {
+			list = hd_ec_indirect_governors
+			limit = {
+				is_alive = yes
+				is_landed = yes
+				is_independent_ruler = no
+				exists = liege
+			}
+			liege = { save_scope_as = hd_ec_indirect_lord }
+			hd_ec_reassign_governor_effect = { LORD = scope:hd_ec_indirect_lord }
+		}
+	}
+	debug_log = "HD_EC DISSOLVE_REALM"
+}
+
+# root = 郡守；未达到独立条件，只有候选上级与现领主不同才改投。
+hd_ec_reassign_governor_effect = {
+	if = {
+		limit = { hd_ec_governor_independence_trigger = { LORD = $LORD$ } }
+		hd_dc_kit_ten_strip_office_effect = yes
+		hd_ec_make_independent_effect = yes
+	}
+	else_if = {
+		limit = {
+			NOT = { liege ?= $LORD$ }
+			$LORD$ = { is_alive = yes is_independent_ruler = yes }
+			$LORD$ = { highest_held_title_tier >= tier_kingdom }
+		}
+		hd_dc_kit_ten_strip_office_effect = yes
+		if = {
+			limit = { highest_held_title_tier < $LORD$.highest_held_title_tier }
+			hd_ec_governor_change_liege_effect = { LORD = $LORD$ }
+		}
+	}
+}
+
+hd_ec_governor_change_liege_effect = {
+	create_title_and_vassal_change = {
+		type = swear_fealty
+		save_scope_as = hd_ec_fealty_change
+		add_claim_on_loss = no
+	}
+	change_liege = {
+		liege = $LORD$
+		change = scope:hd_ec_fealty_change
+	}
+	resolve_title_and_vassal_change = scope:hd_ec_fealty_change
+}
+
+# 旧解体入口保留给未运行危机故事的黄巾胜利回退。
 # root = 天子：解体。先收集、再改动。
 #   京畿 = 天子首府县的法理州（王国级）。首府县在京畿以外的有地直属封臣全部离去：
 #   (1) 先卸去所持天朝官职、议事会席位与辅政（hd_dc_kit_ten_strip_office_effect，内含原版同款的 destroy_held_ministry_titles 做法）；

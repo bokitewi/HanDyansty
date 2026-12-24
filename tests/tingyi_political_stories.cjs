@@ -7,9 +7,9 @@ const { parse, read, byName, one, runner } = require('./helpers/ck3_effect_harne
 const mod = path.resolve(__dirname, '..');
 const effects = 'common/scripted_effects/';
 const active = file => read(file).replace(/^\uFEFF/, '').replace(/#.*/g, '');
-// Exercise the previous routes only in memory. Keep LC_OFF lines inactive.
+// 仅在排查已淘汰的接口时读取暂停稿，运行检查直接使用生效定义。
 const beforePause = file => read(file).replace(/^.*# POL_GUARD\r?\n/gm,'').replace(/^# POL_OFF /gm,'');
-const defs = file => byName(parse(beforePause(file)));
+const defs = file => byName(parse(read(file)));
 const oldCode = file => beforePause(file).replace(/#.*/g,'');
 const all = ['common', 'events', 'localization'].flatMap(dir =>
   fs.readdirSync(path.join(mod, dir), {recursive:true}).map(f => dir + '/' + f.replaceAll('\\','/')));
@@ -25,14 +25,29 @@ const paused = new Set();
 for (const f of all.filter(f => /^events\/.*\.txt$/.test(f))) {
   for (const m of read(f).matchAll(/^# POL_OFF ([\w]+\.\d+)\s*=\s*\{/gm)) paused.add(m[1]);
 }
-assert.equal(paused.size,198);
-for (const ns of ['hd_ecp','hd_qc']) {
-  assert.equal([...paused].filter(id=>id.startsWith(ns+'.')).length,ns==='hd_ecp'?90:89);
+assert.equal(paused.size,107);
+assert.equal([...paused].filter(id=>id.startsWith('hd_qc.')).length,88);
+const paths = defs(effects+'zz_hd_ecp_effects.txt');
+const events = new Set();
+for (const f of all.filter(f => /^events\/zz_hd_ecp_.*\.txt$/.test(f))) {
+  const file=parse(read(f));
+  assert.equal(one(file,'namespace').value,'hd_ecp');
+  for (const {key} of file.children.filter(n=>n.key.startsWith('hd_ecp.'))) {
+    assert(!events.has(key),key);
+    events.add(key);
+  }
 }
+assert.equal(events.size,90);
+assert(defs('events/zz_hd_qc_core_events.txt')['hd_qc.5013']);
+assert(defs(effects+'zz_hd_qc_ending_effects.txt').hd_qc_taocuan_wars_effect);
+const omens=one(defs('common/on_action/zz_hd_ecp_on_actions.txt').hd_ecp_omen_pulse,'random_events');
+assert.equal(omens.children.length,8);
+for (const {value} of omens.children) assert(events.has(value),value);
 for (const f of all.filter(f => /^(common|events)\/.*\.txt$/.test(f))) {
   const s=active(f);
   for (const m of s.matchAll(/\b(hd\w+\.\d+)\b(?!\.)/g)) assert(!paused.has(m[1]),f+' still uses '+m[1]);
-  assert.doesNotMatch(s,/\bhd_(?:ecp|qc)_\w+_effect\b|\bhdn_sd_shouchan_decision\b/,f);
+  assert.doesNotMatch(s,/\bhd_qc_(?!taocuan_wars_effect\b)\w+_effect\b|\bhdn_sd_shouchan_decision\b/,f);
+  for (const m of s.matchAll(/\bhd_ecp\.\d+\b(?!\.)/g)) assert(events.has(m[0]),f+' missing '+m[0]);
 }
 assert.match(active(effects+'zz_hd_ec_effects.txt'),/hd_ec_collapse_effect\s*=\s*yes/);
 assert.match(active(effects+'zz_hdl_zq_effects.txt'),/id\s*=\s*hdl_zq\.\$NEXT\$/);
@@ -48,6 +63,95 @@ const ecp = defs(effects+'zz_hd_ecp_ending_effects.txt');
 const opts = defs('events/zz_hd_ecp_p1_events.txt');
 const walk = n => [n,...(n.children||[]).flatMap(walk)];
 function has(n,k) { assert(walk(n).some(p=>p.key===k), n.key+' must call '+k); }
+const quarter = defs(effects+'zz_hd_ec_effects.txt').hd_ec_quarterly_effect;
+has(quarter,'hd_ecp_quarterly_effect');
+has(quarter,'hd_ecp_collapse_deferred_effect');
+has(paths.hd_ecp_quarterly_effect,'hd_ecp_st_try_enter_effect');
+assert(walk(paths.hd_ecp_quarterly_effect).some(n=>n.value==='hd_ecp_omen_pulse'));
+for (let i=1;i<=5;i++) {
+  const first=i*1000+1;
+  const entry=walk(paths.hd_ecp_st_try_enter_effect).find(n=>n.key==='hd_ecp_st_enter_effect'&&one(n,'PATH').value==='p'+i);
+  assert.equal(Number(one(entry,'FIRST').value),first);
+  assert(paths['hd_ecp_pick_actor_p'+i+'_effect']);
+  assert(walk(paths.hd_ecp_st_fire_node_effect).some(n=>n.value==='hd_ecp.'+first));
+}
+// 1013 由自立结局直接送达。其余主线节点都要由推进器发出，且事件须接受同一编号。
+{
+  const sent=[];
+  const r=runner({effects:paths,triggers:{},values:{hd_ecp_now_value:1920},
+    primitives:{hd_ecp_alien_to_trigger:()=>true},onEffect(n,ctx){
+      if(n.key!=='trigger_event') return n.key==='debug_log'||n.key==='debug_log_date';
+      sent.push([n.value,ctx]);
+      return true;
+    }});
+  for(let i=1;i<=5;i++) {
+    const route=defs('events/zz_hd_ecp_p'+i+'_events.txt');
+    for(const id of Object.keys(route).filter(k=>k.startsWith('hd_ecp.'+i)&&k!=='hd_ecp.1013')) {
+      const step=Number(id.split('.')[1]);
+      assert(walk(route[id]).some(n=>n.key==='hd_ecp_event_ok_trigger'&&Number(one(n,'STEP').value)===step),id);
+      const scopes={hd_ecp_actor:{},hd_ecp_emperor:{},hd_ecp_hu:{}};
+      const story={vars:{hd_ecp_step:step}};
+      r.run('hd_ecp_st_fire_node_effect',story,scopes);
+      assert.equal(story.vars.hd_ecp_step,-step);
+      assert.deepEqual(sent.map(([event])=>event),[id]);
+      const [,recipient]=sent.pop();
+      if(step===4013||step===4014) {
+        assert.equal(recipient,scopes.hd_ecp_hu);
+        scopes.hd_ecp_p4_hu_keep={is_alive:true,is_landed:true};
+        story.vars.hd_ecp_step=step;
+        r.run('hd_ecp_st_fire_node_effect',story,scopes);
+        assert.equal(sent.pop()[1],scopes.hd_ecp_p4_hu_keep);
+      }
+    }
+  }
+}
+// 用给定的候选分数执行实际选路、冷却、平息与崩解判断。
+{
+  const triggers=defs('common/scripted_triggers/zz_hd_ecp_triggers.txt');
+  const out=[], values={}, primitives={};
+  const r=runner({effects:paths,triggers:{hd_ecp_st_cd_ok_trigger:triggers.hd_ecp_st_cd_ok_trigger},
+    values,primitives,onEffect(n,ctx,scopes,params){
+      if(n.key==='save_temporary_scope_value_as') return r.check([n],ctx,scopes,params);
+      if(n.key==='hd_ecp_st_enter_effect') out.push(one(n,'PATH').value);
+      else if(n.key==='hd_ecp_st_finish_effect') out.push(one(n,'RESULT').value);
+      else if(n.key==='hd_ec_collapse_effect'||n.key==='hd_ecp_st_calm_effect') out.push(n.key);
+      else return n.key==='debug_log';
+      return true;
+    }});
+  function choose(scores,vars={}) {
+    scores.forEach((score,i)=>{
+      values['hd_ecp_p'+(i+1)+'_score_value']=score;
+      primitives['hd_ecp_st_p'+(i+1)+'_possible_trigger']=()=>score!=null;
+    });
+    r.run('hd_ecp_st_try_enter_effect',{vars,current_year:160});
+    return out.splice(0);
+  }
+  for(let i=0;i<5;i++) {
+    const scores=Array(5).fill(65);
+    scores[i]=80;
+    assert.deepEqual(choose(scores),['p'+(i+1)]);
+  }
+  assert.deepEqual(choose(Array(5).fill(null)),[]);
+  const cd={};
+  for(const i of [2,1,3,4,5]) {
+    assert.deepEqual(choose(Array(5).fill(70),cd),['p'+i]);
+    cd['hd_ecp_cd_p'+i]=161;
+  }
+  assert.deepEqual(choose(Array(5).fill(70),cd),[]);
+  for(const [checks,caps,force] of [[4,2,false],[7,2,false],[8,0,true],[0,3,true]]) {
+    r.run('hd_ecp_collapse_deferred_effect',{vars:{hd_ec_doom_checks:checks},hd_ec_capped_count_value:caps});
+    assert.deepEqual(out.splice(0),force?['backstop','hd_ec_collapse_effect']:[]);
+  }
+  const vars={hd_ecp_calm_since:1,hd_ec_court:44,hd_ec_unrest:44,hd_ec_fiscal:44,hd_ec_frontier:44};
+  for(const months of [8,9]) {
+    r.run('hd_ecp_st_calm_check_effect',{vars,hd_ecp_calm_months_value:months});
+    assert.deepEqual(out.splice(0),months===9?['hd_ecp_st_calm_effect']:[]);
+  }
+  vars.hd_ec_court=45;
+  r.run('hd_ecp_st_calm_check_effect',{vars,hd_ecp_calm_months_value:9});
+  assert(!('hd_ecp_calm_since' in vars));
+  assert.deepEqual(out,[]);
+}
 function option(id,suffix) { const ev='hd_ecp.'+id; return opts[ev].children.find(n=>n.key==='option'&&one(n,'name').value===ev+'.'+suffix); }
 for (const [id,topic] of [[1006,20],[1009,18]]) {
   const n=walk(option(id,'a')).find(n=>n.key==='hd_ecp_submit_court_effect');
@@ -118,4 +222,4 @@ for(const step of [1006,1009])for(const ok of [false,true]){
   Object.assign(w.actor.vars,{wj_ty_succ_kind:1,wj_ab_transferred:true,wj_pq_throne:w.docket});
   w.close();w.close();assert.deepEqual(w.out,['hd_ec_transfer_effect','hd_ec_story_add_effect','feili']);
 }
-console.log('270 paused events checked. Archived routes, petition handover, refusal and stale callbacks OK');
+console.log('帝国危机五条路线、征兆、请愿交接、拒绝与过期回调检查通过。');
