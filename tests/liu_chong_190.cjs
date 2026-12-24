@@ -293,3 +293,42 @@ for (const [, setup] of estates) {
 assert.equal(estates.filter(([key]) => key === 'c_hd_nf_famous_h_house_111010250025013').length, 0);
 console.log('PASS: saved title toggle, both defaults, exclusive title scope, changed holder, expected office strings and 20 estate changes. Native rendering and persistent saves NOT RUN.');
 console.log('PASS: Chen title/county history, bookmark, one 1,000-man starting army, staged regency and puppet scopes, the active aspiration, both placement guards and titular-vs-local name branches.');
+
+const choice = defs('events/zz_hdn_lc_events.txt')['hdn_lc.1001'];
+const aspChoice = defs('events/zz_hd_asp_events.txt')['hd_asp.0008'];
+const afterChoice = one(one(aspChoice, 'after'), 'if');
+assert.equal(one(afterChoice, 'trigger_event').value, 'hdn_lc.1001');
+assert.equal(aspChoice.children.filter(n => n.key === 'option').length, 3);
+assert.equal(one(one(choice, 'immediate'), 'add_character_flag').value, 'hdn_lc_takeover_offered');
+assert.equal(one(one(one(choice, 'trigger'), 'NOT'), 'has_character_flag').value, 'hdn_lc_takeover_offered');
+const [accept, refuse] = choice.children.filter(n => n.key === 'option');
+assert.equal(one(one(accept, 'trigger'), 'hdn_lc_takeover_available_trigger').value, 'yes');
+assert.equal(one(accept, 'hdn_lc_takeover_effect').value, 'yes');
+assert.equal(one(one(accept, 'ai_chance'), 'base').value, '0');
+assert.equal(one(one(refuse, 'ai_chance'), 'base').value, '100');
+assert.deepEqual(refuse.children.map(n => n.key), ['name', 'ai_chance']);
+const available = defs('common/scripted_triggers/zz_hdn_lc_triggers.txt').hdn_lc_takeover_available_trigger;
+assert.equal(one(available, 'game_start_date').value, date);
+assert.equal(one(available, 'this').value, 'character:' + liu);
+assert.equal(one(available, 'has_title').value, 'title:' + county);
+const oldLord = one(available, 'character:' + luo);
+assert.equal(one(oldLord, 'is_independent_ruler').value, 'yes');
+assert(oldLord.children.some(n => n.key === 'has_title' && n.value === 'title:' + realm));
+assert(oldLord.children.some(n => n.key === 'has_title' && n.value === 'title:c_uuii_p_2847'));
+const transfer = one(defs('common/scripted_effects/zz_hdn_lc_effects.txt').hdn_lc_takeover_effect, 'if');
+const collect = one(one(transfer, 'character:' + luo), 'every_held_title');
+assert.equal(one(one(one(collect, 'limit'), 'NOT'), 'this').value, 'title:c_uuii_p_2847');
+assert(transfer.children.findIndex(n => n.key === 'hd_nbc_become_independent_effect') < transfer.children.findIndex(n => n.key === 'create_title_and_vassal_change'));
+assert.equal(one(one(one(transfer, 'title:' + realm), 'change_title_holder_include_vassals'), 'holder').value, 'scope:hdn_lc_new_lord');
+assert.equal(one(one(transfer, 'every_in_list'), 'list').value, 'hdn_lc_transfer_counties');
+const settle = transfer.children.filter(n => n.key === 'if').at(-1);
+assert.equal(one(settle, 'set_primary_title_to').value, 'title:' + realm);
+assert.equal(one(one(one(settle, 'scope:hdn_lc_old_lord'), 'hd_nbc_swear_fealty_effect'), 'LIEGE').value, 'scope:hdn_lc_new_lord');
+const generatedState = JSON.parse(read('tools/hd190/_state190.json')).state;
+assert.equal(generatedState[realm].h, luo);
+for (const id of countyIds) assert.equal(generatedState[id].h, id === county ? liu : luo);
+for (const f of ['localization/simp_chinese/zz_hdn_lc_l_simp_chinese.yml','localization/english/zz_tr_hdn_lc_l_english.yml']) {
+  const loc=read(f);
+  for (const key of ['t','desc','a','a.tt','b']) assert(loc.includes(' hdn_lc.1001.'+key+':'), f+':'+key);
+}
+console.log('PASS: Chen optional takeover: all three aspirations, one-shot prompt, refusal unchanged, guarded title and county transfer, restoration-state agreement, both localization files.');
