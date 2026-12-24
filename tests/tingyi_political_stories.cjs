@@ -222,4 +222,67 @@ for(const step of [1006,1009])for(const ok of [false,true]){
   Object.assign(w.actor.vars,{wj_ty_succ_kind:1,wj_ab_transferred:true,wj_pq_throne:w.docket});
   w.close();w.close();assert.deepEqual(w.out,['hd_ec_transfer_effect','hd_ec_story_add_effect','feili']);
 }
+// Delayed regicide belongs to the same currently-owned story, victim and route node.
+{
+  const triggers=defs('common/scripted_triggers/zz_hd_ecp_triggers.txt');
+  const core=defs('events/zz_hd_ecp_core_events.txt');
+  const pending='hd_ecp_regicide_pending_trigger', judgment='hd_ecp_regicide_judgment_valid_trigger';
+  const runLog=[];
+  let r;
+  r=runner({effects:paths,triggers,values:{},
+    primitives:{
+      any_owned_story:(ctx,s,n)=>ctx.stories.some(st=>r.check(n.children,st,s)),
+      story_type:(ctx,s,n)=>ctx.kind===n.value,
+      is_imprisoned_by:(ctx,s)=>ctx.imprisoner===s.hd_ecp_rg_killer,
+    },
+    onEffect(n){runLog.push(n.key);return true;}
+  });
+  function fixture(path) {
+    const crown={}, victim={is_alive:true,is_imprisoned:path===4,'title:h_china':crown},
+      killer={is_alive:true,is_imprisoned:false,'title:h_china':crown};
+    crown.holder=victim;
+    if(path===4) victim.imprisoner=killer;
+    const story={kind:'story_hd_empire_crisis',story_owner:victim,vars:{
+      hd_ecp_path:'flag:p'+path,hd_ecp_step:path===4?-4014:-5007,hd_ecp_actor:killer
+    }};
+    victim.stories=[story];
+    const scopes={hd_ecp_rg_story:story,hd_ecp_rg_victim:victim,hd_ecp_rg_killer:killer,hd_ecp_rg_fail_step:path===4?4009:5009};
+    const check=()=>r.check(triggers[pending].children,victim,scopes);
+    return {victim,killer,crown,story,scopes,check};
+  }
+  for(const path of [4,5]) {
+    assert(fixture(path).check(),'valid path '+path);
+    for(const change of [
+      f=>f.crown.holder={}, f=>f.victim.is_alive=false, f=>f.killer.is_alive=false,
+      f=>f.killer.is_imprisoned=true, f=>f.victim.stories=[],
+      f=>f.story.vars.hd_ecp_step=999, f=>f.story.vars.hd_ecp_path='flag:p1',
+      f=>f.story.vars.hd_ec_ending=1, f=>f.story.vars.hd_ec_handover=1,
+      f=>delete f.scopes.hd_ecp_rg_killer, f=>delete f.scopes.hd_ecp_rg_story,
+      f=>f.scopes.hd_ecp_rg_fail_step=1,
+      ...(path===4?[f=>f.victim.imprisoner={}]:[f=>f.story.vars.hd_ecp_actor={},
+                                             f=>delete f.story.vars.hd_ecp_actor])
+    ]){
+      const f=fixture(path);change(f);assert(!f.check());
+      runLog.length=0;r.run('hd_ecp_regicide_resolve_effect',f.victim,f.scopes);
+      assert.deepEqual(runLog,['debug_log'],'stale event must not perform any mutation');
+    }
+  }
+  for(const [id,g,num] of [['hd_ecp.0301',pending,6],['hd_ecp.0302',judgment,3]]){
+    const options=core[id].children.filter(n=>n.key==='option');
+    assert.equal(options.length,num+1);
+    assert(walk(one(core[id],'trigger')).some(n=>n.key===g&&n.value==='yes'));
+    for(const op of options.slice(0,num)){
+      assert(walk(one(op,'trigger')).some(n=>n.key===g&&n.value==='yes'));
+      assert(walk(one(one(op,'if'),'limit')).some(n=>n.key===g&&n.value==='yes'));
+    }
+    assert.equal(one(options[num],'name').value,'OK_BUTTON');
+    assert(walk(one(options[num],'trigger')).some(n=>n.key===g&&n.value==='no'));
+  }
+  const zuiji=walk(ecp.hd_ecp_end_zuiji_effect).find(n=>n.key==='add_character_modifier');
+  assert.equal(one(zuiji,'modifier').value,'hd_authority_crisis_minor_modifier');
+  assert.equal(one(zuiji,'years').value,'10');
+  const penalty=defs('common/modifiers/hd_cycle_modifiers.txt').hd_authority_crisis_minor_modifier;
+  assert.equal(Number(one(penalty,'monthly_prestige_gain_mult').value),-.25);
+  assert.equal(Number(one(penalty,'monthly_influence_mult').value),-.25);
+}
 console.log('帝国危机五条路线、征兆、请愿交接、拒绝与过期回调检查通过。');
