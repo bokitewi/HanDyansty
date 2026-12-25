@@ -1,0 +1,166 @@
+# Qualification is reevaluated, but admission and level are permanent.
+hd_ae_eligible_trigger = {
+	trigger_if = {
+		limit = {
+			is_ai = yes
+			is_alive = yes
+			is_adult = yes
+			is_landed = yes
+			highest_held_title_tier >= tier_duchy
+			exists = capital_province
+			is_imprisoned = no
+			is_incapable = no
+			NOR = {
+				government_has_flag = cannot_be_vassal_or_liege
+				government_has_flag = government_is_landless_adventurer
+				government_has_flag = government_is_herder
+			}
+		}
+		hd_strat_puppet_ruler_trigger = no
+	}
+	trigger_else = { always = no }
+}
+
+# Cheap permanent flag check before more expensive scope checks.
+hd_ae_active_trigger = {
+	trigger_if = {
+		limit = {
+			has_character_flag = hd_ae_admitted
+			has_game_rule = hd_ai_enhancement_on
+			has_global_variable = hd_gx_live
+		}
+		hd_ae_eligible_trigger = yes
+	}
+	trigger_else = { always = no }
+}
+
+hd_ae_level_two_trigger = {
+	trigger_if = {
+		limit = { has_character_flag = hd_ae_level_two }
+		hd_ae_active_trigger = yes
+	}
+	trigger_else = { always = no }
+}
+
+# Historical controllers retain their own action dispatch.
+hd_ae_free_action_trigger = {
+	trigger_if = {
+		limit = { hd_ae_active_trigger = yes }
+		hd_strat_historical_managed_trigger = no
+	}
+	trigger_else = { always = no }
+}
+
+hd_ae_has_vacancy_trigger = {
+	NOT = {
+		any_in_global_list = {
+			variable = hd_ae_members
+			is_alive = yes
+			count >= 10
+		}
+	}
+}
+
+hd_ae_positive_budget_trigger = {
+	trigger_if = {
+		limit = { has_treasury = yes }
+		monthly_character_treasury_balance > 0
+		treasury > hd_ae_safe_reserve_value
+	}
+	trigger_else = {
+		monthly_character_balance > 0
+		gold > hd_ae_safe_reserve_value
+	}
+}
+
+hd_ae_budget_in_debt_trigger = {
+	trigger_if = { limit = { has_treasury = yes } treasury < 0 }
+	trigger_else = { gold < 0 }
+}
+
+hd_ae_dangerous_vassal_trigger = {
+	is_adult = yes
+	is_imprisoned = no
+	OR = {
+		AND = { is_a_faction_member = yes opinion = { target = scope:hd_ae_actor value < 40 } }
+		AND = { is_powerful_vassal = yes opinion = { target = scope:hd_ae_actor value < 0 } }
+		opinion = { target = scope:hd_ae_actor value < -50 }
+	}
+}
+
+hd_ae_refill_eligible_trigger = {
+	trigger_if = {
+		limit = { root = { hd_ae_free_action_trigger = yes } }
+		maa_current_troops_count < {
+			value = maa_max_troops_count
+			if = { limit = { root = { has_character_flag = hd_ae_level_two } } multiply = 0.85 }
+			else = { multiply = 0.75 }
+		}
+	}
+}
+
+hd_ae_hostile_candidate_trigger = {
+	is_ai = yes
+	is_alive = yes
+	is_adult = yes
+	is_imprisoned = no
+	hd_strat_historical_managed_trigger = no
+	NOT = { has_character_flag = hd_historical_actor_protection_received }
+	NOT = { any_close_family_member = { is_ai = no } }
+	OR = { has_relation_rival = scope:hd_ae_actor has_relation_nemesis = scope:hd_ae_actor }
+	NOR = {
+		has_relation_friend = scope:hd_ae_actor
+		has_relation_lover = scope:hd_ae_actor
+		has_relation_soulmate = scope:hd_ae_actor
+		has_relation_best_friend = scope:hd_ae_actor
+		is_child_of = scope:hd_ae_actor
+		is_grandchild_of = scope:hd_ae_actor
+		is_great_grandchild_of = scope:hd_ae_actor
+		has_relation_blood_brother = scope:hd_ae_actor
+		has_relation_hd_qx_zhu = scope:hd_ae_actor
+		has_strong_hook = scope:hd_ae_actor
+	}
+	save_temporary_scope_as = hd_ae_hostile_cand
+	hd_gx_range_valid_trigger = { ACTOR = scope:hd_ae_actor RECIPIENT = scope:hd_ae_hostile_cand }
+	scope:hd_ae_actor = {
+		NOT = { has_relation_hd_qx_zhu = scope:hd_ae_hostile_cand }
+		NOT = { has_dread_level_towards = { target = scope:hd_ae_hostile_cand level = 2 } }
+		NOT = { any_scheme = { is_hostile = yes } }
+		NOT = { has_character_modifier = pam_granted_indulgences_modifier }
+		NOT = { has_character_modifier = pam_granted_indulgences_modifier_small }
+		trigger_if = {
+			limit = { has_variable = no_scheming_allowed_var }
+			var:no_scheming_allowed_var != scope:hd_ae_hostile_cand
+		}
+		can_start_scheme = { type = murder target_character = scope:hd_ae_hostile_cand }
+	}
+}
+
+# Candidate scope (or held emperor's actual regent). Actor saved by generic strategy.
+hd_ae_normal_war_strength_trigger = {
+	trigger_if = {
+		limit = {
+			is_at_war = yes
+			scope:hd_strat_actor = { has_character_flag = hd_ae_level_two }
+		}
+		current_military_strength <= scope:hd_strat_actor.current_military_strength
+	}
+	trigger_else = {
+		current_military_strength <= { value = scope:hd_strat_actor.current_military_strength divide = 1.2 }
+	}
+}
+
+# Treasury preference, then private gold, using the correct purse's reserve.
+hd_ae_refill_treasury_can_pay_trigger = {
+	trigger_if = {
+		limit = { has_treasury = yes }
+		treasury >= { value = hd_ae_treasury_reserve_value add = 5 }
+	}
+	trigger_else = { always = no }
+}
+hd_ae_refill_gold_can_pay_trigger = {
+	gold >= { value = hd_ae_gold_reserve_value add = 5 }
+}
+hd_ae_refill_can_pay_trigger = {
+	OR = { hd_ae_refill_treasury_can_pay_trigger = yes hd_ae_refill_gold_can_pay_trigger = yes }
+}
