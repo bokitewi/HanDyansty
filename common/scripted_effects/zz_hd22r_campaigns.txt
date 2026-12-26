@@ -1,0 +1,355 @@
+﻿# The normal NBC border selector may substitute an adjacent duchy. These four
+# campaigns have fixed objectives, but use the NBC CB and its peace routing.
+hd22r_declare_effect = {
+	if = {
+		limit = {
+			hd22r_enabled_trigger = yes
+			hd22r_$KIND$_trigger = yes
+			exists = $DEF$
+			character:$ATT$ = {
+				is_imprisoned = no
+				NOT = { is_at_war_with = $DEF$ }
+				NOT = { is_allied_to = $DEF$ }
+			}
+		}
+		hd_22_border_law_effect = { DEFENDER = $DEF$ }
+		character:$ATT$ = {
+			if = {
+				limit = { title:$TARGET$ = title:d_yingchuan_jingzhou }
+				start_war = {
+					cb = hd_nbc_war_cb
+					target = $DEF$
+					target_title = title:$TARGET$
+					target_title = title:d_henan_yuzhou
+				}
+			}
+			else = { start_war = { cb = hd_nbc_war_cb target = $DEF$ target_title = title:$TARGET$ } }
+			random_character_war = {
+				limit = {
+					using_cb = hd_nbc_war_cb
+					primary_attacker = character:$ATT$
+					primary_defender = $DEF$
+					NOT = { has_variable = hd_nbc_war_kind }
+				}
+				set_variable = { name = hd_nbc_war_kind value = flag:hd22r_$KIND$ }
+				set_variable = hd22r_campaign
+				save_scope_as = hd22r_war_$KIND$
+			}
+		}
+	}
+	if = {
+		limit = { exists = scope:hd22r_war_$KIND$ }
+		set_global_variable = { name = hd22r_phase value = flag:hd22r_$KIND$ }
+		debug_log = "HD22R $KIND$ START"
+	}
+	else = {
+		debug_log = "HD22R $KIND$ NO_VALID_WAR"
+		hd22r_stop_effect = yes
+	}
+}
+
+# Both victory hooks enter the same war scope. Mark the win only for this
+# campaign and its actual participants. The title pulse checks the outcome.
+hd22r_victory_effect = {
+	root.war ?= { hd22r_won_effect = yes }
+}
+
+hd22r_won_effect = {
+	if = {
+		limit = { hd22r_enabled_trigger = yes using_cb = hd_nbc_war_cb has_variable = hd22r_campaign }
+		if = {
+			limit = { hd22r_nanyang_war_trigger = yes }
+			debug_log = "HD22R NANYANG WON"
+			hd22r_take_nanyang_effect = yes
+		}
+		else_if = {
+			limit = {
+				global_var:hd22r_phase ?= flag:hd22r_kunyang
+				var:hd_nbc_war_kind ?= flag:hd22r_kunyang
+				primary_attacker = character:liu_xiu
+				primary_defender.top_liege ?= character:wang_mang
+			}
+			set_global_variable = { name = hd22r_phase value = flag:kunyang_won }
+			debug_log = "HD22R KUNYANG WON"
+		}
+		else_if = {
+			limit = {
+				global_var:hd22r_phase ?= flag:hd22r_changan
+				var:hd_nbc_war_kind ?= flag:hd22r_changan
+				primary_attacker = character:WJ_history_gengshi
+				primary_defender = character:wang_mang
+			}
+			set_global_variable = { name = hd22r_phase value = flag:changan_won }
+			debug_log = "HD22R CHANGAN WON"
+		}
+		else_if = {
+			limit = {
+				global_var:hd22r_phase ?= flag:hd22r_handan
+				var:hd_nbc_war_kind ?= flag:hd22r_handan
+				primary_attacker = character:liu_xiu
+				primary_defender = character:wang_lang_2
+			}
+			set_global_variable = { name = hd22r_phase value = flag:handan_won }
+			debug_log = "HD22R HANDAN WON"
+		}
+	}
+}
+
+# War scope. Only an explicit defeat or white peace can take this route.
+# Changing the phase also makes the second settlement hook a no-op.
+hd22r_nanyang_unwon_effect = {
+	if = {
+		limit = { hd22r_nanyang_war_trigger = yes }
+		set_global_variable = hd22r_nanyang_unwon
+		set_global_variable = { name = hd22r_phase value = flag:spring }
+		debug_log = "HD22R NANYANG UNWON - PETITION WITHOUT SUMMONS"
+	}
+}
+
+hd22r_watch_effect = {
+	if = {
+		limit = {
+			global_var:hd22r_phase ?= flag:hd22r_$KIND$
+			NOT = {
+				character:$ATT$ ?= {
+					is_alive = yes
+					any_character_war = {
+						primary_attacker = character:$ATT$
+						using_cb = hd_nbc_war_cb
+						has_variable = hd22r_campaign
+						var:hd_nbc_war_kind ?= flag:hd22r_$KIND$
+					}
+				}
+			}
+		}
+		debug_log = "HD22R $KIND$ ENDED_WITHOUT_VICTORY"
+		character:$ATT$ ?= {
+			if = { limit = { is_alive = yes } hd22r_notice_effect = { KEY = halted } }
+		}
+		hd22r_stop_effect = yes
+	}
+}
+
+# Prefer the sitting governor only when the objective is actually under him.
+hd22r_find_defender_effect = {
+	title:$SEAT$.holder ?= {
+		if = {
+			limit = {
+				title:$DUCHY$.holder ?= { hd22r_live_trigger = yes top_liege = character:wang_mang }
+				OR = { this = title:$DUCHY$.holder target_is_liege_or_above = title:$DUCHY$.holder }
+			}
+			title:$DUCHY$.holder = { save_temporary_scope_as = hd22r_defender }
+		}
+		else = { save_temporary_scope_as = hd22r_defender }
+	}
+}
+
+hd22r_open_effect = {
+	hd22r_find_defender_effect = { DUCHY = d_nanyang SEAT = c_uuii_p_1733 }
+	hd22r_declare_effect = { KIND = nanyang ATT = liu_yan DEF = scope:hd22r_defender TARGET = d_nanyang }
+	if = {
+		limit = { exists = scope:hd22r_war_nanyang }
+		character:liu_yan = {
+			spawn_army = {
+				men_at_arms = { type = armored_footmen men = 5000 }
+				location = capital_county.title_province
+				origin = capital_county.title_province
+				inheritable = no
+				uses_supply = yes
+				name = hd22r_chunling
+			}
+			hd22r_notice_effect = { KEY = nanyang }
+		}
+		title:h_china = { trigger_event = { on_action = hd22r_tick days = 7 } }
+	}
+}
+
+# War scope, called only on confirmed attacker victory. A live current
+# defender supplies the realm boundary even after appointment or succession.
+hd22r_take_nanyang_effect = {
+	primary_defender = {
+		save_temporary_scope_as = hd22r_wan_defender
+		top_liege = { save_temporary_scope_as = hd22r_wan_realm }
+	}
+	if = {
+		limit = {
+			hd22r_nanyang_war_trigger = yes
+			character:liu_yan = { hd22r_live_trigger = yes is_independent_ruler = yes }
+			exists = scope:hd22r_wan_realm
+			NOT = { scope:hd22r_wan_realm = character:liu_yan }
+			OR = {
+				NOT = { exists = title:d_nanyang.holder }
+				title:d_nanyang.holder ?= character:liu_yan
+				title:d_nanyang.holder.top_liege ?= scope:hd22r_wan_realm
+			}
+		}
+		set_global_variable = { name = hd22r_phase value = flag:nanyang_settling }
+		create_title_and_vassal_change = { type = conquest save_scope_as = hd22r_wan add_claim_on_loss = no }
+		title:d_nanyang = {
+			if = {
+				limit = { NOT = { holder ?= character:liu_yan } }
+				change_title_holder = { holder = character:liu_yan change = scope:hd22r_wan }
+			}
+			every_de_jure_county = {
+				limit = { holder.top_liege ?= scope:hd22r_wan_realm }
+				add_to_temporary_list = hd22r_wan_counties
+				# Preserve local magistrates. Split a cross-border domain
+				# by county instead of moving its unrelated holdings.
+				if = {
+					limit = {
+						holder = {
+							highest_held_title_tier = tier_county
+							NOT = { this = scope:hd22r_wan_defender }
+							NOT = { any_sub_realm_county = { NOT = { duchy ?= title:d_nanyang } } }
+						}
+					}
+					holder = {
+						if = {
+							limit = { NOT = { is_in_list = hd22r_wan_magistrates } }
+							add_to_temporary_list = hd22r_wan_magistrates
+						}
+					}
+				}
+				else = {
+					change_title_holder = { holder = character:liu_yan change = scope:hd22r_wan take_baronies = yes }
+				}
+			}
+		}
+		every_in_list = {
+			list = hd22r_wan_magistrates
+			change_liege = { liege = character:liu_yan change = scope:hd22r_wan }
+		}
+		resolve_title_and_vassal_change = scope:hd22r_wan
+		if = {
+			limit = {
+				title:d_nanyang.holder ?= character:liu_yan
+				NOT = {
+					any_in_list = {
+						list = hd22r_wan_counties
+						NOT = { holder.top_liege ?= character:liu_yan }
+					}
+				}
+			}
+			set_global_variable = { name = hd22r_phase value = flag:await_petition }
+			title:h_china = { trigger_event = { on_action = hd22r_petition_due months = 1 } }
+			debug_log = "HD22R NANYANG TRANSFERRED"
+		}
+		else = {
+			debug_log = "HD22R NANYANG TRANSFER INCOMPLETE"
+			hd22r_stop_effect = yes
+		}
+	}
+	else = {
+		debug_log = "HD22R NANYANG ATTACKER OR OBJECTIVE CHANGED"
+		hd22r_stop_effect = yes
+	}
+}
+
+hd22r_start_kunyang_effect = {
+	# Wuyang and Songshan answer to different governors in Yuzhou and Sili.
+	hd22r_declare_effect = { KIND = kunyang ATT = liu_xiu DEF = character:wang_mang TARGET = d_yingchuan_jingzhou }
+	if = {
+		limit = { exists = scope:hd22r_war_kunyang }
+		character:liu_xiu = {
+			hd_nbc_spawn_army_effect = { SIZE = 3000 WHERE = capital_county NAME = hd22r_kunyang_army }
+			hd22r_notice_effect = { KEY = kunyang }
+		}
+	}
+}
+
+# Title pulse after a confirmed Kunyang victory. Resolve both grants together
+# before the breakup can create rebels in Wuyang or leave Songshan in Sili.
+hd22r_take_kunyang_effect = {
+	set_global_variable = { name = hd22r_phase value = flag:kunyang_settling }
+	title:d_yingchuan_jingzhou = { add_to_temporary_list = hd22r_kunyang_duchies }
+	title:d_henan_yuzhou = { add_to_temporary_list = hd22r_kunyang_duchies }
+	create_title_and_vassal_change = { type = conquest save_scope_as = hd22r_kunyang_change add_claim_on_loss = no }
+	every_in_list = {
+		list = hd22r_kunyang_duchies
+		if = {
+			limit = { NOT = { holder ?= character:liu_xiu } }
+			change_title_holder = { holder = character:liu_xiu change = scope:hd22r_kunyang_change }
+		}
+		every_de_jure_county = {
+			limit = { holder.top_liege ?= character:wang_mang }
+			add_to_temporary_list = hd22r_kunyang_counties
+			# Keep local magistrates, but do not bring in land outside the war goals.
+			if = {
+				limit = {
+					holder = {
+						highest_held_title_tier = tier_county
+						NOT = { any_sub_realm_county = { NOT = { duchy ?= { is_in_list = hd22r_kunyang_duchies } } } }
+					}
+				}
+				holder = {
+					if = {
+						limit = { NOT = { is_in_list = hd22r_kunyang_magistrates } }
+						add_to_temporary_list = hd22r_kunyang_magistrates
+					}
+				}
+			}
+			else = {
+				change_title_holder = { holder = character:liu_xiu change = scope:hd22r_kunyang_change take_baronies = yes }
+			}
+		}
+	}
+	every_in_list = {
+		list = hd22r_kunyang_magistrates
+		change_liege = { liege = character:liu_xiu change = scope:hd22r_kunyang_change }
+	}
+	resolve_title_and_vassal_change = scope:hd22r_kunyang_change
+	if = {
+		limit = {
+			title:d_yingchuan_jingzhou.holder ?= character:liu_xiu
+			title:d_henan_yuzhou.holder ?= character:liu_xiu
+			NOT = {
+				any_in_list = {
+					list = hd22r_kunyang_counties
+					NOT = { holder ?= { OR = { this = character:liu_xiu is_vassal_or_below_of = character:liu_xiu } } }
+				}
+			}
+		}
+		debug_log = "HD22R KUNYANG WUYANG AND SONGSHAN TRANSFERRED"
+		hd22r_breakup_effect = yes
+	}
+	else = {
+		debug_log = "HD22R KUNYANG TRANSFER INCOMPLETE"
+		hd22r_stop_effect = yes
+	}
+}
+
+hd22r_start_changan_effect = {
+	hd22r_declare_effect = { KIND = changan ATT = WJ_history_gengshi DEF = character:wang_mang TARGET = d_jingzhao }
+	if = {
+		limit = { exists = scope:hd22r_war_changan }
+		character:WJ_history_gengshi = {
+			hd_nbc_spawn_army_effect = { SIZE = 8000 WHERE = capital_county NAME = hd22r_west }
+			hd22r_notice_effect = { KEY = changan }
+		}
+	}
+}
+
+hd22r_start_handan_effect = {
+	hd22r_declare_effect = { KIND = handan ATT = liu_xiu DEF = character:wang_lang_2 TARGET = d_xiangguo }
+	if = {
+		limit = { exists = scope:hd22r_war_handan }
+		character:liu_xiu = { hd22r_notice_effect = { KEY = handan } }
+	}
+}
+
+hd22r_take_handan_effect = {
+	if = {
+		limit = { global_var:hd22r_phase ?= flag:handan_won hd22r_handan_trigger = yes }
+		# Only the city at stake changes hands. No execution or annexation of third parties.
+		hd_nbc_give_county_effect = { COUNTY = title:c_uuii_p_1191 TO = character:liu_xiu }
+		if = {
+			limit = { title:c_uuii_p_1191.holder ?= character:liu_xiu }
+			character:wang_lang_2 ?= {
+				if = { limit = { has_title = title:e_haidai } destroy_title = title:e_haidai }
+			}
+			character:liu_xiu = { hd22r_notice_effect = { KEY = pacified } }
+			debug_log = "HD22R HANDAN TAKEN"
+		}
+	}
+	hd22r_stop_effect = yes
+}

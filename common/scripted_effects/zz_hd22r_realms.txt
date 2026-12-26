@@ -1,0 +1,386 @@
+﻿# County scope. A human governor can keep the county of their seat. Other
+# breakaway leaders use vanilla populist characters of local culture and rite.
+hd22r_leader_effect = {
+	save_temporary_scope_as = hd22r_base
+	if = {
+		limit = { is_in_list = hd22r_player_seats }
+		# Do not make the governor's entire subrealm independent mid-loop.
+		holder = {
+			save_scope_as = hd22r_leader
+			add_to_temporary_list = hd22r_release
+		}
+	}
+	else = {
+		create_character = {
+			location = scope:hd22r_base.title_province
+			culture = scope:hd22r_base.culture
+			faith = scope:hd22r_base.faith
+			rite = scope:hd22r_base.rite
+			template = peasant_faction_leader_template
+			gender_female_chance = 0
+			save_scope_as = hd22r_leader
+		}
+		create_title_and_vassal_change = { type = conquest_populist save_scope_as = hd22r_break add_claim_on_loss = no }
+		change_title_holder = { holder = scope:hd22r_leader change = scope:hd22r_break take_baronies = yes }
+		scope:hd22r_leader = { becomes_independent = { change = scope:hd22r_break } }
+		resolve_title_and_vassal_change = scope:hd22r_break
+	}
+}
+
+# Duchy scope. All transfers are restricted both to the original list and to
+# counties that are STILL ruled by Wang Mang, never the entire de jure region.
+hd22r_break_duchy_effect = {
+	random_de_jure_county = {
+		# Prefer a player's seat, favouring the sitting duke in multiplayer.
+		limit = { is_in_list = hd22r_player_seats holder.top_liege ?= character:wang_mang holder ?= duchy.holder }
+		alternative_limit = { is_in_list = hd22r_player_seats holder.top_liege ?= character:wang_mang }
+		alternative_limit = { is_in_list = hd22r_outside holder.top_liege ?= character:wang_mang }
+		hd22r_leader_effect = yes
+		if = {
+			limit = {
+				holder ?= scope:hd22r_leader
+				scope:hd22r_leader = { OR = { is_independent_ruler = yes is_in_list = hd22r_release } }
+			}
+			create_title_and_vassal_change = { type = conquest_populist save_scope_as = hd22r_group add_claim_on_loss = no }
+			duchy = {
+				if = {
+					limit = {
+						NOT = { holder ?= scope:hd22r_leader }
+						OR = { NOT = { exists = holder } holder.top_liege ?= character:wang_mang }
+					}
+					change_title_holder = { holder = scope:hd22r_leader change = scope:hd22r_group }
+				}
+				every_de_jure_county = {
+					limit = {
+						is_in_list = hd22r_outside
+						holder.top_liege ?= character:wang_mang
+						NOT = { is_in_list = hd22r_player_seats }
+						NOT = { holder ?= scope:hd22r_leader }
+					}
+					change_title_holder = { holder = scope:hd22r_leader change = scope:hd22r_group take_baronies = yes }
+				}
+			}
+			resolve_title_and_vassal_change = scope:hd22r_group
+		}
+	}
+}
+
+hd22r_breakup_effect = {
+	# Fengyi is de facto under Bingzhou at the bookmark. Reattach its duke
+	# before the provincial title disappears, leaving independent Fengyi alone.
+	title:d_fengyi.holder ?= {
+		if = {
+			limit = { top_liege = character:wang_mang NOT = { this = character:wang_mang } }
+			hd_nbc_swear_fealty_effect = { LIEGE = character:wang_mang }
+		}
+	}
+	character:wang_mang = {
+		every_realm_county = {
+			limit = { hd22r_core_trigger = no holder.top_liege ?= character:wang_mang }
+			add_to_temporary_list = hd22r_outside
+			if = {
+				limit = {
+					holder = { is_ai = no NOT = { this = character:wang_mang } capital_county = prev }
+				}
+				add_to_temporary_list = hd22r_player_seats
+			}
+			kingdom ?= {
+				if = {
+					limit = { holder.top_liege ?= character:wang_mang NOT = { is_in_list = hd22r_provinces } }
+					add_to_temporary_list = hd22r_provinces
+				}
+			}
+			if = {
+				limit = { hd22r_north_trigger = yes }
+				add_to_temporary_list = hd22r_hebei
+				duchy = {
+					if = {
+						limit = { holder.top_liege ?= character:wang_mang NOT = { is_in_list = hd22r_northern_duchies } }
+						add_to_temporary_list = hd22r_northern_duchies
+					}
+				}
+			}
+			else = {
+				duchy = {
+					if = {
+						limit = { NOT = { is_in_list = hd22r_commandery } }
+						add_to_temporary_list = hd22r_commandery
+					}
+				}
+			}
+		}
+	}
+	every_in_list = {
+		list = hd22r_hebei
+		limit = { holder.top_liege ?= character:wang_mang }
+		hd22r_leader_effect = yes
+		if = {
+			limit = {
+				holder ?= scope:hd22r_leader
+				NOT = { is_in_list = hd22r_player_seats }
+				OR = { duchy = title:d_anping this = title:c_uuii_p_1191 }
+			}
+			set_variable = { name = hd22r_local value = scope:hd22r_leader }
+		}
+	}
+	every_in_list = {
+		list = hd22r_commandery
+		hd22r_break_duchy_effect = yes
+	}
+	every_in_list = {
+		list = hd22r_northern_duchies
+		limit = { holder.top_liege ?= character:wang_mang }
+		holder = { destroy_title = prev }
+	}
+	every_in_list = {
+		list = hd22r_provinces
+		limit = { holder.top_liege ?= character:wang_mang NOT = { this = title:k_uuii_sili } }
+		holder = { destroy_title = prev }
+	}
+	# Other players in the same southern commandery keep their own seats.
+	every_in_list = {
+		list = hd22r_player_seats
+		limit = {
+			hd22r_north_trigger = no
+			holder.top_liege ?= character:wang_mang
+			holder = { highest_held_title_tier = tier_county }
+			duchy.holder ?= { is_in_list = hd22r_release }
+		}
+		duchy.holder = { save_temporary_scope_as = hd22r_duke }
+		holder = { hd_nbc_swear_fealty_effect = { LIEGE = scope:hd22r_duke } }
+	}
+	# Resolve all player departures together, after county and duchy changes.
+	if = {
+		limit = { any_in_list = { list = hd22r_release top_liege = character:wang_mang } }
+		create_title_and_vassal_change = { type = independency save_scope_as = hd22r_leave add_claim_on_loss = no }
+		every_in_list = {
+			list = hd22r_release
+			limit = {
+				hd22r_live_trigger = yes
+				top_liege = character:wang_mang
+				NOT = { this = character:wang_mang }
+			}
+			becomes_independent = { change = scope:hd22r_leave }
+		}
+		resolve_title_and_vassal_change = scope:hd22r_leave
+	}
+	if = {
+		limit = { hd22r_changan_trigger = yes }
+		every_player = { hd22r_notice_effect = { KEY = split } }
+		set_global_variable = { name = hd22r_phase value = flag:west }
+	}
+	else = { hd22r_stop_effect = yes }
+}
+
+# Do not kill the former emperor until BOTH imperial titles and the remaining
+# core have actually changed sides. Any county reconquered since Kunyang follows
+# its actual liege. The shared 617 helper never sweeps independent de jure land.
+hd22r_restore_effect = {
+	if = {
+		limit = {
+			hd22r_changan_trigger = yes
+			global_var:hd22r_phase ?= flag:changan_won
+		}
+		character:wang_mang = {
+			if = { limit = { has_active_diarchy = yes } end_diarchy = yes }
+		}
+		hd_22_take_realm_effect = { NEW = character:WJ_history_gengshi OLD = character:wang_mang }
+		# An appointed e_han governor followed his liege into the new court.
+		# Recover only that title, never an independent ruler's realm.
+		if = {
+			limit = {
+				title:h_china.holder ?= character:WJ_history_gengshi
+				NOT = { exists = title:e_han.holder }
+			}
+			create_title_and_vassal_change = { type = created save_scope_as = hd22r_han add_claim_on_loss = no }
+			title:e_han = { change_title_holder = { holder = character:WJ_history_gengshi change = scope:hd22r_han } }
+			resolve_title_and_vassal_change = scope:hd22r_han
+		}
+		else_if = {
+			limit = {
+				title:h_china.holder ?= character:WJ_history_gengshi
+				title:e_han.holder ?= {
+					NOT = { this = character:WJ_history_gengshi }
+					top_liege = character:WJ_history_gengshi
+				}
+			}
+			create_title_and_vassal_change = { type = usurped save_scope_as = hd22r_han add_claim_on_loss = no }
+			title:e_han = { change_title_holder = { holder = character:WJ_history_gengshi change = scope:hd22r_han } }
+			resolve_title_and_vassal_change = scope:hd22r_han
+		}
+		if = {
+			limit = {
+				hd22r_restored_trigger = yes
+				title:c_uuii_p_867.holder.top_liege ?= character:WJ_history_gengshi
+				OR = {
+					NOT = { exists = title:d_jingzhao.holder }
+					title:d_jingzhao.holder.top_liege ?= character:WJ_history_gengshi
+				}
+				NOT = { character:wang_mang = { any_sub_realm_county = { always = yes } } }
+			}
+			character:WJ_history_gengshi = {
+				set_primary_title_to = title:h_china
+				if = { limit = { has_title = title:e_hd_western_han } destroy_title = title:e_hd_western_han }
+				if = { limit = { title:c_uuii_p_867.holder ?= this } set_realm_capital = title:c_uuii_p_867 }
+			}
+			title:h_china = {
+				set_title_name = dynn_title_han
+				set_capital_county = title:c_uuii_p_867
+				set_variable = { name = hd_court_capital_county value = title:c_uuii_p_867 }
+			}
+			character:wang_mang = {
+				every_character_artifact = {
+					limit = { has_variable = han_artifact_imperial_seal }
+					set_owner = { target = character:WJ_history_gengshi }
+				}
+				if = {
+					limit = { is_alive = yes hd22r_restored_trigger = yes }
+					death = { death_reason = death_execution killer = character:WJ_history_gengshi }
+				}
+			}
+			every_player = { hd22r_notice_effect = { KEY = restored } }
+			set_global_variable = { name = hd22r_phase value = flag:commission }
+		}
+		else = { hd22r_stop_effect = yes }
+	}
+	else = { hd22r_stop_effect = yes }
+}
+
+hd22r_commission_effect = {
+	set_global_variable = { name = hd22r_phase value = flag:office }
+	if = {
+		limit = { hd22r_office_trigger = yes }
+		character:liu_xiu = {
+			add_character_flag = { flag = hd22r_reply days = 90 }
+			trigger_event = hd22r.0004
+		}
+	}
+	else = { set_global_variable = { name = hd22r_phase value = flag:winter } }
+}
+
+hd22r_accept_effect = {
+	if = {
+		limit = { hd22r_office_trigger = yes }
+		set_global_variable = { name = hd22r_phase value = flag:winter }
+		# Re-evaluate each county when the player answers. A different ruler's
+		# duchy and any player-held or reconquered counties remain untouched.
+		title:d_anping = {
+			if = {
+				limit = {
+					OR = {
+						any_de_jure_county = { hd22r_local_trigger = yes }
+						AND = {
+							NOT = { exists = holder }
+							any_de_jure_county = { holder ?= character:liu_xiu }
+						}
+					}
+				}
+				create_title_and_vassal_change = { type = granted save_scope_as = hd22r_xindu add_claim_on_loss = no }
+				if = {
+					limit = { NOT = { exists = holder } }
+					change_title_holder = { holder = character:liu_xiu change = scope:hd22r_xindu }
+				}
+				every_de_jure_county = {
+					limit = { hd22r_local_trigger = yes }
+					change_title_holder = { holder = character:liu_xiu change = scope:hd22r_xindu take_baronies = yes }
+				}
+				resolve_title_and_vassal_change = scope:hd22r_xindu
+			}
+		}
+		character:liu_xiu = {
+			if = {
+				limit = { hd22r_live_trigger = yes hd22r_han_court_trigger = yes top_liege = character:WJ_history_gengshi }
+				hd_nbc_swear_fealty_effect = { LIEGE = character:WJ_history_gengshi }
+				if = {
+					limit = { has_title = title:c_uuii_p_4226 }
+					set_realm_capital = title:c_uuii_p_4226
+				}
+				else_if = {
+					limit = { NOT = { capital_county.duchy ?= title:d_anping } }
+					title:d_anping = {
+						random_de_jure_county = {
+							limit = { holder ?= character:liu_xiu }
+							save_temporary_scope_as = hd22r_alt_seat
+						}
+					}
+					if = {
+						limit = { exists = scope:hd22r_alt_seat scope:hd22r_alt_seat.holder ?= this }
+						set_realm_capital = scope:hd22r_alt_seat
+					}
+				}
+				if = {
+					limit = { exists = capital_county capital_county.holder ?= this }
+					hd_nbc_spawn_army_effect = { SIZE = 5000 WHERE = capital_county NAME = hd22r_hebei }
+				}
+			}
+		}
+	}
+}
+
+hd22r_revolt_effect = {
+	if = {
+		limit = {
+			character:wang_lang_2 ?= {
+				is_alive = yes
+				is_imprisoned = no
+				OR = {
+					is_ruler = no
+					AND = {
+						highest_held_title_tier < tier_empire
+						any_held_title = { tier = tier_county is_landless_type_title = no }
+						NOT = { any_liege_or_above = { is_ai = no } }
+						OR = {
+							top_liege ?= character:WJ_history_gengshi
+							top_liege ?= character:liu_yan
+							AND = { is_independent_ruler = yes title:c_uuii_p_1191.holder.top_liege ?= this }
+						}
+					}
+				}
+			}
+			OR = {
+				title:c_uuii_p_1191 = { hd22r_local_trigger = yes }
+				title:c_uuii_p_1191.holder ?= character:wang_lang_2
+				title:c_uuii_p_1191.holder ?= { is_vassal_or_below_of = character:wang_lang_2 }
+			}
+			NOT = { exists = title:e_haidai.holder }
+		}
+		if = {
+			limit = { title:c_uuii_p_1191 = { hd22r_local_trigger = yes } }
+			hd_nbc_give_county_effect = { COUNTY = title:c_uuii_p_1191 TO = character:wang_lang_2 }
+		}
+		if = {
+			limit = {
+				OR = {
+					title:c_uuii_p_1191.holder ?= character:wang_lang_2
+					title:c_uuii_p_1191.holder ?= { is_vassal_or_below_of = character:wang_lang_2 }
+				}
+			}
+			character:wang_lang_2 = { hd_nbc_become_independent_effect = yes }
+		}
+		if = {
+			limit = {
+				character:wang_lang_2 ?= { hd22r_live_trigger = yes is_independent_ruler = yes }
+				title:c_uuii_p_1191.holder.top_liege ?= character:wang_lang_2
+				NOT = { exists = title:e_haidai.holder }
+			}
+			create_title_and_vassal_change = { type = created save_scope_as = hd22r_zhao add_claim_on_loss = no }
+			title:e_haidai = { change_title_holder = { holder = character:wang_lang_2 change = scope:hd22r_zhao } }
+			resolve_title_and_vassal_change = scope:hd22r_zhao
+			character:wang_lang_2 = {
+				if = {
+					limit = { has_title = title:e_haidai is_independent_ruler = yes }
+					set_primary_title_to = title:e_haidai
+					hd_nbc_found_realm_effect = { NAME = dynn_title_han STYLE = huangdi FIXED = no }
+					hd_nbc_spawn_army_effect = { SIZE = 4000 WHERE = title:c_uuii_p_1191 NAME = hd22r_zhao_army }
+					set_global_variable = { name = hd22r_phase value = flag:revolt }
+					every_player = { hd22r_notice_effect = { KEY = revolt } }
+				}
+			}
+		}
+	}
+	if = {
+		limit = { hd22r_handan_trigger = yes global_var:hd22r_phase ?= flag:revolt }
+		hd22r_start_handan_effect = yes
+	}
+	else = { hd22r_stop_effect = yes }
+}

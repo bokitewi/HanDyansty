@@ -1,0 +1,256 @@
+﻿# Only seat holders' realms are candidates. Snapshot before declaring the
+# first war so one successful declaration cannot trigger a second wave.
+hd22i_target_effect = {
+	title:$COUNTY$ = {
+		if = {
+			limit = { hd22i_seat_trigger = { DUCHY = $DUCHY$ } }
+			# Outside the realm use the sovereign. Inside, only these three
+			# regional wars can challenge the actual local administration.
+			holder.top_liege = { save_scope_as = hd22i_enemy }
+			if = {
+				limit = {
+					scope:hd22i_regional ?= { is_landed = yes is_independent_ruler = no }
+					holder ?= { hd22i_peer_trigger = yes }
+				}
+				if = {
+					limit = {
+						duchy.holder ?= { hd22i_peer_trigger = yes }
+						holder = { OR = { this = prev.duchy.holder is_vassal_or_below_of = prev.duchy.holder } }
+					}
+					duchy.holder = { save_scope_as = hd22i_enemy }
+				}
+				else = { holder = { save_scope_as = hd22i_enemy } }
+			}
+			if = {
+				limit = {
+					OR = {
+						NOT = { exists = scope:hd22i_actor }
+						scope:hd22i_actor ?= { hd22i_opponent_trigger = yes }
+					}
+					OR = {
+						NOT = { exists = scope:hd22i_support }
+						scope:hd22i_support ?= { hd22i_opponent_trigger = yes }
+					}
+				}
+				add_to_temporary_list = hd22i_seats
+				scope:hd22i_enemy = {
+					if = {
+						limit = { NOT = { is_in_list = hd22i_enemies } }
+						add_to_temporary_list = hd22i_enemies
+					}
+				}
+			}
+		}
+	}
+}
+
+# No living 22 database entry for 宗成 or 東山荒禿. Cache the first leader
+# across failed declarations. Death never generates a replacement.
+hd22i_named_effect = {
+	if = {
+		limit = {
+			any_in_list = { list = hd22i_seats always = yes }
+			NOT = { exists = global_var:hd22i_$KEY$_raised }
+		}
+		title:$BASE$ = {
+			create_character = {
+				location = title:$BASE$.title_province
+				culture = title:$BASE$.culture
+				faith = title:$BASE$.faith
+				rite = title:$BASE$.rite
+				template = peasant_faction_leader_template
+				name = hd22i_$KEY$_name
+				gender_female_chance = 0
+				save_scope_as = hd22i_new
+			}
+		}
+		hd22i_remember_effect = { KEY = $KEY$ }
+	}
+	global_var:hd22i_$KEY$_leader ?= { save_scope_as = hd22i_actor }
+}
+
+# Local commanders represent the bands, without identifying 尤來 with
+# the Red Brows' Fan Chong or moving the database's later Gao Hu to 24.
+hd22i_band_effect = {
+	if = {
+		limit = {
+			any_in_list = { list = hd22i_seats always = yes }
+			NOT = { exists = global_var:hd22i_$KEY$_raised }
+		}
+		title:$BASE$ = {
+			create_character = {
+				location = title:$BASE$.title_province
+				culture = title:$BASE$.culture
+				faith = title:$BASE$.faith
+				rite = title:$BASE$.rite
+				template = peasant_faction_leader_template
+				gender_female_chance = 0
+				save_scope_as = hd22i_new
+			}
+		}
+		hd22i_remember_effect = { KEY = $KEY$ }
+	}
+	global_var:hd22i_$KEY$_leader ?= { save_scope_as = hd22i_actor }
+}
+
+hd22i_remember_effect = {
+	scope:hd22i_new ?= {
+		set_global_variable = hd22i_$KEY$_raised
+		set_global_variable = { name = hd22i_$KEY$_leader value = this }
+	}
+}
+
+hd22i_raise_effect = {
+	if = {
+		limit = {
+			exists = scope:hd22i_regional
+			NOT = { any_in_list = { list = hd22i_enemies always = yes } }
+			NOT = { exists = global_var:hd22i_$KEY$_no_target_logged }
+		}
+		set_global_variable = hd22i_$KEY$_no_target_logged
+		debug_log = "HD22I $KEY$ NO ELIGIBLE TARGET"
+	}
+	if = {
+		limit = {
+			hd22r_enabled_trigger = yes
+			NOT = { exists = global_var:hd22i_$KEY$_done }
+			any_in_list = { list = hd22i_enemies always = yes }
+			scope:hd22i_actor ?= { hd22i_leader_trigger = yes }
+		}
+		scope:hd22i_actor = {
+			if = {
+				limit = { is_ruler = no }
+				save_scope_as = hd_revolt_leader
+				hd_historical_revolt_ensure_adventurer_effect = { LOCATION = title:$BASE$.title_province }
+			}
+		}
+		every_in_list = {
+			list = hd22i_enemies
+			save_scope_as = hd22i_enemy
+			if = {
+				limit = {
+					hd22r_live_trigger = yes
+					OR = {
+						is_independent_ruler = yes
+						AND = { exists = scope:hd22i_regional hd22i_peer_trigger = yes }
+					}
+					scope:hd22i_actor = {
+						is_alive = yes
+						is_imprisoned = no
+						hd22i_commander_trigger = yes
+						hd22i_opponent_trigger = yes
+					}
+					OR = {
+						NOT = { exists = scope:hd22i_support }
+						scope:hd22i_support ?= { hd22i_opponent_trigger = yes }
+					}
+				}
+				hd22i_declare_effect = { KEY = $KEY$ BASE = $BASE$ SIZE = $SIZE$ }
+			}
+		}
+		if = {
+			limit = { exists = global_var:hd22i_$KEY$_done }
+			every_player = {
+				send_interface_toast = {
+					type = event_generic_neutral_text
+					title = hd22i_$KEY$_t
+					desc = hd22i_$KEY$_d
+					left_icon = scope:hd22i_actor
+				}
+			}
+		}
+	}
+}
+
+# CB scope. These wars bypass setup_invasion_cb, which normally sets the
+# fame base. Match the China war fallback without changing other invasions.
+hd22i_fame_effect = {
+	if = {
+		limit = {
+			root.war ?= { has_variable = hd22i_kind }
+			NOT = { exists = scope:cb_prestige_factor }
+		}
+		save_scope_value_as = {
+			name = cb_prestige_factor
+			value = {
+				value = 0
+				every_in_list = { list = target_titles add = 50 }
+			}
+		}
+	}
+}
+
+# Reuse the variable-arity war helper. The five northern seats always map
+# to distinct duchies. Clear the slots between defenders in the same pass.
+hd22i_declare_effect = {
+	save_scope_as = hd_wct_def
+	clear_saved_scope = hd_wct_t1
+	clear_saved_scope = hd_wct_t2
+	clear_saved_scope = hd_wct_t3
+	clear_saved_scope = hd_wct_t4
+	clear_saved_scope = hd_wct_t5
+	every_in_list = {
+		list = hd22i_seats
+		limit = {
+			holder ?= {
+				OR = {
+					top_liege = scope:hd_wct_def
+					AND = {
+						exists = scope:hd22i_regional
+						is_ai = yes
+						OR = { this = scope:hd_wct_def is_vassal_or_below_of = scope:hd_wct_def }
+					}
+				}
+				OR = { this = scope:hd_wct_def is_ai = yes }
+			}
+		}
+		duchy = {
+			if = { limit = { NOT = { exists = scope:hd_wct_t1 } } save_scope_as = hd_wct_t1 }
+			else_if = { limit = { NOT = { exists = scope:hd_wct_t2 } } save_scope_as = hd_wct_t2 }
+			else_if = { limit = { NOT = { exists = scope:hd_wct_t3 } } save_scope_as = hd_wct_t3 }
+			else_if = { limit = { NOT = { exists = scope:hd_wct_t4 } } save_scope_as = hd_wct_t4 }
+			else = { save_scope_as = hd_wct_t5 }
+		}
+	}
+	if = {
+		limit = { exists = scope:hd_wct_t1 }
+		scope:hd22i_actor = {
+			if = {
+				limit = { exists = scope:hd22i_regional scope:hd_wct_def = { is_independent_ruler = no } }
+				debug_log = "HD22I $KEY$ LOCAL DEFENDER"
+			}
+			hd_wct_declare_effect = { CB = hd_hi_invasion_cb }
+			random_character_war = {
+				limit = {
+					primary_attacker = scope:hd22i_actor
+					primary_defender = scope:hd_wct_def
+					using_cb = hd_hi_invasion_cb
+					NOT = { has_variable = hd22i_kind }
+				}
+				save_scope_as = hd22i_war
+				set_variable = { name = hd22i_kind value = flag:$KEY$ }
+				if = {
+					limit = { exists = scope:hd22i_regional primary_defender = { is_independent_ruler = no } }
+					set_variable = hd22i_internal
+				}
+				set_global_variable = hd22i_$KEY$_done
+				if = {
+					limit = { exists = scope:hd22i_support }
+					add_attacker = scope:hd22i_support
+				}
+				scope:hd22i_actor = {
+					spawn_army = {
+						name = hd22i_$KEY$_army
+						levies = $SIZE$
+						location = title:$BASE$.title_province
+						origin = title:$BASE$.title_province
+						war = scope:hd22i_war
+						inheritable = no
+						uses_supply = yes
+					}
+				}
+				debug_log = "HD22I $KEY$ START"
+			}
+		}
+	}
+}
