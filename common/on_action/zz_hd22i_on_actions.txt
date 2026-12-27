@@ -16,7 +16,10 @@ hd22i_open = {
 				set_location = title:c_uuii_p_1785.title_province
 			}
 		}
-		title:h_china = { trigger_event = { on_action = hd22i_tick days = 30 } }
+		title:h_china = {
+			set_variable = { name = hd22i_scheduled days = 40 }
+			trigger_event = { on_action = hd22i_tick days = 30 }
+		}
 	}
 }
 
@@ -25,10 +28,12 @@ hd22i_tick = {
 	trigger = {
 		hd22r_enabled_trigger = yes
 		exists = global_var:hd22i_opened
-		current_date < 30.1.1
+		current_date < 32.1.1
 	}
 	effect = {
+		set_variable = { name = hd22i_scheduled days = 40 }
 		trigger_event = { on_action = hd22i_tick days = 30 }
+		hd22r_ensure_tick_effect = yes
 	}
 	on_actions = {
 		hd22i_zong
@@ -68,35 +73,52 @@ hd22i_cen = {
 	}
 }
 
-# 隗崔與隗嚣同在隴右，平襄已失於外，方有此役。
+# 凉州刺史向实际直属上级举兵。郡国制沿用要求独立的战争与结算。
 hd22i_wei = {
 	trigger = {
 		hd22i_window_trigger = { KEY = wei FROM = 23.7.1 UNTIL = 24.6.1 }
 		character:hd_22_wei_xiao ?= {
 			hd22i_leader_trigger = yes
 			hd22r_live_trigger = yes
-			OR = {
-				has_title = title:k_uuii_liangzhou
-				any_sub_realm_county = { duchy = title:d_tianshui }
-			}
-		}
-		character:hd_22_wei_cui ?= {
-			is_alive = yes
-			is_imprisoned = no
-			OR = {
-				court_owner ?= character:hd_22_wei_xiao
-				is_vassal_or_below_of = character:hd_22_wei_xiao
-				court_owner ?= { is_vassal_or_below_of = character:hd_22_wei_xiao }
-			}
+			has_title = title:k_uuii_liangzhou
+			top_liege ?= character:wang_mang
+			exists = liege
+			exists = capital_province
+			NOT = { is_allied_to = liege }
+			NOT = { has_truce = liege }
 		}
 	}
 	effect = {
 		character:hd_22_wei_xiao = {
 			save_scope_as = hd22i_actor
-			save_temporary_scope_as = hd22i_regional
+			liege = { save_scope_as = hd22i_enemy }
+			start_war = { cb = hd_dc_demand_independence_war target = scope:hd22i_enemy }
+			random_character_war = {
+				limit = {
+					using_cb = hd_dc_demand_independence_war
+					primary_attacker = scope:hd22i_actor
+					primary_defender = scope:hd22i_enemy
+				}
+				set_variable = hd_peace_scripted_war
+				set_variable = hd22i_wei_war
+				save_scope_as = hd22i_war
+			}
+			if = {
+				limit = { exists = scope:hd22i_war }
+				set_global_variable = hd22i_wei_done
+				spawn_army = {
+					name = hd22i_wei_army
+					levies = 2000
+					location = capital_province
+					origin = capital_province
+					war = scope:hd22i_war
+					inheritable = no
+					uses_supply = yes
+				}
+				hd22i_notice_effect = { KEY = wei }
+				debug_log = "HD22I WEI INDEPENDENCE START"
+			}
 		}
-		hd22i_target_effect = { COUNTY = c_uuii_p_3048 DUCHY = d_nanan }
-		hd22i_raise_effect = { KEY = wei BASE = c_uuii_p_1520 SIZE = 2000 }
 	}
 }
 
@@ -139,7 +161,8 @@ hd22i_chimei = {
 		if = {
 			limit = {
 				exists = global_var:hd22r_phase
-				title:c_uuii_p_867.holder.top_liege ?= character:wang_mang
+				hd22r_xin_trigger = yes
+				title:c_uuii_p_867.holder.top_liege ?= title:h_china.holder
 			}
 			set_global_variable = hd22i_chimei_deferred
 		}
@@ -149,7 +172,7 @@ hd22i_chimei = {
 			hd22i_target_effect = { COUNTY = c_uuii_p_867 DUCHY = d_jingzhao }
 			hd22i_raise_effect = { KEY = chimei BASE = c_uuii_p_850 SIZE = 8000 }
 			if = {
-				limit = { exists = global_var:hd22i_chimei_deferred }
+				limit = { exists = global_var:hd22i_chimei_done exists = global_var:hd22i_chimei_deferred }
 				remove_global_variable = hd22i_chimei_deferred
 			}
 		}
@@ -178,7 +201,7 @@ hd22i_yancen = {
 			hd22i_target_effect = { COUNTY = c_uuii_p_2165 DUCHY = d_hanzhong }
 			hd22i_raise_effect = { KEY = yancen BASE = c_uuii_p_2165 SIZE = 3200 }
 			if = {
-				limit = { exists = global_var:hd22i_yancen_deferred }
+				limit = { exists = global_var:hd22i_yancen_done exists = global_var:hd22i_yancen_deferred }
 				remove_global_variable = hd22i_yancen_deferred
 			}
 		}
@@ -206,14 +229,14 @@ hd22i_peng = {
 # 四年通使，五年入塞。只集結一次，同一守方所轄各郡合為一戰。
 hd22i_lu = {
 	trigger = {
-		hd22i_window_trigger = { KEY = lu FROM = 29.1.1 UNTIL = 30.1.1 }
+		hd22i_window_trigger = { KEY = lu FROM = 29.1.1 UNTIL = 32.1.1 }
 		character:lu_fang ?= { hd22i_leader_trigger = yes }
 		hd22i_support_trigger = { WHO = lu_fang }
 	}
 	effect = {
 		character:lu_fang = {
 			save_scope_as = hd22i_actor
-			save_temporary_scope_as = hd22i_regional
+			if = { limit = { hd22i_lu_family_trigger = no } save_temporary_scope_as = hd22i_regional }
 		}
 		title:e_mongolia.holder = { save_scope_as = hd22i_support }
 		hd22i_target_effect = { COUNTY = c_uuii_p_1407 DUCHY = d_tuoba }

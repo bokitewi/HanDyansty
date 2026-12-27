@@ -1,0 +1,154 @@
+﻿# 天下头衔只记本次议立的对象，实绩随历史事件列表保留。
+hd22b_clear_effect = {
+	if = { limit = { has_variable = hd22b_throne } remove_variable = hd22b_throne }
+}
+
+# 刘秀。只授空缺的帝号，郡县及其隶属不在这笔变更内。
+hd22b_invest_effect = {
+	if = {
+		limit = { NOT = { exists = title:e_haidai.holder } }
+		create_title_and_vassal_change = { type = created save_scope_as = hd22b_creation add_claim_on_loss = no }
+		title:e_haidai = { change_title_holder = { holder = character:liu_xiu change = scope:hd22b_creation } }
+		resolve_title_and_vassal_change = scope:hd22b_creation
+	}
+	if = {
+		limit = { hd22j_live_trigger = yes has_title = title:e_haidai highest_held_title_tier = tier_empire }
+		if = { limit = { primary_title != title:e_haidai } set_primary_title_to = title:e_haidai }
+		if = { limit = { NOT = { government_has_flag = government_is_celestial } } change_government = celestial_government }
+		if = {
+			limit = { primary_title = title:e_haidai }
+			# 王郎称帝留下的称谓优先于通用王号。萧只写在河北，不锁定整个刘氏的国号。
+			primary_title = {
+				remove_variable = hd_nbc_style
+				set_title_name = hd22b_xiao_name
+				set_definitive_form = no
+			}
+			remove_variable = wj_cr_allow_naming
+			remove_variable = wj_cr_king_proclamation_pending
+			remove_character_flag = received_chinese_hegemonic_ascension_event
+			set_variable = wj_cr_empire_settled
+			if = { limit = { WJ_cr_crowned_king = no } WJ_cr_advance_king = yes }
+			WJ_title_style_reconcile = yes
+			if = {
+				limit = { WJ_cr_crowned_king = yes primary_title = { custom_title_name = hd22b_xiao_name } }
+				title:h_china = { set_variable = { name = hd22b_throne value = title:e_haidai } }
+				set_global_variable = hd22b_xiao
+				set_global_variable = { name = hd22j_phase value = flag:b_edict }
+				if = { limit = { hd22b_edict_trigger = yes } trigger_event = hd22b.0001 }
+			}
+		}
+	}
+}
+
+# 天下。受封、辞召都不动独立日。三个月满时由独立回调或暂辞回调直接复查。
+hd22b_tick_effect = {
+	if = {
+		limit = { global_var:hd22j_phase ?= flag:crown hd22j_live_trigger = yes }
+		if = {
+			limit = { OR = { hd22j_ready_trigger = no hd22a_crown_free_trigger = no } }
+			set_global_variable = { name = hd22j_phase value = flag:grow }
+		}
+		else_if = {
+			limit = { holder ?= character:liu_xiu }
+			set_variable = { name = hd22b_throne value = title:h_china }
+			set_global_variable = { name = hd22j_phase value = flag:b_wait }
+		}
+		else = {
+			character:liu_xiu = { hd22b_invest_effect = yes }
+			if = {
+				limit = { global_var:hd22j_phase ?= flag:crown }
+				debug_log = "HD22B INVESTITURE INVALID"
+				hd22j_stop_effect = yes
+			}
+		}
+	}
+	if = {
+		limit = { hd22b_active_trigger = yes NOT = { global_var:hd22j_phase ?= flag:crown } }
+		if = { limit = { NOT = { character:liu_xiu ?= { hd22b_throne_trigger = yes } } } hd22j_stop_effect = yes }
+		else = {
+			character:liu_xiu = {
+				if = {
+					limit = { global_var:hd22j_phase ?= flag:b_edict hd22b_edict_trigger = no }
+					set_global_variable = { name = hd22j_phase value = flag:b_wait }
+					if = {
+						limit = { is_ai = no }
+						send_interface_toast = { type = event_generic_neutral_text title = hd22b.acclaim.t desc = hd22b.acclaim.desc left_icon = this }
+					}
+				}
+				if = {
+					limit = {
+						OR = { global_var:hd22j_phase ?= flag:b_wait global_var:hd22j_phase ?= flag:b_again }
+						hd22b_qualified_trigger = yes
+					}
+					if = {
+						limit = { global_var:hd22j_phase ?= flag:b_wait }
+						set_global_variable = { name = hd22j_phase value = flag:b_first }
+					}
+					else = { set_global_variable = { name = hd22j_phase value = flag:b_second } }
+					trigger_event = hd22b.0002
+				}
+			}
+		}
+	}
+}
+
+# 刘秀。此处有皇帝位而无活动作用域，不调用典礼的誓言、奖赏、制玺和选名窗口。
+hd22b_accession_effect = {
+	if = {
+		limit = { global_var:hd22j_phase ?= flag:b_rite hd22b_qualified_trigger = yes }
+		if = {
+			limit = { WJ_cr_crowned_king = yes }
+			remove_variable = wj_cr_independent_king
+			WJ_miaoshi_record_founder = yes
+			WJ_cr_break_accession_tribute = yes
+		}
+		if = {
+			limit = { coronation_trigger = yes NOR = { has_game_rule = coronation_laws_off has_realm_law = crowned_emperor } }
+			add_realm_law = crowned_emperor
+		}
+		remove_variable = crowned_king_var
+		set_variable = crowned_emperor_var
+		WJ_qin_ensure_law = yes
+		WJ_miaoshi_initialize_effect = yes
+		WJ_title_style_reconcile = yes
+		primary_title = { set_title_name = dynn_title_han }
+		if = {
+			limit = {
+				WJ_cr_emperor = yes
+				has_variable = crowned_emperor_var
+				title:h_china.var:hd22b_throne ?= primary_title
+				primary_title = { custom_title_name = dynn_title_han }
+			}
+			set_global_variable = hd22b_emperor
+			# 已执天下且已用建武者沿用现有年次。新颁号只走一次通用改元、纪年及生平登记。
+			if = {
+				limit = { has_variable = SG_nianhao_jianwu has_variable = data_nianhao_to_SG var:SG_NianHao_data >= 1 }
+				WJ_era_chronicle_record = yes
+			}
+			else = {
+				remove_character_flag = nianhao_off
+				WJ_era_select_prepare = yes
+				set_variable = SG_nianhao_jianwu
+				set_global_variable = { name = SG_nianhao_jianwu years = 100 value = yes }
+				GaiYuan_effect = yes
+			}
+			if = {
+				limit = {
+					has_variable = SG_nianhao_jianwu
+					has_variable = data_nianhao_to_SG
+					var:SG_NianHao_data >= 1
+					exists = var:wj_life_era_label
+					primary_title.var:wj_era_active_record ?= var:wj_life_era_label
+				}
+				set_global_variable = hd22b_jianwu
+				set_global_variable = { name = hd22j_phase value = flag:luoyang }
+				title:h_china = { hd22b_clear_effect = yes hd22c_tick_effect = yes }
+			}
+		}
+	}
+	if = {
+		limit = { global_var:hd22j_phase ?= flag:b_rite }
+		debug_log = "HD22B ACCESSION INVALID"
+		hd22j_stop_effect = yes
+	}
+}

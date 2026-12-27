@@ -1,0 +1,247 @@
+﻿# 以下入口均在天下头衔上执行。战场标记由战争自行保管，收尾不干涉在打的战争。
+hd22a_clear_effect = {
+	if = { limit = { has_variable = hd22a_enemy } remove_variable = hd22a_enemy }
+	if = { limit = { has_variable = hd22a_county } remove_variable = hd22a_county }
+	if = { limit = { has_variable = hd22a_reply } remove_variable = hd22a_reply }
+	if = { limit = { has_variable = hd22a_pause } remove_variable = hd22a_pause }
+	if = { limit = { has_variable = hd22a_county_won } remove_variable = hd22a_county_won }
+	if = { limit = { has_variable = hd22a_war } remove_variable = hd22a_war }
+}
+
+hd22a_resume_effect = {
+	hd22a_clear_effect = yes
+	hd22r_clear_retry_effect = yes
+	set_global_variable = { name = hd22j_phase value = flag:grow }
+	set_variable = { name = hd22a_pause months = 1 }
+}
+
+hd22a_offer_effect = {
+	set_variable = { name = hd22a_pause months = 1 }
+	character:liu_xiu = {
+		save_scope_as = actor
+		random_neighboring_top_liege_realm_owner = {
+			limit = {
+				NOT = { has_character_flag = hd22a_approached }
+				hd22a_neighbor_trigger = yes
+				hd_submission_inbox_free_trigger = { LIEGE = character:liu_xiu }
+				is_at_war = no
+			}
+			# 沿用通用招降的两年间隔，罢兵后改找别县。
+			add_character_flag = { flag = hd22a_approached years = 2 }
+			save_scope_as = recipient
+			capital_county = { save_scope_as = hd22a_county }
+			title:h_china = {
+				set_variable = { name = hd22a_enemy value = scope:recipient }
+				set_variable = { name = hd22a_county value = scope:hd22a_county }
+				set_variable = { name = hd22a_reply value = current_date days = 90 }
+				save_scope_value_as = { name = hd22a_sent value = var:hd22a_reply }
+			}
+			set_global_variable = { name = hd22j_phase value = flag:a_offer }
+			set_global_variable = hd22a_offered
+			trigger_event = hd22a.0001
+		}
+	}
+}
+
+hd22a_submit_effect = {
+	if = {
+		limit = {
+			hd22a_reply_trigger = { PHASE = a_offer }
+			scope:recipient = { hd22a_can_submit_trigger = yes }
+		}
+		offer_vassalization_interaction_effect = yes
+		if = {
+			limit = {
+				scope:recipient.liege ?= character:liu_xiu
+				scope:hd22a_county.holder ?= scope:recipient
+			}
+			set_global_variable = hd22a_submitted
+			# 归附善后以新封臣为 actor、主君为 recipient，不额外排下一轮通用招降。
+			var:hd22a_enemy = {
+				if = { limit = { is_tributary = yes } end_tributary = yes }
+				save_scope_as = actor
+			}
+			character:liu_xiu = { save_scope_as = recipient }
+			hd_petition_post_accept_effect = yes
+		}
+		hd22a_resume_effect = yes
+	}
+}
+
+hd22a_county_war_effect = {
+	if = {
+		limit = { global_var:hd22j_phase ?= flag:a_march hd22a_target_trigger = yes }
+		var:hd22a_enemy = { save_temporary_scope_as = hd22a_defender }
+		var:hd22a_county = { save_temporary_scope_as = hd22a_objective }
+		character:liu_xiu = {
+			if = {
+				limit = { hd22a_can_march_trigger = yes }
+				start_war = {
+					cb = hd_nbc_war_cb
+					target = scope:hd22a_defender
+					target_title = scope:hd22a_objective.duchy
+				}
+				random_character_war = {
+					limit = {
+						using_cb = hd_nbc_war_cb
+						primary_attacker = character:liu_xiu
+						primary_defender = scope:hd22a_defender
+						NOT = { has_variable = hd_nbc_war_kind }
+					}
+					set_variable = { name = hd_nbc_war_kind value = flag:hd22a_county }
+					set_variable = { name = hd22j_target value = scope:hd22a_objective }
+					set_variable = { name = hd22j_enemy value = primary_defender }
+					save_temporary_scope_as = hd22a_started
+				}
+			}
+		}
+		if = {
+			limit = { exists = scope:hd22a_started }
+			hd22r_clear_retry_effect = yes
+			set_variable = { name = hd22a_war value = scope:hd22a_started }
+			set_global_variable = hd22a_county_started
+			set_global_variable = { name = hd22j_phase value = flag:a_county }
+		}
+		else = { hd22r_retry_effect = yes }
+	}
+	else = { hd22a_resume_effect = yes }
+}
+
+# 普通吞并只记战场引用。与该 CB 的 valid_to_start 一致，主头衔不合格才改用首府县。
+hd22a_annex_effect = {
+	var:hd22a_enemy = {
+		save_temporary_scope_as = hd22a_defender
+		if = {
+			limit = { primary_title ?= { hd_tb_primary_title_target_trigger = { DEF = scope:hd22a_defender } } }
+			primary_title = { save_temporary_scope_as = hd22a_goal }
+		}
+		else = { capital_county ?= { save_temporary_scope_as = hd22a_goal } }
+	}
+	character:liu_xiu = {
+		if = {
+			limit = {
+				hd22a_can_march_trigger = yes
+				NOT = { has_variable = hd_tb_kind }
+				exists = scope:hd22a_goal
+				can_declare_war = {
+					defender = scope:hd22a_defender
+					casus_belli = hd_dc_tunbing_cb
+					target_titles = { scope:hd22a_goal }
+				}
+			}
+			start_war = {
+				cb = hd_dc_tunbing_cb
+				target = scope:hd22a_defender
+				target_title = scope:hd22a_goal
+			}
+			random_character_war = {
+				limit = {
+					using_cb = hd_dc_tunbing_cb
+					primary_attacker = character:liu_xiu
+					primary_defender = scope:hd22a_defender
+					NOT = { has_variable = hd_tb_kind }
+				}
+				save_temporary_scope_as = hd22a_started
+			}
+		}
+	}
+	if = {
+		limit = { exists = scope:hd22a_started }
+		hd22r_clear_retry_effect = yes
+		set_variable = { name = hd22a_war value = scope:hd22a_started }
+		set_global_variable = hd22a_annex_started
+		set_global_variable = { name = hd22j_phase value = flag:a_war }
+	}
+	else = { hd22r_retry_effect = yes }
+}
+
+hd22a_tick_effect = {
+	# 两场战争均不按月数截断。局面变化先让原战争结算，再核实实际疆界。
+	if = {
+		limit = { OR = { global_var:hd22j_phase ?= flag:a_county global_var:hd22j_phase ?= flag:a_war } }
+		character:liu_xiu = {
+			random_character_war = {
+				limit = { this ?= title:h_china.var:hd22a_war primary_attacker = character:liu_xiu }
+				if = { limit = { global_var:hd22j_phase ?= flag:a_county } hd22j_watch_war_effect = yes }
+				else = { save_temporary_scope_as = hd22j_fighting }
+			}
+		}
+	}
+	if = {
+		limit = {
+			OR = { global_var:hd22j_phase ?= flag:a_county global_var:hd22j_phase ?= flag:a_war }
+			NOT = { exists = scope:hd22j_fighting }
+		}
+		if = {
+			limit = { global_var:hd22j_phase ?= flag:a_county }
+			if = {
+				limit = { has_variable = hd22a_county_won var:hd22a_county.holder.top_liege ?= character:liu_xiu }
+				set_global_variable = hd22a_taken
+			}
+			hd22a_resume_effect = yes
+		}
+		else_if = {
+			limit = { title:e_haidai.holder ?= character:liu_xiu }
+			set_global_variable = hd22a_annex_acquired
+			hd22a_resume_effect = yes
+		}
+		else_if = {
+			limit = { title:h_china.holder ?= character:liu_xiu }
+			hd22a_resume_effect = yes
+		}
+		else = { hd22j_stop_effect = yes }
+	}
+
+	# 县数已足即撤回尚未执行的征讨。失去邯郸而仍有十二县时只等待。
+	if = {
+		limit = {
+			OR = {
+				global_var:hd22j_phase ?= flag:a_offer
+				global_var:hd22j_phase ?= flag:a_decide
+				global_var:hd22j_phase ?= flag:a_march
+			}
+		}
+		if = { limit = { hd22a_target_trigger = no } hd22a_resume_effect = yes }
+		else_if = { limit = { global_var:hd22j_phase ?= flag:a_march } hd22a_county_war_effect = yes }
+		else_if = { limit = { NOT = { has_variable = hd22a_reply } } hd22a_resume_effect = yes }
+	}
+	else_if = {
+		limit = { OR = { global_var:hd22j_phase ?= flag:a_claim global_var:hd22j_phase ?= flag:a_attack } }
+		if = {
+			limit = {
+				OR = {
+					hd22j_ready_trigger = no
+					hd22a_crown_free_trigger = yes
+					NOT = { title:e_haidai.holder ?= var:hd22a_enemy }
+				}
+			}
+			hd22a_resume_effect = yes
+		}
+		else_if = { limit = { global_var:hd22j_phase ?= flag:a_attack } hd22a_annex_effect = yes }
+		else_if = { limit = { NOT = { has_variable = hd22a_reply } } hd22j_stop_effect = yes }
+	}
+	if = {
+		limit = { global_var:hd22j_phase ?= flag:grow }
+		if = {
+			limit = { hd22j_ready_trigger = yes }
+			set_global_variable = hd22a_ready
+			hd22a_clear_effect = yes
+			if = {
+				limit = { hd22a_crown_free_trigger = yes }
+				set_global_variable = { name = hd22j_phase value = flag:crown }
+			}
+			else = {
+				title:e_haidai.holder = { save_scope_as = recipient }
+				set_variable = { name = hd22a_enemy value = scope:recipient }
+				set_variable = { name = hd22a_reply value = current_date days = 90 }
+				save_scope_value_as = { name = hd22a_sent value = var:hd22a_reply }
+				set_global_variable = { name = hd22j_phase value = flag:a_claim }
+				character:liu_xiu = { trigger_event = hd22a.0003 }
+			}
+		}
+		else_if = {
+			limit = { NOT = { has_variable = hd22a_pause } hd22j_count_trigger = no }
+			hd22a_offer_effect = yes
+		}
+	}
+}

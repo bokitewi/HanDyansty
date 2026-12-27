@@ -1,0 +1,196 @@
+﻿# 私财收入与国库无关。先保留本次所得，抗征只退还这一笔的一半。
+hd_sougua_collect_effect = {
+	if = {
+		limit = { hd_sougua_still_holds_trigger = yes }
+		add_gold = scope:$GOLD$
+		scope:hd_sg_county = {
+			add_county_modifier = { modifier = $MOD$ years = 10 }
+		}
+		custom_tooltip = hd_sougua_$RISK$_tt
+		hidden_effect = {
+			random = {
+				chance = scope:hd_sg_$RISK$
+				random_list = {
+					50 = {
+						save_scope_value_as = { name = hd_sg_taken value = scope:$GOLD$ }
+						trigger_event = hd_sougua.0002
+					}
+					20 = { trigger_event = { id = hd_sougua.0003 days = { 3 15 } } }
+					20 = { trigger_event = { id = hd_sougua.0004 days = { 15 60 } } }
+					10 = { trigger_event = { id = hd_sougua.0005 days = { 7 30 } } }
+				}
+			}
+		}
+	}
+	else = { custom_tooltip = hd_sougua_lost_tt }
+}
+
+hd_sougua_attack_effect = {
+	random_list = {
+		$SAFE$ = { save_scope_value_as = { name = hd_sg_fate value = flag:unhurt } }
+		$HURT$ = { save_scope_value_as = { name = hd_sg_fate value = flag:wounded } }
+		$SEVERE$ = { save_scope_value_as = { name = hd_sg_fate value = flag:severe } }
+		$FATAL$ = { save_scope_value_as = { name = hd_sg_fate value = flag:fatal } }
+	}
+}
+
+hd_sougua_leader_effect = {
+	create_character = {
+		location = scope:hd_sg_county.title_province
+		culture = scope:hd_sg_county.culture
+		faith = scope:hd_sg_county.faith
+		rite = scope:hd_sg_county.rite
+		template = peasant_faction_leader_template
+		save_scope_as = hd_sg_leader
+	}
+}
+
+# 直接逐吏与义军胜利都只交割事先选出的头衔，起义首领不向原主君效忠。
+hd_sougua_grant_effect = {
+	create_title_and_vassal_change = {
+		type = conquest_populist
+		save_scope_as = hd_sg_change
+		add_claim_on_loss = no
+	}
+	every_in_list = {
+		list = hd_sg_titles
+		change_title_holder = {
+			holder = scope:hd_sg_leader
+			change = scope:hd_sg_change
+			take_baronies = yes
+		}
+	}
+	resolve_title_and_vassal_change = scope:hd_sg_change
+}
+
+hd_sougua_expel_effect = {
+	if = {
+		limit = { scope:hd_sg_extent = flag:realm }
+		custom_tooltip = hd_sougua_realm_tt
+		hidden_effect = {
+			# 先记下直属属臣。随头衔一并移交的属臣保留原有层级。
+			every_vassal = {
+				limit = {
+					is_landed = yes
+					any_held_title = { is_landless_type_title = no is_noble_family_title = no }
+				}
+				add_to_temporary_list = hd_sg_vassals
+			}
+			create_title_and_vassal_change = {
+				type = conquest_populist
+				save_scope_as = hd_sg_change
+				add_claim_on_loss = no
+			}
+			every_held_title = {
+				limit = { is_landless_type_title = no is_noble_family_title = no }
+				change_title_holder_include_vassals = {
+					holder = scope:hd_sg_leader
+					change = scope:hd_sg_change
+					take_baronies = no
+				}
+			}
+			resolve_title_and_vassal_change = scope:hd_sg_change
+
+			# 新首领取得实际爵级后，只补收没有随头衔转移的属臣。
+			create_title_and_vassal_change = {
+				type = conquest_populist
+				save_scope_as = hd_sg_vassal_change
+				add_claim_on_loss = no
+			}
+			every_in_list = {
+				list = hd_sg_vassals
+				limit = {
+					is_alive = yes
+					is_landed = yes
+					highest_held_title_tier < scope:hd_sg_leader.highest_held_title_tier
+					NOT = { is_vassal_or_below_of = scope:hd_sg_leader }
+				}
+				change_liege = { liege = scope:hd_sg_leader change = scope:hd_sg_vassal_change }
+			}
+			resolve_title_and_vassal_change = scope:hd_sg_vassal_change
+		}
+	}
+	else = {
+		if = {
+			limit = { scope:hd_sg_extent = flag:duchy exists = scope:hd_sg_county.duchy }
+			custom_tooltip = hd_sougua_duchy_tt
+			# 只取原县所在郡内本方的县，不夺外人的郡号或县地。
+			every_sub_realm_county = {
+				limit = { duchy = scope:hd_sg_county.duchy }
+				add_to_temporary_list = hd_sg_titles
+			}
+			scope:hd_sg_county.duchy = {
+				if = {
+					limit = { holder ?= { OR = { this = root is_vassal_or_below_of = root } } }
+					add_to_temporary_list = hd_sg_titles
+				}
+			}
+		}
+		else = {
+			custom_tooltip = hd_sougua_county_tt
+			scope:hd_sg_county = { add_to_temporary_list = hd_sg_titles }
+		}
+		hidden_effect = { hd_sougua_grant_effect = yes }
+	}
+	hidden_effect = { scope:hd_sg_leader = { hd_nbc_become_independent_effect = yes } }
+}
+
+# 临时义军头衔只服务于这场战争，不借用已有农民派系及其成员县。
+hd_sougua_uprising_effect = {
+	create_dynamic_title = { tier = duchy name = hd_sougua_host }
+	create_title_and_vassal_change = {
+		type = created
+		save_scope_as = hd_sg_creation
+		add_claim_on_loss = no
+	}
+	scope:new_title = {
+		set_capital_county = scope:hd_sg_county
+		set_landless_title = yes
+		set_destroy_on_succession = yes
+		set_delete_on_destroy = yes
+		set_no_automatic_claims = yes
+		set_definitive_form = yes
+		set_can_be_named_after_dynasty = no
+		change_title_holder = { holder = scope:hd_sg_leader change = scope:hd_sg_creation }
+		save_scope_as = hd_sg_banner
+	}
+	resolve_title_and_vassal_change = scope:hd_sg_creation
+	scope:hd_sg_banner = { generate_coa = factions }
+	scope:hd_sg_leader = {
+		set_variable = { name = hd_sougua_banner value = scope:hd_sg_banner }
+		start_war = {
+			cb = hd_sougua_war
+			target = scope:hd_sg_ruler
+			target_title = scope:hd_sg_county
+		}
+		random_character_war = {
+			limit = {
+				using_cb = hd_sougua_war
+				primary_attacker = scope:hd_sg_leader
+				primary_defender = scope:hd_sg_ruler
+			}
+			save_scope_as = hd_sg_war
+		}
+		if = {
+			limit = { exists = scope:hd_sg_war }
+			spawn_army = {
+				levies = scope:hd_sg_county.county_levies_to_raise
+				location = scope:hd_sg_county.title_province
+				war = scope:hd_sg_war
+				name = peasant_faction_event_troops
+			}
+		}
+		else = { hd_sougua_remove_banner_effect = yes }
+	}
+}
+
+hd_sougua_remove_banner_effect = {
+	if = {
+		limit = { has_variable = hd_sougua_banner }
+		if = {
+			limit = { var:hd_sougua_banner.holder ?= this }
+			destroy_title = var:hd_sougua_banner
+		}
+		remove_variable = hd_sougua_banner
+	}
+}

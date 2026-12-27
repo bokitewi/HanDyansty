@@ -7,6 +7,7 @@ hd22r_declare_effect = {
 			hd22r_$KIND$_trigger = yes
 			exists = $DEF$
 			character:$ATT$ = {
+				NOT = { this = $DEF$ }
 				is_imprisoned = no
 				NOT = { is_at_war_with = $DEF$ }
 				NOT = { is_allied_to = $DEF$ }
@@ -33,18 +34,79 @@ hd22r_declare_effect = {
 				}
 				set_variable = { name = hd_nbc_war_kind value = flag:hd22r_$KIND$ }
 				set_variable = hd22r_campaign
-				save_scope_as = hd22r_war_$KIND$
+				save_temporary_scope_as = hd22r_war_$KIND$
 			}
 		}
 	}
 	if = {
 		limit = { exists = scope:hd22r_war_$KIND$ }
+		title:h_china = { hd22r_clear_retry_effect = yes }
+		set_global_variable = { name = hd22r_enemy value = $DEF$ }
+		if = {
+			limit = { NOT = { exists = global_var:hd22r_started_$KIND$ } }
+			scope:hd22r_war_$KIND$ = { save_temporary_scope_as = hd22r_first_campaign }
+		}
+		set_global_variable = hd22r_started_$KIND$
 		set_global_variable = { name = hd22r_phase value = flag:hd22r_$KIND$ }
 		debug_log = "HD22R $KIND$ START"
+	}
+	else_if = {
+		limit = { character:$ATT$ ?= { is_alive = yes } }
+		hd22r_retry_effect = yes
 	}
 	else = {
 		debug_log = "HD22R $KIND$ NO_VALID_WAR"
 		hd22r_stop_effect = yes
+	}
+}
+
+# 独立起兵每月检查时补排主线，起兵结束后仍有年度检查。先占位，避免同日重复补排。
+hd22r_ensure_tick_effect = {
+	if = {
+		limit = { hd22r_running_trigger = yes NOT = { has_variable = hd22r_scheduled } }
+		set_variable = { name = hd22r_scheduled days = 14 }
+		debug_log = "HD22R RESUME"
+		trigger_event = { on_action = hd22r_tick }
+	}
+}
+
+# 主线只排一份检查。暂缓宣战时按月检查，开战后恢复每七日检查。
+hd22r_schedule_effect = {
+	if = {
+		limit = { hd22r_running_trigger = yes }
+		if = {
+			limit = { has_variable = hd22r_retries }
+			set_variable = { name = hd22r_scheduled days = 40 }
+			trigger_event = { on_action = hd22r_tick months = 1 }
+		}
+		else = {
+			set_variable = { name = hd22r_scheduled days = 14 }
+			trigger_event = { on_action = hd22r_tick days = 7 }
+		}
+	}
+}
+
+hd22r_clear_retry_effect = {
+	if = { limit = { has_variable = hd22r_retries } remove_variable = hd22r_retries }
+	if = { limit = { has_variable = hd22r_year } remove_variable = hd22r_year }
+}
+
+hd22r_retry_effect = {
+	title:h_china = {
+		if = {
+			limit = { NOT = { has_variable = hd22r_retries } }
+			set_variable = { name = hd22r_retries value = 12 }
+			set_variable = { name = hd22r_year days = 366 }
+			debug_log = "HD22R WAIT UP TO ONE YEAR"
+		}
+		else_if = {
+			limit = { var:hd22r_retries > 1 }
+			change_variable = { name = hd22r_retries add = -1 }
+		}
+		else = {
+			debug_log = "HD22R RETRIES EXHAUSTED"
+			hd22r_stop_effect = yes
+		}
 	}
 }
 
@@ -56,7 +118,7 @@ hd22r_victory_effect = {
 
 hd22r_won_effect = {
 	if = {
-		limit = { hd22r_enabled_trigger = yes using_cb = hd_nbc_war_cb has_variable = hd22r_campaign }
+		limit = { hd22r_enabled_trigger = yes using_cb = hd_nbc_war_cb has_variable = hd22r_campaign hd22r_original_attacker_trigger = yes }
 		if = {
 			limit = { hd22r_nanyang_war_trigger = yes }
 			debug_log = "HD22R NANYANG WON"
@@ -67,8 +129,9 @@ hd22r_won_effect = {
 				global_var:hd22r_phase ?= flag:hd22r_kunyang
 				var:hd_nbc_war_kind ?= flag:hd22r_kunyang
 				primary_attacker = character:liu_xiu
-				primary_defender.top_liege ?= character:wang_mang
+				primary_defender ?= title:h_china.holder
 			}
+			set_global_variable = { name = hd22r_enemy value = primary_defender }
 			set_global_variable = { name = hd22r_phase value = flag:kunyang_won }
 			debug_log = "HD22R KUNYANG WON"
 		}
@@ -77,8 +140,9 @@ hd22r_won_effect = {
 				global_var:hd22r_phase ?= flag:hd22r_changan
 				var:hd_nbc_war_kind ?= flag:hd22r_changan
 				primary_attacker = character:WJ_history_gengshi
-				primary_defender = character:wang_mang
+				primary_defender = title:h_china.holder
 			}
+			set_global_variable = { name = hd22r_enemy value = primary_defender }
 			set_global_variable = { name = hd22r_phase value = flag:changan_won }
 			debug_log = "HD22R CHANGAN WON"
 		}
@@ -87,8 +151,9 @@ hd22r_won_effect = {
 				global_var:hd22r_phase ?= flag:hd22r_handan
 				var:hd_nbc_war_kind ?= flag:hd22r_handan
 				primary_attacker = character:liu_xiu
-				primary_defender = character:wang_lang_2
+				primary_defender = title:e_haidai.holder
 			}
+			set_global_variable = { name = hd22r_enemy value = primary_defender }
 			set_global_variable = { name = hd22r_phase value = flag:handan_won }
 			debug_log = "HD22R HANDAN WON"
 		}
@@ -97,12 +162,61 @@ hd22r_won_effect = {
 
 # War scope. Only an explicit defeat or white peace can take this route.
 # Changing the phase also makes the second settlement hook a no-op.
-hd22r_nanyang_unwon_effect = {
+hd22r_unwon_effect = {
 	if = {
-		limit = { hd22r_nanyang_war_trigger = yes }
+		limit = { hd22r_nanyang_war_trigger = yes hd22r_original_attacker_trigger = yes }
 		set_global_variable = hd22r_nanyang_unwon
+		if = { limit = { exists = global_var:hd22r_enemy } remove_global_variable = hd22r_enemy }
 		set_global_variable = { name = hd22r_phase value = flag:spring }
-		debug_log = "HD22R NANYANG UNWON - PETITION WITHOUT SUMMONS"
+		debug_log = "HD22R NANYANG UNWON - ACCESSION WITHOUT SUMMONS"
+	}
+	else_if = {
+		limit = { has_variable = hd22r_campaign global_var:hd22r_phase ?= var:hd_nbc_war_kind }
+		primary_attacker ?= { hd22r_notice_effect = { KEY = halted } }
+		hd22r_stop_effect = yes
+	}
+}
+
+# 原主攻者仍在时，失去目标即撤销本战并收尾。合法易主优先沿用引擎转交的战争。
+hd22r_retarget_effect = {
+	if = {
+		limit = {
+			OR = {
+				global_var:hd22r_phase ?= flag:hd22r_$KIND$
+				global_var:hd22r_phase ?= flag:$KIND$_won
+			}
+			character:$ATT$ ?= { is_alive = yes }
+			OR = {
+				hd22r_$KIND$_objective_trigger = no
+				NOT = { global_var:hd22r_enemy ?= $DEF$ }
+			}
+		}
+		character:$ATT$ = {
+			random_character_war = {
+				limit = {
+					primary_attacker = character:$ATT$
+					using_cb = hd_nbc_war_cb
+					has_variable = hd22r_campaign
+					var:hd_nbc_war_kind ?= flag:hd22r_$KIND$
+				}
+				if = {
+					limit = { primary_defender ?= $DEF$ hd22r_$KIND$_objective_trigger = yes }
+					set_global_variable = { name = hd22r_enemy value = primary_defender }
+				}
+				else = { end_war = invalidated }
+			}
+		}
+		if = {
+			limit = { hd22r_$KIND$_objective_trigger = no }
+			debug_log = "HD22R $KIND$ OBJECTIVE LOST"
+			character:$ATT$ = { hd22r_notice_effect = { KEY = halted } }
+			hd22r_stop_effect = yes
+		}
+		else_if = {
+			limit = { NOT = { global_var:hd22r_enemy ?= $DEF$ } }
+			set_global_variable = { name = hd22r_phase value = flag:$NEXT$ }
+			debug_log = "HD22R RETARGET $KIND$"
+		}
 	}
 }
 
@@ -135,7 +249,7 @@ hd22r_find_defender_effect = {
 	title:$SEAT$.holder ?= {
 		if = {
 			limit = {
-				title:$DUCHY$.holder ?= { hd22r_live_trigger = yes top_liege = character:wang_mang }
+				title:$DUCHY$.holder ?= { hd22r_live_trigger = yes top_liege = title:h_china.holder }
 				OR = { this = title:$DUCHY$.holder target_is_liege_or_above = title:$DUCHY$.holder }
 			}
 			title:$DUCHY$.holder = { save_temporary_scope_as = hd22r_defender }
@@ -160,7 +274,6 @@ hd22r_open_effect = {
 			}
 			hd22r_notice_effect = { KEY = nanyang }
 		}
-		title:h_china = { trigger_event = { on_action = hd22r_tick days = 7 } }
 	}
 }
 
@@ -230,8 +343,13 @@ hd22r_take_nanyang_effect = {
 					}
 				}
 			}
-			set_global_variable = { name = hd22r_phase value = flag:await_petition }
-			title:h_china = { trigger_event = { on_action = hd22r_petition_due months = 1 } }
+			set_global_variable = { name = hd22r_phase value = flag:await_accession }
+			if = { limit = { exists = global_var:hd22r_enemy } remove_global_variable = hd22r_enemy }
+			set_global_variable = hd22r_nanyang_taken
+			title:h_china = {
+				set_variable = { name = hd22r_wait_limit months = 1 }
+				trigger_event = { on_action = hd22r_accession_due months = 1 }
+			}
 			debug_log = "HD22R NANYANG TRANSFERRED"
 		}
 		else = {
@@ -247,9 +365,9 @@ hd22r_take_nanyang_effect = {
 
 hd22r_start_kunyang_effect = {
 	# Wuyang and Songshan answer to different governors in Yuzhou and Sili.
-	hd22r_declare_effect = { KIND = kunyang ATT = liu_xiu DEF = character:wang_mang TARGET = d_yingchuan_jingzhou }
+	hd22r_declare_effect = { KIND = kunyang ATT = liu_xiu DEF = title:h_china.holder TARGET = d_yingchuan_jingzhou }
 	if = {
-		limit = { exists = scope:hd22r_war_kunyang }
+		limit = { exists = scope:hd22r_war_kunyang exists = scope:hd22r_first_campaign }
 		character:liu_xiu = {
 			hd_nbc_spawn_army_effect = { SIZE = 3000 WHERE = capital_county NAME = hd22r_kunyang_army }
 			hd22r_notice_effect = { KEY = kunyang }
@@ -260,6 +378,7 @@ hd22r_start_kunyang_effect = {
 # Title pulse after a confirmed Kunyang victory. Resolve both grants together
 # before the breakup can create rebels in Wuyang or leave Songshan in Sili.
 hd22r_take_kunyang_effect = {
+	remove_global_variable = hd22r_enemy
 	set_global_variable = { name = hd22r_phase value = flag:kunyang_settling }
 	title:d_yingchuan_jingzhou = { add_to_temporary_list = hd22r_kunyang_duchies }
 	title:d_henan_yuzhou = { add_to_temporary_list = hd22r_kunyang_duchies }
@@ -271,7 +390,7 @@ hd22r_take_kunyang_effect = {
 			change_title_holder = { holder = character:liu_xiu change = scope:hd22r_kunyang_change }
 		}
 		every_de_jure_county = {
-			limit = { holder.top_liege ?= character:wang_mang }
+			limit = { holder.top_liege ?= title:h_china.holder }
 			add_to_temporary_list = hd22r_kunyang_counties
 			# Keep local magistrates, but do not bring in land outside the war goals.
 			if = {
@@ -319,9 +438,9 @@ hd22r_take_kunyang_effect = {
 }
 
 hd22r_start_changan_effect = {
-	hd22r_declare_effect = { KIND = changan ATT = WJ_history_gengshi DEF = character:wang_mang TARGET = d_jingzhao }
+	hd22r_declare_effect = { KIND = changan ATT = WJ_history_gengshi DEF = title:h_china.holder TARGET = d_jingzhao }
 	if = {
-		limit = { exists = scope:hd22r_war_changan }
+		limit = { exists = scope:hd22r_war_changan exists = scope:hd22r_first_campaign }
 		character:WJ_history_gengshi = {
 			hd_nbc_spawn_army_effect = { SIZE = 8000 WHERE = capital_county NAME = hd22r_west }
 			hd22r_notice_effect = { KEY = changan }
@@ -330,26 +449,39 @@ hd22r_start_changan_effect = {
 }
 
 hd22r_start_handan_effect = {
-	hd22r_declare_effect = { KIND = handan ATT = liu_xiu DEF = character:wang_lang_2 TARGET = d_xiangguo }
+	# 王郎称帝当天和后续重试都从这里进入。拒绝北渡不影响王郎的头衔和兵力。
 	if = {
-		limit = { exists = scope:hd22r_war_handan }
-		character:liu_xiu = { hd22r_notice_effect = { KEY = handan } }
+		limit = { hd22j_can_pursue_trigger = yes }
+		hd22r_declare_effect = { KIND = handan ATT = liu_xiu DEF = title:e_haidai.holder TARGET = d_xiangguo }
+		if = {
+			limit = { exists = scope:hd22r_war_handan }
+			character:liu_xiu = { hd22r_notice_effect = { KEY = handan } }
+		}
 	}
+	else = { hd22r_stop_effect = yes }
 }
 
 hd22r_take_handan_effect = {
 	if = {
 		limit = { global_var:hd22r_phase ?= flag:handan_won hd22r_handan_trigger = yes }
-		# Only the city at stake changes hands. No execution or annexation of third parties.
+		# 移交末县可能同时使帝号易主，只能销毁战败一方的头衔。
 		hd_nbc_give_county_effect = { COUNTY = title:c_uuii_p_1191 TO = character:liu_xiu }
 		if = {
 			limit = { title:c_uuii_p_1191.holder ?= character:liu_xiu }
-			character:wang_lang_2 ?= {
-				if = { limit = { has_title = title:e_haidai } destroy_title = title:e_haidai }
+			title:e_haidai.holder ?= {
+				if = { limit = { this ?= global_var:hd22r_enemy } destroy_title = title:e_haidai }
 			}
 			character:liu_xiu = { hd22r_notice_effect = { KEY = pacified } }
+			set_global_variable = hd22r_pacified
 			debug_log = "HD22R HANDAN TAKEN"
 		}
 	}
-	hd22r_stop_effect = yes
+	if = {
+		limit = { global_var:hd22r_phase ?= flag:handan_won }
+		hd22r_stop_effect = yes
+		if = {
+			limit = { exists = global_var:hd22r_pacified hd22j_can_pursue_trigger = yes }
+			set_global_variable = { name = hd22j_phase value = flag:grow }
+		}
+	}
 }

@@ -1,0 +1,231 @@
+﻿hd_tf_choose_duchy_effect = {
+	if = {
+		limit = {
+			capital_county = {
+				hd_tf_owned_target_trigger = { RULER = scope:hd_tf_actor }
+				exists = duchy
+				duchy = { hd_tf_min_cost <= scope:hd_tf_actor.treasury_or_gold }
+			}
+		}
+		capital_county.duchy = { save_scope_as = hd_tf_jun }
+	}
+	else = {
+		every_sub_realm_county = {
+			limit = { hd_tf_target_trigger = yes }
+			duchy ?= {
+				if = {
+					limit = {
+						NOT = { is_in_list = hd_tf_duchies }
+						hd_tf_min_cost <= scope:hd_tf_actor.treasury_or_gold
+					}
+					add_to_temporary_list = hd_tf_duchies
+				}
+			}
+		}
+		save_temporary_scope_value_as = { name = hd_tf_most value = 0 }
+		every_in_list = {
+			list = hd_tf_duchies
+			if = {
+				limit = { hd_tf_count > scope:hd_tf_most }
+				save_temporary_scope_value_as = { name = hd_tf_most value = hd_tf_count }
+			}
+		}
+		if = {
+			limit = { scope:hd_tf_most > 0 }
+			random_in_list = {
+				list = hd_tf_duchies
+				limit = { hd_tf_count = scope:hd_tf_most }
+				save_scope_as = hd_tf_jun
+			}
+		}
+	}
+}
+
+hd_tf_option_effect = {
+	custom_tooltip = hd_tf_rules_tt
+	show_as_tooltip = {
+		save_temporary_scope_value_as = { name = hd_tf_skill value = $SKILL$ }
+		scope:hd_tf_jun = {
+			every_de_jure_county = {
+				limit = { hd_tf_owned_target_trigger = { RULER = scope:hd_tf_actor } }
+				save_temporary_scope_as = hd_tf_county
+				save_temporary_scope_value_as = { name = hd_tf_chance value = hd_tf_odds }
+				save_temporary_scope_value_as = { name = hd_tf_rate value = hd_tf_multiplier }
+				custom_tooltip = hd_tf_odds_tt
+			}
+		}
+	}
+	hidden_effect = { hd_tf_campaign_effect = { COST = $COST$ SKILL = $SKILL$ } }
+}
+
+# 选择方略后重新核实辖县和经费。先掷完所有县，再统一移除匪患。
+hd_tf_campaign_effect = {
+	if = {
+		limit = { hd_tf_can_pay_trigger = { COST = $COST$ } }
+		save_scope_value_as = { name = hd_tf_paid value = $COST$ }
+		remove_treasury_or_gold = scope:hd_tf_paid
+		add_decision_cooldown = hd_tf_clear_decision
+		save_scope_value_as = { name = hd_tf_method value = flag:$SKILL$ }
+		save_scope_value_as = { name = hd_tf_skill value = $SKILL$ }
+		save_scope_value_as = { name = hd_tf_won value = 0 }
+		save_scope_value_as = { name = hd_tf_lost value = 0 }
+		save_scope_value_as = { name = hd_tf_total value = 0 }
+		save_scope_value_as = { name = hd_tf_highest value = 0 }
+		clear_variable_list = hd_tf_victories
+		clear_variable_list = hd_tf_defeats
+		scope:hd_tf_jun = {
+			every_de_jure_county = {
+				limit = { hd_tf_owned_target_trigger = { RULER = scope:hd_tf_actor } }
+				save_temporary_scope_as = hd_tf_result_county
+				random = {
+					chance = hd_tf_odds
+					add_to_temporary_list = hd_tf_winners
+				}
+				if = {
+					limit = { is_in_list = hd_tf_winners }
+					scope:hd_tf_actor = {
+						add_to_variable_list = { name = hd_tf_victories target = scope:hd_tf_result_county years = 3 }
+					}
+					save_scope_value_as = { name = hd_tf_won value = { value = scope:hd_tf_won add = 1 } }
+					save_scope_value_as = { name = hd_tf_total value = { value = scope:hd_tf_total add = hd_tf_multiplier } }
+					if = {
+						limit = { hd_tf_grade >= scope:hd_tf_highest }
+						save_scope_value_as = { name = hd_tf_highest value = hd_tf_grade }
+						save_scope_value_as = { name = hd_tf_peak value = hd_tf_multiplier }
+					}
+				}
+				else = {
+					scope:hd_tf_actor = {
+						add_to_variable_list = { name = hd_tf_defeats target = scope:hd_tf_result_county years = 3 }
+					}
+					save_scope_value_as = { name = hd_tf_lost value = { value = scope:hd_tf_lost add = 1 } }
+					set_variable = { name = hd_tf_defeat value = yes years = 1 }
+				}
+			}
+		}
+
+		if = {
+			limit = { scope:hd_tf_won > 0 }
+			hd_tf_reward_effect = yes
+		}
+		if = {
+			limit = { scope:hd_tf_lost >= scope:hd_tf_won }
+			hd_tf_setback_effect = yes
+		}
+		if = {
+			limit = { is_ai = no }
+			trigger_event = hd_tf.0002
+		}
+		else = {
+			clear_variable_list = hd_tf_victories
+			clear_variable_list = hd_tf_defeats
+		}
+	}
+	else_if = {
+		# 经费或辖县在点选时变化，仍有其他可行方略就重新选择。
+		limit = { hd_tf_can_pay_trigger = { COST = hd_tf_prowess_cost } }
+		trigger_event = hd_tf.0001
+	}
+}
+
+hd_tf_reward_effect = {
+	every_in_list = {
+		variable = hd_tf_victories
+		hd_tf_clear_effect = yes
+		add_county_modifier = { modifier = hd_tf_cleared_modifier years = 40 }
+		if = {
+			limit = { scope:hd_tf_method = flag:stewardship }
+			add_county_modifier = { modifier = hd_tf_farming_modifier years = 20 }
+		}
+	}
+	save_scope_value_as = {
+		name = hd_tf_gold
+		value = {
+			value = 30
+			if = { limit = { scope:hd_tf_method = flag:martial } add = 60 }
+			multiply = scope:hd_tf_total
+		}
+	}
+	save_scope_value_as = {
+		name = hd_tf_prestige
+		value = {
+			value = 60
+			if = { limit = { scope:hd_tf_method = flag:prowess } add = 60 }
+			multiply = scope:hd_tf_total
+		}
+	}
+	add_treasury_or_gold = scope:hd_tf_gold
+	add_prestige = scope:hd_tf_prestige
+	if = {
+		limit = { scope:hd_tf_method = flag:diplomacy }
+		save_scope_value_as = { name = hd_tf_men value = { value = scope:hd_tf_total multiply = 200 } }
+		spawn_army = {
+			name = hd_tf_army
+			men_at_arms = { type = light_footmen men = scope:hd_tf_men }
+			location = root.capital_province
+			inheritable = yes
+		}
+	}
+	else_if = {
+		limit = { scope:hd_tf_method = flag:intrigue }
+		save_scope_value_as = { name = hd_tf_xp value = { value = scope:hd_tf_peak multiply = 100 } }
+		add_intrigue_lifestyle_xp = scope:hd_tf_xp
+	}
+
+	# 战利品全郡只抽一次，取成功县的最高难度。
+	random = {
+		chance = { value = scope:hd_tf_highest add = 1 multiply = 5 }
+		save_scope_value_as = { name = quality value = 40 }
+		save_scope_value_as = { name = wealth value = 40 }
+		random_list = {
+			1 = {
+				create_artifact_weapon_effect = { OWNER = root CREATOR = root SET_WEAPON_TYPE = flag:no }
+			}
+			1 = {
+				create_artifact_armor_effect = { OWNER = root CREATOR = root SET_ARMOR_TYPE = flag:no }
+			}
+		}
+	}
+}
+
+hd_tf_setback_effect = {
+	if = {
+		limit = { scope:hd_tf_method = flag:diplomacy }
+		add_prestige = -100
+	}
+	else_if = {
+		limit = { scope:hd_tf_method = flag:stewardship }
+		remove_treasury_or_gold = 30
+	}
+	else_if = {
+		limit = { scope:hd_tf_method = flag:martial }
+		remove_treasury_or_gold = 50
+		add_prestige = -50
+	}
+	else_if = {
+		limit = { scope:hd_tf_method = flag:prowess }
+		random_list = {
+			60 = { save_scope_value_as = { name = hd_tf_injury value = 0 } }
+			30 = {
+				save_scope_value_as = { name = hd_tf_injury value = 1 }
+				if = {
+					limit = { NOT = { has_trait = wounded } }
+					add_trait = wounded_1
+				}
+			}
+			10 = {
+				save_scope_value_as = { name = hd_tf_injury value = 2 }
+				if = {
+					limit = { NOR = { has_trait = wounded_2 has_trait = wounded_3 } }
+					if = { limit = { has_trait = wounded_1 } remove_trait = wounded_1 }
+					add_trait = wounded_2
+				}
+			}
+		}
+	}
+	else_if = {
+		limit = { scope:hd_tf_method = flag:intrigue }
+		add_prestige = -50
+		add_stress = 20
+	}
+}
