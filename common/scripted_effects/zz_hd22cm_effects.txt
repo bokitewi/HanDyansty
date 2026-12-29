@@ -1,0 +1,217 @@
+﻿# 刘盆子。只调用仍在本军的渠帅，不从别家朝廷强召或改隶外任官员。
+hd22cm_appoint_effect = {
+	if = {
+		limit = {
+			OR = { always = $REPLACE$ NOT = { exists = cp:$POS$ } }
+			character:$WHO$ ?= {
+				is_alive = yes
+				is_adult = yes
+				is_imprisoned = no
+				OR = {
+					AND = { is_ruler = no is_courtier_of = character:fan_chong }
+					liege_or_court_owner ?= character:liu_pen_zi
+				}
+			}
+		}
+		if = {
+			limit = { character:$WHO$ = { is_courtier_of = character:fan_chong } }
+			add_courtier = character:$WHO$
+		}
+		if = {
+			limit = { character:$WHO$ = { liege_or_court_owner ?= character:liu_pen_zi } }
+			assign_councillor_type = { type = $POS$ target = character:$WHO$ remove_existing_councillor = yes }
+			if = {
+				limit = { NOT = { cp:$POS$ ?= character:$WHO$ } }
+				debug_log = "HD22CM OFFICE FAILED $WHO$"
+			}
+		}
+	}
+}
+
+# 樊崇。只有双方空位时才建立或补回关系，不覆盖第三人的傀儡。
+hd22cm_control_effect = {
+	if = {
+		limit = {
+			has_pam_dlc_trigger = yes
+			NOR = { exists = puppet:external_ruler_puppet exists = puppeteer }
+			character:liu_pen_zi ?= {
+				is_alive = yes
+				is_independent_ruler = yes
+				primary_title ?= title:e_zhongyuan
+				NOT = { exists = puppeteer }
+			}
+		}
+		set_variable = { name = wj_ep_young_emperor value = character:liu_pen_zi }
+		add_character_flag = wj_ep_installing_young_puppet
+		set_puppet = { target = var:wj_ep_young_emperor type = external_ruler_puppet }
+		remove_character_flag = wj_ep_installing_young_puppet
+	}
+}
+
+# 樊崇。立帝时保留独立和原军队，西征结束后才改变领属。
+hd22cm_crown_effect = {
+	if = {
+		limit = { hd22cm_can_crown_trigger = yes NOT = { exists = global_var:hd22cm_crowned } }
+		random_character_war = {
+			limit = { hd22cm_war_trigger = yes }
+			save_temporary_scope_as = hd22cm_original_war
+			primary_defender = { save_temporary_scope_as = hd22cm_defender }
+		}
+		random_held_title = {
+			limit = { hd22cm_seat_trigger = yes }
+			save_temporary_scope_as = hd22cm_seat
+		}
+		hd_nbc_give_county_effect = { COUNTY = scope:hd22cm_seat TO = character:liu_pen_zi }
+		if = {
+			limit = { scope:hd22cm_seat.holder ?= character:liu_pen_zi }
+			character:liu_pen_zi = { hd_nbc_become_independent_effect = yes }
+			if = {
+				limit = {
+					character:liu_pen_zi = { hd22r_live_trigger = yes is_independent_ruler = yes }
+					NOT = { exists = title:e_zhongyuan.holder }
+				}
+				# 通用得帝号流程会先称王，探札即立帝，须在交割前排除称王分支。
+				character:liu_pen_zi = { set_variable = wj_cr_empire_settled }
+				create_title_and_vassal_change = { type = created save_scope_as = hd22cm_throne add_claim_on_loss = no }
+				title:e_zhongyuan = { change_title_holder = { holder = character:liu_pen_zi change = scope:hd22cm_throne } }
+				resolve_title_and_vassal_change = scope:hd22cm_throne
+			}
+			if = {
+				limit = { title:e_zhongyuan.holder ?= character:liu_pen_zi }
+				character:liu_pen_zi = { set_primary_title_to = title:e_zhongyuan }
+				hd22cm_control_effect = yes
+			}
+			if = {
+				limit = { hd22cm_controls_trigger = yes }
+				character:liu_pen_zi = {
+					hd_nbc_found_realm_effect = { NAME = dynn_title_han STYLE = huangdi FIXED = no }
+					WJ_era_select_prepare = yes
+					set_variable = SG_nianhao_jianshi_cm
+				}
+			}
+		}
+		if = {
+			limit = {
+				is_independent_ruler = yes
+				hd22cm_controls_trigger = yes
+				trigger_if = {
+					limit = { exists = scope:hd22cm_defender }
+					any_character_war = {
+						this ?= scope:hd22cm_original_war
+						hd22cm_war_trigger = yes
+						primary_defender = scope:hd22cm_defender
+					}
+				}
+				any_held_title = { hd22r_real_county_trigger = yes }
+				scope:hd22cm_seat.holder ?= character:liu_pen_zi
+				character:liu_pen_zi = {
+					primary_title ?= title:e_zhongyuan
+					primary_title ?= { custom_title_name = dynn_title_han }
+					WJ_cr_emperor = yes
+					has_variable = SG_nianhao_jianshi_cm
+					var:SG_NianHao_data >= 1
+				}
+			}
+			# 确认关键交割后才执行改元广播与朝廷初始化。
+			character:liu_pen_zi = {
+				if = {
+					limit = { coronation_trigger = yes NOR = { has_game_rule = coronation_laws_off has_realm_law = crowned_emperor } }
+					add_realm_law = crowned_emperor
+				}
+				set_variable = crowned_emperor_var
+				WJ_qin_ensure_law = yes
+				WJ_miaoshi_initialize_effect = yes
+				WJ_title_style_reconcile = yes
+				remove_character_flag = nianhao_off
+				GaiYuan_effect = yes
+			}
+			set_global_variable = hd22cm_crowned
+			if = {
+				limit = { exists = scope:hd22cm_original_war }
+				set_variable = { name = hd22cm_war value = scope:hd22cm_original_war }
+				debug_log = "HD22CM WEST ORIGINAL WAR VERIFIED"
+			}
+			add_character_flag = hd22cm_fealty_due
+			if = { limit = { is_at_war = no NOT = { exists = scope:hd22cm_defender } } hd22cm_fealty_effect = yes }
+			trigger_event = { on_action = hd22cm_check_accession days = 1 }
+			debug_log = "HD22CM JIANSHI"
+		}
+		else = {
+			# 包括已设傀儡但帝号、年号或战事复核失败的情况。只撤回本次交割。
+			if = { limit = { var:wj_ep_young_emperor ?= character:liu_pen_zi } remove_variable = wj_ep_young_emperor }
+			character:liu_pen_zi = {
+				if = { limit = { puppeteer ?= character:fan_chong } clear_puppet_status = yes }
+				if = {
+					limit = { has_title = title:e_zhongyuan }
+					remove_variable ?= SG_nianhao_jianshi_cm
+					remove_variable ?= SG_NianHao_data
+					remove_variable ?= data_nianhao_to_SG
+					remove_character_flag = wj_era_name_chosen
+					title:e_zhongyuan = { reset_title_name = yes remove_variable ?= hd_nbc_style }
+					destroy_title = title:e_zhongyuan
+				}
+				remove_variable ?= wj_cr_empire_settled
+			}
+			if = {
+				limit = { scope:hd22cm_seat.holder ?= character:liu_pen_zi }
+				hd_nbc_give_county_effect = { COUNTY = scope:hd22cm_seat TO = character:fan_chong }
+			}
+			if = { limit = { character:liu_pen_zi = { is_ruler = no } } add_courtier = character:liu_pen_zi }
+			debug_log = "HD22CM ACCESSION FAILED"
+		}
+	}
+}
+
+# 樊崇。只在原战已结、本人才可安全改隶时办理，先验控制权再授官。
+hd22cm_fealty_effect = {
+	if = {
+		limit = {
+			has_character_flag = hd22cm_fealty_due
+			is_at_war = no
+			is_imprisoned = no
+			hd22cm_controls_trigger = yes
+			character:liu_pen_zi = { hd22cm_court_trigger = yes }
+			OR = { is_independent_ruler = yes liege ?= character:liu_pen_zi }
+			highest_held_title_tier < tier_empire
+		}
+		hd_nbc_swear_fealty_effect = { LIEGE = character:liu_pen_zi }
+		hd22cm_control_effect = yes
+		if = {
+			limit = { liege ?= character:liu_pen_zi hd22cm_controls_trigger = yes }
+			remove_character_flag = hd22cm_fealty_due
+			character:liu_pen_zi = { hd22cm_staff_effect = { REPLACE = yes } }
+			debug_log = "HD22CM FEALTY VERIFIED"
+		}
+		else = { debug_log = "HD22CM FEALTY PENDING" }
+	}
+}
+
+# 刘盆子。改隶当日按原安排授职，次日只补空缺，不覆盖新任命。
+hd22cm_staff_effect = {
+	hd22cm_appoint_effect = { WHO = fan_chong POS = councillor_spymaster REPLACE = $REPLACE$ }
+	hd22cm_appoint_effect = { WHO = hd_22_xu_xuan POS = councillor_chancellor REPLACE = $REPLACE$ }
+	hd22cm_appoint_effect = { WHO = pang_an POS = councillor_marshal REPLACE = $REPLACE$ }
+	hd22cm_appoint_effect = { WHO = yang_yin POS = councillor_steward REPLACE = $REPLACE$ }
+	if = {
+		limit = {
+			OR = { always = $REPLACE$ NOT = { any_court_position_holder = { type = WJ_dasima_court_position } } }
+			character:xie_lu ?= {
+				is_alive = yes
+				is_adult = yes
+				is_ruler = no
+				is_imprisoned = no
+				OR = { is_courtier_of = character:fan_chong is_courtier_of = character:liu_pen_zi }
+			}
+		}
+		if = { limit = { character:xie_lu = { is_courtier_of = character:fan_chong } } add_courtier = character:xie_lu }
+		character:xie_lu = {
+			save_scope_as = candidate
+			add_character_flag = hd22cm_appointing_xie
+		}
+		WJ_dasima_appoint_effect = yes
+		character:xie_lu = {
+			remove_character_flag = hd22cm_appointing_xie
+			if = { limit = { hd22cm_right_marshal_trigger = no } debug_log = "HD22CM OFFICE FAILED XIE LU" }
+		}
+	}
+}
